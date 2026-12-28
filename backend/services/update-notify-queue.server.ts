@@ -1,4 +1,4 @@
-import * as v from "valibot";
+import * as v from 'valibot';
 import {
   ANDROID_DOWNLOAD_REDIRECT_URL,
   APP_UPDATE_NOTIFICATION_CHANNEL,
@@ -9,11 +9,11 @@ import {
   isValidTimeZone,
   toWallClock,
   fromWallClock,
-} from "@synx/shared";
-import { sendFCMPushNotification, type FCMMessagePayload } from "./fcm.server";
-import { sendApnsPushNotification, type ApnsEnv } from "./apns.server";
+} from '@synx/shared';
+import { sendFCMPushNotification, type FCMMessagePayload } from './fcm.server';
+import { sendApnsPushNotification, type ApnsEnv } from './apns.server';
 
-export const DEFAULT_UPDATE_NOTIFY_TIMEZONE = "America/Los_Angeles";
+export const DEFAULT_UPDATE_NOTIFY_TIMEZONE = 'America/Los_Angeles';
 export const DEFAULT_UPDATE_NOTIFY_WINDOW_START_HOUR = 9;
 export const DEFAULT_UPDATE_NOTIFY_WINDOW_END_HOUR = 18;
 export const MAX_SCHEDULED_UPDATE_ATTEMPTS = 3;
@@ -34,7 +34,7 @@ export type UpdateNotifyWindowConfig = {
   endHour: number;
 };
 
-export type UpdateNotifyStatus = "pending" | "sending" | "sent" | "failed";
+export type UpdateNotifyStatus = 'pending' | 'sending' | 'sent' | 'failed';
 
 export interface ScheduledUpdateNotificationRow {
   id: string;
@@ -65,12 +65,12 @@ function parseHourEnv(
   raw: string | undefined,
   min: number,
   max: number,
-  defaultHour: number
+  defaultHour: number,
 ): number | null {
   if (raw == null) return defaultHour;
-  if (typeof raw !== "string") return null;
+  if (typeof raw !== 'string') return null;
   const trimmed = raw.trim();
-  if (trimmed === "") return defaultHour;
+  if (trimmed === '') return defaultHour;
   if (!/^\d{1,2}$/.test(trimmed)) return null;
   const parsed = Number(trimmed);
   const inRange = parsed >= min && parsed <= max;
@@ -79,7 +79,7 @@ function parseHourEnv(
 
 function resolveWindowHours(
   start: number | null,
-  end: number | null
+  end: number | null,
 ): { startHour: number; endHour: number } {
   if (start == null || end == null || start >= end) {
     return {
@@ -98,21 +98,20 @@ function resolveWindowHours(
 export function resolveUpdateNotifyWindowConfig(
   env: Pick<
     UpdateNotifyEnv,
-    "UPDATE_NOTIFY_TIMEZONE" | "UPDATE_NOTIFY_WINDOW_START_HOUR" | "UPDATE_NOTIFY_WINDOW_END_HOUR"
-  >
+    'UPDATE_NOTIFY_TIMEZONE' | 'UPDATE_NOTIFY_WINDOW_START_HOUR' | 'UPDATE_NOTIFY_WINDOW_END_HOUR'
+  >,
 ): UpdateNotifyWindowConfig {
   const rawZone = env.UPDATE_NOTIFY_TIMEZONE?.trim();
-  const timeZone =
-    rawZone && isValidTimeZone(rawZone) ? rawZone : DEFAULT_UPDATE_NOTIFY_TIMEZONE;
+  const timeZone = rawZone && isValidTimeZone(rawZone) ? rawZone : DEFAULT_UPDATE_NOTIFY_TIMEZONE;
 
   const { startHour, endHour } = resolveWindowHours(
     parseHourEnv(
       env.UPDATE_NOTIFY_WINDOW_START_HOUR,
       0,
       23,
-      DEFAULT_UPDATE_NOTIFY_WINDOW_START_HOUR
+      DEFAULT_UPDATE_NOTIFY_WINDOW_START_HOUR,
     ),
-    parseHourEnv(env.UPDATE_NOTIFY_WINDOW_END_HOUR, 1, 24, DEFAULT_UPDATE_NOTIFY_WINDOW_END_HOUR)
+    parseHourEnv(env.UPDATE_NOTIFY_WINDOW_END_HOUR, 1, 24, DEFAULT_UPDATE_NOTIFY_WINDOW_END_HOUR),
   );
   return {
     timeZone,
@@ -154,7 +153,7 @@ export function computeNextWindowOpenMs(now: number, config: UpdateNotifyWindowC
       second: 0,
       millisecond: 0,
     },
-    config.timeZone
+    config.timeZone,
   );
 }
 
@@ -163,38 +162,38 @@ export function computeNextWindowOpenMs(now: number, config: UpdateNotifyWindowC
  * so retries and duplicate CI runs never notify devices twice for the same release.
  */
 export function buildUpdateNotifyIdempotencyKey(
-  parsed: v.InferOutput<typeof NotifyMobileUpdateSchema>
+  parsed: v.InferOutput<typeof NotifyMobileUpdateSchema>,
 ): string {
   const channel = parsed.channel.trim().toLowerCase();
   const platform = parsed.platform;
-  if (parsed.kind === "ota") {
-    const rt = (parsed.runtimeVersion ?? "").trim();
-    const upd = (parsed.updateId ?? "").trim();
+  if (parsed.kind === 'ota') {
+    const rt = (parsed.runtimeVersion ?? '').trim();
+    const upd = (parsed.updateId ?? '').trim();
     return `ota:${platform}:${channel}:${rt}:${upd}`;
   }
 
   if (parsed.buildVersion != null) {
     return `native_build:${platform}:${channel}:build:${parsed.buildVersion}`;
   }
-  const rt = (parsed.runtimeVersion ?? "").trim();
+  const rt = (parsed.runtimeVersion ?? '').trim();
   return `native_build:${platform}:${channel}:rt:${rt}`;
 }
 
 function buildNativeNeedsUpdateClause(
   parsed: v.InferOutput<typeof NotifyMobileUpdateSchema>,
-  binds: (string | number)[]
+  binds: (string | number)[],
 ): string | null {
   if (parsed.buildVersion != null) {
     if (parsed.runtimeVersion) {
       binds.push(parsed.buildVersion, parsed.runtimeVersion);
-      return "(build_version < ? OR (build_version IS NULL AND runtime_version IS NOT NULL AND runtime_version != ?))";
+      return '(build_version < ? OR (build_version IS NULL AND runtime_version IS NOT NULL AND runtime_version != ?))';
     }
     binds.push(parsed.buildVersion);
-    return "build_version < ?";
+    return 'build_version < ?';
   }
   if (parsed.runtimeVersion) {
     binds.push(parsed.runtimeVersion);
-    return "(runtime_version IS NOT NULL AND runtime_version != ?)";
+    return '(runtime_version IS NOT NULL AND runtime_version != ?)';
   }
   return null;
 }
@@ -202,26 +201,26 @@ function buildNativeNeedsUpdateClause(
 function appendExcludedRuntimes(
   sql: string,
   excludeRuntimeVersions: readonly string[] | null | undefined,
-  binds: (string | number)[]
+  binds: (string | number)[],
 ): string {
   const excluded = (excludeRuntimeVersions ?? [])
     .map((value) => value.trim())
     .filter((value) => value.length > 0);
   if (excluded.length === 0) return sql;
   binds.push(...excluded);
-  return `${sql} AND (runtime_version IS NULL OR runtime_version NOT IN (${excluded.map(() => "?").join(", ")}))`;
+  return `${sql} AND (runtime_version IS NULL OR runtime_version NOT IN (${excluded.map(() => '?').join(', ')}))`;
 }
 
 export async function queryTargetDeviceTokens(
   db: D1Database,
   parsed: v.InferOutput<typeof NotifyMobileUpdateSchema>,
-  channel: string
+  channel: string,
 ): Promise<string[]> {
-  if (parsed.kind === "ota") {
+  if (parsed.kind === 'ota') {
     const res = await db
       .prepare(
         `SELECT DISTINCT token FROM device_tokens
-         WHERE channel = ? AND platform = ? AND runtime_version = ?`
+         WHERE channel = ? AND platform = ? AND runtime_version = ?`,
       )
       .bind(channel, parsed.platform, parsed.runtimeVersion)
       .all<{ token: string }>();
@@ -238,7 +237,7 @@ export async function queryTargetDeviceTokens(
   const sql = appendExcludedRuntimes(
     `SELECT DISTINCT token FROM device_tokens WHERE channel = ? AND platform = ? AND ${needsUpdate}`,
     parsed.excludeRuntimeVersions,
-    binds
+    binds,
   );
   const res = await db
     .prepare(sql)
@@ -248,17 +247,17 @@ export async function queryTargetDeviceTokens(
 }
 
 function resolveUpdatePushDownloadUrl(
-  parsed: v.InferOutput<typeof NotifyMobileUpdateSchema>
+  parsed: v.InferOutput<typeof NotifyMobileUpdateSchema>,
 ): string {
-  if (parsed.platform === "ios") {
-    return isAllowedIosUpdateUrl(parsed.downloadUrl) ? parsed.downloadUrl.trim() : "";
+  if (parsed.platform === 'ios') {
+    return isAllowedIosUpdateUrl(parsed.downloadUrl) ? parsed.downloadUrl.trim() : '';
   }
   return parsed.downloadUrl || ANDROID_DOWNLOAD_REDIRECT_URL;
 }
 
 function buildOtaPushPayload(
   parsed: v.InferOutput<typeof NotifyMobileUpdateSchema>,
-  channel: string
+  channel: string,
 ): FCMMessagePayload {
   const data: Record<string, string> = {
     kind: APP_UPDATE_NOTIFICATION_KIND_OTA,
@@ -268,8 +267,8 @@ function buildOtaPushPayload(
   if (parsed.updateId) data.updateId = parsed.updateId;
 
   return {
-    title: channel === "preview" ? "sYnX preview update ready" : "sYnX update ready",
-    body: "Open sYnX to download and apply the latest update.",
+    title: channel === 'preview' ? 'sYnX preview update ready' : 'sYnX update ready',
+    body: 'Open sYnX to download and apply the latest update.',
     channelId: APP_UPDATE_NOTIFICATION_CHANNEL,
     data,
   };
@@ -277,13 +276,13 @@ function buildOtaPushPayload(
 
 function buildNativeBuildPushPayload(
   parsed: v.InferOutput<typeof NotifyMobileUpdateSchema>,
-  channel: string
+  channel: string,
 ): FCMMessagePayload {
   const downloadUrl = resolveUpdatePushDownloadUrl(parsed);
-  const buildSuffix = parsed.buildVersion != null ? ` (${parsed.buildVersion})` : "";
+  const buildSuffix = parsed.buildVersion != null ? ` (${parsed.buildVersion})` : '';
   const versionLabel = parsed.appVersion
     ? `sYnX v${parsed.appVersion}${buildSuffix}`
-    : "A new native build of sYnX";
+    : 'A new native build of sYnX';
 
   const data: Record<string, string> = {
     kind: APP_UPDATE_NOTIFICATION_KIND_NATIVE,
@@ -295,7 +294,7 @@ function buildNativeBuildPushPayload(
   if (parsed.buildVersion != null) data.buildVersion = String(parsed.buildVersion);
 
   return {
-    title: channel === "preview" ? "New sYnX preview build" : "New sYnX build available",
+    title: channel === 'preview' ? 'New sYnX preview build' : 'New sYnX build available',
     body: `${versionLabel} is ready to install.`,
     channelId: APP_UPDATE_NOTIFICATION_CHANNEL,
     data,
@@ -304,34 +303,34 @@ function buildNativeBuildPushPayload(
 
 export function buildUpdatePushPayload(
   parsed: v.InferOutput<typeof NotifyMobileUpdateSchema>,
-  channel: string
+  channel: string,
 ): FCMMessagePayload {
-  return parsed.kind === "ota"
+  return parsed.kind === 'ota'
     ? buildOtaPushPayload(parsed, channel)
     : buildNativeBuildPushPayload(parsed, channel);
 }
 
 export function dispatchUpdatePushToTokens(options: {
   tokens: readonly string[];
-  platform: "android" | "ios";
+  platform: 'android' | 'ios';
   payload: FCMMessagePayload;
   env: UpdateNotifyEnv;
   channel: string;
 }): Promise<boolean[]> {
   return Promise.all(
     options.tokens.map((token) =>
-      options.platform === "ios"
+      options.platform === 'ios'
         ? sendApnsPushNotification(token, options.payload, options.env, {
             channel: options.channel,
           })
-        : sendFCMPushNotification(token, options.payload, options.env)
-    )
+        : sendFCMPushNotification(token, options.payload, options.env),
+    ),
   );
 }
 
 export async function getUpdateNotificationByKey(
   db: D1Database,
-  idempotencyKey: string
+  idempotencyKey: string,
 ): Promise<ScheduledUpdateNotificationRow | null> {
   return db
     .prepare(
@@ -339,7 +338,7 @@ export async function getUpdateNotificationByKey(
               scheduled_for, attempts, last_error, targeted, sent, failed,
               created_at, updated_at, sent_at
        FROM scheduled_update_notifications
-       WHERE idempotency_key = ?`
+       WHERE idempotency_key = ?`,
     )
     .bind(idempotencyKey)
     .first<ScheduledUpdateNotificationRow>();
@@ -367,9 +366,19 @@ export async function enqueueDeferredUpdateNotification(options: {
       `INSERT OR IGNORE INTO scheduled_update_notifications
          (id, idempotency_key, kind, platform, channel, payload_json, status,
           scheduled_for, attempts, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, 0, ?, ?)`
+       VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, 0, ?, ?)`,
     )
-    .bind(id, idempotencyKey, parsed.kind, parsed.platform, channel, payloadJson, scheduledFor, now, now)
+    .bind(
+      id,
+      idempotencyKey,
+      parsed.kind,
+      parsed.platform,
+      channel,
+      payloadJson,
+      scheduledFor,
+      now,
+      now,
+    )
     .run();
 
   if ((insertRes.meta?.changes ?? 0) === 1) {
@@ -377,7 +386,7 @@ export async function enqueueDeferredUpdateNotification(options: {
       notificationId: id,
       scheduledFor,
       duplicate: false,
-      status: "pending",
+      status: 'pending',
     };
   }
 
@@ -386,7 +395,7 @@ export async function enqueueDeferredUpdateNotification(options: {
     notificationId: existing?.id ?? id,
     scheduledFor: existing?.scheduled_for ?? scheduledFor,
     duplicate: true,
-    status: existing?.status ?? "pending",
+    status: existing?.status ?? 'pending',
   };
 }
 
@@ -410,7 +419,7 @@ export async function claimImmediateUpdateNotification(options: {
       `INSERT OR IGNORE INTO scheduled_update_notifications
          (id, idempotency_key, kind, platform, channel, payload_json, status,
           scheduled_for, attempts, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, 'sending', ?, 1, ?, ?)`
+       VALUES (?, ?, ?, ?, ?, ?, 'sending', ?, 1, ?, ?)`,
     )
     .bind(id, idempotencyKey, parsed.kind, parsed.platform, channel, payloadJson, now, now, now)
     .run();
@@ -420,7 +429,7 @@ export async function claimImmediateUpdateNotification(options: {
   }
 
   const existing = await getUpdateNotificationByKey(db, idempotencyKey);
-  if (existing?.status === "pending") {
+  if (existing?.status === 'pending') {
     const claimed = await claimPendingUpdateNotification({ db, id: existing.id, now });
     if (claimed) {
       return { claimed: true, notificationId: existing.id };
@@ -447,9 +456,7 @@ export async function claimPendingUpdateNotification(options: {
     : `UPDATE scheduled_update_notifications
        SET status = 'sending', attempts = attempts + 1, updated_at = ?
        WHERE id = ? AND status = 'pending'`;
-  const stmt = onlyIfDue
-    ? db.prepare(sql).bind(now, id, now)
-    : db.prepare(sql).bind(now, id);
+  const stmt = onlyIfDue ? db.prepare(sql).bind(now, id, now) : db.prepare(sql).bind(now, id);
   const res = await stmt.run();
   return (res.meta?.changes ?? 0) === 1;
 }
@@ -466,7 +473,7 @@ export async function markUpdateNotificationSent(options: {
       `UPDATE scheduled_update_notifications
        SET status = 'sent', targeted = ?, sent = ?, failed = ?,
            last_error = NULL, sent_at = ?, updated_at = ?
-       WHERE id = ?`
+       WHERE id = ?`,
     )
     .bind(stats.targeted, stats.sent, stats.failed, now, now, id)
     .run();
@@ -483,12 +490,12 @@ export async function markUpdateNotificationFailed(options: {
   const { db, id, error, attempts, now, retryable = true } = options;
   const message = (error instanceof Error ? error.message : String(error)).slice(0, 500);
   const nextStatus: UpdateNotifyStatus =
-    retryable && attempts < MAX_SCHEDULED_UPDATE_ATTEMPTS ? "pending" : "failed";
+    retryable && attempts < MAX_SCHEDULED_UPDATE_ATTEMPTS ? 'pending' : 'failed';
   await db
     .prepare(
       `UPDATE scheduled_update_notifications
        SET status = ?, last_error = ?, updated_at = ?
-       WHERE id = ?`
+       WHERE id = ?`,
     )
     .bind(nextStatus, message, now, id)
     .run();
@@ -537,8 +544,10 @@ export async function sendAndRecordUpdateNotification(options: {
 }
 
 function parseStoredUpdatePayload(
-  payloadJson: string
-): { ok: true; data: v.InferOutput<typeof NotifyMobileUpdateSchema> } | { ok: false; error: unknown } {
+  payloadJson: string,
+):
+  | { ok: true; data: v.InferOutput<typeof NotifyMobileUpdateSchema> }
+  | { ok: false; error: unknown } {
   let rawPayload: unknown;
   try {
     rawPayload = JSON.parse(payloadJson);
@@ -548,7 +557,7 @@ function parseStoredUpdatePayload(
   const parsedResult = v.safeParse(NotifyMobileUpdateSchema, rawPayload);
   return parsedResult.success
     ? { ok: true, data: parsedResult.output }
-    : { ok: false, error: "Invalid stored update notification payload" };
+    : { ok: false, error: 'Invalid stored update notification payload' };
 }
 
 async function dispatchClaimedUpdateRow(options: {
@@ -557,7 +566,7 @@ async function dispatchClaimedUpdateRow(options: {
   row: ScheduledUpdateNotificationRow;
   parsed: v.InferOutput<typeof NotifyMobileUpdateSchema>;
   now: number;
-}): Promise<"sent" | "failed"> {
+}): Promise<'sent' | 'failed'> {
   const { db, env, row, parsed, now } = options;
   const channel = parsed.channel.trim().toLowerCase();
   const attempts = row.attempts + 1;
@@ -568,7 +577,7 @@ async function dispatchClaimedUpdateRow(options: {
   } catch (error) {
     // Token query is read-only and happens before any push leaves the Worker.
     await markUpdateNotificationFailed({ db, id: row.id, error, attempts, now, retryable: true });
-    return "failed";
+    return 'failed';
   }
 
   if (tokens.length === 0) {
@@ -578,7 +587,7 @@ async function dispatchClaimedUpdateRow(options: {
       stats: { targeted: 0, sent: 0, failed: 0 },
       now,
     });
-    return "sent";
+    return 'sent';
   }
 
   try {
@@ -592,12 +601,12 @@ async function dispatchClaimedUpdateRow(options: {
       now,
     });
     console.log(
-      `[Cron] Dispatched scheduled update notification ${row.id} (${row.kind}/${row.platform}/${row.channel}): ${stats.sent}/${stats.targeted} sent.`
+      `[Cron] Dispatched scheduled update notification ${row.id} (${row.kind}/${row.platform}/${row.channel}): ${stats.sent}/${stats.targeted} sent.`,
     );
-    return "sent";
+    return 'sent';
   } catch (err) {
     console.error(`[Cron] Failed scheduled update notification ${row.id}:`, err);
-    return "failed";
+    return 'failed';
   }
 }
 
@@ -606,10 +615,10 @@ async function processSingleScheduledUpdate(options: {
   env: UpdateNotifyEnv;
   row: ScheduledUpdateNotificationRow;
   now: number;
-}): Promise<"sent" | "failed" | "skipped"> {
+}): Promise<'sent' | 'failed' | 'skipped'> {
   const { db, env, row, now } = options;
   const claimed = await claimPendingUpdateNotification({ db, id: row.id, now, onlyIfDue: true });
-  if (!claimed) return "skipped";
+  if (!claimed) return 'skipped';
 
   const parsedPayload = parseStoredUpdatePayload(row.payload_json);
   if (!parsedPayload.ok) {
@@ -621,7 +630,7 @@ async function processSingleScheduledUpdate(options: {
       now,
       retryable: false,
     });
-    return "failed";
+    return 'failed';
   }
 
   return dispatchClaimedUpdateRow({ db, env, row, parsed: parsedPayload.data, now });
@@ -646,7 +655,7 @@ export async function processScheduledUpdateNotifications(options: {
        FROM scheduled_update_notifications
        WHERE status = 'pending' AND scheduled_for <= ?
        ORDER BY scheduled_for ASC, created_at ASC
-       LIMIT ?`
+       LIMIT ?`,
     )
     .bind(now, limit)
     .all<ScheduledUpdateNotificationRow>();
@@ -658,8 +667,8 @@ export async function processScheduledUpdateNotifications(options: {
 
   for (const row of rows) {
     const outcome = await processSingleScheduledUpdate({ db, env, row, now });
-    if (outcome === "sent") sent += 1;
-    else if (outcome === "failed") failed += 1;
+    if (outcome === 'sent') sent += 1;
+    else if (outcome === 'failed') failed += 1;
     else skipped += 1;
   }
 

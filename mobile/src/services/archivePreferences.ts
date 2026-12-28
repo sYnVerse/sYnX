@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
-import AsyncStorage from "@react-native-async-storage/async-storage";
-import { callMobileApi } from "../api/callMobileApi";
+import { useEffect, useState } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { callMobileApi } from '../api/callMobileApi';
 import {
   API_ENDPOINTS,
   ARCHIVE_PROMPT_DISMISSED_STORAGE_KEY,
@@ -8,9 +8,9 @@ import {
   markArchivePromptDismissed,
   parseDismissedArchivePrompts,
   serializeDismissedArchivePrompts,
-} from "../shared";
+} from '../shared';
 
-export const STORAGE_KEY_ARCHIVE_SUGGESTIONS = "SYNX_ARCHIVE_SUGGESTIONS_ENABLED";
+export const STORAGE_KEY_ARCHIVE_SUGGESTIONS = 'SYNX_ARCHIVE_SUGGESTIONS_ENABLED';
 export const STORAGE_KEY_ARCHIVE_DISMISSED = ARCHIVE_PROMPT_DISMISSED_STORAGE_KEY;
 
 let suggestionsEnabled = true;
@@ -31,13 +31,13 @@ export function loadArchivePreferences(): Promise<void> {
           AsyncStorage.getItem(STORAGE_KEY_ARCHIVE_SUGGESTIONS),
           AsyncStorage.getItem(STORAGE_KEY_ARCHIVE_DISMISSED),
         ]);
-        if (savedEnabled === "false" || savedEnabled === "true") {
-          suggestionsEnabled = savedEnabled !== "false";
+        if (savedEnabled === 'false' || savedEnabled === 'true') {
+          suggestionsEnabled = savedEnabled !== 'false';
         }
         dismissedListIds = parseDismissedArchivePrompts(savedDismissed);
         emit();
       } catch (e) {
-        console.warn("[archivePreferences] Failed to read archive preferences:", e);
+        console.warn('[archivePreferences] Failed to read archive preferences:', e);
       }
     })();
   }
@@ -67,12 +67,9 @@ export async function setArchiveSuggestionsEnabledLocal(enabled: boolean): Promi
     emit();
   }
   try {
-    await AsyncStorage.setItem(
-      STORAGE_KEY_ARCHIVE_SUGGESTIONS,
-      enabled ? "true" : "false"
-    );
+    await AsyncStorage.setItem(STORAGE_KEY_ARCHIVE_SUGGESTIONS, enabled ? 'true' : 'false');
   } catch (e) {
-    console.warn("[archivePreferences] Failed to persist local archive suggestions setting:", e);
+    console.warn('[archivePreferences] Failed to persist local archive suggestions setting:', e);
   }
 }
 
@@ -81,15 +78,15 @@ export async function syncArchiveSuggestionsFromServer(): Promise<boolean> {
   await loadArchivePreferences();
   try {
     const res = await callMobileApi<{ settings?: { archiveSuggestionsEnabled?: boolean } }>(
-      API_ENDPOINTS.settings.get()
+      API_ENDPOINTS.settings.get(),
     );
     const serverVal = res.data?.settings?.archiveSuggestionsEnabled;
-    if (typeof serverVal === "boolean") {
+    if (typeof serverVal === 'boolean') {
       await setArchiveSuggestionsEnabledLocal(serverVal);
       return serverVal;
     }
   } catch (e) {
-    console.warn("[archivePreferences] Failed to sync archive suggestions from server:", e);
+    console.warn('[archivePreferences] Failed to sync archive suggestions from server:', e);
   }
   return suggestionsEnabled;
 }
@@ -118,10 +115,10 @@ export async function dismissArchivePromptForList(listId: string): Promise<void>
   try {
     await AsyncStorage.setItem(
       STORAGE_KEY_ARCHIVE_DISMISSED,
-      serializeDismissedArchivePrompts(dismissedListIds)
+      serializeDismissedArchivePrompts(dismissedListIds),
     );
   } catch (e) {
-    console.warn("[archivePreferences] Failed to save dismissed archive prompt:", e);
+    console.warn('[archivePreferences] Failed to save dismissed archive prompt:', e);
   }
 }
 
@@ -134,10 +131,10 @@ export async function clearDismissedArchivePromptForList(listId: string): Promis
   try {
     await AsyncStorage.setItem(
       STORAGE_KEY_ARCHIVE_DISMISSED,
-      serializeDismissedArchivePrompts(dismissedListIds)
+      serializeDismissedArchivePrompts(dismissedListIds),
     );
   } catch (e) {
-    console.warn("[archivePreferences] Failed to clear dismissed archive prompt:", e);
+    console.warn('[archivePreferences] Failed to clear dismissed archive prompt:', e);
   }
 }
 

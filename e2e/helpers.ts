@@ -1,6 +1,6 @@
-import type { Page } from "@playwright/test";
-import { randomBytes } from "crypto";
-import { WEB_VERSION } from "../web/app/constants/changelog";
+import type { Page } from '@playwright/test';
+import { randomBytes } from 'crypto';
+import { WEB_VERSION } from '../web/app/constants/changelog';
 
 export interface TestUser {
   userId: string;
@@ -8,8 +8,8 @@ export interface TestUser {
   displayName?: string;
 }
 
-export function createTestUser(prefix = "user"): TestUser {
-  const nonce = `${Date.now()}_${randomBytes(4).toString("hex")}`;
+export function createTestUser(prefix = 'user'): TestUser {
+  const nonce = `${Date.now()}_${randomBytes(4).toString('hex')}`;
   return {
     userId: `e2e_${prefix}_${nonce}`,
     email: `e2e_${prefix}_${nonce}@example.com`,
@@ -19,61 +19,59 @@ export function createTestUser(prefix = "user"): TestUser {
 
 export async function suppressWhatsNew(page: Page): Promise<void> {
   await page.addInitScript((version) => {
-    window.localStorage.setItem("last_seen_changelog_version", version);
+    window.localStorage.setItem('last_seen_changelog_version', version);
   }, WEB_VERSION);
 }
 
 export async function waitForHydration(page: Page): Promise<void> {
-  await page.locator('html[data-hydrated="true"]').waitFor({ state: "attached", timeout: 15000 });
+  await page.locator('html[data-hydrated="true"]').waitFor({ state: 'attached', timeout: 15000 });
 }
 
 export async function gotoGuestList(page: Page): Promise<void> {
-  await page.goto("/");
-  await page.waitForURL((url) => url.pathname === "/", { timeout: 15000 });
+  await page.goto('/');
+  await page.waitForURL((url) => url.pathname === '/', { timeout: 15000 });
   await waitForHydration(page);
 }
 
 export async function signInAs(
   page: Page,
   user?: TestUser,
-  options?: { redirectTo?: string; suggestedName?: string }
+  options?: { redirectTo?: string; suggestedName?: string },
 ): Promise<TestUser> {
   const resolved = user ?? createTestUser();
   const searchParams = new URLSearchParams({
-    test_login: "true",
+    test_login: 'true',
     test_user_id: resolved.userId,
     test_email: resolved.email,
   });
   if (resolved.displayName) {
-    searchParams.set("test_display_name", resolved.displayName);
+    searchParams.set('test_display_name', resolved.displayName);
   }
   if (options?.suggestedName) {
-    searchParams.set("test_suggested_name", options.suggestedName);
+    searchParams.set('test_suggested_name', options.suggestedName);
   }
   if (options?.redirectTo) {
-    searchParams.set("redirectTo", options.redirectTo);
+    searchParams.set('redirectTo', options.redirectTo);
   }
   await page.goto(`/login?${searchParams.toString()}`);
-  await page.waitForURL(
-    (url) => !url.pathname.startsWith("/login") && url.pathname !== "/",
-    { timeout: 15000 }
-  );
+  await page.waitForURL((url) => !url.pathname.startsWith('/login') && url.pathname !== '/', {
+    timeout: 15000,
+  });
   await waitForHydration(page);
   return resolved;
 }
 
 export async function addTask(page: Page, text: string): Promise<void> {
   await waitForHydration(page);
-  const taskInput = page.getByPlaceholder("What needs to be done?");
-  const addButton = page.getByRole("button", { name: "Add", exact: true });
+  const taskInput = page.getByPlaceholder('What needs to be done?');
+  const addButton = page.getByRole('button', { name: 'Add', exact: true });
   await taskInput.fill(text);
   await addButton.click();
-  await page.locator("li", { hasText: text }).waitFor({ state: "visible" });
+  await page.locator('li', { hasText: text }).waitFor({ state: 'visible' });
   // Wait until input has been reset after submission
   await page.waitForFunction(
-    () => (document.querySelector("input[name='text']") as HTMLInputElement)?.value === "",
+    () => (document.querySelector("input[name='text']") as HTMLInputElement)?.value === '',
     null,
-    { timeout: 5000 }
+    { timeout: 5000 },
   );
 }
-

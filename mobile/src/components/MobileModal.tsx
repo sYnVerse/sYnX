@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useSyncExternalStore } from "react";
+import React, { useEffect, useId, useSyncExternalStore } from 'react';
 import {
   Modal,
   View,
@@ -8,9 +8,9 @@ import {
   Platform,
   type StyleProp,
   type ViewStyle,
-} from "react-native";
+} from 'react-native';
 
-export type MobileModalPresentation = "sheet" | "center";
+export type MobileModalPresentation = 'sheet' | 'center';
 
 export interface MobileModalProps {
   visible: boolean;
@@ -43,8 +43,8 @@ export interface MobileModalProps {
 }
 
 const DEFAULT_OVERLAY: Record<MobileModalPresentation, string> = {
-  sheet: "rgba(0, 0, 0, 0.55)",
-  center: "rgba(0, 0, 0, 0.5)",
+  sheet: 'rgba(0, 0, 0, 0.55)',
+  center: 'rgba(0, 0, 0, 0.5)',
 };
 
 const activeModalStack: string[] = [];
@@ -55,9 +55,7 @@ let alertBackInterceptor: (() => boolean) | null = null;
 
 function notifyActiveModals(): void {
   const nextTop =
-    activeModalStack.length > 0
-      ? activeModalStack[activeModalStack.length - 1]
-      : null;
+    activeModalStack.length > 0 ? activeModalStack[activeModalStack.length - 1] : null;
   if (nextTop !== activeModalSnapshot) {
     activeModalSnapshot = nextTop;
     for (const listener of activeModalListeners) {
@@ -96,7 +94,7 @@ export function useHasActiveMobileModal(): boolean {
   const topId = useSyncExternalStore(
     subscribeActiveModals,
     getTopActiveMobileModalId,
-    getTopActiveMobileModalId
+    getTopActiveMobileModalId,
   );
   return topId !== null;
 }
@@ -109,7 +107,7 @@ export function useHasActiveMobileModal(): boolean {
  */
 export function registerMobileModalAlertOverlay(
   component: React.ComponentType | null,
-  onRequestCloseInterceptor?: (() => boolean) | null
+  onRequestCloseInterceptor?: (() => boolean) | null,
 ): void {
   alertOverlayComponent = component;
   if (onRequestCloseInterceptor !== undefined) {
@@ -125,7 +123,7 @@ export function registerMobileModalAlertOverlay(
 export function useActiveMobileModalHost(
   visible: boolean,
   onRequestClose: () => void,
-  isAlertHost = false
+  isAlertHost = false,
 ): {
   AlertOverlay: React.ComponentType | null;
   handleRequestClose: () => void;
@@ -134,7 +132,7 @@ export function useActiveMobileModalHost(
   const topActiveModalId = useSyncExternalStore(
     subscribeActiveModals,
     getTopActiveMobileModalId,
-    getTopActiveMobileModalId
+    getTopActiveMobileModalId,
   );
 
   useEffect(() => {
@@ -180,23 +178,23 @@ export function MobileModal({
   onRequestClose,
   onDismiss,
   dismissible = true,
-  presentation = "sheet",
+  presentation = 'sheet',
   overlayColor,
   contentStyle,
-  keyboardAvoiding = presentation === "sheet",
-  statusBarTranslucent = presentation === "sheet",
-  dismissAccessibilityLabel = "Dismiss",
+  keyboardAvoiding = presentation === 'sheet',
+  statusBarTranslucent = presentation === 'sheet',
+  dismissAccessibilityLabel = 'Dismiss',
   isAlertHost = false,
   children,
 }: MobileModalProps) {
   const { AlertOverlay, handleRequestClose } = useActiveMobileModalHost(
     visible,
     onRequestClose,
-    isAlertHost
+    isAlertHost,
   );
 
   const overlayBg = overlayColor ?? DEFAULT_OVERLAY[presentation];
-  const isSheet = presentation === "sheet";
+  const isSheet = presentation === 'sheet';
 
   const dismissControl = dismissible ? (
     <TouchableOpacity
@@ -225,7 +223,7 @@ export function MobileModal({
   return (
     <Modal
       visible={visible}
-      animationType={isSheet ? "slide" : "fade"}
+      animationType={isSheet ? 'slide' : 'fade'}
       transparent
       statusBarTranslucent={statusBarTranslucent}
       onRequestClose={handleRequestClose}
@@ -238,7 +236,7 @@ export function MobileModal({
             isSheet ? styles.sheetOverlay : styles.centerOverlay,
             { backgroundColor: overlayBg },
           ]}
-          behavior={Platform.OS === "ios" ? "padding" : "height"}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         >
           {body}
         </KeyboardAvoidingView>
@@ -262,18 +260,18 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   sheetOverlay: {
-    justifyContent: "flex-end",
+    justifyContent: 'flex-end',
   },
   centerOverlay: {
-    justifyContent: "center",
-    alignItems: "center",
+    justifyContent: 'center',
+    alignItems: 'center',
     padding: 16,
   },
   dismiss: {
     flex: 1,
   },
   centerContent: {
-    width: "100%",
+    width: '100%',
     maxWidth: 400,
     zIndex: 1,
   },

@@ -6,24 +6,24 @@ import React, {
   useEffect,
   ReactNode,
   useMemo,
-} from "react";
+} from 'react';
 import {
   AccessibilityInfo,
   AppState,
   Appearance,
   ColorSchemeName,
   useColorScheme,
-} from "react-native";
-import AsyncStorage from "@react-native-async-storage/async-storage";
-import { StatusBar } from "expo-status-bar";
-import { ThemeMode, ThemeColors, darkTheme, lightTheme, christmasTheme } from "../theme/theme";
-import { resolveThemeMode } from "../shared";
+} from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { StatusBar } from 'expo-status-bar';
+import { ThemeMode, ThemeColors, darkTheme, lightTheme, christmasTheme } from '../theme/theme';
+import { resolveThemeMode } from '../shared';
 
 interface ThemeContextType {
   /** Stored preference: dark | light | system | christmas */
   themeMode: ThemeMode;
   /** Resolved light/dark used for status bar & blur tint */
-  resolvedMode: "dark" | "light";
+  resolvedMode: 'dark' | 'light';
   theme: ThemeColors;
   setThemeMode: (mode: ThemeMode) => void;
   hapticsEnabled: boolean;
@@ -39,20 +39,20 @@ interface ThemeContextType {
 }
 
 // Temporary seasonal default — revert to "system" after the holidays.
-export const DEFAULT_THEME_MODE: ThemeMode = "christmas";
+export const DEFAULT_THEME_MODE: ThemeMode = 'christmas';
 
-const STORAGE_KEY_THEME = "SYNX_THEME_MODE";
-const STORAGE_KEY_HAPTICS = "SYNX_HAPTICS_ENABLED";
-const STORAGE_KEY_FESTIVE_ANIMATIONS = "SYNX_FESTIVE_ANIMATIONS";
+const STORAGE_KEY_THEME = 'SYNX_THEME_MODE';
+const STORAGE_KEY_HAPTICS = 'SYNX_HAPTICS_ENABLED';
+const STORAGE_KEY_FESTIVE_ANIMATIONS = 'SYNX_FESTIVE_ANIMATIONS';
 
 const ThemeContext = createContext<ThemeContextType>({
   themeMode: DEFAULT_THEME_MODE,
-  resolvedMode: "dark",
-  theme: DEFAULT_THEME_MODE === "christmas" ? christmasTheme : darkTheme,
+  resolvedMode: 'dark',
+  theme: DEFAULT_THEME_MODE === 'christmas' ? christmasTheme : darkTheme,
   setThemeMode: () => {},
   hapticsEnabled: true,
   setHapticsEnabled: () => {},
-  isChristmasTheme: DEFAULT_THEME_MODE === "christmas",
+  isChristmasTheme: DEFAULT_THEME_MODE === 'christmas',
   festiveAnimationsEnabled: true,
   setFestiveAnimationsEnabled: () => {},
   reduceMotionEnabled: false,
@@ -64,16 +64,14 @@ const ThemeContext = createContext<ThemeContextType>({
 
 export const ThemeProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const hookScheme = useColorScheme();
-  const [appearanceScheme, setAppearanceScheme] = useState<ColorSchemeName | null | undefined>(
-    () => Appearance.getColorScheme()
+  const [appearanceScheme, setAppearanceScheme] = useState<ColorSchemeName | null | undefined>(() =>
+    Appearance.getColorScheme(),
   );
   const [themeMode, setThemeModeState] = useState<ThemeMode>(DEFAULT_THEME_MODE);
   const [hapticsEnabled, setHapticsEnabledState] = useState<boolean>(true);
   const [festiveAnimationsEnabled, setFestiveAnimationsEnabledState] = useState<boolean>(true);
   const [reduceMotionEnabled, setReduceMotionEnabled] = useState<boolean>(false);
-  const [isAppActive, setIsAppActive] = useState<boolean>(
-    () => AppState.currentState === "active"
-  );
+  const [isAppActive, setIsAppActive] = useState<boolean>(() => AppState.currentState === 'active');
   const [taskCompletedSeq, setTaskCompletedSeq] = useState<number>(0);
 
   // Re-check system appearance on foreground resume (#176) and appearance broadcasts
@@ -85,9 +83,9 @@ export const ThemeProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     });
 
     let timeoutId: ReturnType<typeof setTimeout> | null = null;
-    const appStateSub = AppState.addEventListener("change", (nextState) => {
-      setIsAppActive(nextState === "active");
-      if (nextState === "active") {
+    const appStateSub = AppState.addEventListener('change', (nextState) => {
+      setIsAppActive(nextState === 'active');
+      if (nextState === 'active') {
         const current = Appearance.getColorScheme();
         if (current) {
           setAppearanceScheme(current);
@@ -111,7 +109,7 @@ export const ThemeProvider: React.FC<{ children: ReactNode }> = ({ children }) =
 
   useEffect(() => {
     let mounted = true;
-    if (typeof AccessibilityInfo?.isReduceMotionEnabled === "function") {
+    if (typeof AccessibilityInfo?.isReduceMotionEnabled === 'function') {
       AccessibilityInfo.isReduceMotionEnabled()
         .then((enabled) => {
           if (mounted) setReduceMotionEnabled(Boolean(enabled));
@@ -119,8 +117,8 @@ export const ThemeProvider: React.FC<{ children: ReactNode }> = ({ children }) =
         .catch(() => {});
     }
     const sub =
-      typeof AccessibilityInfo?.addEventListener === "function"
-        ? AccessibilityInfo.addEventListener("reduceMotionChanged", (enabled) => {
+      typeof AccessibilityInfo?.addEventListener === 'function'
+        ? AccessibilityInfo.addEventListener('reduceMotionChanged', (enabled) => {
             setReduceMotionEnabled(Boolean(enabled));
           })
         : null;
@@ -135,23 +133,23 @@ export const ThemeProvider: React.FC<{ children: ReactNode }> = ({ children }) =
       try {
         const savedTheme = await AsyncStorage.getItem(STORAGE_KEY_THEME);
         if (
-          savedTheme === "light" ||
-          savedTheme === "dark" ||
-          savedTheme === "system" ||
-          savedTheme === "christmas"
+          savedTheme === 'light' ||
+          savedTheme === 'dark' ||
+          savedTheme === 'system' ||
+          savedTheme === 'christmas'
         ) {
           setThemeModeState(savedTheme);
         }
         const savedHaptics = await AsyncStorage.getItem(STORAGE_KEY_HAPTICS);
         if (savedHaptics !== null) {
-          setHapticsEnabledState(savedHaptics === "true");
+          setHapticsEnabledState(savedHaptics === 'true');
         }
         const savedFestive = await AsyncStorage.getItem(STORAGE_KEY_FESTIVE_ANIMATIONS);
         if (savedFestive !== null) {
-          setFestiveAnimationsEnabledState(savedFestive !== "false");
+          setFestiveAnimationsEnabledState(savedFestive !== 'false');
         }
       } catch (e) {
-        console.error("Failed to load theme context", e);
+        console.error('Failed to load theme context', e);
       }
     })();
   }, []);
@@ -161,7 +159,7 @@ export const ThemeProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     try {
       await AsyncStorage.setItem(STORAGE_KEY_THEME, mode);
     } catch (e) {
-      console.error("Failed to save theme mode", e);
+      console.error('Failed to save theme mode', e);
     }
   }, []);
 
@@ -170,7 +168,7 @@ export const ThemeProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     try {
       await AsyncStorage.setItem(STORAGE_KEY_HAPTICS, String(enabled));
     } catch (e) {
-      console.error("Failed to save haptics preference", e);
+      console.error('Failed to save haptics preference', e);
     }
   }, []);
 
@@ -179,11 +177,11 @@ export const ThemeProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     try {
       await AsyncStorage.setItem(STORAGE_KEY_FESTIVE_ANIMATIONS, String(enabled));
     } catch (e) {
-      console.error("Failed to save festive animations preference", e);
+      console.error('Failed to save festive animations preference', e);
     }
   }, []);
 
-  const isChristmasTheme = themeMode === "christmas";
+  const isChristmasTheme = themeMode === 'christmas';
   const festiveAnimationsActive =
     isChristmasTheme && festiveAnimationsEnabled && !reduceMotionEnabled;
 
@@ -194,15 +192,16 @@ export const ThemeProvider: React.FC<{ children: ReactNode }> = ({ children }) =
   }, [festiveAnimationsActive]);
 
   const resolvedMode = useMemo(
-    () => resolveThemeMode(themeMode, appearanceScheme ?? hookScheme ?? Appearance.getColorScheme()),
-    [themeMode, appearanceScheme, hookScheme]
+    () =>
+      resolveThemeMode(themeMode, appearanceScheme ?? hookScheme ?? Appearance.getColorScheme()),
+    [themeMode, appearanceScheme, hookScheme],
   );
 
   const theme = isChristmasTheme
     ? christmasTheme
-    : resolvedMode === "light"
-    ? lightTheme
-    : darkTheme;
+    : resolvedMode === 'light'
+      ? lightTheme
+      : darkTheme;
 
   return (
     <ThemeContext.Provider
@@ -223,7 +222,7 @@ export const ThemeProvider: React.FC<{ children: ReactNode }> = ({ children }) =
         notifyTaskCompleted,
       }}
     >
-      <StatusBar style={resolvedMode === "light" ? "dark" : "light"} animated />
+      <StatusBar style={resolvedMode === 'light' ? 'dark' : 'light'} animated />
       {children}
     </ThemeContext.Provider>
   );

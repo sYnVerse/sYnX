@@ -1,12 +1,12 @@
-import { useCallback, useEffect, useState } from "react";
-import { Link } from "react-router";
+import { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router';
 import {
   API_ENDPOINTS,
   type GoogleTaskListSummary,
   type GoogleTasksListSetting,
   type GoogleTasksStatus,
   type UpdateGoogleTasksSettingsInput,
-} from "@synx/shared";
+} from '@synx/shared';
 
 interface GoogleTasksSettingsCardProps {
   isOpen: boolean;
@@ -15,16 +15,16 @@ interface GoogleTasksSettingsCardProps {
 }
 
 function formatSyncTime(epochMs: number | null): string {
-  if (!epochMs) return "Never";
+  if (!epochMs) return 'Never';
   try {
     return new Intl.DateTimeFormat(undefined, {
-      month: "short",
-      day: "numeric",
-      hour: "numeric",
-      minute: "2-digit",
+      month: 'short',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
     }).format(new Date(epochMs));
   } catch {
-    return "Recently";
+    return 'Recently';
   }
 }
 
@@ -59,7 +59,10 @@ function GoogleTasksImportPanel(props: {
         <>
           <div className="max-h-36 overflow-y-auto space-y-1.5">
             {props.lists.map((item) => (
-              <label key={item.id} className="flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer">
+              <label
+                key={item.id}
+                className="flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer"
+              >
                 <input
                   type="checkbox"
                   checked={props.selectedIds.has(item.id)}
@@ -96,7 +99,10 @@ function GoogleTasksListToggles(props: {
       </div>
       <div className="max-h-36 overflow-y-auto space-y-1">
         {props.lists.map((list) => (
-          <label key={list.listId} className="flex items-center justify-between gap-2 text-[11px] text-slate-300 cursor-pointer">
+          <label
+            key={list.listId}
+            className="flex items-center justify-between gap-2 text-[11px] text-slate-300 cursor-pointer"
+          >
             <span className="truncate">
               {list.listName}
               {list.isImported ? (
@@ -164,7 +170,11 @@ function GoogleTasksActionRow(props: {
   );
 }
 
-function useGoogleTasksSettingsState(isOpen: boolean, isLoggedIn: boolean, showToast: (msg: string) => void) {
+function useGoogleTasksSettingsState(
+  isOpen: boolean,
+  isLoggedIn: boolean,
+  showToast: (msg: string) => void,
+) {
   const [status, setStatus] = useState<GoogleTasksStatus | null>(null);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -177,7 +187,9 @@ function useGoogleTasksSettingsState(isOpen: boolean, isLoggedIn: boolean, showT
     if (!isLoggedIn) return;
     setLoading(true);
     try {
-      const res = await fetch(API_ENDPOINTS.googleTasks.status().path, { credentials: "same-origin" });
+      const res = await fetch(API_ENDPOINTS.googleTasks.status().path, {
+        credentials: 'same-origin',
+      });
       if (res.ok) setStatus((await res.json()) as GoogleTasksStatus);
     } finally {
       setLoading(false);
@@ -187,7 +199,7 @@ function useGoogleTasksSettingsState(isOpen: boolean, isLoggedIn: boolean, showT
   useEffect(() => {
     if (!isOpen || !isLoggedIn) return;
     let active = true;
-    fetch(API_ENDPOINTS.googleTasks.status().path, { credentials: "same-origin" })
+    fetch(API_ENDPOINTS.googleTasks.status().path, { credentials: 'same-origin' })
       .then(async (res) => {
         if (res.ok && active) setStatus((await res.json()) as GoogleTasksStatus);
       })
@@ -206,11 +218,11 @@ function useGoogleTasksSettingsState(isOpen: boolean, isLoggedIn: boolean, showT
       const ep = API_ENDPOINTS.googleTasks.settings();
       const res = await fetch(ep.path, {
         method: ep.method,
-        headers: { "Content-Type": "application/json" },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
       if (!res.ok) {
-        showToast("Failed to update Google Tasks setting");
+        showToast('Failed to update Google Tasks setting');
         return;
       }
       setStatus((await res.json()) as GoogleTasksStatus);
@@ -226,10 +238,12 @@ function useGoogleTasksSettingsState(isOpen: boolean, isLoggedIn: boolean, showT
       const ep = API_ENDPOINTS.googleTasks.sync();
       const res = await fetch(ep.path, {
         method: ep.method,
-        headers: { "Content-Type": "application/json" },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ force: true }),
       });
-      showToast(res.ok ? "Google Tasks sync started in background" : "Could not start Google Tasks sync");
+      showToast(
+        res.ok ? 'Google Tasks sync started in background' : 'Could not start Google Tasks sync',
+      );
       if (res.ok) window.setTimeout(() => void loadStatus(), 1500);
     } finally {
       setBusy(false);
@@ -241,16 +255,18 @@ function useGoogleTasksSettingsState(isOpen: boolean, isLoggedIn: boolean, showT
     setImportLoading(true);
     setSelectedImportIds(new Set());
     try {
-      const res = await fetch(API_ENDPOINTS.googleTasks.importLists().path, { credentials: "same-origin" });
+      const res = await fetch(API_ENDPOINTS.googleTasks.importLists().path, {
+        credentials: 'same-origin',
+      });
       if (!res.ok) {
-        showToast("Failed to load Google task lists");
+        showToast('Failed to load Google task lists');
         setImportOpen(false);
         return;
       }
       const data = (await res.json()) as { lists: GoogleTaskListSummary[] };
       setImportLists((data.lists ?? []).filter((l) => !l.alreadyLinked));
     } catch {
-      showToast("Failed to load Google task lists");
+      showToast('Failed to load Google task lists');
       setImportOpen(false);
     } finally {
       setImportLoading(false);
@@ -264,15 +280,17 @@ function useGoogleTasksSettingsState(isOpen: boolean, isLoggedIn: boolean, showT
       const ep = API_ENDPOINTS.googleTasks.runImport();
       const res = await fetch(ep.path, {
         method: ep.method,
-        headers: { "Content-Type": "application/json" },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ googleListIds: [...selectedImportIds] }),
       });
       if (!res.ok) {
-        showToast("Failed to import selected Google task lists");
+        showToast('Failed to import selected Google task lists');
         return;
       }
       const data = (await res.json()) as { importedListIds: string[]; importedTaskCount: number };
-      showToast(`Imported ${data.importedListIds.length} list(s) and ${data.importedTaskCount} task(s)`);
+      showToast(
+        `Imported ${data.importedListIds.length} list(s) and ${data.importedTaskCount} task(s)`,
+      );
       setImportOpen(false);
       await loadStatus();
     } finally {
@@ -285,7 +303,7 @@ function useGoogleTasksSettingsState(isOpen: boolean, isLoggedIn: boolean, showT
     try {
       const ep = API_ENDPOINTS.googleTasks.disconnect();
       const res = await fetch(ep.path, { method: ep.method });
-      showToast(res.ok ? "Disconnected Google Tasks" : "Failed to disconnect Google Tasks");
+      showToast(res.ok ? 'Disconnected Google Tasks' : 'Failed to disconnect Google Tasks');
       if (res.ok) {
         setImportOpen(false);
         await loadStatus();
@@ -328,7 +346,11 @@ function GoogleTasksStatusBody(state: ReturnType<typeof useGoogleTasksSettingsSt
     return <p className="text-[11px] text-slate-500">Checking Google Tasks connection…</p>;
   }
   if (!status?.configured) {
-    return <p className="text-[11px] text-slate-500">Google Tasks sync is not yet configured on this server.</p>;
+    return (
+      <p className="text-[11px] text-slate-500">
+        Google Tasks sync is not yet configured on this server.
+      </p>
+    );
   }
   if (!status.connected) {
     return (
@@ -340,15 +362,18 @@ function GoogleTasksStatusBody(state: ReturnType<typeof useGoogleTasksSettingsSt
         >
           Connect Google Tasks
         </a>
-        <Link to="/privacy#google-tasks" className="text-[11px] text-slate-400 hover:text-slate-200 underline">
+        <Link
+          to="/privacy#google-tasks"
+          className="text-[11px] text-slate-400 hover:text-slate-200 underline"
+        >
           Privacy &amp; Limited Use
         </Link>
       </div>
     );
   }
   const accountLabel = status.needsReconnect
-    ? `Reconnect required (${status.googleEmail ?? "Google account"})`
-    : `Connected: ${status.googleEmail ?? "Google account"}`;
+    ? `Reconnect required (${status.googleEmail ?? 'Google account'})`
+    : `Connected: ${status.googleEmail ?? 'Google account'}`;
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
@@ -384,10 +409,13 @@ function GoogleTasksStatusBody(state: ReturnType<typeof useGoogleTasksSettingsSt
       <GoogleTasksListToggles
         lists={status.lists}
         busy={busy}
-        onToggleList={(listId, enabled) => void state.patchSettings({ listSync: { listId, enabled } })}
+        onToggleList={(listId, enabled) =>
+          void state.patchSettings({ listSync: { listId, enabled } })
+        }
       />
       <p className="text-[10px] text-slate-500">
-        Disconnecting revokes access and removes sYnX link records while keeping your Google lists intact.{" "}
+        Disconnecting revokes access and removes sYnX link records while keeping your Google lists
+        intact.{' '}
         <Link to="/privacy#google-tasks" className="underline hover:text-slate-300">
           Privacy &amp; Limited Use
         </Link>
@@ -429,7 +457,7 @@ export function GoogleTasksSettingsCard({
               onChange={(e) =>
                 void state.patchSettings(
                   { syncEnabled: e.target.checked },
-                  e.target.checked ? "Google Tasks sync enabled" : "Google Tasks sync paused"
+                  e.target.checked ? 'Google Tasks sync enabled' : 'Google Tasks sync paused',
                 )
               }
               aria-label="Enable Google Tasks sync"

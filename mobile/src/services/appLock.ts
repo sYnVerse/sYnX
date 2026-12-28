@@ -1,9 +1,9 @@
-import AsyncStorage from "@react-native-async-storage/async-storage";
-import * as LocalAuthentication from "expo-local-authentication";
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as LocalAuthentication from 'expo-local-authentication';
 
-const APP_LOCK_ENABLED_KEY = "@synx_app_lock_enabled";
+const APP_LOCK_ENABLED_KEY = '@synx_app_lock_enabled';
 const UNAVAILABLE_REASON =
-  "Set up biometrics or a device screen lock (PIN/pattern) in your device settings to enable App Lock.";
+  'Set up biometrics or a device screen lock (PIN/pattern) in your device settings to enable App Lock.';
 
 export const APP_LOCK_GRACE_PERIOD_MS = 30_000;
 
@@ -16,7 +16,7 @@ let pauseCount = 0;
 export async function getAppLockEnabled(): Promise<boolean> {
   try {
     const raw = await AsyncStorage.getItem(APP_LOCK_ENABLED_KEY);
-    return raw === "true";
+    return raw === 'true';
   } catch {
     return false;
   }
@@ -26,7 +26,7 @@ export async function getAppLockEnabled(): Promise<boolean> {
  * Persist the per-device App Lock preference and notify subscribers immediately.
  */
 export async function setAppLockEnabled(enabled: boolean): Promise<void> {
-  await AsyncStorage.setItem(APP_LOCK_ENABLED_KEY, enabled ? "true" : "false");
+  await AsyncStorage.setItem(APP_LOCK_ENABLED_KEY, enabled ? 'true' : 'false');
   for (const listener of enabledListeners) {
     listener(enabled);
   }
@@ -99,8 +99,7 @@ export async function getAppLockAvailability(): Promise<{
     ]);
 
     const available =
-      (hasHardware && isEnrolled) ||
-      enrolledLevel !== LocalAuthentication.SecurityLevel.NONE;
+      (hasHardware && isEnrolled) || enrolledLevel !== LocalAuthentication.SecurityLevel.NONE;
 
     if (!available) {
       return {
@@ -126,20 +125,20 @@ export async function getAppLockAvailability(): Promise<{
   }
 }
 
-const CANCEL_ERROR_CODES = new Set(["user_cancel", "system_cancel", "app_cancel"]);
-const LOCKOUT_ERROR_CODES = new Set(["lockout", "lockout_permanent"]);
+const CANCEL_ERROR_CODES = new Set(['user_cancel', 'system_cancel', 'app_cancel']);
+const LOCKOUT_ERROR_CODES = new Set(['lockout', 'lockout_permanent']);
 
 /**
  * Prompt the user for biometric or device-credential authentication.
  */
 export async function authenticateAppLock(
-  promptMessage = "Unlock sYnX"
+  promptMessage = 'Unlock sYnX',
 ): Promise<{ success: boolean; cancelled?: boolean; error?: string }> {
   try {
     const result = await LocalAuthentication.authenticateAsync({
       promptMessage,
       disableDeviceFallback: false,
-      cancelLabel: "Cancel",
+      cancelLabel: 'Cancel',
     });
 
     if (result.success) {
@@ -150,7 +149,7 @@ export async function authenticateAppLock(
       return {
         success: false,
         cancelled: true,
-        error: "Authentication cancelled",
+        error: 'Authentication cancelled',
       };
     }
 
@@ -158,20 +157,20 @@ export async function authenticateAppLock(
       return {
         success: false,
         cancelled: false,
-        error: "Too many attempts. Try again or use your device PIN.",
+        error: 'Too many attempts. Try again or use your device PIN.',
       };
     }
 
     return {
       success: false,
       cancelled: false,
-      error: "Authentication failed. Please try again.",
+      error: 'Authentication failed. Please try again.',
     };
   } catch {
     return {
       success: false,
       cancelled: false,
-      error: "Authentication failed. Please try again.",
+      error: 'Authentication failed. Please try again.',
     };
   }
 }

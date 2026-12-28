@@ -1,6 +1,6 @@
 export interface AppAlertButton {
   text: string;
-  style?: "default" | "cancel" | "destructive";
+  style?: 'default' | 'cancel' | 'destructive';
   onPress?: () => void;
 }
 
@@ -48,12 +48,10 @@ export function showAppAlert(
   title: string,
   message?: string,
   buttons?: AppAlertButton[],
-  options?: AppAlertOptions
+  options?: AppAlertOptions,
 ): void {
   const resolvedButtons: AppAlertButton[] =
-    buttons && buttons.length > 0
-      ? buttons
-      : [{ text: "OK", style: "default" }];
+    buttons && buttons.length > 0 ? buttons : [{ text: 'OK', style: 'default' }];
 
   const request: AppAlertRequest = {
     title,

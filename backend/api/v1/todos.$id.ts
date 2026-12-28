@@ -1,28 +1,29 @@
-import type { ApiRouteArgs } from "../types";
-import { getCloudflareContext } from "../../services/context.server";
-import { getRequestApiAuth } from "../../services/auth-context.server";
-import { TodoManager } from "../../services/to-do-manager";
-import { getListAccess, getTodoWithListAccess, mapTodoConcurrencyError } from "../../services/api-helpers.server";
-import { isListArchivedForUser } from "../../services/list-archives.server";
+import type { ApiRouteArgs } from '../types';
+import { getCloudflareContext } from '../../services/context.server';
+import { getRequestApiAuth } from '../../services/auth-context.server';
+import { TodoManager } from '../../services/to-do-manager';
 import {
-  deleteRequestActivitySummary,
-  logListActivity,
-} from "../../services/list-activity.server";
-import { requestOrPerformDelete } from "../../services/pending-deletes.server";
-import { UpdateTodoSchema } from "@synx/shared";
-import { internalServerError, parseJsonBody } from "../../services/request-body.server";
-import { taskTextError } from "@synx/shared/write-limits";
-import { canEditReminderText } from "@synx/shared/reminder-ownership";
+  getListAccess,
+  getTodoWithListAccess,
+  mapTodoConcurrencyError,
+} from '../../services/api-helpers.server';
+import { isListArchivedForUser } from '../../services/list-archives.server';
+import { deleteRequestActivitySummary, logListActivity } from '../../services/list-activity.server';
+import { requestOrPerformDelete } from '../../services/pending-deletes.server';
+import { UpdateTodoSchema } from '@synx/shared';
+import { internalServerError, parseJsonBody } from '../../services/request-body.server';
+import { taskTextError } from '@synx/shared/write-limits';
+import { canEditReminderText } from '@synx/shared/reminder-ownership';
 import {
   getWishlistClaimerTokenHash,
   projectTodoClaimState,
   validateWishlistItemFields,
-} from "../../services/wishlist.server";
+} from '../../services/wishlist.server';
 import {
   broadcastListUpdate,
   getRequestClientId,
   getRequestDeviceId,
-} from "../../services/list-sync-broadcast.server";
+} from '../../services/list-sync-broadcast.server';
 
 interface LoadedTodoRow {
   list_id: string;
@@ -38,8 +39,8 @@ interface LoadedTodoRow {
 }
 
 type ListAccessResult = Awaited<ReturnType<typeof getListAccess>>;
-type CloudflareCtx = ReturnType<typeof getCloudflareContext>["ctx"];
-type CloudflareEnv = ReturnType<typeof getCloudflareContext>["env"];
+type CloudflareCtx = ReturnType<typeof getCloudflareContext>['ctx'];
+type CloudflareEnv = ReturnType<typeof getCloudflareContext>['env'];
 
 async function runOrDefer(cfCtx: CloudflareCtx, promise: Promise<unknown>): Promise<void> {
   const waitUntil = cfCtx?.waitUntil?.bind(cfCtx);
@@ -54,12 +55,12 @@ async function validateMoveDestination(
   db: D1Database,
   userId: string,
   todoRow: LoadedTodoRow,
-  targetListId: string
+  targetListId: string,
 ): Promise<{ ok: true; destAccess: ListAccessResult } | { ok: false; response: Response }> {
   if (todoRow.parent_id != null) {
     return {
       ok: false,
-      response: Response.json({ error: "Subtasks cannot be moved independently" }, { status: 400 }),
+      response: Response.json({ error: 'Subtasks cannot be moved independently' }, { status: 400 }),
     };
   }
   let destAccess: ListAccessResult;
@@ -68,22 +69,28 @@ async function validateMoveDestination(
   } catch (err: unknown) {
     return {
       ok: false,
-      response: internalServerError("todos.$id", "Failed to load destination list", err),
+      response: internalServerError('todos.$id', 'Failed to load destination list', err),
     };
   }
   if (!destAccess.list) {
-    return { ok: false, response: Response.json({ error: "Destination list not found" }, { status: 404 }) };
+    return {
+      ok: false,
+      response: Response.json({ error: 'Destination list not found' }, { status: 404 }),
+    };
   }
   if (!destAccess.canEdit) {
     return {
       ok: false,
-      response: Response.json({ error: "Edit permission denied for destination list" }, { status: 403 }),
+      response: Response.json(
+        { error: 'Edit permission denied for destination list' },
+        { status: 403 },
+      ),
     };
   }
   if ((await isListArchivedForUser(db, userId, targetListId)) != null) {
     return {
       ok: false,
-      response: Response.json({ error: "Cannot move tasks to an archived list" }, { status: 400 }),
+      response: Response.json({ error: 'Cannot move tasks to an archived list' }, { status: 400 }),
     };
   }
   return { ok: true, destAccess };
@@ -102,16 +109,17 @@ async function emitMoveActivityAndBroadcast(params: {
   destAccess: ListAccessResult;
   reminderChanged: boolean;
 }): Promise<void> {
-  const { db, env, cfCtx, request, userId, todoId, todoRow, access, targetListId, destAccess } = params;
-  const sourceListName = access.list?.name ?? "another list";
-  const destListName = destAccess.list?.name ?? "another list";
+  const { db, env, cfCtx, request, userId, todoId, todoRow, access, targetListId, destAccess } =
+    params;
+  const sourceListName = access.list?.name ?? 'another list';
+  const destListName = destAccess.list?.name ?? 'another list';
   await runOrDefer(
     cfCtx,
     Promise.all([
       logListActivity(db, {
         listId: todoRow.list_id,
         taskId: todoId,
-        action: "task_edited",
+        action: 'task_edited',
         actorId: userId,
         isOwner: access.isOwner,
         shareMode: access.list?.share_mode,
@@ -121,19 +129,19 @@ async function emitMoveActivityAndBroadcast(params: {
       logListActivity(db, {
         listId: targetListId,
         taskId: todoId,
-        action: "task_edited",
+        action: 'task_edited',
         actorId: userId,
         isOwner: destAccess.isOwner,
         shareMode: destAccess.list?.share_mode,
         request,
         summary: `Moved from "${sourceListName}"`,
       }),
-    ])
+    ]),
   );
 
   const actorClientId = getRequestClientId(request);
   const actorDeviceId = getRequestDeviceId(request);
-  const pushUrgency = todoRow.reminder_at != null || params.reminderChanged ? "high" : "normal";
+  const pushUrgency = todoRow.reminder_at != null || params.reminderChanged ? 'high' : 'normal';
   for (const target of [
     { listId: todoRow.list_id, list: access.list },
     { listId: targetListId, list: destAccess.list },
@@ -144,7 +152,7 @@ async function emitMoveActivityAndBroadcast(params: {
       shareMode: target.list?.share_mode,
       actorClientId,
       actorDeviceId,
-      reason: "task_edited",
+      reason: 'task_edited',
       pushUrgency,
     });
   }
@@ -170,13 +178,13 @@ async function emitEditActivityAndBroadcast(params: {
     logListActivity(db, {
       listId: todoRow.list_id,
       taskId: todoId,
-      action: "task_edited",
+      action: 'task_edited',
       actorId: userId,
       isOwner: access.isOwner,
       shareMode: access.list?.share_mode,
       request,
       summary: params.textChanged ? params.trimmedText : undefined,
-    })
+    }),
   );
   const reminderAffected =
     params.reminderChanged ||
@@ -187,8 +195,8 @@ async function emitEditActivityAndBroadcast(params: {
     shareMode: access.list?.share_mode,
     actorClientId: getRequestClientId(request),
     actorDeviceId: getRequestDeviceId(request),
-    reason: "task_edited",
-    pushUrgency: reminderAffected ? "high" : "normal",
+    reason: 'task_edited',
+    pushUrgency: reminderAffected ? 'high' : 'normal',
   });
 }
 
@@ -209,7 +217,7 @@ async function handleUpdateTodo(params: {
 
   const trimmedText = parsed.text !== undefined ? parsed.text.trim() : undefined;
   if (trimmedText !== undefined && trimmedText.length === 0) {
-    return Response.json({ error: "Text cannot be empty" }, { status: 400 });
+    return Response.json({ error: 'Text cannot be empty' }, { status: 400 });
   }
   const textError = trimmedText !== undefined ? taskTextError(trimmedText) : null;
   if (textError) return Response.json({ error: textError }, { status: 400 });
@@ -226,7 +234,8 @@ async function handleUpdateTodo(params: {
 
   const textChanged = trimmedText !== undefined && trimmedText !== todoRow.text.trim();
   const reminderChanged =
-    parsed.reminderAt !== undefined && (parsed.reminderAt ?? null) !== (todoRow.reminder_at ?? null);
+    parsed.reminderAt !== undefined &&
+    (parsed.reminderAt ?? null) !== (todoRow.reminder_at ?? null);
   if (
     textChanged &&
     todoRow.reminder_at != null &&
@@ -234,7 +243,7 @@ async function handleUpdateTodo(params: {
   ) {
     return Response.json(
       { error: "Only the user who set the reminder can edit this task's text." },
-      { status: 403 }
+      { status: 403 },
     );
   }
 
@@ -263,7 +272,7 @@ async function handleUpdateTodo(params: {
         reminderUserId: userId,
         baseFields: parsed.baseFields,
         updateRecurrenceAnchor: parsed.updateRecurrenceAnchor,
-      }
+      },
     );
     if (targetListId) {
       updatedTodo = await manager.moveToList(todoId, targetListId);
@@ -271,12 +280,32 @@ async function handleUpdateTodo(params: {
 
     if (targetListId && destAccess?.list) {
       await emitMoveActivityAndBroadcast({
-        db, env, cfCtx, request, userId, todoId, todoRow, access, targetListId, destAccess, reminderChanged,
+        db,
+        env,
+        cfCtx,
+        request,
+        userId,
+        todoId,
+        todoRow,
+        access,
+        targetListId,
+        destAccess,
+        reminderChanged,
       });
     } else if (Number(updatedTodo.version ?? 1) !== Number(todoRow.version ?? 1)) {
       await emitEditActivityAndBroadcast({
-        db, env, cfCtx, request, userId, todoId, todoRow, access, textChanged, trimmedText,
-        reminderChanged, recurrenceProvided: parsed.recurrence !== undefined,
+        db,
+        env,
+        cfCtx,
+        request,
+        userId,
+        todoId,
+        todoRow,
+        access,
+        textChanged,
+        trimmedText,
+        reminderChanged,
+        recurrenceProvided: parsed.recurrence !== undefined,
       });
     }
 
@@ -296,7 +325,7 @@ async function handleUpdateTodo(params: {
   } catch (err: unknown) {
     const mapped = mapTodoConcurrencyError(err);
     if (mapped) return mapped;
-    return internalServerError("todos.$id", "Failed to update todo", err);
+    return internalServerError('todos.$id', 'Failed to update todo', err);
   }
 }
 
@@ -316,26 +345,26 @@ async function handleDeleteTodo(params: {
     userId,
     isOwner: access.isOwner,
     canEdit: access.canEdit,
-    targetType: "task",
+    targetType: 'task',
     targetId: todoId,
     env,
     waitUntil: cfCtx?.waitUntil?.bind(cfCtx),
   });
 
-  if (result.kind === "deleted" || result.kind === "requested") {
-    const isRequested = result.kind === "requested";
+  if (result.kind === 'deleted' || result.kind === 'requested') {
+    const isRequested = result.kind === 'requested';
     await runOrDefer(
       cfCtx,
       logListActivity(db, {
         listId: todoRow.list_id,
         taskId: todoId,
-        action: isRequested ? "delete_requested" : "task_deleted",
+        action: isRequested ? 'delete_requested' : 'task_deleted',
         actorId: userId,
         isOwner: access.isOwner,
         shareMode: access.list?.share_mode,
         request,
-        summary: isRequested ? deleteRequestActivitySummary("task", todoRow.text) : todoRow.text,
-      })
+        summary: isRequested ? deleteRequestActivitySummary('task', todoRow.text) : todoRow.text,
+      }),
     );
     if (!isRequested || !result.alreadyExisted) {
       broadcastListUpdate(cfCtx, env, {
@@ -344,15 +373,15 @@ async function handleDeleteTodo(params: {
         shareMode: access.list?.share_mode,
         actorClientId: getRequestClientId(request),
         actorDeviceId: getRequestDeviceId(request),
-        reason: isRequested ? "delete_requested" : "task_deleted",
-        pushUrgency: !isRequested && todoRow.reminder_at != null ? "high" : "normal",
-        ...(isRequested ? { userEventType: "delete_requests_changed" } : {}),
+        reason: isRequested ? 'delete_requested' : 'task_deleted',
+        pushUrgency: !isRequested && todoRow.reminder_at != null ? 'high' : 'normal',
+        ...(isRequested ? { userEventType: 'delete_requests_changed' } : {}),
       });
     }
   }
 
-  if (result.kind === "deleted") return Response.json({ success: true });
-  if (result.kind === "requested") {
+  if (result.kind === 'deleted') return Response.json({ success: true });
+  if (result.kind === 'requested') {
     return Response.json({
       success: true,
       pendingApproval: true,
@@ -361,18 +390,18 @@ async function handleDeleteTodo(params: {
       message: result.message,
     });
   }
-  const status = result.kind === "not_found" ? 404 : result.kind === "bad_request" ? 400 : 403;
+  const status = result.kind === 'not_found' ? 404 : result.kind === 'bad_request' ? 400 : 403;
   return Response.json({ error: result.error }, { status });
 }
 
-export async function action({  request, params, context  }: ApiRouteArgs<{ id: string }>) {
+export async function action({ request, params, context }: ApiRouteArgs<{ id: string }>) {
   const { env, ctx: cfCtx } = getCloudflareContext(context);
   const db = env.DB as D1Database;
   const user = await getRequestApiAuth(request, context);
-  if (!user) return Response.json({ error: "Unauthorized" }, { status: 401 });
+  if (!user) return Response.json({ error: 'Unauthorized' }, { status: 401 });
 
   const todoId = params.id;
-  if (!todoId) return Response.json({ error: "Todo ID is required" }, { status: 400 });
+  if (!todoId) return Response.json({ error: 'Todo ID is required' }, { status: 400 });
 
   let todoRow: LoadedTodoRow | null;
   let access: ListAccessResult;
@@ -381,24 +410,24 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
       db,
       todoId,
       user.userId,
-      "t.list_id, t.parent_id, t.text, t.reminder_at, t.reminder_user_id, t.version, t.claimed_at, t.claimed_by_user_id, t.claimed_by_name, t.claimer_token_hash"
+      't.list_id, t.parent_id, t.text, t.reminder_at, t.reminder_user_id, t.version, t.claimed_at, t.claimed_by_user_id, t.claimed_by_name, t.claimer_token_hash',
     );
-    if (!loaded.todo) return Response.json({ error: "Todo not found" }, { status: 404 });
+    if (!loaded.todo) return Response.json({ error: 'Todo not found' }, { status: 404 });
     todoRow = loaded.todo;
     access = loaded.access;
   } catch (err: unknown) {
-    return internalServerError("todos.$id", "Failed to load todo", err);
+    return internalServerError('todos.$id', 'Failed to load todo', err);
   }
   if (!access.canEdit) {
-    return Response.json({ error: "Edit permission denied for list" }, { status: 403 });
+    return Response.json({ error: 'Edit permission denied for list' }, { status: 403 });
   }
 
   const handlerParams = { db, env, cfCtx, request, userId: user.userId, todoId, todoRow, access };
-  if (request.method === "PUT" || request.method === "PATCH") {
+  if (request.method === 'PUT' || request.method === 'PATCH') {
     return handleUpdateTodo(handlerParams);
   }
-  if (request.method === "DELETE") {
+  if (request.method === 'DELETE') {
     return handleDeleteTodo(handlerParams);
   }
-  return Response.json({ error: "Method not allowed" }, { status: 405 });
+  return Response.json({ error: 'Method not allowed' }, { status: 405 });
 }

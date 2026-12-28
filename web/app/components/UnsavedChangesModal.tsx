@@ -1,4 +1,4 @@
-import { WebModal } from "./WebModal";
+import { WebModal } from './WebModal';
 
 export interface UnsavedChangesModalProps {
   open: boolean;
@@ -17,12 +17,12 @@ export interface UnsavedChangesModalProps {
  */
 export function UnsavedChangesModal({
   open,
-  title = "Unsaved changes",
-  message = "You have unsaved changes. Would you like to discard them before closing?",
+  title = 'Unsaved changes',
+  message = 'You have unsaved changes. Would you like to discard them before closing?',
   onCancel,
   onDiscard,
   onSave,
-  saveLabel = "Save Changes",
+  saveLabel = 'Save Changes',
 }: UnsavedChangesModalProps) {
   return (
     <WebModal

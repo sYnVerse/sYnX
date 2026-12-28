@@ -1,7 +1,7 @@
-import { createClient } from "@openauthjs/openauth/client";
-import { createSubjects } from "@openauthjs/openauth/subject";
-import { href } from "react-router";
-import { object, string } from "valibot";
+import { createClient } from '@openauthjs/openauth/client';
+import { createSubjects } from '@openauthjs/openauth/subject';
+import { href } from 'react-router';
+import { object, string } from 'valibot';
 import {
   buildAuthClearCookieHeaders,
   clearAuthSessionIdCookie,
@@ -14,16 +14,16 @@ import {
   serializeAuthRefreshCookie,
   serializeAuthSessionCookie,
   serializeAuthSessionIdCookie,
-} from "./auth-cookies.server";
-import { updateVaultAccountTokens } from "./account-vault.server";
+} from './auth-cookies.server';
+import { updateVaultAccountTokens } from './account-vault.server';
 import {
   attachTokenToAuthSession,
   checkAccessTokenSession,
   isAuthSessionRevoked,
   revokeAuthSessionById,
-} from "./auth-sessions.server";
-import { isGuestId } from "./guest-access.server";
-import { verifyAccessJwtWithJwks } from "./jwks-verifier.server";
+} from './auth-sessions.server';
+import { isGuestId } from './guest-access.server';
+import { verifyAccessJwtWithJwks } from './jwks-verifier.server';
 
 export {
   ACCOUNT_VAULT_COOKIE,
@@ -58,8 +58,8 @@ export {
   serializeAuthSessionIdCookie,
   serializeGuestSessionCookie,
   serializePkceCookie,
-} from "./auth-cookies.server";
-export type { OAuthPkceChallenge } from "./auth-cookies.server";
+} from './auth-cookies.server';
+export type { OAuthPkceChallenge } from './auth-cookies.server';
 
 export interface AuthEnv {
   DB?: D1Database;
@@ -70,37 +70,28 @@ export interface AuthEnv {
   ALLOW_DEV_REDIRECTS?: string;
 }
 
-export const LOCAL_TEST_TOKEN_PREFIX = "e2e_test_session:";
+export const LOCAL_TEST_TOKEN_PREFIX = 'e2e_test_session:';
 
-export function isLocalTestAuthAllowed(
-  request: Request,
-  env: AuthEnv | null | undefined,
-): boolean {
-  if (env?.ALLOW_DEV_TEST_AUTH !== "true") return false;
+export function isLocalTestAuthAllowed(request: Request, env: AuthEnv | null | undefined): boolean {
+  if (env?.ALLOW_DEV_TEST_AUTH !== 'true') return false;
 
   try {
     const url = new URL(request.url);
-    if (url.protocol !== "http:") return false;
+    if (url.protocol !== 'http:') return false;
     const host = url.hostname.toLowerCase();
     return (
-      host === "127.0.0.1" ||
-      host === "localhost" ||
-      host === "::1" ||
-      host === "[::1]" ||
-      host.endsWith(".localhost")
+      host === '127.0.0.1' ||
+      host === 'localhost' ||
+      host === '::1' ||
+      host === '[::1]' ||
+      host.endsWith('.localhost')
     );
   } catch {
     return false;
   }
 }
 
-export function mintLocalTestToken({
-  userId,
-  email,
-}: {
-  userId: string;
-  email: string;
-}): string {
+export function mintLocalTestToken({ userId, email }: { userId: string; email: string }): string {
   return `${LOCAL_TEST_TOKEN_PREFIX}${encodeURIComponent(userId)}:${encodeURIComponent(email)}`;
 }
 
@@ -108,17 +99,16 @@ export function isLocalTestToken(token: string | null | undefined): boolean {
   return Boolean(token && token.startsWith(LOCAL_TEST_TOKEN_PREFIX));
 }
 
-export function parseLocalTestToken(
-  token: string,
-): { userId: string; email: string } | null {
+export function parseLocalTestToken(token: string): { userId: string; email: string } | null {
   if (!isLocalTestToken(token)) return null;
   const payload = token.slice(LOCAL_TEST_TOKEN_PREFIX.length);
-  const colon = payload.indexOf(":");
+  const colon = payload.indexOf(':');
   if (colon <= 0) return null;
   try {
     const userId = decodeURIComponent(payload.slice(0, colon)).trim();
     const email = decodeURIComponent(payload.slice(colon + 1)).trim();
-    if (!userId || !email || userId === "guest" || userId.startsWith("guest_") || isGuestId(userId)) return null;
+    if (!userId || !email || userId === 'guest' || userId.startsWith('guest_') || isGuestId(userId))
+      return null;
     return { userId, email };
   } catch {
     return null;
@@ -148,67 +138,62 @@ export function parseTestLoginRequest(
 
   const url = new URL(request.url);
   const isTestLoginRequested =
-    url.searchParams.get("test_login") === "true" ||
-    url.searchParams.get("test_login") === "1" ||
-    url.searchParams.has("test_user_id") ||
-    url.searchParams.has("userId");
+    url.searchParams.get('test_login') === 'true' ||
+    url.searchParams.get('test_login') === '1' ||
+    url.searchParams.has('test_user_id') ||
+    url.searchParams.has('userId');
 
   if (!isTestLoginRequested) {
     return { allowed: false };
   }
 
-  const hasRawUserIdParam =
-    url.searchParams.has("test_user_id") || url.searchParams.has("userId");
+  const hasRawUserIdParam = url.searchParams.has('test_user_id') || url.searchParams.has('userId');
   const rawUserId = (
-    url.searchParams.get("test_user_id") || url.searchParams.get("userId")
+    url.searchParams.get('test_user_id') || url.searchParams.get('userId')
   )?.trim();
 
   if (hasRawUserIdParam && !rawUserId) {
     return {
       allowed: true,
-      error: { message: "Invalid test user ID: ID cannot be empty", status: 400 },
+      error: { message: 'Invalid test user ID: ID cannot be empty', status: 400 },
     };
   }
 
   if (
     rawUserId &&
-    (rawUserId === "guest" || rawUserId.startsWith("guest_") || isGuestId(rawUserId))
+    (rawUserId === 'guest' || rawUserId.startsWith('guest_') || isGuestId(rawUserId))
   ) {
     return {
       allowed: true,
       error: {
-        message: "Invalid test user ID: guest IDs cannot be used for authenticated sessions",
+        message: 'Invalid test user ID: guest IDs cannot be used for authenticated sessions',
         status: 400,
       },
     };
   }
 
-  const rawEmail = (
-    url.searchParams.get("test_email") || url.searchParams.get("email")
-  )?.trim();
+  const rawEmail = (url.searchParams.get('test_email') || url.searchParams.get('email'))?.trim();
 
-  if (rawEmail && !rawEmail.includes("@")) {
+  if (rawEmail && !rawEmail.includes('@')) {
     return {
       allowed: true,
-      error: { message: "Invalid test email: must be a valid email address", status: 400 },
+      error: { message: 'Invalid test email: must be a valid email address', status: 400 },
     };
   }
 
   const guestId = parseGuestSessionCookie(request);
 
   const userId =
-    rawUserId ||
-    (guestId ? `user_${guestId}` : `user_e2e_${crypto.randomUUID().slice(0, 8)}`);
+    rawUserId || (guestId ? `user_${guestId}` : `user_e2e_${crypto.randomUUID().slice(0, 8)}`);
   const email = rawEmail || `${userId}@e2e.local`;
   const displayName = (
-    url.searchParams.get("test_display_name") || url.searchParams.get("displayName")
+    url.searchParams.get('test_display_name') || url.searchParams.get('displayName')
   )?.trim();
   const suggestedName = (
-    url.searchParams.get("test_suggested_name") ||
-    url.searchParams.get("suggestedName")
+    url.searchParams.get('test_suggested_name') || url.searchParams.get('suggestedName')
   )?.trim();
-  const redirectToRaw = url.searchParams.get("redirectTo")?.trim();
-  const redirectTo = parseSafeRedirectTo(redirectToRaw) || "/";
+  const redirectToRaw = url.searchParams.get('redirectTo')?.trim();
+  const redirectTo = parseSafeRedirectTo(redirectToRaw) || '/';
 
   const token = mintLocalTestToken({ userId, email });
 
@@ -236,7 +221,7 @@ const clients = new Map<string, ReturnType<typeof createClient>>();
 
 function redirect(url: string, init?: ResponseInit): Response {
   const headers = new Headers(init?.headers);
-  headers.set("Location", url);
+  headers.set('Location', url);
   return new Response(null, {
     status: init?.status ?? 302,
     headers,
@@ -258,34 +243,37 @@ export function recordRefreshedCookies(request: Request, cookies: string[]) {
   requestRefreshedCookiesMap.set(request, [...existing, ...cookies]);
 }
 
-function getClientID(request: Request, env: AuthEnv | null | undefined, defaultClientID: string): string {
+function getClientID(
+  request: Request,
+  env: AuthEnv | null | undefined,
+  defaultClientID: string,
+): string {
   const url = new URL(request.url);
   if (env && env.CLIENT_ID_MAP) {
     try {
-      const map: unknown = typeof env.CLIENT_ID_MAP === "string"
-        ? JSON.parse(env.CLIENT_ID_MAP)
-        : env.CLIENT_ID_MAP;
-      if (map && typeof map === "object") {
+      const map: unknown =
+        typeof env.CLIENT_ID_MAP === 'string' ? JSON.parse(env.CLIENT_ID_MAP) : env.CLIENT_ID_MAP;
+      if (map && typeof map === 'object') {
         const record = map as Record<string, unknown>;
-        if (typeof record[url.hostname] === "string") {
+        if (typeof record[url.hostname] === 'string') {
           return record[url.hostname] as string;
         }
         for (const [key, value] of Object.entries(record)) {
-          if (url.hostname.includes(key) && typeof value === "string") {
+          if (url.hostname.includes(key) && typeof value === 'string') {
             return value;
           }
         }
       }
     } catch (e) {
-      console.error("Failed to parse CLIENT_ID_MAP:", e);
+      console.error('Failed to parse CLIENT_ID_MAP:', e);
     }
   }
   return defaultClientID;
 }
 
 export function getAuthSettings(request: Request, env: AuthEnv | null | undefined) {
-  const clientID = getClientID(request, env, "synx");
-  const issuer = (env && env.OPENAUTH_ISSUER) || "https://auth.christran.io";
+  const clientID = getClientID(request, env, 'synx');
+  const issuer = (env && env.OPENAUTH_ISSUER) || 'https://auth.christran.io';
   return { clientID, issuer };
 }
 
@@ -311,7 +299,7 @@ export function getAuthClient(request: Request, env: AuthEnv | null | undefined)
  * the audience, so sYnX checks it here. Both the web app and the mobile app sign
  * in as `synx`.
  */
-export const DEFAULT_ALLOWED_CLIENT_IDS: readonly string[] = ["synx"];
+export const DEFAULT_ALLOWED_CLIENT_IDS: readonly string[] = ['synx'];
 
 /**
  * Allowed audiences for this deployment. `SYNX_ALLOWED_CLIENT_IDS` (comma-separated)
@@ -320,9 +308,9 @@ export const DEFAULT_ALLOWED_CLIENT_IDS: readonly string[] = ["synx"];
  */
 export function getAllowedClientIDs(env: AuthEnv | null | undefined): string[] {
   const raw = env?.SYNX_ALLOWED_CLIENT_IDS;
-  if (typeof raw === "string") {
+  if (typeof raw === 'string') {
     const ids = raw
-      .split(",")
+      .split(',')
       .map((id) => id.trim())
       .filter((id) => id.length > 0);
     if (ids.length > 0) return ids;
@@ -335,9 +323,9 @@ export function getAllowedClientIDs(env: AuthEnv | null | undefined): string[] {
  * A missing or empty audience is rejected.
  */
 export function isAllowedAudience(aud: unknown, allowed: readonly string[]): boolean {
-  const values = typeof aud === "string" ? [aud] : Array.isArray(aud) ? aud : [];
+  const values = typeof aud === 'string' ? [aud] : Array.isArray(aud) ? aud : [];
   if (values.length === 0) return false;
-  return values.every((value) => typeof value === "string" && allowed.includes(value));
+  return values.every((value) => typeof value === 'string' && allowed.includes(value));
 }
 
 export type VerifiedAccessToken = { userId: string; email: string };
@@ -360,14 +348,14 @@ const MAX_MCP_CLIENT_NAME_LENGTH = 64;
  * Strips ASCII control characters and collapses whitespace without regex control ranges.
  */
 function stripControlCharsAndCollapse(raw: string): string {
-  let out = "";
+  let out = '';
   let prevSpace = false;
   for (let i = 0; i < raw.length; i++) {
     const code = raw.charCodeAt(i);
     const isControlOrSpace = code <= 0x20 || code === 0x7f;
     if (isControlOrSpace) {
       if (out.length > 0 && !prevSpace) {
-        out += " ";
+        out += ' ';
         prevSpace = true;
       }
     } else {
@@ -382,12 +370,10 @@ function stripControlCharsAndCollapse(raw: string): string {
  * Sanitizes and bounds a verified OAuth client ID (from `azp` / `client_id`).
  */
 export function sanitizeMcpClientId(raw: unknown): string | null {
-  if (typeof raw !== "string") return null;
+  if (typeof raw !== 'string') return null;
   const trimmed = raw.trim();
   if (!trimmed) return null;
-  const cleaned = trimmed
-    .replace(/[^a-zA-Z0-9._:-]/g, "_")
-    .slice(0, MAX_MCP_CLIENT_ID_LENGTH);
+  const cleaned = trimmed.replace(/[^a-zA-Z0-9._:-]/g, '_').slice(0, MAX_MCP_CLIENT_ID_LENGTH);
   return cleaned.length > 0 ? cleaned : null;
 }
 
@@ -395,7 +381,7 @@ export function sanitizeMcpClientId(raw: unknown): string | null {
  * Sanitizes and bounds a verified OAuth client display name (from `client_name`).
  */
 export function sanitizeMcpClientName(raw: unknown): string | null {
-  if (typeof raw !== "string") return null;
+  if (typeof raw !== 'string') return null;
   const cleaned = stripControlCharsAndCollapse(raw).slice(0, MAX_MCP_CLIENT_NAME_LENGTH);
   return cleaned.length > 0 ? cleaned : null;
 }
@@ -405,7 +391,7 @@ function parseVerifiedScopes(
   rawScope: string | undefined,
 ): string[] | null {
   if (!hasScopeClaim) return null;
-  if (typeof rawScope !== "string") {
+  if (typeof rawScope !== 'string') {
     // Non-string scope claim fails closed to empty scope set.
     return [];
   }
@@ -436,12 +422,12 @@ export async function verifyAccessToken(
     const verified = await verifyAccessJwtWithJwks(token, { issuer, subjects });
     if (!verified) return null;
     if (!isAllowedAudience(verified.aud, getAllowedClientIDs(env))) {
-      console.warn("Rejected sYnID access token issued to another client");
+      console.warn('Rejected sYnID access token issued to another client');
       return null;
     }
     if (env?.DB) {
       const sessionStatus = await checkAccessTokenSession(env.DB, token);
-      if (sessionStatus.status === "revoked") {
+      if (sessionStatus.status === 'revoked') {
         return null;
       }
     }
@@ -480,14 +466,11 @@ async function safeVerifyAccessJwt(token: string, issuer: string) {
   }
 }
 
-async function isTokenSessionRevoked(
-  db: D1Database | undefined,
-  token: string,
-): Promise<boolean> {
+async function isTokenSessionRevoked(db: D1Database | undefined, token: string): Promise<boolean> {
   if (!db) return false;
   try {
     const sessionStatus = await checkAccessTokenSession(db, token);
-    return sessionStatus.status === "revoked";
+    return sessionStatus.status === 'revoked';
   } catch {
     // Fail closed on session lookup errors, matching outer catch semantics.
     return true;
@@ -516,7 +499,7 @@ export async function verifyMcpAccessToken(
   if (!verified) return null;
   const allowedAudiences = [...getAllowedClientIDs(env), mcpResourceUrl];
   if (!isAllowedAudience(verified.aud, allowedAudiences)) {
-    console.warn("Rejected sYnID MCP access token with unexpected audience");
+    console.warn('Rejected sYnID MCP access token with unexpected audience');
     return null;
   }
   if (await isTokenSessionRevoked(env?.DB, token)) {
@@ -552,9 +535,9 @@ async function reconcileCentralLogout(
 
   if (env?.DB) {
     try {
-      await revokeAuthSessionById(env.DB, sessionId, "logout_central");
+      await revokeAuthSessionById(env.DB, sessionId, 'logout_central');
     } catch (err) {
-      console.error("Failed to revoke centrally logged-out session:", err);
+      console.error('Failed to revoke centrally logged-out session:', err);
     }
   }
   recordRefreshedCookies(request, [clearAuthSessionIdCookie(request.url)]);
@@ -580,7 +563,7 @@ export async function trySilentRefresh(
         return null;
       }
     } catch (err) {
-      console.error("Failed to check session revocation before refresh:", err);
+      console.error('Failed to check session revocation before refresh:', err);
     }
   }
 
@@ -605,7 +588,7 @@ export async function trySilentRefresh(
       const attached = await attachTokenToAuthSession(env.DB, {
         sessionId,
         userId: verified.userId,
-        source: "web",
+        source: 'web',
         accessToken: newAccessToken,
       });
       if (!attached.ok) {
@@ -614,18 +597,12 @@ export async function trySilentRefresh(
       attachedSessionId = attached.sessionId;
     }
 
-    const cookieHeaders: string[] = [
-      serializeAuthSessionCookie(request.url, newAccessToken),
-    ];
+    const cookieHeaders: string[] = [serializeAuthSessionCookie(request.url, newAccessToken)];
     if (refreshed.tokens.refresh) {
-      cookieHeaders.push(
-        serializeAuthRefreshCookie(request.url, refreshed.tokens.refresh),
-      );
+      cookieHeaders.push(serializeAuthRefreshCookie(request.url, refreshed.tokens.refresh));
     }
     if (attachedSessionId && attachedSessionId !== sessionId) {
-      cookieHeaders.push(
-        serializeAuthSessionIdCookie(request.url, attachedSessionId),
-      );
+      cookieHeaders.push(serializeAuthSessionIdCookie(request.url, attachedSessionId));
     }
     recordRefreshedCookies(request, cookieHeaders);
 
@@ -639,7 +616,7 @@ export async function trySilentRefresh(
             sessionId: attachedSessionId ?? sessionId,
           });
         } catch (vaultErr) {
-          console.error("Failed to sync refreshed tokens into web account vault:", vaultErr);
+          console.error('Failed to sync refreshed tokens into web account vault:', vaultErr);
         }
       }
     }
@@ -650,7 +627,7 @@ export async function trySilentRefresh(
       token: newAccessToken,
     };
   } catch (err) {
-    console.error("Web silent refresh failed:", err);
+    console.error('Web silent refresh failed:', err);
     return null;
   }
 }
@@ -671,7 +648,7 @@ export async function requireUser(request: Request, env: AuthEnv | null | undefi
   }
 
   // Both token verification and refresh failed: clear cookies and redirect to login
-  throw redirect(href("/login"), {
+  throw redirect(href('/login'), {
     headers: buildAuthClearCookieHeaders(request.url),
   });
 }
@@ -731,8 +708,7 @@ async function resolveOptionalUser(
   // anything else gets a fresh guest id, so a guest can never act as another
   // user's id.
   const guestCandidate = parseGuestSessionCookie(request);
-  let guestId: string | null =
-    guestCandidate && isGuestId(guestCandidate) ? guestCandidate : null;
+  let guestId: string | null = guestCandidate && isGuestId(guestCandidate) ? guestCandidate : null;
   let isNewGuest = false;
   if (!guestId) {
     guestId = `guest_${crypto.randomUUID()}`;
@@ -741,7 +717,7 @@ async function resolveOptionalUser(
 
   return {
     userId: guestId,
-    email: "Guest User",
+    email: 'Guest User',
     isLoggedIn: false,
     guestId,
     isNewGuest,
@@ -761,9 +737,9 @@ export function getOptionalUser(
 }
 
 export async function verifyBearerToken(request: Request, env: AuthEnv | null | undefined) {
-  const authHeader = request.headers.get("Authorization") || "";
+  const authHeader = request.headers.get('Authorization') || '';
   let token: string | null = null;
-  const isBearer = authHeader.startsWith("Bearer ");
+  const isBearer = authHeader.startsWith('Bearer ');
   if (isBearer) {
     token = authHeader.substring(7).trim();
   }
@@ -814,30 +790,27 @@ export async function resolveSyncUpgradeSession(
     return { ok: true, sessionId: cookieSessionId };
   }
 
-  const hasBearer = (request.headers.get("Authorization") || "").startsWith("Bearer ");
+  const hasBearer = (request.headers.get('Authorization') || '').startsWith('Bearer ');
 
   try {
     const tokenSession = await checkAccessTokenSession(db, token);
-    if (tokenSession.status === "active") {
+    if (tokenSession.status === 'active') {
       return { ok: true, sessionId: tokenSession.sessionId };
     }
-    if (tokenSession.status === "untracked") {
+    if (tokenSession.status === 'untracked') {
       // Legacy / pre-session-tracking tokens stay allowed without a sessionId binding,
       // matching `verifyAccessToken` in this module. Never let a cookie bypass Bearer auth.
       return { ok: true, sessionId: hasBearer ? null : cookieSessionId };
     }
     return {
       ok: false,
-      response: Response.json({ error: "Unauthorized" }, { status: 401 }),
+      response: Response.json({ error: 'Unauthorized' }, { status: 401 }),
     };
   } catch (err) {
-    console.error("[SyncWS] Session lookup failed during WebSocket upgrade:", err);
+    console.error('[SyncWS] Session lookup failed during WebSocket upgrade:', err);
     return {
       ok: false,
-      response: Response.json(
-        { error: "Live sync temporarily unavailable" },
-        { status: 503 },
-      ),
+      response: Response.json({ error: 'Live sync temporarily unavailable' }, { status: 503 }),
     };
   }
 }

@@ -1,52 +1,16 @@
 {
   "name": "synx",
-  "description": "sYnX: a to-do list app with shared lists, reminders, and sync across web and mobile, built on React Router and Cloudflare Workers.",
   "private": true,
+  "description": "sYnX: a to-do list app with shared lists, reminders, and sync across web and mobile, built on React Router and Cloudflare Workers.",
+  "license": "AGPL-3.0-or-later",
   "workspaces": [
     "web",
     "backend",
     "mobile",
     "shared"
   ],
-  "license": "AGPL-3.0-or-later",
-  "cloudflare": {
-    "label": "sYnX",
-    "products": [
-      "Workers",
-      "KV"
-    ],
-    "categories": [
-      "storage"
-    ],
-    "icon_urls": [
-      "https://imagedelivery.net/wSMYJvS3Xw-n339CbDyDIA/42c025ab-20bc-4bfe-2e7c-8660fba01600/public",
-      "https://imagedelivery.net/wSMYJvS3Xw-n339CbDyDIA/5ca0ca32-e897-4699-d4c1-6b680512f000/public"
-    ],
-    "docs_url": "https://developers.cloudflare.com/kv/",
-    "preview_image_url": "https://imagedelivery.net/wSMYJvS3Xw-n339CbDyDIA/923473bc-a285-487c-93db-e0ddea3d3700/public",
-    "dash": true
-  },
-  "devDependencies": {
-    "@cloudflare/vitest-plugin": "^1.13.2",
-    "@cloudflare/workers-types": "^4.20250404.0",
-    "@eslint/js": "^9.39.5",
-    "@playwright/test": "^1.64.1",
-    "@types/node": "^26.6.6",
-    "eslint": "^9.39.4",
-    "eslint-import-resolver-typescript": "^4.4.5",
-    "eslint-plugin-import": "^2.32.0",
-    "eslint-plugin-jsx-a11y": "^6.10.2",
-    "eslint-plugin-react": "^7.37.5",
-    "eslint-plugin-react-hooks": "^7.1.1",
-    "globals": "^17.13.0",
-    "typescript": "6.0.3",
-    "typescript-eslint": "^8.72.1",
-    "vitest": "^4.1.12",
-    "wrangler": "^4.156.0"
-  },
-  "engines": {
-    "node": ">=22.22.0"
-  },
+  "type": "module",
+  "sideEffects": false,
   "scripts": {
     "postinstall": "node mobile/scripts/patch-expo-widgets.js",
     "build": "npm --workspace=web run build",
@@ -56,7 +20,9 @@
     "deploy": "npm run build && wrangler d1 migrations apply synx-db --remote --config backend/wrangler.jsonc && wrangler deploy --config web/build/server/wrangler.json",
     "deploy:preview": "npm run build && wrangler d1 migrations apply PREVIEW_DB --remote --config backend/wrangler.preview-migrations.jsonc && wrangler preview --config web/build/server/wrangler.json",
     "dev": "npm --workspace=web run dev",
-    "lint": "eslint --cache --cache-location ./node_modules/.cache/eslint --max-warnings 0 .",
+    "fmt": "oxfmt --write .",
+    "fmt:check": "oxfmt --check .",
+    "lint": "oxlint --type-aware",
     "preview": "npm run build && wrangler dev --config web/build/server/wrangler.json --persist-to backend/.wrangler/state",
     "start": "wrangler dev --config web/build/server/wrangler.json --persist-to backend/.wrangler/state",
     "test": "vitest",
@@ -64,6 +30,18 @@
     "test:mobile": "vitest run test/mobile- test/android- test/widget- test/post-build-comment test/changelog-order test/category-tag-emoji test/phone-carriers test/task-progress",
     "typecheck": "npm --workspace=web run typecheck && npm --workspace=backend run typecheck && tsc --noEmit",
     "typecheck:mobile-tests": "tsc -p test/tsconfig.mobile.json"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "^1.13.2",
+    "@cloudflare/workers-types": "^4.20250404.0",
+    "@playwright/test": "^1.64.1",
+    "@types/node": "^26.6.6",
+    "oxfmt": "^0.84.0",
+    "oxlint": "^1.99.0",
+    "oxlint-tsgolint": "^7.1.2000",
+    "typescript": "6.0.3",
+    "vitest": "^4.1.12",
+    "wrangler": "^4.156.0"
   },
   "overrides": {
     "@babel/core": "^7.29.6",
@@ -84,6 +62,24 @@
       "postcss-selector-parser": "^6.1.5"
     }
   },
-  "sideEffects": false,
-  "type": "module"
+  "engines": {
+    "node": ">=22.22.0"
+  },
+  "cloudflare": {
+    "label": "sYnX",
+    "products": [
+      "Workers",
+      "KV"
+    ],
+    "categories": [
+      "storage"
+    ],
+    "icon_urls": [
+      "https://imagedelivery.net/wSMYJvS3Xw-n339CbDyDIA/42c025ab-20bc-4bfe-2e7c-8660fba01600/public",
+      "https://imagedelivery.net/wSMYJvS3Xw-n339CbDyDIA/5ca0ca32-e897-4699-d4c1-6b680512f000/public"
+    ],
+    "docs_url": "https://developers.cloudflare.com/kv/",
+    "preview_image_url": "https://imagedelivery.net/wSMYJvS3Xw-n339CbDyDIA/923473bc-a285-487c-93db-e0ddea3d3700/public",
+    "dash": true
+  }
 }

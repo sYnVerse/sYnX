@@ -10,9 +10,7 @@ export interface PushRegistrationAccount {
 
 type AccountSwitchHandler = (userId: string) => Promise<boolean>;
 type NotificationNavigationHandler = (target: NotificationNavigationTarget) => void;
-type PushRegistrationHandler = (
-  accounts: readonly PushRegistrationAccount[],
-) => Promise<unknown>;
+type PushRegistrationHandler = (accounts: readonly PushRegistrationAccount[]) => Promise<unknown>;
 
 let accountSwitchHandler: AccountSwitchHandler | null = null;
 let notificationNavigationHandler: NotificationNavigationHandler | null = null;
@@ -38,9 +36,7 @@ export function requestNotificationNavigation(target: NotificationNavigationTarg
   notificationNavigationHandler(target);
 }
 
-export function setPushRegistrationHandler(
-  handler: PushRegistrationHandler | null,
-): void {
+export function setPushRegistrationHandler(handler: PushRegistrationHandler | null): void {
   pushRegistrationHandler = handler;
 }
 

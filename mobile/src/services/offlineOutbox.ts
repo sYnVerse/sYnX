@@ -1,5 +1,5 @@
-import AsyncStorage from "@react-native-async-storage/async-storage";
-import type { QueryClient } from "@tanstack/react-query";
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import type { QueryClient } from '@tanstack/react-query';
 import {
   API_ENDPOINTS,
   SYNX_OFFLINE_OUTBOX_KEY,
@@ -17,24 +17,24 @@ import {
   type OutboxOp,
   type OutboxReplayOutcome,
   type TodoItem,
-} from "../shared";
-import { callMobileApi } from "../api/callMobileApi";
+} from '../shared';
+import { callMobileApi } from '../api/callMobileApi';
 import {
   executeWithAccountAuth,
   readMobileAccountStore,
   resolveAccountRequestAuth,
   type AccountRequestAuth,
-} from "../api/client";
-import { reconcileTasksWithNativeCalendar } from "./calendar";
-import { getCachedListName } from "./listNames";
-import { notifyOpenSubtasksForTask } from "./subtaskPromptNotification";
+} from '../api/client';
+import { reconcileTasksWithNativeCalendar } from './calendar';
+import { getCachedListName } from './listNames';
+import { notifyOpenSubtasksForTask } from './subtaskPromptNotification';
 
 const OUTBOX_SERVER_CHECK_TIMEOUT_MS = 5000;
 
 let outboxQueueLock: Promise<unknown> = Promise.resolve();
 let isDrainingOutbox = false;
 let drainOutboxRequestedWhileBusy = false;
-const inFlightSnoozeByScope = new Map<string, Extract<OutboxOp, { kind: "snooze" }>>();
+const inFlightSnoozeByScope = new Map<string, Extract<OutboxOp, { kind: 'snooze' }>>();
 export interface OfflineOutboxStatus {
   pendingCount: number;
   hasReplayError: boolean;
@@ -112,8 +112,8 @@ export async function hydrateOfflineOutboxStatus(): Promise<OfflineOutboxStatus>
   return getOfflineOutboxStatus();
 }
 
-function outboxScopeKey(op: Pick<OutboxOp, "accountUserId" | "todoId">): string {
-  return `${op.accountUserId ?? ""}::${op.todoId}`;
+function outboxScopeKey(op: Pick<OutboxOp, 'accountUserId' | 'todoId'>): string {
+  return `${op.accountUserId ?? ''}::${op.todoId}`;
 }
 
 function withOutboxQueueLock<T>(work: () => Promise<T>): Promise<T> {
@@ -122,7 +122,10 @@ function withOutboxQueueLock<T>(work: () => Promise<T>): Promise<T> {
   return run;
 }
 
-function findTodoInList(list: readonly TodoItem[] | undefined, todoId: string): TodoItem | undefined {
+function findTodoInList(
+  list: readonly TodoItem[] | undefined,
+  todoId: string,
+): TodoItem | undefined {
   if (!list) return undefined;
   for (const item of list) {
     if (item.id === todoId) return item;
@@ -136,7 +139,7 @@ function patchTodoInQueryCaches(
   queryClient: QueryClient | undefined,
   listId: string | undefined,
   todoId: string,
-  updater: (item: TodoItem) => TodoItem
+  updater: (item: TodoItem) => TodoItem,
 ): void {
   if (!queryClient || !listId) return;
   const patchList = (old: TodoItem[] | undefined): TodoItem[] | undefined => {
@@ -152,8 +155,8 @@ function patchTodoInQueryCaches(
       return t;
     });
   };
-  queryClient.setQueryData<TodoItem[]>(["todos", listId], patchList);
-  queryClient.setQueryData<TodoItem[]>(["active_list_todos_preview", listId], patchList);
+  queryClient.setQueryData<TodoItem[]>(['todos', listId], patchList);
+  queryClient.setQueryData<TodoItem[]>(['active_list_todos_preview', listId], patchList);
 }
 
 /**
@@ -177,7 +180,9 @@ export async function readOfflineOutboxOps(): Promise<OutboxOp[]> {
     const legacyRaw = await AsyncStorage.getItem(SYNX_PENDING_NOTIFICATION_OPS_KEY);
     if (legacyRaw !== null) {
       hadLegacyKey = true;
-      legacyOps = extractPendingNotificationOps(JSON.parse(legacyRaw)).map(fromPendingNotificationOp);
+      legacyOps = extractPendingNotificationOps(JSON.parse(legacyRaw)).map(
+        fromPendingNotificationOp,
+      );
     }
   } catch {
     // Malformed legacy data; drop only if unreadable after migration below.
@@ -203,11 +208,11 @@ export async function writeOfflineOutboxOps(ops: readonly OutboxOp[]): Promise<v
 }
 
 function ensureOutboxOpId(op: OutboxOp): OutboxOp {
-  if (typeof op.opId === "string" && op.opId.trim().length > 0) {
+  if (typeof op.opId === 'string' && op.opId.trim().length > 0) {
     return op;
   }
   const generated =
-    typeof globalThis.crypto?.randomUUID === "function"
+    typeof globalThis.crypto?.randomUUID === 'function'
       ? globalThis.crypto.randomUUID()
       : `${op.kind}:${op.todoId}:${op.at}:${Math.random().toString(36).slice(2, 10)}`;
   return { ...op, opId: generated };
@@ -219,8 +224,8 @@ export async function enqueueOfflineOutboxOp(op: OutboxOp): Promise<void> {
     const existing = await readOfflineOutboxOps();
     const scope = outboxScopeKey(identifiedOp);
     const inFlightSnooze = inFlightSnoozeByScope.get(scope);
-    if (identifiedOp.kind === "snooze" && inFlightSnooze) {
-      const nextOp: Extract<OutboxOp, { kind: "snooze" }> = {
+    if (identifiedOp.kind === 'snooze' && inFlightSnooze) {
+      const nextOp: Extract<OutboxOp, { kind: 'snooze' }> = {
         ...identifiedOp,
         expectedReminderAt: inFlightSnooze.payload.reminderAt,
       };
@@ -239,16 +244,16 @@ export async function enqueueOfflineOutboxOp(op: OutboxOp): Promise<void> {
 
 async function fetchServerTodosForOutbox(
   listId: string,
-  accountAuth: AccountRequestAuth
+  accountAuth: AccountRequestAuth,
 ): Promise<TodoItem[] | null> {
   if (!listId) return null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const controller = typeof AbortController === "function" ? new AbortController() : undefined;
+    const controller = typeof AbortController === 'function' ? new AbortController() : undefined;
     const timeout = new Promise<never>((_, reject) => {
       timer = setTimeout(() => {
         controller?.abort();
-        reject(new Error("Timed out"));
+        reject(new Error('Timed out'));
       }, OUTBOX_SERVER_CHECK_TIMEOUT_MS);
     });
     const res = await Promise.race([
@@ -257,7 +262,7 @@ async function fetchServerTodosForOutbox(
           timeout: OUTBOX_SERVER_CHECK_TIMEOUT_MS,
           ...(controller ? { signal: controller.signal } : {}),
           ...(extra ?? {}),
-        })
+        }),
       ),
       timeout,
     ]);
@@ -281,21 +286,24 @@ async function fetchServerTodosForOutbox(
 export async function replayOutboxOp(op: OutboxOp): Promise<OutboxReplayOutcome> {
   try {
     const accountAuth = await resolveAccountRequestAuth(op.accountUserId);
-    if (op.kind === "complete") {
+    if (op.kind === 'complete') {
       if (op.payload.completed && op.listId) {
         const serverTodos = await fetchServerTodosForOutbox(op.listId, accountAuth);
         if (serverTodos !== null) {
           const serverTask = findTodoInList(serverTodos, op.todoId);
           if (!serverTask) {
-            return { op, status: "rejected" };
+            return { op, status: 'rejected' };
           }
           if (!isRecurring(serverTask.recurrence) && serverTask.completed) {
-            return { op, status: "applied", todo: serverTask };
+            return { op, status: 'applied', todo: serverTask };
           }
-          if (!op.payload.subtaskAction && shouldPromptSubtaskCompletion(serverTask, true, serverTodos)) {
+          if (
+            !op.payload.subtaskAction &&
+            shouldPromptSubtaskCompletion(serverTask, true, serverTodos)
+          ) {
             return {
               op,
-              status: "open_subtasks",
+              status: 'open_subtasks',
               todo: serverTask,
               openSubtaskCount: getIncompleteSubtasks(serverTask, serverTodos).length,
             };
@@ -309,12 +317,18 @@ export async function replayOutboxOp(op: OutboxOp): Promise<OutboxReplayOutcome>
         ...(op.payload.subtaskAction ? { subtaskAction: op.payload.subtaskAction } : {}),
         ...(op.payload.source ? { source: op.payload.source } : {}),
         ...(op.opId ? { opId: op.opId } : {}),
-        ...(op.expectedReminderAt !== undefined ? { expectedReminderAt: op.expectedReminderAt } : {}),
+        ...(op.expectedReminderAt !== undefined
+          ? { expectedReminderAt: op.expectedReminderAt }
+          : {}),
       };
       const res = await executeWithAccountAuth(accountAuth, (extra) =>
-        callMobileApi<{ todo?: TodoItem }>(API_ENDPOINTS.todos.setCompleted(op.todoId), body, extra)
+        callMobileApi<{ todo?: TodoItem }>(
+          API_ENDPOINTS.todos.setCompleted(op.todoId),
+          body,
+          extra,
+        ),
       );
-      return { op, status: "applied", todo: res.data?.todo as TodoItem | undefined };
+      return { op, status: 'applied', todo: res.data?.todo as TodoItem | undefined };
     }
 
     // kind === "snooze"
@@ -323,13 +337,13 @@ export async function replayOutboxOp(op: OutboxOp): Promise<OutboxReplayOutcome>
       if (serverTodos !== null) {
         const serverTask = findTodoInList(serverTodos, op.todoId);
         if (!serverTask || serverTask.completed) {
-          return { op, status: "rejected" };
+          return { op, status: 'rejected' };
         }
         if (
           op.expectedReminderAt !== undefined &&
           (serverTask.reminderAt ?? null) !== (op.expectedReminderAt ?? null)
         ) {
-          return { op, status: "rejected" };
+          return { op, status: 'rejected' };
         }
       }
     }
@@ -341,7 +355,7 @@ export async function replayOutboxOp(op: OutboxOp): Promise<OutboxReplayOutcome>
         : {}),
     };
     const res = await executeWithAccountAuth(accountAuth, (extra) =>
-      callMobileApi<{ todo?: TodoItem }>(API_ENDPOINTS.todos.update(op.todoId), snoozeBody, extra)
+      callMobileApi<{ todo?: TodoItem }>(API_ENDPOINTS.todos.update(op.todoId), snoozeBody, extra),
     );
     let todo = res.data?.todo as TodoItem | undefined;
     if (op.payload.reminderAt <= Date.now()) {
@@ -350,8 +364,8 @@ export async function replayOutboxOp(op: OutboxOp): Promise<OutboxReplayOutcome>
           callMobileApi<{ todo?: TodoItem }>(
             API_ENDPOINTS.todos.markReminderSent(op.todoId),
             undefined,
-            extra
-          )
+            extra,
+          ),
         );
         if (marked.data?.todo) {
           todo = marked.data.todo as TodoItem;
@@ -360,7 +374,7 @@ export async function replayOutboxOp(op: OutboxOp): Promise<OutboxReplayOutcome>
         // Non-fatal: snooze update already landed on the server.
       }
     }
-    return { op, status: "applied", todo };
+    return { op, status: 'applied', todo };
   } catch (err: unknown) {
     const responseData = (
       err as {
@@ -371,18 +385,18 @@ export async function replayOutboxOp(op: OutboxOp): Promise<OutboxReplayOutcome>
       }
     )?.response;
     const status = classifyOutboxReplayError(responseData?.status, responseData?.data?.code);
-    if (status === "open_subtasks") {
+    if (status === 'open_subtasks') {
       const countRaw = responseData?.data?.openSubtaskCount;
       return {
         op,
-        status: "open_subtasks",
-        ...(typeof countRaw === "number" && countRaw > 0 ? { openSubtaskCount: countRaw } : {}),
+        status: 'open_subtasks',
+        ...(typeof countRaw === 'number' && countRaw > 0 ? { openSubtaskCount: countRaw } : {}),
       };
     }
-    if (status === "conflict") {
+    if (status === 'conflict') {
       return {
         op,
-        status: "conflict",
+        status: 'conflict',
         ...(responseData?.data?.todo ? { todo: responseData.data.todo } : {}),
       };
     }
@@ -401,7 +415,7 @@ export async function reconcileOutboxOutcomes(
     queryClient?: QueryClient;
     syncWidgets?: () => Promise<void>;
     skipOpenSubtaskNotify?: boolean;
-  }
+  },
 ): Promise<void> {
   if (outcomes.length === 0) return;
 
@@ -413,14 +427,14 @@ export async function reconcileOutboxOutcomes(
 
   const listsToRefresh = new Set<string>();
   const calendarTodos: TodoItem[] = [];
-  const openSubtaskOutcomes: Extract<OutboxReplayOutcome, { status: "open_subtasks" }>[] = [];
+  const openSubtaskOutcomes: Extract<OutboxReplayOutcome, { status: 'open_subtasks' }>[] = [];
   let hasActiveTerminalOutcome = false;
 
   for (const outcome of outcomes) {
-    if (outcome.status === "retry") continue;
+    if (outcome.status === 'retry') continue;
     const forActive = isForActiveAccount(outcome.op);
 
-    if (outcome.status === "open_subtasks") {
+    if (outcome.status === 'open_subtasks') {
       openSubtaskOutcomes.push(outcome);
     }
 
@@ -428,14 +442,16 @@ export async function reconcileOutboxOutcomes(
     hasActiveTerminalOutcome = true;
 
     const listId =
-      (outcome.status === "applied" || outcome.status === "conflict" || outcome.status === "open_subtasks"
+      (outcome.status === 'applied' ||
+      outcome.status === 'conflict' ||
+      outcome.status === 'open_subtasks'
         ? outcome.todo?.listId
         : undefined) ?? outcome.op.listId;
     if (listId) {
       listsToRefresh.add(listId);
     }
 
-    if ((outcome.status === "applied" || outcome.status === "conflict") && outcome.todo) {
+    if ((outcome.status === 'applied' || outcome.status === 'conflict') && outcome.todo) {
       const syncedTodo = outcome.todo;
       calendarTodos.push(syncedTodo);
       patchTodoInQueryCaches(queryClient, listId, syncedTodo.id, (item) => ({
@@ -444,24 +460,24 @@ export async function reconcileOutboxOutcomes(
         subtasks: item.subtasks,
       }));
       queryClient?.invalidateQueries({
-        queryKey: ["todo-completions", syncedTodo.id],
-        refetchType: "all",
+        queryKey: ['todo-completions', syncedTodo.id],
+        refetchType: 'all',
       });
     }
   }
 
   if (queryClient && listsToRefresh.size > 0) {
     for (const listId of listsToRefresh) {
-      queryClient.invalidateQueries({ queryKey: ["todos", listId], refetchType: "all" });
-      queryClient.invalidateQueries({ queryKey: ["list_meta", listId], refetchType: "all" });
+      queryClient.invalidateQueries({ queryKey: ['todos', listId], refetchType: 'all' });
+      queryClient.invalidateQueries({ queryKey: ['list_meta', listId], refetchType: 'all' });
     }
-    queryClient.invalidateQueries({ queryKey: ["lists"] });
+    queryClient.invalidateQueries({ queryKey: ['lists'] });
   }
 
   if (calendarTodos.length > 0) {
     await reconcileTasksWithNativeCalendar(
       calendarTodos,
-      queryClient ? (listId) => getCachedListName(queryClient, listId) : undefined
+      queryClient ? (listId) => getCachedListName(queryClient, listId) : undefined,
     ).catch(() => 0);
   }
 
@@ -476,7 +492,7 @@ export async function reconcileOutboxOutcomes(
         outcome.todo ??
         (listId
           ? queryClient
-              ?.getQueryData<TodoItem[]>(["todos", listId])
+              ?.getQueryData<TodoItem[]>(['todos', listId])
               ?.find((t) => t.id === outcome.op.todoId)
           : undefined);
       await notifyOpenSubtasksForTask({
@@ -485,7 +501,7 @@ export async function reconcileOutboxOutcomes(
         ...(outcome.op.accountUserId ? { accountUserId: outcome.op.accountUserId } : {}),
         taskText: cachedTask?.text,
         openCount: outcome.openSubtaskCount,
-        ...(outcome.op.kind === "complete" && outcome.op.payload.source === "widget"
+        ...(outcome.op.kind === 'complete' && outcome.op.payload.source === 'widget'
           ? {}
           : { openInAppIfActive: isForActiveAccount(outcome.op) }),
       });
@@ -502,7 +518,7 @@ export async function drainOfflineOutbox(
   options?: {
     syncWidgets?: () => Promise<void>;
     replayOp?: (op: OutboxOp) => Promise<OutboxReplayOutcome | undefined>;
-  }
+  },
 ): Promise<OutboxReplayOutcome[]> {
   if (isDrainingOutbox) {
     drainOutboxRequestedWhileBusy = true;
@@ -527,7 +543,7 @@ export async function drainOfflineOutbox(
       const groups = reconcileOutboxOpGroups(snapshot);
       const reconciled = groups.map((g) => g.op);
       for (const op of reconciled) {
-        if (op.kind === "snooze") {
+        if (op.kind === 'snooze') {
           inFlightSnoozeByScope.set(outboxScopeKey(op), op);
         }
       }
@@ -542,18 +558,18 @@ export async function drainOfflineOutbox(
               break;
             }
             outcomes.push(outcome);
-            if (outcome.status === "retry") {
+            if (outcome.status === 'retry') {
               hadReplayError = true;
             }
           }
         } catch (err) {
           hadReplayError = true;
-          console.warn("[offlineOutbox] Replay aborted early:", err);
+          console.warn('[offlineOutbox] Replay aborted early:', err);
         }
         allOutcomes.push(...outcomes);
 
         const handled = groups.flatMap((group, idx) =>
-          outcomes[idx] != null && outcomes[idx].status !== "retry" ? group.sourceOps : []
+          outcomes[idx] != null && outcomes[idx].status !== 'retry' ? group.sourceOps : [],
         );
 
         let remainingCount = snapshot.length;
@@ -572,7 +588,10 @@ export async function drainOfflineOutbox(
         };
       } finally {
         for (const op of reconciled) {
-          if (op.kind === "snooze" && inFlightSnoozeByScope.get(outboxScopeKey(op))?.opId === op.opId) {
+          if (
+            op.kind === 'snooze' &&
+            inFlightSnoozeByScope.get(outboxScopeKey(op))?.opId === op.opId
+          ) {
             inFlightSnoozeByScope.delete(outboxScopeKey(op));
           }
         }
@@ -588,7 +607,7 @@ export async function drainOfflineOutbox(
       ...currentOutboxStatus,
       hasReplayError: currentOutboxStatus.pendingCount > 0,
     };
-    console.warn("[offlineOutbox] Error draining offline outbox:", e);
+    console.warn('[offlineOutbox] Error draining offline outbox:', e);
   } finally {
     isDrainingOutbox = false;
     currentOutboxStatus = { ...currentOutboxStatus, isDraining: false };

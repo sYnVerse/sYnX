@@ -1,4 +1,4 @@
-declare module "cloudflare:test" {
+declare module 'cloudflare:test' {
   export const env: ProvidedEnv;
   interface ProvidedEnv extends Env {
     /** D1 migrations read from migrations/ by vitest.config.ts. */
@@ -14,6 +14,6 @@ declare module "cloudflare:test" {
   export function applyD1Migrations(
     db: D1Database,
     migrations: D1Migration[],
-    migrationsTableName?: string
+    migrationsTableName?: string,
   ): Promise<void>;
 }

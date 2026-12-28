@@ -1,7 +1,7 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
-  platform: { OS: "android" as "android" | "ios" | "web" },
+  platform: { OS: 'android' as 'android' | 'ios' | 'web' },
   defineTask: vi.fn(),
   isTaskRegisteredAsync: vi.fn(),
   registerTaskAsync: vi.fn(),
@@ -13,16 +13,16 @@ const mocks = vi.hoisted(() => ({
   syncWearTodayTasks: vi.fn(),
 }));
 
-vi.mock("react-native", () => ({
+vi.mock('react-native', () => ({
   Platform: mocks.platform,
 }));
 
-vi.mock("expo-task-manager", () => ({
+vi.mock('expo-task-manager', () => ({
   defineTask: mocks.defineTask,
   isTaskRegisteredAsync: mocks.isTaskRegisteredAsync,
 }));
 
-vi.mock("expo-background-task", () => ({
+vi.mock('expo-background-task', () => ({
   registerTaskAsync: mocks.registerTaskAsync,
   BackgroundTaskResult: {
     Success: 1,
@@ -30,20 +30,20 @@ vi.mock("expo-background-task", () => ({
   },
 }));
 
-vi.mock("../mobile/src/api/client", () => ({
+vi.mock('../mobile/src/api/client', () => ({
   getActiveAccountId: mocks.getActiveAccountId,
 }));
 
-vi.mock("../mobile/src/services/notifications", () => ({
+vi.mock('../mobile/src/services/notifications', () => ({
   drainAndReplayPendingNotificationOps: mocks.drainAndReplayPendingNotificationOps,
 }));
 
-vi.mock("../mobile/src/services/widgetSync", () => ({
+vi.mock('../mobile/src/services/widgetSync', () => ({
   drainAndReplayPendingWidgetOps: mocks.drainAndReplayPendingWidgetOps,
   syncAllWidgets: mocks.syncAllWidgets,
 }));
 
-vi.mock("../mobile/src/services/wearSync", () => ({
+vi.mock('../mobile/src/services/wearSync', () => ({
   drainPendingWatchCompletions: mocks.drainPendingWatchCompletions,
   syncWearTodayTasks: mocks.syncWearTodayTasks,
 }));
@@ -51,17 +51,17 @@ vi.mock("../mobile/src/services/wearSync", () => ({
 import {
   WIDGET_BACKGROUND_SYNC_TASK,
   registerWidgetBackgroundSync,
-} from "../mobile/src/services/widgetBackgroundTask";
+} from '../mobile/src/services/widgetBackgroundTask';
 
-describe("registerWidgetBackgroundSync", () => {
+describe('registerWidgetBackgroundSync', () => {
   beforeEach(() => {
-    mocks.platform.OS = "android";
+    mocks.platform.OS = 'android';
     mocks.isTaskRegisteredAsync.mockReset().mockResolvedValue(false);
     mocks.registerTaskAsync.mockReset().mockResolvedValue(undefined);
   });
 
-  it("does not check or register the background task on iOS", async () => {
-    mocks.platform.OS = "ios";
+  it('does not check or register the background task on iOS', async () => {
+    mocks.platform.OS = 'ios';
 
     await registerWidgetBackgroundSync();
 
@@ -69,8 +69,8 @@ describe("registerWidgetBackgroundSync", () => {
     expect(mocks.registerTaskAsync).not.toHaveBeenCalled();
   });
 
-  it("does not check or register the background task on web", async () => {
-    mocks.platform.OS = "web";
+  it('does not check or register the background task on web', async () => {
+    mocks.platform.OS = 'web';
 
     await registerWidgetBackgroundSync();
 
@@ -78,8 +78,8 @@ describe("registerWidgetBackgroundSync", () => {
     expect(mocks.registerTaskAsync).not.toHaveBeenCalled();
   });
 
-  it("registers the background task on Android when not already registered", async () => {
-    mocks.platform.OS = "android";
+  it('registers the background task on Android when not already registered', async () => {
+    mocks.platform.OS = 'android';
     mocks.isTaskRegisteredAsync.mockResolvedValue(false);
 
     await registerWidgetBackgroundSync();
@@ -90,8 +90,8 @@ describe("registerWidgetBackgroundSync", () => {
     });
   });
 
-  it("skips re-registering on Android when already registered", async () => {
-    mocks.platform.OS = "android";
+  it('skips re-registering on Android when already registered', async () => {
+    mocks.platform.OS = 'android';
     mocks.isTaskRegisteredAsync.mockResolvedValue(true);
 
     await registerWidgetBackgroundSync();

@@ -10,7 +10,7 @@
       "binding": "PREVIEW_DB",
       "database_name": "synx-preview",
       "database_id": "dd5b8ab6-9068-4c87-b1ea-5c9afeade6e3",
-      "migrations_dir": "migrations"
-    }
-  ]
+      "migrations_dir": "migrations",
+    },
+  ],
 }

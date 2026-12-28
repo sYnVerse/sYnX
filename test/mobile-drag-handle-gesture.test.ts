@@ -1,5 +1,5 @@
-import { describe, expect, it, vi, beforeEach } from "vitest";
-import { type El, findFirst } from "./helpers/jsxTree";
+import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { type El, findFirst } from './helpers/jsxTree';
 
 const mocks = vi.hoisted(() => {
   let hookStates: unknown[] = [];
@@ -18,18 +18,18 @@ const mocks = vi.hoisted(() => {
     props: props ?? {},
     key: key ?? null,
   });
-  const jsxRuntime = { jsx, jsxs: jsx, jsxDEV: jsx, Fragment: Symbol.for("react.fragment") };
+  const jsxRuntime = { jsx, jsxs: jsx, jsxDEV: jsx, Fragment: Symbol.for('react.fragment') };
 
   const react: Record<string, unknown> = {
     ...jsxRuntime,
     useState: <T>(initial: T | (() => T)) => {
       const idx = hookIndex++;
       if (!(idx in hookStates)) {
-        hookStates[idx] = typeof initial === "function" ? (initial as () => T)() : initial;
+        hookStates[idx] = typeof initial === 'function' ? (initial as () => T)() : initial;
       }
       const setState = (next: T | ((prev: T) => T)) => {
         hookStates[idx] =
-          typeof next === "function" ? (next as (prev: T) => T)(hookStates[idx] as T) : next;
+          typeof next === 'function' ? (next as (prev: T) => T)(hookStates[idx] as T) : next;
       };
       return [hookStates[idx] as T, setState] as const;
     },
@@ -47,9 +47,9 @@ const mocks = vi.hoisted(() => {
       }
       return hookStates[idx] as string;
     },
-    useSyncExternalStore: <T,>(
+    useSyncExternalStore: <T>(
       _subscribe: (onStoreChange: () => void) => () => void,
-      getSnapshot: () => T
+      getSnapshot: () => T,
     ): T => getSnapshot(),
     useMemo: <T>(factory: () => T) => factory(),
     useCallback: <T extends (...args: never[]) => unknown>(fn: T) => fn,
@@ -127,7 +127,7 @@ const mocks = vi.hoisted(() => {
     Modal,
     KeyboardAvoidingView,
     ActivityIndicator,
-    Platform: { OS: "android" as "android" | "ios" | "web" },
+    Platform: { OS: 'android' as 'android' | 'ios' | 'web' },
     Animated: {
       Value: AnimatedValue,
       View: AnimatedView,
@@ -139,7 +139,7 @@ const mocks = vi.hoisted(() => {
     },
     StyleSheet: {
       create: <T>(styles: T) => styles,
-      absoluteFill: { position: "absolute", left: 0, right: 0, top: 0, bottom: 0 },
+      absoluteFill: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 },
     },
   };
 
@@ -158,28 +158,28 @@ const mocks = vi.hoisted(() => {
   };
 
   const theme = {
-    bg: "#0F172A",
-    surface: "#1E293B",
-    cardBg: "#1E293B",
-    cardActiveBg: "#1E2540",
-    cardBorder: "rgba(255, 255, 255, 0.08)",
-    textPrimary: "#F8FAFC",
-    textSecondary: "#CBD5E1",
-    textMuted: "#94A3B8",
-    accent: "#6366F1",
-    accentLight: "rgba(99, 102, 241, 0.15)",
-    onAccent: "#FFFFFF",
-    tabBarBg: "rgba(30, 41, 59, 0.9)",
-    tabBarBorder: "rgba(255, 255, 255, 0.1)",
-    inputBg: "#0F172A",
-    inputBorder: "#334155",
-    inputPlaceholder: "#64748B",
-    danger: "#EF4444",
-    success: "#22C55E",
-    shadowColor: "#000000",
-    badgeSuccessBg: "#064E3B",
-    badgeSuccessFg: "#6EE7B7",
-    badgeSuccessBorder: "#047857",
+    bg: '#0F172A',
+    surface: '#1E293B',
+    cardBg: '#1E293B',
+    cardActiveBg: '#1E2540',
+    cardBorder: 'rgba(255, 255, 255, 0.08)',
+    textPrimary: '#F8FAFC',
+    textSecondary: '#CBD5E1',
+    textMuted: '#94A3B8',
+    accent: '#6366F1',
+    accentLight: 'rgba(99, 102, 241, 0.15)',
+    onAccent: '#FFFFFF',
+    tabBarBg: 'rgba(30, 41, 59, 0.9)',
+    tabBarBorder: 'rgba(255, 255, 255, 0.1)',
+    inputBg: '#0F172A',
+    inputBorder: '#334155',
+    inputPlaceholder: '#64748B',
+    danger: '#EF4444',
+    success: '#22C55E',
+    shadowColor: '#000000',
+    badgeSuccessBg: '#064E3B',
+    badgeSuccessFg: '#6EE7B7',
+    badgeSuccessBorder: '#047857',
   };
 
   return {
@@ -195,44 +195,44 @@ const mocks = vi.hoisted(() => {
   };
 });
 
-vi.mock("expo-localization", () => ({
+vi.mock('expo-localization', () => ({
   getCalendars: () => [{ uses24hourClock: null }],
 }));
-vi.mock("react", () => mocks.react);
-vi.mock("../node_modules/react", () => mocks.react);
-vi.mock("../node_modules/react/index.js", () => mocks.react);
-vi.mock("react/jsx-runtime", () => mocks.jsxRuntime);
-vi.mock("../node_modules/react/jsx-runtime", () => mocks.jsxRuntime);
-vi.mock("../node_modules/react/jsx-runtime.js", () => mocks.jsxRuntime);
-vi.mock("react/jsx-dev-runtime", () => mocks.jsxRuntime);
-vi.mock("../node_modules/react/jsx-dev-runtime", () => mocks.jsxRuntime);
-vi.mock("../node_modules/react/jsx-dev-runtime.js", () => mocks.jsxRuntime);
-vi.mock("react-native", () => mocks.reactNative);
-vi.mock("../node_modules/react-native", () => mocks.reactNative);
-vi.mock("../node_modules/react-native/index.js", () => mocks.reactNative);
-vi.mock("lucide-react-native", () => mocks.lucideIcons);
-vi.mock("expo-haptics", () => ({
-  ImpactFeedbackStyle: { Light: "light" },
+vi.mock('react', () => mocks.react);
+vi.mock('../node_modules/react', () => mocks.react);
+vi.mock('../node_modules/react/index.js', () => mocks.react);
+vi.mock('react/jsx-runtime', () => mocks.jsxRuntime);
+vi.mock('../node_modules/react/jsx-runtime', () => mocks.jsxRuntime);
+vi.mock('../node_modules/react/jsx-runtime.js', () => mocks.jsxRuntime);
+vi.mock('react/jsx-dev-runtime', () => mocks.jsxRuntime);
+vi.mock('../node_modules/react/jsx-dev-runtime', () => mocks.jsxRuntime);
+vi.mock('../node_modules/react/jsx-dev-runtime.js', () => mocks.jsxRuntime);
+vi.mock('react-native', () => mocks.reactNative);
+vi.mock('../node_modules/react-native', () => mocks.reactNative);
+vi.mock('../node_modules/react-native/index.js', () => mocks.reactNative);
+vi.mock('lucide-react-native', () => mocks.lucideIcons);
+vi.mock('expo-haptics', () => ({
+  ImpactFeedbackStyle: { Light: 'light' },
   impactAsync: vi.fn().mockResolvedValue(undefined),
 }));
-vi.mock("react-native-safe-area-context", () => ({
+vi.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
-vi.mock("@tanstack/react-query", () => ({
-  skipToken: Symbol("skipToken"),
+vi.mock('@tanstack/react-query', () => ({
+  skipToken: Symbol('skipToken'),
   useQuery: () => ({ data: undefined }),
 }));
-vi.mock("../mobile/src/context/ThemeContext", () => ({
+vi.mock('../mobile/src/context/ThemeContext', () => ({
   useTheme: () => ({
     theme: mocks.theme,
-    resolvedMode: "dark",
+    resolvedMode: 'dark',
     hapticsEnabled: false,
   }),
 }));
-vi.mock("../mobile/src/context/ToastContext", () => ({
+vi.mock('../mobile/src/context/ToastContext', () => ({
   useToast: () => ({ showError: vi.fn(), showSuccess: vi.fn(), showToast: vi.fn() }),
 }));
-vi.mock("../mobile/src/hooks/useSetTodoCompleted", () => ({
+vi.mock('../mobile/src/hooks/useSetTodoCompleted', () => ({
   useSetTodoCompleted: () => ({
     setCompleted: vi.fn(),
     isPendingId: () => false,
@@ -243,15 +243,15 @@ import {
   createDragHandleGesture,
   DRAG_START_THRESHOLD_PX,
   type DragHandleHandlers,
-} from "../mobile/src/utils/dragHandleGesture";
-import { TaskRow } from "../mobile/src/components/TaskRow";
-import type { TodoItem } from "../shared";
+} from '../mobile/src/utils/dragHandleGesture';
+import { TaskRow } from '../mobile/src/components/TaskRow';
+import type { TodoItem } from '../shared';
 
 function expandTree(node: unknown): unknown {
-  if (node == null || typeof node !== "object") return node;
+  if (node == null || typeof node !== 'object') return node;
   if (Array.isArray(node)) return node.map(expandTree);
   const el = node as El;
-  if (typeof el.type === "function" && !mocks.primitives.has(el.type)) {
+  if (typeof el.type === 'function' && !mocks.primitives.has(el.type)) {
     const rendered = (el.type as (props: Record<string, unknown>) => unknown)(el.props);
     return expandTree(rendered);
   }
@@ -281,17 +281,17 @@ function setup(handlers: DragHandleHandlers | null = makeHandlers()) {
 }
 
 const baseTask: TodoItem = {
-  id: "t-1",
-  listId: "list-1",
-  text: "Buy milk",
+  id: 't-1',
+  listId: 'list-1',
+  text: 'Buy milk',
   completed: false,
   createdAt: 1_700_000_000_000,
-  priority: "none",
+  priority: 'none',
   reminderSent: false,
-  recurrence: "none",
+  recurrence: 'none',
 };
 
-describe("task row drag handle gesture", () => {
+describe('task row drag handle gesture', () => {
   beforeEach(() => {
     mocks.resetHookState();
     mocks.panResponderCreate.mockClear();
@@ -304,7 +304,7 @@ describe("task row drag handle gesture", () => {
     expect(config.onPanResponderTerminationRequest?.(event, gesture(0))).toBe(false);
   });
 
-  it("ignores touches while dragging is off for the row", () => {
+  it('ignores touches while dragging is off for the row', () => {
     const { config } = setup(null);
     expect(config.onStartShouldSetPanResponder?.(event, gesture(0))).toBe(false);
     expect(config.onMoveShouldSetPanResponder?.(event, gesture(20))).toBe(false);
@@ -314,7 +314,7 @@ describe("task row drag handle gesture", () => {
     expect(() => config.onPanResponderTerminate?.(event, gesture(20))).not.toThrow();
   });
 
-  it("treats a plain tap as a tap: no drag starts and nothing is committed", () => {
+  it('treats a plain tap as a tap: no drag starts and nothing is committed', () => {
     const handlers = makeHandlers();
     const { config } = setup(handlers);
     config.onPanResponderGrant?.(event, gesture(0));
@@ -328,7 +328,7 @@ describe("task row drag handle gesture", () => {
     expect(handlers.onCancel).not.toHaveBeenCalled();
   });
 
-  it("starts the drag once the finger passes the threshold, then forwards move and end", () => {
+  it('starts the drag once the finger passes the threshold, then forwards move and end', () => {
     const handlers = makeHandlers();
     const { config } = setup(handlers);
     config.onPanResponderGrant?.(event, gesture(0));
@@ -342,7 +342,7 @@ describe("task row drag handle gesture", () => {
     expect(handlers.onCancel).not.toHaveBeenCalled();
   });
 
-  it("cancels a drag that is terminated, and can start a fresh drag afterwards", () => {
+  it('cancels a drag that is terminated, and can start a fresh drag afterwards', () => {
     const handlers = makeHandlers();
     const { config } = setup(handlers);
     config.onPanResponderGrant?.(event, gesture(0));
@@ -354,7 +354,7 @@ describe("task row drag handle gesture", () => {
     expect(handlers.onStart).toHaveBeenCalledTimes(2);
   });
 
-  it("uses the newest handlers on every event, so a re-render mid-drag keeps the drag going", () => {
+  it('uses the newest handlers on every event, so a re-render mid-drag keeps the drag going', () => {
     const first = makeHandlers();
     const { config, setHandlers } = setup(first);
     config.onPanResponderGrant?.(event, gesture(0));
@@ -402,18 +402,23 @@ describe("task row drag handle gesture", () => {
     const handle = findFirst(
       firstTree,
       (el) =>
-        el.props.accessibilityRole === "adjustable" &&
-        el.props.accessibilityLabel === "Drag to reorder Buy milk"
+        el.props.accessibilityRole === 'adjustable' &&
+        el.props.accessibilityLabel === 'Drag to reorder Buy milk',
     );
     expect(handle).not.toBeNull();
     expect(handle!.props.onMoveShouldSetPanResponderCapture).toBeUndefined();
-    expect(typeof handle!.props.onStartShouldSetPanResponder).toBe("function");
-    expect((handle!.props.onStartShouldSetPanResponder as (e: unknown, g: unknown) => boolean)(event, gesture(0))).toBe(true);
+    expect(typeof handle!.props.onStartShouldSetPanResponder).toBe('function');
+    expect(
+      (handle!.props.onStartShouldSetPanResponder as (e: unknown, g: unknown) => boolean)(
+        event,
+        gesture(0),
+      ),
+    ).toBe(true);
 
     (handle!.props.onPanResponderGrant as (e: unknown, g: unknown) => void)(event, gesture(0));
     (handle!.props.onPanResponderMove as (e: unknown, g: unknown) => void)(
       event,
-      gesture(DRAG_START_THRESHOLD_PX + 10)
+      gesture(DRAG_START_THRESHOLD_PX + 10),
     );
     (handle!.props.onPanResponderRelease as (e: unknown, g: unknown) => void)(event, gesture(40));
 
@@ -424,15 +429,15 @@ describe("task row drag handle gesture", () => {
 
   it("renders inline subtask TaskRow's drag handle only for editable reorderable siblings (never priority drag)", () => {
     const subtaskItem: TodoItem = {
-      id: "sub-1",
-      listId: "list-1",
-      parentId: "t-1",
-      text: "Step 1",
+      id: 'sub-1',
+      listId: 'list-1',
+      parentId: 't-1',
+      text: 'Step 1',
       completed: false,
       createdAt: 1_700_000_000_000,
-      priority: "none",
+      priority: 'none',
       reminderSent: false,
-      recurrence: "none",
+      recurrence: 'none',
     };
 
     mocks.beginRender();
@@ -440,7 +445,7 @@ describe("task row drag handle gesture", () => {
       TaskRow({
         item: subtaskItem,
         isSubtask: true,
-        parentTitle: "Parent task",
+        parentTitle: 'Parent task',
         canEdit: true,
         isOwner: true,
         isPending: false,
@@ -448,18 +453,23 @@ describe("task row drag handle gesture", () => {
         canDragReorder: true,
         onToggleCompleted: vi.fn(),
         onEdit: vi.fn(),
-      })
+      }),
     );
     expect(mocks.panResponderCreate).toHaveBeenCalledTimes(1);
 
     const handle = findFirst(
       reorderTree,
       (el) =>
-        el.props.accessibilityRole === "adjustable" &&
-        el.props.accessibilityLabel === "Drag to reorder subtask Step 1"
+        el.props.accessibilityRole === 'adjustable' &&
+        el.props.accessibilityLabel === 'Drag to reorder subtask Step 1',
     );
     expect(handle).not.toBeNull();
-    expect((handle!.props.onStartShouldSetPanResponder as (e: unknown, g: unknown) => boolean)(event, gesture(0))).toBe(true);
+    expect(
+      (handle!.props.onStartShouldSetPanResponder as (e: unknown, g: unknown) => boolean)(
+        event,
+        gesture(0),
+      ),
+    ).toBe(true);
 
     // When canDragReorder is false (e.g. read-only or solo sibling), subtask drag handle is omitted even if canDragPriority is true
     mocks.resetHookState();
@@ -469,7 +479,7 @@ describe("task row drag handle gesture", () => {
       TaskRow({
         item: subtaskItem,
         isSubtask: true,
-        parentTitle: "Parent task",
+        parentTitle: 'Parent task',
         canEdit: false,
         isOwner: false,
         isPending: false,
@@ -477,12 +487,9 @@ describe("task row drag handle gesture", () => {
         canDragReorder: false,
         onToggleCompleted: vi.fn(),
         onEdit: vi.fn(),
-      })
+      }),
     );
-    const hiddenHandle = findFirst(
-      hiddenTree,
-      (el) => el.props.accessibilityRole === "adjustable"
-    );
+    const hiddenHandle = findFirst(hiddenTree, (el) => el.props.accessibilityRole === 'adjustable');
     expect(hiddenHandle).toBeNull();
   });
 });

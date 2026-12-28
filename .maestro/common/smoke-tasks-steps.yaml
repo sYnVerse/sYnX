@@ -2,260 +2,260 @@ appId: io.christran.synx
 ---
 # Create a task inside the new list and verify it appears.
 - extendedWaitUntil:
-    visible: "Add task"
+    visible: 'Add task'
     timeout: 15000
-- tapOn: "Add task"
+- tapOn: 'Add task'
 
-- tapOn: "What needs to be done.*"
-- inputText: "Maestro Smoke Task"
+- tapOn: 'What needs to be done.*'
+- inputText: 'Maestro Smoke Task'
 - hideKeyboard
-- tapOn: "Create task"
+- tapOn: 'Create task'
 
 - extendedWaitUntil:
-    visible: "Maestro Smoke Task"
+    visible: 'Maestro Smoke Task'
     timeout: 15000
-- assertVisible: "Maestro Smoke Task"
+- assertVisible: 'Maestro Smoke Task'
 
 # Verify fire-and-close task edit, subtask add/edit/remove, and optimistic delete (#303)
 # while the task sits clearly at the top of the list (away from the floating tab bar).
-- tapOn: "Maestro Smoke Task"
+- tapOn: 'Maestro Smoke Task'
 - extendedWaitUntil:
-    visible: "Edit Task"
+    visible: 'Edit Task'
     timeout: 10000
 # Verify TaskModal clipboard copy (#373).
-- assertVisible: "Copy task text"
-- tapOn: "Copy task text"
+- assertVisible: 'Copy task text'
+- tapOn: 'Copy task text'
 - extendedWaitUntil:
-    visible: "Copied!"
+    visible: 'Copied!'
     timeout: 10000
 - tapOn:
-    text: "Task description"
-    point: "95%,50%"
+    text: 'Task description'
+    point: '95%,50%'
 - eraseText: 25
-- inputText: "Maestro Edited Task"
+- inputText: 'Maestro Edited Task'
 - hideKeyboard
 # Verify unsaved-changes alert opens above TaskModal and both Cancel and Discard work.
-- tapOn: "Cancel"
+- tapOn: 'Cancel'
 - extendedWaitUntil:
-    visible: "Unsaved changes"
+    visible: 'Unsaved changes'
     timeout: 10000
-- assertVisible: "You have unsaved changes. Discard them?"
-- assertVisible: "Cancel"
-- assertVisible: "Discard"
-- tapOn: "Cancel"
+- assertVisible: 'You have unsaved changes. Discard them?'
+- assertVisible: 'Cancel'
+- assertVisible: 'Discard'
+- tapOn: 'Cancel'
 - extendedWaitUntil:
-    notVisible: "Unsaved changes"
+    notVisible: 'Unsaved changes'
     timeout: 10000
-- assertVisible: "Edit Task"
-- assertVisible: "Maestro Edited Task"
-- tapOn: "Cancel"
+- assertVisible: 'Edit Task'
+- assertVisible: 'Maestro Edited Task'
+- tapOn: 'Cancel'
 - extendedWaitUntil:
-    visible: "Unsaved changes"
+    visible: 'Unsaved changes'
     timeout: 10000
-- tapOn: "Discard"
+- tapOn: 'Discard'
 - extendedWaitUntil:
-    notVisible: "Edit Task"
+    notVisible: 'Edit Task'
     timeout: 10000
-- assertVisible: "Maestro Smoke Task"
-- tapOn: "Maestro Smoke Task"
+- assertVisible: 'Maestro Smoke Task'
+- tapOn: 'Maestro Smoke Task'
 - extendedWaitUntil:
-    visible: "Edit Task"
+    visible: 'Edit Task'
     timeout: 10000
 - tapOn:
-    text: "Task description"
-    point: "95%,50%"
+    text: 'Task description'
+    point: '95%,50%'
 - eraseText: 25
-- inputText: "Maestro Edited Task"
+- inputText: 'Maestro Edited Task'
 - hideKeyboard
-- tapOn: "Save task"
+- tapOn: 'Save task'
 - extendedWaitUntil:
-    visible: "Maestro Edited Task"
+    visible: 'Maestro Edited Task'
     timeout: 15000
 
-- tapOn: "Add subtask for Maestro Edited Task"
+- tapOn: 'Add subtask for Maestro Edited Task'
 - extendedWaitUntil:
-    visible: "New Subtask"
+    visible: 'New Subtask'
     timeout: 10000
-- tapOn: "Task description"
-- inputText: "Maestro Subtask"
+- tapOn: 'Task description'
+- inputText: 'Maestro Subtask'
 - hideKeyboard
-- tapOn: "Create subtask"
+- tapOn: 'Create subtask'
 - extendedWaitUntil:
-    visible: "Maestro Subtask"
+    visible: 'Maestro Subtask'
     timeout: 15000
-- tapOn: "Subtask of Maestro Edited Task: Maestro Subtask"
+- tapOn: 'Subtask of Maestro Edited Task: Maestro Subtask'
 - extendedWaitUntil:
-    visible: "Edit Subtask"
+    visible: 'Edit Subtask'
     timeout: 10000
 - tapOn:
-    text: "Task description"
-    point: "95%,50%"
+    text: 'Task description'
+    point: '95%,50%'
 - eraseText: 20
-- inputText: "Maestro Edited Sub"
+- inputText: 'Maestro Edited Sub'
 - hideKeyboard
-- tapOn: "Save subtask"
+- tapOn: 'Save subtask'
 - extendedWaitUntil:
-    visible: "Maestro Edited Sub"
+    visible: 'Maestro Edited Sub'
     timeout: 15000
-- tapOn: "Subtask of Maestro Edited Task: Maestro Edited Sub"
+- tapOn: 'Subtask of Maestro Edited Task: Maestro Edited Sub'
 - extendedWaitUntil:
-    visible: "Edit Subtask"
+    visible: 'Edit Subtask'
     timeout: 10000
 - tapOn:
-    text: "Task description"
-    point: "95%,50%"
+    text: 'Task description'
+    point: '95%,50%'
 - hideKeyboard
 - extendedWaitUntil:
-    visible: "Delete subtask"
+    visible: 'Delete subtask'
     timeout: 10000
-- tapOn: "Delete subtask"
+- tapOn: 'Delete subtask'
 - extendedWaitUntil:
-    visible: "Are you sure you want to delete.*"
+    visible: 'Are you sure you want to delete.*'
     timeout: 10000
-- tapOn: "Delete"
+- tapOn: 'Delete'
 - extendedWaitUntil:
-    notVisible: "Maestro Edited Sub"
+    notVisible: 'Maestro Edited Sub'
     timeout: 15000
 
-- tapOn: "Maestro Edited Task"
+- tapOn: 'Maestro Edited Task'
 - extendedWaitUntil:
-    visible: "Edit Task"
+    visible: 'Edit Task'
     timeout: 10000
 - tapOn:
-    text: "Task description"
-    point: "95%,50%"
+    text: 'Task description'
+    point: '95%,50%'
 - hideKeyboard
 - extendedWaitUntil:
-    visible: "Delete task"
+    visible: 'Delete task'
     timeout: 10000
-- tapOn: "Delete task"
+- tapOn: 'Delete task'
 - extendedWaitUntil:
-    visible: "Are you sure you want to delete.*"
+    visible: 'Are you sure you want to delete.*'
     timeout: 10000
-- tapOn: "Delete"
+- tapOn: 'Delete'
 - extendedWaitUntil:
-    notVisible: "Maestro Edited Task"
+    notVisible: 'Maestro Edited Task'
     timeout: 15000
 
 # Verify Bi-weekly recurrence option in TaskModal (#301).
-- tapOn: "Add task"
-- tapOn: "What needs to be done.*"
-- inputText: "Maestro Repeat Task"
+- tapOn: 'Add task'
+- tapOn: 'What needs to be done.*'
+- inputText: 'Maestro Repeat Task'
 - hideKeyboard
-- tapOn: "Recurrence Bi-weekly"
-- tapOn: "Create task"
+- tapOn: 'Recurrence Bi-weekly'
+- tapOn: 'Create task'
 - extendedWaitUntil:
-    visible: "Maestro Repeat Task"
+    visible: 'Maestro Repeat Task'
     timeout: 15000
-- assertVisible: "Bi-weekly"
+- assertVisible: 'Bi-weekly'
 
 # Verify Smart Quick Add custom recurrence (#301).
-- tapOn: "Add task"
-- tapOn: "What needs to be done.*"
-- inputText: "Water plants every 3 days"
+- tapOn: 'Add task'
+- tapOn: 'What needs to be done.*'
+- inputText: 'Water plants every 3 days'
 - hideKeyboard
-- tapOn: "Create task"
+- tapOn: 'Create task'
 - extendedWaitUntil:
-    visible: "Water plants"
+    visible: 'Water plants'
     timeout: 15000
-- assertVisible: "Every 3 days"
+- assertVisible: 'Every 3 days'
 
 # Verify Smart Quick Add natural priority phrase (#267).
-- tapOn: "Add task"
-- tapOn: "What needs to be done.*"
-- inputText: "Submit report high priority"
+- tapOn: 'Add task'
+- tapOn: 'What needs to be done.*'
+- inputText: 'Submit report high priority'
 - hideKeyboard
-- assertVisible: "🔴 High"
-- tapOn: "Create task"
+- assertVisible: '🔴 High'
+- tapOn: 'Create task'
 - extendedWaitUntil:
-    visible: "Submit report"
+    visible: 'Submit report'
     timeout: 15000
 
 # Verify Selection Mode & Floating Bulk Action Bar (#397, #447).
 - extendedWaitUntil:
     visible:
-      id: "tasks-select-mode-btn"
+      id: 'tasks-select-mode-btn'
     timeout: 10000
 - tapOn:
-    id: "tasks-select-mode-btn"
+    id: 'tasks-select-mode-btn'
 - extendedWaitUntil:
     visible:
-      id: "tasks-selection-count"
+      id: 'tasks-selection-count'
     timeout: 10000
-- assertVisible: "0 selected"
+- assertVisible: '0 selected'
 - assertVisible:
-    id: "tasks-select-all-btn"
+    id: 'tasks-select-all-btn'
 - tapOn:
-    id: "tasks-selection-done-btn"
+    id: 'tasks-selection-done-btn'
 - extendedWaitUntil:
     notVisible:
-      id: "tasks-selection-count"
+      id: 'tasks-selection-count'
     timeout: 10000
 
 # Long-press row enters Selection Mode and tap toggles a second row.
-- longPressOn: "Submit report"
+- longPressOn: 'Submit report'
 - extendedWaitUntil:
     visible:
-      id: "bulk-action-bar"
+      id: 'bulk-action-bar'
     timeout: 10000
-- assertVisible: "1 selected"
-- tapOn: "Water plants"
-- assertVisible: "2 selected"
+- assertVisible: '1 selected'
+- tapOn: 'Water plants'
+- assertVisible: '2 selected'
 
 # Bulk Reschedule to Tomorrow.
 - tapOn:
-    id: "bulk-action-reschedule"
+    id: 'bulk-action-reschedule'
 - extendedWaitUntil:
     visible:
-      id: "bulk-reschedule-tomorrow"
+      id: 'bulk-reschedule-tomorrow'
     timeout: 10000
 - tapOn:
-    id: "bulk-reschedule-tomorrow"
+    id: 'bulk-reschedule-tomorrow'
 - extendedWaitUntil:
     notVisible:
-      id: "bulk-action-bar"
+      id: 'bulk-action-bar'
     timeout: 15000
 - extendedWaitUntil:
-    visible: "Rescheduled 2 tasks"
+    visible: 'Rescheduled 2 tasks'
     timeout: 15000
 
 # Bulk Delete + atomic 5-second Undo.
-- longPressOn: "Submit report"
+- longPressOn: 'Submit report'
 - extendedWaitUntil:
     visible:
-      id: "bulk-action-bar"
+      id: 'bulk-action-bar'
     timeout: 10000
 - tapOn:
-    id: "bulk-action-delete"
+    id: 'bulk-action-delete'
 - extendedWaitUntil:
-    visible: "Delete 1 task?"
+    visible: 'Delete 1 task?'
     timeout: 10000
-- tapOn: "Delete"
+- tapOn: 'Delete'
 - extendedWaitUntil:
-    notVisible: "Submit report"
+    notVisible: 'Submit report'
     timeout: 10000
 - extendedWaitUntil:
     visible:
-      id: "toast-undo-bulk-delete"
+      id: 'toast-undo-bulk-delete'
     timeout: 10000
 - tapOn:
-    id: "toast-undo-bulk-delete"
+    id: 'toast-undo-bulk-delete'
 - extendedWaitUntil:
-    visible: "Submit report"
+    visible: 'Submit report'
     timeout: 10000
 
 # Bulk Complete.
-- longPressOn: "Submit report"
+- longPressOn: 'Submit report'
 - extendedWaitUntil:
     visible:
-      id: "bulk-action-bar"
+      id: 'bulk-action-bar'
     timeout: 10000
 - tapOn:
-    id: "bulk-action-complete"
+    id: 'bulk-action-complete'
 - extendedWaitUntil:
     notVisible:
-      id: "bulk-action-bar"
+      id: 'bulk-action-bar'
     timeout: 15000
 - extendedWaitUntil:
-    visible: "Completed 1 task"
+    visible: 'Completed 1 task'
     timeout: 15000

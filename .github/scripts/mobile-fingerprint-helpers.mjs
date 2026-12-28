@@ -1,8 +1,8 @@
 export const NATIVE_INSTALL_INPUTS = [
-  "package.json",
-  "package-lock.json",
-  "mobile/package.json",
-  "mobile/scripts/patch-expo-widgets.js",
+  'package.json',
+  'package-lock.json',
+  'mobile/package.json',
+  'mobile/scripts/patch-expo-widgets.js',
 ];
 
 /**
@@ -10,9 +10,7 @@ export const NATIVE_INSTALL_INPUTS = [
  * postinstall patches (requiring a fresh `npm ci` in the base worktree).
  */
 export function hasNativeInstallChanges(changedFiles) {
-  const normalized = new Set(
-    changedFiles.map((f) => f.trim().replace(/\\/g, "/")).filter(Boolean)
-  );
+  const normalized = new Set(changedFiles.map((f) => f.trim().replace(/\\/g, '/')).filter(Boolean));
   return NATIVE_INSTALL_INPUTS.some((input) => normalized.has(input));
 }
 
@@ -22,24 +20,24 @@ export function hasNativeInstallChanges(changedFiles) {
  */
 export function formatFingerprintDiff(diffItems) {
   if (!Array.isArray(diffItems) || diffItems.length === 0) {
-    return ["(no individual source differences reported)"];
+    return ['(no individual source differences reported)'];
   }
 
   return diffItems.map((item) => {
-    const op = item?.op ?? "changed";
+    const op = item?.op ?? 'changed';
     const source = item?.addedSource ?? item?.removedSource ?? item?.source ?? {};
-    const type = source?.type ?? "unknown";
+    const type = source?.type ?? 'unknown';
     const hasExplicitId = Boolean(source?.id || source?.filePath);
     const id =
       source?.id ??
       source?.filePath ??
       (Array.isArray(source?.reasons) && source.reasons.length > 0
-        ? source.reasons.join(", ")
-        : "unknown");
+        ? source.reasons.join(', ')
+        : 'unknown');
     const reasons =
       hasExplicitId && Array.isArray(source?.reasons) && source.reasons.length > 0
-        ? ` [${source.reasons.join(", ")}]`
-        : "";
+        ? ` [${source.reasons.join(', ')}]`
+        : '';
     return `- ${op}: ${type}:${id}${reasons}`;
   });
 }
@@ -61,26 +59,26 @@ export function buildFingerprintSummary({
 }) {
   if (baseHash === headHash) {
     return [
-      "## Android runtime fingerprint",
-      "",
+      '## Android runtime fingerprint',
+      '',
       `Android runtime fingerprint unchanged (\`${headHash}\`) — merging to \`main\` will ship **OTA-only**.`,
-      "",
-    ].join("\n");
+      '',
+    ].join('\n');
   }
 
   const lines = [
-    "## Android runtime fingerprint",
-    "",
+    '## Android runtime fingerprint',
+    '',
     `Android runtime fingerprint changed (\`${baseHash}\` → \`${headHash}\`). Merging to \`main\` will trigger a **native Android APK build** instead of an OTA update.`,
-    "",
+    '',
     usedFreshInstall
-      ? "_Base fingerprint computed with a fresh `npm ci` worktree because native install inputs changed._"
-      : "_Base fingerprint reused existing `node_modules` (no native install input changes detected)._",
-    "",
-    "### Changed sources",
-    "",
+      ? '_Base fingerprint computed with a fresh `npm ci` worktree because native install inputs changed._'
+      : '_Base fingerprint reused existing `node_modules` (no native install input changes detected)._',
+    '',
+    '### Changed sources',
+    '',
     ...formatFingerprintDiff(diffItems),
-    "",
+    '',
   ];
-  return lines.join("\n");
+  return lines.join('\n');
 }

@@ -7,6 +7,6 @@ appId: io.christran.synx
     clearState: false
 
 - extendedWaitUntil:
-    visible: "Widget Task Three"
+    visible: 'Widget Task Three'
     timeout: 25000
 - pressKey: Home

@@ -1,7 +1,7 @@
-import * as Notifications from "expo-notifications";
+import * as Notifications from 'expo-notifications';
 
-export const ACTIVE_TIMER_NOTIFICATION_TYPE = "active_timer";
-const ACTIVE_TIMER_ID_PREFIX = "active-timer:";
+export const ACTIVE_TIMER_NOTIFICATION_TYPE = 'active_timer';
+const ACTIVE_TIMER_ID_PREFIX = 'active-timer:';
 
 export interface ActiveTimerNotificationTask {
   id: string;
@@ -19,11 +19,11 @@ export function getActiveTimerNotificationId(taskId: string): string {
 function formatStartedAtTime(startedAt: number): string {
   try {
     return new Date(startedAt).toLocaleTimeString(undefined, {
-      hour: "numeric",
-      minute: "2-digit",
+      hour: 'numeric',
+      minute: '2-digit',
     });
   } catch {
-    return "";
+    return '';
   }
 }
 
@@ -34,7 +34,7 @@ function formatStartedAtTime(startedAt: number): string {
  * Fails gracefully if notification permissions are not granted.
  */
 export async function syncActiveTimerNotifications(
-  runningTimers: readonly ActiveTimerNotificationTask[]
+  runningTimers: readonly ActiveTimerNotificationTask[],
 ): Promise<void> {
   const nextIds = new Set(runningTimers.map((t) => t.id));
 
@@ -49,7 +49,7 @@ export async function syncActiveTimerNotifications(
 
   try {
     const perms = await Notifications.getPermissionsAsync();
-    if (perms.status !== "granted") {
+    if (perms.status !== 'granted') {
       return;
     }
   } catch {
@@ -67,7 +67,7 @@ export async function syncActiveTimerNotifications(
       await Notifications.scheduleNotificationAsync({
         identifier,
         content: {
-          title: "Active Task Timer",
+          title: 'Active Task Timer',
           body,
           data: {
             type: ACTIVE_TIMER_NOTIFICATION_TYPE,

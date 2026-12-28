@@ -13,11 +13,11 @@ sYnX includes a phone-tethered Wear OS companion module at `mobile/wear/`, linke
 
 ## Wearable Data Layer Paths
 
-| Path | Direction | Transport | Purpose |
-|------|-----------|-----------|---------|
-| `/tasks/today` | Phone → Watch | `DataClient` (`PutDataMapRequest`, urgent) | Compact JSON snapshot (`payload` + `updatedAt`), capped at 90 KB UTF-8 |
-| `/tasks/complete` | Watch → Phone | `MessageClient` | Completion request (`todoId`, `listId`, `completed`, `at`, `opId`, optional `expectedReminderAt`) |
-| `/tasks/refresh` | Watch → Phone | `MessageClient` | Requests an immediate snapshot push from the phone |
+| Path              | Direction     | Transport                                  | Purpose                                                                                           |
+| ----------------- | ------------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------- |
+| `/tasks/today`    | Phone → Watch | `DataClient` (`PutDataMapRequest`, urgent) | Compact JSON snapshot (`payload` + `updatedAt`), capped at 90 KB UTF-8                            |
+| `/tasks/complete` | Watch → Phone | `MessageClient`                            | Completion request (`todoId`, `listId`, `completed`, `at`, `opId`, optional `expectedReminderAt`) |
+| `/tasks/refresh`  | Watch → Phone | `MessageClient`                            | Requests an immediate snapshot push from the phone                                                |
 
 ## Local Builds
 

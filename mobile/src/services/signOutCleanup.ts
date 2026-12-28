@@ -1,17 +1,17 @@
-import { revokeMobileSession, secureSessionStore } from "../api/client";
-import { releasePushTokenForSignOut } from "./notifications";
-import { clearPersistedQueryCache } from "./storage";
+import { revokeMobileSession, secureSessionStore } from '../api/client';
+import { releasePushTokenForSignOut } from './notifications';
+import { clearPersistedQueryCache } from './storage';
 import {
   clearAgendaIncludeSharedForUser,
   clearAllAgendaIncludeSharedConfigs,
   clearAllPinnedWidgetConfigs,
   clearPinnedWidgetConfigForUser,
   clearWidgetPreferences,
-} from "./widgetPreferences";
-import { resetWidgetsLoggedOut } from "./widgetSync";
-import { clearWearTasksLoggedOut } from "./wearSync";
-import { clearSnoozePreferences } from "./snoozePreferences";
-import { clearRecoveredDraftsForUser } from "./recoveredDraftStorage";
+} from './widgetPreferences';
+import { resetWidgetsLoggedOut } from './widgetSync';
+import { clearWearTasksLoggedOut } from './wearSync';
+import { clearSnoozePreferences } from './snoozePreferences';
+import { clearRecoveredDraftsForUser } from './recoveredDraftStorage';
 
 export interface ClearSignedOutDeviceOptions {
   keepPushTokenStored?: boolean;
@@ -53,7 +53,7 @@ export async function clearSignedOutDeviceData(
   }
   await clearSnoozePreferences();
   await clearRecoveredDraftsForUser(
-    options?.allAccountsPush ? undefined : options?.signedOutUserId
+    options?.allAccountsPush ? undefined : options?.signedOutUserId,
   );
   resetWidgetsLoggedOut();
   await clearWearTasksLoggedOut();

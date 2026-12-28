@@ -1,10 +1,10 @@
-import type { ApiRouteArgs } from "../types";
-import { getCloudflareContext } from "../../services/context.server";
-import { getRequestApiAuth } from "../../services/auth-context.server";
-import { setCompletionDuration, updateCompletionDuration } from "../../services/to-do-manager";
-import { SetCompletionDurationSchema, UpdateCompletionDurationSchema } from "@synx/shared";
-import { broadcastListUpdate, getRequestClientId } from "../../services/list-sync-broadcast.server";
-import { internalServerError, parseJsonBody } from "../../services/request-body.server";
+import type { ApiRouteArgs } from '../types';
+import { getCloudflareContext } from '../../services/context.server';
+import { getRequestApiAuth } from '../../services/auth-context.server';
+import { setCompletionDuration, updateCompletionDuration } from '../../services/to-do-manager';
+import { SetCompletionDurationSchema, UpdateCompletionDurationSchema } from '@synx/shared';
+import { broadcastListUpdate, getRequestClientId } from '../../services/list-sync-broadcast.server';
+import { internalServerError, parseJsonBody } from '../../services/request-body.server';
 
 /**
  * POST /api/v1/completions/:id/duration
@@ -13,8 +13,8 @@ import { internalServerError, parseJsonBody } from "../../services/request-body.
  * Adjusts or clears duration (in minutes, or null) on the caller's own completion row.
  */
 export async function action({ request, params, context }: ApiRouteArgs<{ id: string }>) {
-  if (request.method !== "POST" && request.method !== "PATCH") {
-    return Response.json({ error: "Method not allowed" }, { status: 405 });
+  if (request.method !== 'POST' && request.method !== 'PATCH') {
+    return Response.json({ error: 'Method not allowed' }, { status: 405 });
   }
 
   const env = getCloudflareContext(context).env;
@@ -22,15 +22,15 @@ export async function action({ request, params, context }: ApiRouteArgs<{ id: st
   const user = await getRequestApiAuth(request, context);
 
   if (!user) {
-    return Response.json({ error: "Unauthorized" }, { status: 401 });
+    return Response.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
   const completionId = params.id;
   if (!completionId) {
-    return Response.json({ error: "Completion ID is required" }, { status: 400 });
+    return Response.json({ error: 'Completion ID is required' }, { status: 400 });
   }
 
-  if (request.method === "PATCH") {
+  if (request.method === 'PATCH') {
     const bodyResult = await parseJsonBody(request, UpdateCompletionDurationSchema);
     if (!bodyResult.ok) {
       return bodyResult.response;
@@ -41,16 +41,20 @@ export async function action({ request, params, context }: ApiRouteArgs<{ id: st
     try {
       completion = await updateCompletionDuration(db, completionId, user.userId, durationMinutes);
     } catch (err: unknown) {
-      return internalServerError("completions.$id.duration", "Failed to update completion duration", err);
+      return internalServerError(
+        'completions.$id.duration',
+        'Failed to update completion duration',
+        err,
+      );
     }
     if (!completion) {
-      return Response.json({ error: "Completion entry not found" }, { status: 404 });
+      return Response.json({ error: 'Completion entry not found' }, { status: 404 });
     }
 
     broadcastListUpdate(getCloudflareContext(context).ctx, env, {
       listId: completion.listId,
       actorClientId: getRequestClientId(request),
-      reason: "completion_duration_updated",
+      reason: 'completion_duration_updated',
       skipUserBroadcast: true,
     });
 
@@ -67,16 +71,20 @@ export async function action({ request, params, context }: ApiRouteArgs<{ id: st
   try {
     completion = await setCompletionDuration(db, completionId, user.userId, durationMinutes);
   } catch (err: unknown) {
-    return internalServerError("completions.$id.duration", "Failed to update completion duration", err);
+    return internalServerError(
+      'completions.$id.duration',
+      'Failed to update completion duration',
+      err,
+    );
   }
   if (!completion) {
-    return Response.json({ error: "Completion entry not found or already timed" }, { status: 404 });
+    return Response.json({ error: 'Completion entry not found or already timed' }, { status: 404 });
   }
 
   broadcastListUpdate(getCloudflareContext(context).ctx, env, {
     listId: completion.listId,
     actorClientId: getRequestClientId(request),
-    reason: "completion_duration_updated",
+    reason: 'completion_duration_updated',
     skipUserBroadcast: true,
   });
 

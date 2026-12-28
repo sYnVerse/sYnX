@@ -1,14 +1,14 @@
-import type { SubtaskCompletionAction, TodoItem } from "./index";
-import type { PendingNotificationOp } from "./reminder-notifications";
-import type { WidgetPendingOp } from "./widget-snapshot";
+import type { SubtaskCompletionAction, TodoItem } from './index';
+import type { PendingNotificationOp } from './reminder-notifications';
+import type { WidgetPendingOp } from './widget-snapshot';
 
-export const SYNX_OFFLINE_OUTBOX_KEY = "SYNX_OFFLINE_OUTBOX";
-export const SYNX_PENDING_NOTIFICATION_OPS_KEY = "SYNX_PENDING_NOTIFICATION_OPS";
+export const SYNX_OFFLINE_OUTBOX_KEY = 'SYNX_OFFLINE_OUTBOX';
+export const SYNX_PENDING_NOTIFICATION_OPS_KEY = 'SYNX_PENDING_NOTIFICATION_OPS';
 
 export type OutboxCompletePayload = {
   completed: boolean;
   subtaskAction?: SubtaskCompletionAction;
-  source?: "widget" | "notification" | "app";
+  source?: 'widget' | 'notification' | 'app';
 };
 
 export type OutboxSnoozePayload = {
@@ -25,7 +25,7 @@ export type OutboxOp =
       baseFields?: Record<string, unknown>;
       expectedReminderAt?: number | null;
       accountUserId?: string;
-      kind: "complete";
+      kind: 'complete';
       at: number;
       payload: OutboxCompletePayload;
     }
@@ -36,24 +36,19 @@ export type OutboxOp =
       baseFields?: Record<string, unknown>;
       expectedReminderAt?: number | null;
       accountUserId?: string;
-      kind: "snooze";
+      kind: 'snooze';
       at: number;
       payload: OutboxSnoozePayload;
     };
 
-export type OutboxReplayStatus =
-  | "applied"
-  | "conflict"
-  | "rejected"
-  | "open_subtasks"
-  | "retry";
+export type OutboxReplayStatus = 'applied' | 'conflict' | 'rejected' | 'open_subtasks' | 'retry';
 
 export type OutboxReplayOutcome =
-  | { op: OutboxOp; status: "applied"; todo?: TodoItem }
-  | { op: OutboxOp; status: "conflict"; todo?: TodoItem }
-  | { op: OutboxOp; status: "rejected" }
-  | { op: OutboxOp; status: "open_subtasks"; todo?: TodoItem; openSubtaskCount?: number }
-  | { op: OutboxOp; status: "retry" };
+  | { op: OutboxOp; status: 'applied'; todo?: TodoItem }
+  | { op: OutboxOp; status: 'conflict'; todo?: TodoItem }
+  | { op: OutboxOp; status: 'rejected' }
+  | { op: OutboxOp; status: 'open_subtasks'; todo?: TodoItem; openSubtaskCount?: number }
+  | { op: OutboxOp; status: 'retry' };
 
 const TERMINAL_4XX_STATUSES = new Set([400, 403, 404, 409, 410, 422]);
 
@@ -62,21 +57,19 @@ const TERMINAL_4XX_STATUSES = new Set([400, 403, 404, 409, 410, 422]);
  */
 export function classifyOutboxReplayError(
   status: number | undefined,
-  code?: string
-): Exclude<OutboxReplayStatus, "applied"> {
-  if (status === 409 && code === "open_subtasks") return "open_subtasks";
-  if (status === 409 && code === "version_conflict") return "conflict";
-  if (status !== undefined && TERMINAL_4XX_STATUSES.has(status)) return "rejected";
-  return "retry";
+  code?: string,
+): Exclude<OutboxReplayStatus, 'applied'> {
+  if (status === 409 && code === 'open_subtasks') return 'open_subtasks';
+  if (status === 409 && code === 'version_conflict') return 'conflict';
+  if (status !== undefined && TERMINAL_4XX_STATUSES.has(status)) return 'rejected';
+  return 'retry';
 }
 
-function outboxScopeKey(op: Pick<OutboxOp, "accountUserId" | "todoId">): string {
-  return `${op.accountUserId ?? ""}::${op.todoId}`;
+function outboxScopeKey(op: Pick<OutboxOp, 'accountUserId' | 'todoId'>): string {
+  return `${op.accountUserId ?? ''}::${op.todoId}`;
 }
 
-function outboxScopeKindKey(
-  op: Pick<OutboxOp, "accountUserId" | "todoId" | "kind">
-): string {
+function outboxScopeKindKey(op: Pick<OutboxOp, 'accountUserId' | 'todoId' | 'kind'>): string {
   return `${outboxScopeKey(op)}::${op.kind}`;
 }
 
@@ -86,8 +79,8 @@ export interface ReconciledOutboxGroup {
 }
 
 function coalesceSameKindOp(prevOp: OutboxOp, nextOp: OutboxOp): OutboxOp {
-  if (prevOp.kind !== "snooze" || nextOp.kind !== "snooze") return nextOp;
-  const coalesced: Extract<OutboxOp, { kind: "snooze" }> = { ...nextOp };
+  if (prevOp.kind !== 'snooze' || nextOp.kind !== 'snooze') return nextOp;
+  const coalesced: Extract<OutboxOp, { kind: 'snooze' }> = { ...nextOp };
   if (prevOp.expectedReminderAt !== undefined) {
     coalesced.expectedReminderAt = prevOp.expectedReminderAt;
   } else {
@@ -100,9 +93,7 @@ function coalesceSameKindOp(prevOp: OutboxOp, nextOp: OutboxOp): OutboxOp {
  * Groups consecutive same-kind queued outbox ops per `(accountUserId, todoId)` while
  * preserving causal ordering when op types differ.
  */
-export function reconcileOutboxOpGroups(
-  ops: readonly OutboxOp[]
-): ReconciledOutboxGroup[] {
+export function reconcileOutboxOpGroups(ops: readonly OutboxOp[]): ReconciledOutboxGroup[] {
   const ordered = ops
     .map((op, idx) => ({ op, idx }))
     .sort((a, b) => a.op.at - b.op.at || a.idx - b.idx);
@@ -141,7 +132,7 @@ export function reconcileOutboxOps(ops: readonly OutboxOp[]): OutboxOp[] {
  */
 export function removeHandledOutboxOps(
   current: readonly OutboxOp[],
-  handled: readonly OutboxOp[]
+  handled: readonly OutboxOp[],
 ): OutboxOp[] {
   if (handled.length === 0) return [...current];
   const handledOpIds = new Set<string>();
@@ -160,23 +151,23 @@ export function removeHandledOutboxOps(
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
-  return value && typeof value === "object" && !Array.isArray(value)
+  return value && typeof value === 'object' && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : null;
 }
 
 function nonEmptyString(value: unknown): string | undefined {
-  return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
+  return typeof value === 'string' && value.trim().length > 0 ? value.trim() : undefined;
 }
 
 function parseExpectedReminderAt(value: unknown): number | null | undefined {
   if (value === null) return null;
-  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
 }
 
 function parseCommonOutboxFields(item: Record<string, unknown>) {
   const todoId = nonEmptyString(item.todoId);
-  const at = typeof item.at === "number" && Number.isFinite(item.at) ? item.at : null;
+  const at = typeof item.at === 'number' && Number.isFinite(item.at) ? item.at : null;
   if (!todoId || at === null) return null;
   const listId = nonEmptyString(item.listId);
   const accountUserId = nonEmptyString(item.accountUserId);
@@ -199,19 +190,19 @@ function parseOutboxOpEntry(entry: unknown): OutboxOp | null {
   const common = parseCommonOutboxFields(item);
   if (!common) return null;
 
-  if (item.kind === "complete" && typeof payload.completed === "boolean") {
+  if (item.kind === 'complete' && typeof payload.completed === 'boolean') {
     const source =
-      payload.source === "widget" || payload.source === "notification" || payload.source === "app"
+      payload.source === 'widget' || payload.source === 'notification' || payload.source === 'app'
         ? payload.source
         : undefined;
     const subtaskAction =
-      payload.subtaskAction === "complete" || payload.subtaskAction === "promote"
+      payload.subtaskAction === 'complete' || payload.subtaskAction === 'promote'
         ? payload.subtaskAction
         : undefined;
     return {
       ...common,
       opId: nonEmptyString(item.opId) ?? `outbox:complete:${common.todoId}:${common.at}`,
-      kind: "complete",
+      kind: 'complete',
       payload: {
         completed: payload.completed,
         ...(subtaskAction ? { subtaskAction } : {}),
@@ -221,8 +212,8 @@ function parseOutboxOpEntry(entry: unknown): OutboxOp | null {
   }
 
   if (
-    item.kind === "snooze" &&
-    typeof payload.reminderAt === "number" &&
+    item.kind === 'snooze' &&
+    typeof payload.reminderAt === 'number' &&
     Number.isFinite(payload.reminderAt)
   ) {
     const title = nonEmptyString(payload.title);
@@ -230,7 +221,7 @@ function parseOutboxOpEntry(entry: unknown): OutboxOp | null {
     return {
       ...common,
       opId: nonEmptyString(item.opId) ?? `outbox:snooze:${common.todoId}:${common.at}`,
-      kind: "snooze",
+      kind: 'snooze',
       payload: {
         reminderAt: payload.reminderAt,
         ...(title ? { title } : {}),
@@ -264,9 +255,9 @@ export function fromWidgetPendingOp(op: WidgetPendingOp, accountUserId?: string)
     todoId: op.todoId,
     ...(accountUserId ? { accountUserId } : {}),
     ...(op.expectedReminderAt !== undefined ? { expectedReminderAt: op.expectedReminderAt } : {}),
-    kind: "complete",
+    kind: 'complete',
     at: op.at,
-    payload: { completed: op.completed, source: "widget" },
+    payload: { completed: op.completed, source: 'widget' },
   };
 }
 
@@ -281,22 +272,22 @@ export function fromPendingNotificationOp(op: PendingNotificationOp): OutboxOp {
     ...(op.expectedReminderAt !== undefined ? { expectedReminderAt: op.expectedReminderAt } : {}),
     at: op.at,
   };
-  if (op.kind === "complete") {
+  if (op.kind === 'complete') {
     return {
       ...common,
       opId: op.opId ?? `notif:complete:${op.todoId}:${op.at}`,
-      kind: "complete",
+      kind: 'complete',
       payload: {
         completed: true,
         ...(op.subtaskAction ? { subtaskAction: op.subtaskAction } : {}),
-        source: "notification",
+        source: 'notification',
       },
     };
   }
   return {
     ...common,
     opId: op.opId ?? `notif:snooze:${op.todoId}:${op.at}`,
-    kind: "snooze",
+    kind: 'snooze',
     payload: {
       reminderAt: op.reminderAt,
       ...(op.title ? { title: op.title } : {}),

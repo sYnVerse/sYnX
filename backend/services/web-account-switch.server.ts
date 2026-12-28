@@ -5,21 +5,14 @@ import {
   serializeAuthRefreshCookie,
   serializeAuthSessionCookie,
   serializeAuthSessionIdCookie,
-} from "./auth-cookies.server";
-import {
-  attachTokenToAuthSession,
-  isAuthSessionRevoked,
-} from "./auth-sessions.server";
-import {
-  getAuthClient,
-  verifyAccessToken,
-  type AuthEnv,
-} from "./auth.server";
+} from './auth-cookies.server';
+import { attachTokenToAuthSession, isAuthSessionRevoked } from './auth-sessions.server';
+import { getAuthClient, verifyAccessToken, type AuthEnv } from './auth.server';
 import {
   removeVaultAccount,
   updateVaultAccountTokens,
   type WebAccountSlot,
-} from "./account-vault.server";
+} from './account-vault.server';
 
 export type ActivateWebAccountResult =
   | { ok: true; headers: Headers }
@@ -50,7 +43,7 @@ export async function activateWebAccountSlot(
       try {
         sessionRevoked = await isAuthSessionRevoked(db, activeSessionId);
       } catch (err) {
-        console.error("Failed to check slot session revocation:", err);
+        console.error('Failed to check slot session revocation:', err);
       }
     }
 
@@ -70,7 +63,7 @@ export async function activateWebAccountSlot(
               const attached = await attachTokenToAuthSession(db, {
                 sessionId: activeSessionId,
                 userId: nextVerified.userId,
-                source: "web",
+                source: 'web',
                 accessToken: nextAccess,
               });
               if (!attached.ok) {
@@ -90,7 +83,7 @@ export async function activateWebAccountSlot(
           }
         }
       } catch (err) {
-        console.error("Account slot silent refresh failed:", err);
+        console.error('Account slot silent refresh failed:', err);
       }
     }
   }
@@ -109,23 +102,23 @@ export async function activateWebAccountSlot(
         updatedAt: Date.now(),
       });
     } catch (err) {
-      console.error("Failed to update vault slot timestamps on switch:", err);
+      console.error('Failed to update vault slot timestamps on switch:', err);
     }
   }
 
   const headers = new Headers();
-  headers.append("Set-Cookie", serializeAuthSessionCookie(request.url, activeAccessToken));
+  headers.append('Set-Cookie', serializeAuthSessionCookie(request.url, activeAccessToken));
   if (activeRefreshToken) {
-    headers.append("Set-Cookie", serializeAuthRefreshCookie(request.url, activeRefreshToken));
+    headers.append('Set-Cookie', serializeAuthRefreshCookie(request.url, activeRefreshToken));
   } else {
-    headers.append("Set-Cookie", clearAuthRefreshCookie(request.url));
+    headers.append('Set-Cookie', clearAuthRefreshCookie(request.url));
   }
   if (activeSessionId) {
-    headers.append("Set-Cookie", serializeAuthSessionIdCookie(request.url, activeSessionId));
+    headers.append('Set-Cookie', serializeAuthSessionIdCookie(request.url, activeSessionId));
   } else {
-    headers.append("Set-Cookie", clearAuthSessionIdCookie(request.url));
+    headers.append('Set-Cookie', clearAuthSessionIdCookie(request.url));
   }
-  headers.append("Set-Cookie", serializeAccountVaultCookie(request.url, vaultId));
+  headers.append('Set-Cookie', serializeAccountVaultCookie(request.url, vaultId));
 
   return { ok: true, headers };
 }

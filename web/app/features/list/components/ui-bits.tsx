@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useState } from 'react';
 
-export function EmptyState({ as: Heading = "h2" }: { as?: "h2" | "h3" } = {}) {
+export function EmptyState({ as: Heading = 'h2' }: { as?: 'h2' | 'h3' } = {}) {
   return (
     <div className="flex flex-col items-center justify-center py-8 sm:py-16 px-4 select-none flex-1">
       <svg
@@ -11,12 +11,16 @@ export function EmptyState({ as: Heading = "h2" }: { as?: "h2" | "h3" } = {}) {
         strokeWidth="1"
         xmlns="http://www.w3.org/2000/svg"
       >
-        <path strokeLinecap="round" strokeLinejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
+        <path
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"
+        />
         <path strokeLinecap="round" strokeLinejoin="round" d="M9 14l2 2 4-4" />
       </svg>
       <Heading
         className="text-lg font-semibold text-slate-300 mb-1"
-        style={{ fontFamily: "Outfit, sans-serif" }}
+        style={{ fontFamily: 'Outfit, sans-serif' }}
       >
         No tasks in this list
       </Heading>
@@ -54,7 +58,7 @@ export function ProgressRing({ percent }: { percent: number }) {
           strokeLinecap="round"
           strokeDasharray={circumference}
           strokeDashoffset={offset}
-          style={{ transition: "stroke-dashoffset 0.6s ease" }}
+          style={{ transition: 'stroke-dashoffset 0.6s ease' }}
         />
       </svg>
       <span className="absolute text-[10px] full:text-[11px] font-bold text-indigo-300 progress-ring-label">
@@ -68,7 +72,7 @@ export interface WebToastAction {
   label: string;
   onClick: () => void;
   testId?: string;
-  variant?: "primary" | "ghost";
+  variant?: 'primary' | 'ghost';
 }
 
 export function Toast({
@@ -87,7 +91,7 @@ export function Toast({
       aria-live="polite"
       className={`fixed bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl text-sm font-medium shadow-2xl transition-all duration-300 border max-w-[calc(100vw-2rem)] flex flex-wrap items-center justify-center gap-2
         bg-slate-900/95 backdrop-blur-lg text-indigo-200 border-indigo-500/30
-        ${visible ? "opacity-100 translate-y-0 pointer-events-auto" : "opacity-0 translate-y-4 pointer-events-none"}`}
+        ${visible ? 'opacity-100 translate-y-0 pointer-events-auto' : 'opacity-0 translate-y-4 pointer-events-none'}`}
     >
       <span>{message}</span>
       {hasActions && (
@@ -99,9 +103,9 @@ export function Toast({
               data-testid={act.testId}
               onClick={act.onClick}
               className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                act.variant === "ghost"
-                  ? "bg-white/[0.06] hover:bg-white/[0.12] text-slate-300 border border-white/10"
-                  : "bg-themeAccentFrom hover:bg-themeAccentTo text-white border border-themeAccentRing/40"
+                act.variant === 'ghost'
+                  ? 'bg-white/[0.06] hover:bg-white/[0.12] text-slate-300 border border-white/10'
+                  : 'bg-themeAccentFrom hover:bg-themeAccentTo text-white border border-themeAccentRing/40'
               }`}
             >
               {act.label}
@@ -113,7 +117,15 @@ export function Toast({
   );
 }
 
-const CONFETTI_COLORS = ["#f43f5e", "#3b82f6", "#10b981", "#eab308", "#a855f7", "#ec4899", "#06b6d4"];
+const CONFETTI_COLORS = [
+  '#f43f5e',
+  '#3b82f6',
+  '#10b981',
+  '#eab308',
+  '#a855f7',
+  '#ec4899',
+  '#06b6d4',
+];
 
 function makeConfettiPieces() {
   return Array.from({ length: 60 }, (_, i) => ({
@@ -145,7 +157,7 @@ export function Confetti() {
             height: `${piece.size}px`,
             backgroundColor: piece.color,
             transform: `rotate(${piece.rotation}deg)`,
-            borderRadius: piece.round ? "50%" : "2px",
+            borderRadius: piece.round ? '50%' : '2px',
           }}
         />
       ))}
@@ -153,4 +165,4 @@ export function Confetti() {
   );
 }
 
-export { CompletedSectionToggle } from "./CompletedSectionToggle";
+export { CompletedSectionToggle } from './CompletedSectionToggle';

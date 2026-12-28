@@ -1,21 +1,17 @@
-import * as v from "valibot";
+import * as v from 'valibot';
 
 export interface ValidationIssue {
   path: string;
   message: string;
 }
 
-export type ParseJsonBodyResult<T> =
-  | { ok: true; data: T }
-  | { ok: false; response: Response };
+export type ParseJsonBodyResult<T> = { ok: true; data: T } | { ok: false; response: Response };
 
 export interface ParseJsonBodyOptions {
   allowEmpty?: boolean;
 }
 
-export type ReadRequestBodyResult =
-  | { ok: true; text: string }
-  | { ok: false; tooLarge: boolean };
+export type ReadRequestBodyResult = { ok: true; text: string } | { ok: false; tooLarge: boolean };
 
 /**
  * Reads a request body as UTF-8 text while enforcing a strict maximum byte size.
@@ -24,10 +20,10 @@ export type ReadRequestBodyResult =
  */
 export async function readRequestBodyWithLimit(
   request: Request,
-  maxBytes: number
+  maxBytes: number,
 ): Promise<ReadRequestBodyResult> {
   const limit = Math.max(0, Math.floor(maxBytes));
-  const rawContentLength = request.headers.get("Content-Length");
+  const rawContentLength = request.headers.get('Content-Length');
   if (rawContentLength !== null) {
     const parsedLength = Number(rawContentLength.trim());
     if (Number.isFinite(parsedLength) && parsedLength > limit) {
@@ -36,7 +32,7 @@ export async function readRequestBodyWithLimit(
   }
 
   if (!request.body) {
-    return { ok: true, text: "" };
+    return { ok: true, text: '' };
   }
 
   const reader = request.body.getReader();
@@ -76,10 +72,10 @@ export async function readRequestBodyWithLimit(
 }
 
 const OBJECT_SCHEMA_TYPES = new Set([
-  "object",
-  "strict_object",
-  "loose_object",
-  "object_with_rest",
+  'object',
+  'strict_object',
+  'loose_object',
+  'object_with_rest',
 ]);
 
 /**
@@ -87,18 +83,18 @@ const OBJECT_SCHEMA_TYPES = new Set([
  * response containing both a readable `error` string and structured `issues`.
  */
 export function validationErrorResponse(
-  issues: readonly [v.BaseIssue<unknown>, ...v.BaseIssue<unknown>[]]
+  issues: readonly [v.BaseIssue<unknown>, ...v.BaseIssue<unknown>[]],
 ): Response {
   const formatted: ValidationIssue[] = issues.map((issue) => ({
-    path: v.getDotPath(issue) ?? "",
+    path: v.getDotPath(issue) ?? '',
     message: issue.message,
   }));
   return Response.json(
     {
-      error: formatted[0]?.message || "Invalid request body",
+      error: formatted[0]?.message || 'Invalid request body',
       issues: formatted,
     },
-    { status: 400 }
+    { status: 400 },
   );
 }
 
@@ -114,7 +110,7 @@ export async function parseJsonBody<
 >(
   request: Request,
   schema: TSchema,
-  options?: ParseJsonBodyOptions
+  options?: ParseJsonBodyOptions,
 ): Promise<ParseJsonBodyResult<v.InferOutput<TSchema>>> {
   let rawBody: unknown;
   try {
@@ -127,25 +123,25 @@ export async function parseJsonBody<
   } catch {
     return {
       ok: false,
-      response: Response.json({ error: "Invalid JSON body" }, { status: 400 }),
+      response: Response.json({ error: 'Invalid JSON body' }, { status: 400 }),
     };
   }
 
   if (
     Array.isArray(rawBody) &&
-    "type" in schema &&
-    typeof schema.type === "string" &&
+    'type' in schema &&
+    typeof schema.type === 'string' &&
     OBJECT_SCHEMA_TYPES.has(schema.type)
   ) {
-    const message = "Invalid type: Expected Object but received Array";
+    const message = 'Invalid type: Expected Object but received Array';
     return {
       ok: false,
       response: Response.json(
         {
           error: message,
-          issues: [{ path: "", message }],
+          issues: [{ path: '', message }],
         },
-        { status: 400 }
+        { status: 400 },
       ),
     };
   }
@@ -167,5 +163,5 @@ export async function parseJsonBody<
  */
 export function internalServerError(scope: string, message: string, err: unknown): Response {
   console.error(`[${scope}] ${message}:`, err);
-  return Response.json({ error: "Internal server error" }, { status: 500 });
+  return Response.json({ error: 'Internal server error' }, { status: 500 });
 }

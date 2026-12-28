@@ -4,21 +4,21 @@
  * is blocked by retailer bot defenses (Amazon, Best Buy, Target, Walmart).
  */
 
-import type { UnfurlWishlistResult } from "../shared";
-import { parseWishlistHtmlMetadata } from "../shared/wishlist-html";
-import { normalizeStoreHostname, parseSafeHttpUrl } from "../shared/wishlist-store";
-import { stripWishlistTrackingParams } from "../shared/wishlist-url";
+import type { UnfurlWishlistResult } from '../shared';
+import { parseWishlistHtmlMetadata } from '../shared/wishlist-html';
+import { normalizeStoreHostname, parseSafeHttpUrl } from '../shared/wishlist-store';
+import { stripWishlistTrackingParams } from '../shared/wishlist-url';
 
 export const CLIENT_UNFURL_TIMEOUT_MS = 6000;
 export const CLIENT_UNFURL_MAX_BYTES = 768 * 1024;
 
 const MOBILE_CHROME_USER_AGENT =
-  "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36";
+  'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36';
 
 const BLOCKED_STATUS_CODES = new Set([401, 403, 406, 429, 503]);
 
 async function readClientBodyCapped(response: Response, maxBytes: number): Promise<string> {
-  if (response.body && typeof response.body.getReader === "function") {
+  if (response.body && typeof response.body.getReader === 'function') {
     const reader = response.body.getReader();
     const chunks: Uint8Array[] = [];
     let totalBytes = 0;
@@ -47,7 +47,7 @@ async function readClientBodyCapped(response: Response, maxBytes: number): Promi
       merged.set(chunk, offset);
       offset += chunk.byteLength;
     }
-    return new TextDecoder("utf-8", { fatal: false, ignoreBOM: false }).decode(merged);
+    return new TextDecoder('utf-8', { fatal: false, ignoreBOM: false }).decode(merged);
   }
 
   const text = await response.text();
@@ -60,7 +60,7 @@ async function readClientBodyCapped(response: Response, maxBytes: number): Promi
  */
 export async function unfurlWishlistUrlClient(
   rawUrl: string,
-  fetchImpl: typeof fetch = fetch
+  fetchImpl: typeof fetch = fetch,
 ): Promise<UnfurlWishlistResult> {
   const safeTarget = parseSafeHttpUrl(rawUrl);
   if (!safeTarget) {
@@ -72,13 +72,13 @@ export async function unfurlWishlistUrlClient(
 
   try {
     const response = await fetchImpl(safeTarget.toString(), {
-      method: "GET",
-      redirect: "follow",
+      method: 'GET',
+      redirect: 'follow',
       signal: controller.signal,
       headers: {
-        "User-Agent": MOBILE_CHROME_USER_AGENT,
-        Accept: "text/html,application/xhtml+xml;q=0.9,*/*;q=0.1",
-        "Accept-Language": "en-US,en;q=0.9",
+        'User-Agent': MOBILE_CHROME_USER_AGENT,
+        Accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.1',
+        'Accept-Language': 'en-US,en;q=0.9',
       },
     });
 

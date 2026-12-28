@@ -3,17 +3,35 @@
  * generic multi-retailer slug title extraction for Wishlist Mode (#489).
  */
 
-import { parseSafeHttpUrl } from "./wishlist-store";
+import { parseSafeHttpUrl } from './wishlist-store';
 
 const TRACKING_EXACT_PARAMS = new Set([
-  "ref", "ref_", "tag", "dib", "dib_tag", "qid", "sr", "keywords",
-  "sprefix", "crid", "th", "psc", "linkcode", "linkid", "fbclid",
-  "gclid", "msclkid", "mc_cid", "mc_eid", "si", "spm",
+  'ref',
+  'ref_',
+  'tag',
+  'dib',
+  'dib_tag',
+  'qid',
+  'sr',
+  'keywords',
+  'sprefix',
+  'crid',
+  'th',
+  'psc',
+  'linkcode',
+  'linkid',
+  'fbclid',
+  'gclid',
+  'msclkid',
+  'mc_cid',
+  'mc_eid',
+  'si',
+  'spm',
 ]);
 
 const URL_IN_TEXT_RE = /https?:\/\/[^\s<>"')\]]+/i;
-const TRAILING_URL_PUNCT = new Set([".", ",", ";", ":", "!", "?"]);
-const SEPARATOR_CHARS = new Set(["-", "–", "—", ":", "|", ","]);
+const TRAILING_URL_PUNCT = new Set(['.', ',', ';', ':', '!', '?']);
+const SEPARATOR_CHARS = new Set(['-', '–', '—', ':', '|', ',']);
 
 function trimTrailingChars(value: string, isTrimChar: (ch: string) => boolean): string {
   let end = value.length;
@@ -31,14 +49,11 @@ export interface SplitShareTextResult {
 }
 
 function cleanShareTitleCandidate(rawTitle: string): string | null {
-  const cleaned = trimTrailingChars(
-    rawTitle.replace(/^[-–—:|,\s]+/, ""),
-    isSeparatorOrWhitespace
-  )
-    .replace(/\s+/g, " ")
+  const cleaned = trimTrailingChars(rawTitle.replace(/^[-–—:|,\s]+/, ''), isSeparatorOrWhitespace)
+    .replace(/\s+/g, ' ')
     .trim()
-    .replace(/^check out(?: this)?(?:\s+on\s+\w+)?[:\s-]+/i, "")
-    .replace(/^i found this[:\s-]+/i, "")
+    .replace(/^check out(?: this)?(?:\s+on\s+\w+)?[:\s-]+/i, '')
+    .replace(/^i found this[:\s-]+/i, '')
     .trim();
   return cleaned.length > 0 ? cleaned : null;
 }
@@ -47,7 +62,7 @@ function cleanShareTitleCandidate(rawTitle: string): string | null {
  * Splits combined Share-sheet / pasted text into `{ title, url }`.
  */
 export function splitWishlistShareText(raw: string | null | undefined): SplitShareTextResult {
-  if (!raw || typeof raw !== "string") return { title: null, url: null };
+  if (!raw || typeof raw !== 'string') return { title: null, url: null };
   const trimmed = raw.trim();
   if (!trimmed) return { title: null, url: null };
 
@@ -69,13 +84,13 @@ export function stripWishlistTrackingParams(rawUrl: string): string {
   const parsed = parseSafeHttpUrl(rawUrl);
   if (!parsed) return rawUrl.trim();
 
-  parsed.pathname = parsed.pathname.replace(/\/ref=[^/]*$/i, "");
+  parsed.pathname = parsed.pathname.replace(/\/ref=[^/]*$/i, '');
   const keysToDelete = Array.from(parsed.searchParams.keys()).filter((key) => {
     const lower = key.toLowerCase();
-    return lower.startsWith("utm_") || TRACKING_EXACT_PARAMS.has(lower);
+    return lower.startsWith('utm_') || TRACKING_EXACT_PARAMS.has(lower);
   });
   for (const key of keysToDelete) parsed.searchParams.delete(key);
-  if (parsed.hash === "#") parsed.hash = "";
+  if (parsed.hash === '#') parsed.hash = '';
   return parsed.toString();
 }
 
@@ -89,8 +104,21 @@ const SLUG_PATTERNS: readonly RegExp[] = [
 ];
 
 const NON_SLUG_SEGMENTS = new Set([
-  "dp", "gp", "product", "products", "item", "items", "ip",
-  "p", "d", "site", "s", "shop", "buy", "listing", "ref",
+  'dp',
+  'gp',
+  'product',
+  'products',
+  'item',
+  'items',
+  'ip',
+  'p',
+  'd',
+  'site',
+  's',
+  'shop',
+  'buy',
+  'listing',
+  'ref',
 ]);
 
 const ID_SEGMENT_RE =
@@ -114,9 +142,9 @@ function safeDecode(value: string): string {
 
 function formatSlugSegment(rawSegment: string): string | null {
   const cleaned = safeDecode(rawSegment)
-    .replace(/\.(?:html?|php|aspx?|p)$/i, "")
-    .replace(/[-_+]+/g, " ")
-    .replace(/\s+/g, " ")
+    .replace(/\.(?:html?|php|aspx?|p)$/i, '')
+    .replace(/[-_+]+/g, ' ')
+    .replace(/\s+/g, ' ')
     .trim();
   if (cleaned.length < 2 || /^\d+$/.test(cleaned) || !/[a-zA-Z]/.test(cleaned)) {
     return null;
@@ -135,10 +163,10 @@ function findPatternSlugTitle(pathname: string): string | null {
 }
 
 function findFallbackSlugTitle(pathname: string): string | null {
-  for (const seg of pathname.split("/").filter(Boolean)) {
-    if (!isUsableSlugSegment(seg) || (!seg.includes("-") && !seg.includes("_"))) continue;
+  for (const seg of pathname.split('/').filter(Boolean)) {
+    if (!isUsableSlugSegment(seg) || (!seg.includes('-') && !seg.includes('_'))) continue;
     const formatted = formatSlugSegment(seg);
-    if (formatted && formatted.split(" ").length >= 2) return formatted;
+    if (formatted && formatted.split(' ').length >= 2) return formatted;
   }
   return null;
 }
@@ -149,16 +177,16 @@ function findFallbackSlugTitle(pathname: string): string | null {
 export function extractTitleFromProductUrl(rawUrl: string | null | undefined): string | null {
   const parsed = parseSafeHttpUrl(rawUrl);
   if (!parsed) return null;
-  const pathname = parsed.pathname.replace(/\/ref=[^/]*$/i, "");
+  const pathname = parsed.pathname.replace(/\/ref=[^/]*$/i, '');
   return findPatternSlugTitle(pathname) ?? findFallbackSlugTitle(pathname);
 }
 
 const CURRENCY_SYMBOLS: Readonly<Record<string, string>> = {
-  USD: "$",
-  CAD: "$",
-  AUD: "$",
-  EUR: "€",
-  GBP: "£",
+  USD: '$',
+  CAD: '$',
+  AUD: '$',
+  EUR: '€',
+  GBP: '£',
 };
 
 /**
@@ -166,13 +194,13 @@ const CURRENCY_SYMBOLS: Readonly<Record<string, string>> = {
  */
 export function formatWishlistPrice(
   raw: string | null | undefined,
-  currency?: string | null
+  currency?: string | null,
 ): string | null {
-  if (!raw || typeof raw !== "string") return null;
+  if (!raw || typeof raw !== 'string') return null;
   const trimmed = raw.trim();
   if (!trimmed) return null;
   if (!/^\d+(?:\.\d{1,2})?$/.test(trimmed)) return trimmed;
-  const upper = (currency || "USD").toUpperCase();
+  const upper = (currency || 'USD').toUpperCase();
   const symbol = CURRENCY_SYMBOLS[upper];
   return symbol ? `${symbol}${trimmed}` : `${upper} ${trimmed}`;
 }

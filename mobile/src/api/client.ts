@@ -1,17 +1,17 @@
-import axios, { type AxiosError, type InternalAxiosRequestConfig } from "axios";
-import { Platform } from "react-native";
-import * as SecureStore from "expo-secure-store";
-import * as Updates from "expo-updates";
-import * as Application from "expo-application";
-import Constants from "expo-constants";
+import axios, { type AxiosError, type InternalAxiosRequestConfig } from 'axios';
+import { Platform } from 'react-native';
+import * as SecureStore from 'expo-secure-store';
+import * as Updates from 'expo-updates';
+import * as Application from 'expo-application';
+import Constants from 'expo-constants';
 import {
   API_ENDPOINTS,
   X_SYNX_CLIENT_ID_HEADER,
   X_SYNX_DEVICE_ID_HEADER,
   type OverdueRescheduleTarget,
-} from "../shared";
-import { dispatchMobileApi } from "./dispatchMobileApi";
-import { MOBILE_APP_VERSION } from "../shared/mobile-version";
+} from '../shared';
+import { dispatchMobileApi } from './dispatchMobileApi';
+import { MOBILE_APP_VERSION } from '../shared/mobile-version';
 import {
   MOBILE_ACCESS_TOKEN_KEY,
   MOBILE_REFRESH_TOKEN_KEY,
@@ -29,23 +29,23 @@ import {
   type MobileAccountStore,
   type RefreshResult,
   type SessionTokenStore,
-} from "../shared/mobile-session";
-import { getRuntimeDevTestAuthConfig } from "./devTestAuth";
+} from '../shared/mobile-session';
+import { getRuntimeDevTestAuthConfig } from './devTestAuth';
 
 const devTestAuthConfig = getRuntimeDevTestAuthConfig();
 export const DEV_TEST_AUTH_ENABLED = devTestAuthConfig.enabled;
 export const API_BASE_URL = devTestAuthConfig.apiBaseUrl;
-export const OPENAUTH_ISSUER = "https://auth.christran.io";
-export const OPENAUTH_CLIENT_ID = "synx";
+export const OPENAUTH_ISSUER = 'https://auth.christran.io';
+export const OPENAUTH_CLIENT_ID = 'synx';
 export const OPENAUTH_TOKEN_ENDPOINT = `${OPENAUTH_ISSUER}/token`;
 
 /** @deprecated Prefer MOBILE_ACCESS_TOKEN_KEY — kept for existing imports */
 export const TOKEN_KEY = MOBILE_ACCESS_TOKEN_KEY;
 export const REFRESH_TOKEN_KEY = MOBILE_REFRESH_TOKEN_KEY;
 /** FCM/device push token — distinct from the OAuth access token */
-export const DEVICE_PUSH_TOKEN_KEY = "synx_device_push_token";
+export const DEVICE_PUSH_TOKEN_KEY = 'synx_device_push_token';
 /** Stable per-install device identifier for multi-device sync and push exclusion */
-export const DEVICE_ID_KEY = "synx_device_id";
+export const DEVICE_ID_KEY = 'synx_device_id';
 
 let cachedDeviceId: string | null = null;
 let deviceIdInflight: Promise<string | null> | null = null;
@@ -85,13 +85,13 @@ export function getMobileSyncClientId(): string {
 }
 
 export function buildSyncWsBaseUrl(): string {
-  if (API_BASE_URL.startsWith("https://")) {
-    return `wss://${API_BASE_URL.slice("https://".length).replace(/\/+$/, "")}`;
+  if (API_BASE_URL.startsWith('https://')) {
+    return `wss://${API_BASE_URL.slice('https://'.length).replace(/\/+$/, '')}`;
   }
-  if (API_BASE_URL.startsWith("http://")) {
-    return `ws://${API_BASE_URL.slice("http://".length).replace(/\/+$/, "")}`;
+  if (API_BASE_URL.startsWith('http://')) {
+    return `ws://${API_BASE_URL.slice('http://'.length).replace(/\/+$/, '')}`;
   }
-  return API_BASE_URL.replace(/\/+$/, "");
+  return API_BASE_URL.replace(/\/+$/, '');
 }
 
 export async function getActiveBearerToken(): Promise<string | null> {
@@ -103,14 +103,14 @@ export async function getActiveBearerToken(): Promise<string | null> {
 }
 
 function generateDeviceId(): string {
-  if (typeof globalThis.crypto?.randomUUID === "function") {
+  if (typeof globalThis.crypto?.randomUUID === 'function') {
     return globalThis.crypto.randomUUID();
   }
   // Hermes does not expose crypto.randomUUID by default; keep this JS UUID v4 fallback
   // instead of adding a native crypto dependency so the Expo native fingerprint stays intact.
-  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
     const r = (Math.random() * 16) | 0;
-    const v = c === "x" ? r : (r & 0x3) | 0x8;
+    const v = c === 'x' ? r : (r & 0x3) | 0x8;
     return v.toString(16);
   });
 }
@@ -146,7 +146,7 @@ export async function getOrCreateDeviceId(): Promise<string | null> {
   return deviceIdInflight;
 }
 
-declare module "axios" {
+declare module 'axios' {
   interface AxiosRequestConfig {
     /**
      * Skip the 401 refresh / sign-out handling below. Used by requests that run
@@ -176,7 +176,7 @@ export async function writeMobileAccountStore(store: MobileAccountStore): Promis
     try {
       await SecureStore.deleteItemAsync(MOBILE_ACCOUNTS_STORE_KEY);
     } catch (error) {
-      console.warn("Failed to delete mobile account store during sign-out:", error);
+      console.warn('Failed to delete mobile account store during sign-out:', error);
     }
     return;
   }
@@ -198,10 +198,8 @@ function withAccountStoreLock<T>(work: () => Promise<T>): Promise<T> {
  */
 export async function mutateMobileAccountStore<T = MobileAccountStore>(
   mutator: (
-    store: MobileAccountStore
-  ) =>
-    | Promise<{ store: MobileAccountStore; result: T }>
-    | { store: MobileAccountStore; result: T }
+    store: MobileAccountStore,
+  ) => Promise<{ store: MobileAccountStore; result: T }> | { store: MobileAccountStore; result: T },
 ): Promise<T> {
   return withAccountStoreLock(async () => {
     const current = await readMobileAccountStore();
@@ -223,7 +221,7 @@ export async function updateStoredMobileAccountTokens(
     accessToken?: string;
     refreshToken?: string | null;
     sessionId?: string | null;
-  }
+  },
 ): Promise<MobileAccountStore> {
   return mutateMobileAccountStore((store) => {
     const nextStore = updateMobileAccountTokens(store, accountUserId, patch);
@@ -240,7 +238,7 @@ export async function getActiveAccountId(): Promise<string | null> {
     return null;
   }
   const token = await SecureStore.getItemAsync(MOBILE_ACCESS_TOKEN_KEY).catch(() => null);
-  return token ? tryDecodeMobileJwtUser(token)?.userId ?? null : null;
+  return token ? (tryDecodeMobileJwtUser(token)?.userId ?? null) : null;
 }
 
 export async function syncActiveAccountTokenPatch(
@@ -304,8 +302,10 @@ export const sessionRefresh = createSessionRefreshController({
             refreshToken: store.accounts.find((a) => a.userId === accountId)?.refreshToken ?? null,
           };
         }
-        const currentTok = await SecureStore.getItemAsync(MOBILE_ACCESS_TOKEN_KEY).catch(() => null);
-        const currentId = currentTok ? tryDecodeMobileJwtUser(currentTok)?.userId ?? null : null;
+        const currentTok = await SecureStore.getItemAsync(MOBILE_ACCESS_TOKEN_KEY).catch(
+          () => null,
+        );
+        const currentId = currentTok ? (tryDecodeMobileJwtUser(currentTok)?.userId ?? null) : null;
         if (currentId && currentId !== accountId) {
           return { active: false, refreshToken: null };
         }
@@ -336,8 +336,12 @@ export const sessionRefresh = createSessionRefreshController({
           return { store, result: false };
         }
         if (store.accounts.length === 0) {
-          const currentTok = await SecureStore.getItemAsync(MOBILE_ACCESS_TOKEN_KEY).catch(() => null);
-          const currentId = currentTok ? tryDecodeMobileJwtUser(currentTok)?.userId ?? null : null;
+          const currentTok = await SecureStore.getItemAsync(MOBILE_ACCESS_TOKEN_KEY).catch(
+            () => null,
+          );
+          const currentId = currentTok
+            ? (tryDecodeMobileJwtUser(currentTok)?.userId ?? null)
+            : null;
           if (currentId && currentId !== expectedAccountId) {
             console.warn(
               `[auth:refresh] Dropping stale legacy refresh tokens for ${formatShortAccountId(expectedAccountId)}`,
@@ -419,7 +423,7 @@ function getOrCreateAccountRefreshController(accountUserId: string) {
       },
       clearSessionTokens: async () => {
         await updateStoredMobileAccountTokens(accountUserId, {
-          accessToken: "",
+          accessToken: '',
           refreshToken: null,
         });
       },
@@ -469,7 +473,7 @@ export type AccountRequestAuth = {
 };
 
 export async function resolveAccountRequestAuth(
-  accountUserId?: string
+  accountUserId?: string,
 ): Promise<AccountRequestAuth> {
   if (!accountUserId) {
     return { isNonActiveAccount: false };
@@ -480,7 +484,9 @@ export async function resolveAccountRequestAuth(
   }
   if (store.accounts.length === 0) {
     const activeToken = await SecureStore.getItemAsync(MOBILE_ACCESS_TOKEN_KEY).catch(() => null);
-    const decodedUserId = activeToken ? (tryDecodeMobileJwtUser(activeToken)?.userId ?? null) : null;
+    const decodedUserId = activeToken
+      ? (tryDecodeMobileJwtUser(activeToken)?.userId ?? null)
+      : null;
     if (decodedUserId && decodedUserId !== accountUserId) {
       return { isNonActiveAccount: true, accountUserId };
     }
@@ -516,7 +522,10 @@ export async function resolveAccountRequestAuth(
  */
 export async function executeWithAccountAuth<T>(
   accountAuth: AccountRequestAuth,
-  requestFn: (config?: { headers?: { Authorization: string }; skipAuthRefresh?: boolean }) => Promise<T>
+  requestFn: (config?: {
+    headers?: { Authorization: string };
+    skipAuthRefresh?: boolean;
+  }) => Promise<T>,
 ): Promise<T> {
   const initialConfig =
     accountAuth.skipAuthRefresh || accountAuth.headers
@@ -576,14 +585,14 @@ async function notifyAuthFailure(expectedAccountId?: string | null) {
 export const apiClient = axios.create({
   baseURL: API_BASE_URL,
   headers: {
-    "Content-Type": "application/json",
+    'Content-Type': 'application/json',
   },
 });
 
 apiClient.interceptors.request.use(
   async (config) => {
-    config.headers["X-sYnX-Platform"] = Platform.OS;
-    config.headers["X-sYnX-Client-Version"] = MOBILE_APP_VERSION;
+    config.headers['X-sYnX-Platform'] = Platform.OS;
+    config.headers['X-sYnX-Client-Version'] = MOBILE_APP_VERSION;
     const binaryVersion =
       Application.nativeApplicationVersion ??
       (Constants as any)?.nativeAppVersion ??
@@ -594,26 +603,27 @@ apiClient.interceptors.request.use(
       (Constants.expoConfig?.android?.versionCode
         ? String(Constants.expoConfig.android.versionCode)
         : null) ??
-      (Constants.expoConfig?.ios?.buildNumber ?? null);
+      Constants.expoConfig?.ios?.buildNumber ??
+      null;
     if (binaryVersion) {
-      config.headers["X-sYnX-Binary-Version"] = `${binaryVersion}${
-        buildVersion ? ` (${buildVersion})` : ""
+      config.headers['X-sYnX-Binary-Version'] = `${binaryVersion}${
+        buildVersion ? ` (${buildVersion})` : ''
       }`;
     }
     if (buildVersion) {
       // Keep X-sYnX-Build-Number for 3.9.0 compatibility; X-App-Build is the new native build header.
-      config.headers["X-sYnX-Build-Number"] = String(buildVersion);
-      config.headers["X-App-Build"] = String(buildVersion);
+      config.headers['X-sYnX-Build-Number'] = String(buildVersion);
+      config.headers['X-App-Build'] = String(buildVersion);
     }
     if (Updates.runtimeVersion) {
-      config.headers["X-sYnX-Runtime-Version"] = Updates.runtimeVersion;
+      config.headers['X-sYnX-Runtime-Version'] = Updates.runtimeVersion;
     }
     if (Updates.channel) {
-      config.headers["X-sYnX-Channel"] = Updates.channel;
+      config.headers['X-sYnX-Channel'] = Updates.channel;
     }
-    config.headers["X-sYnX-Update-Id"] = Updates.updateId ?? "embedded";
+    config.headers['X-sYnX-Update-Id'] = Updates.updateId ?? 'embedded';
     if (Updates.isEmergencyLaunch) {
-      config.headers["X-sYnX-Emergency-Launch"] = "1";
+      config.headers['X-sYnX-Emergency-Launch'] = '1';
     }
     const deviceId = await getOrCreateDeviceId();
     if (deviceId) {
@@ -635,7 +645,7 @@ apiClient.interceptors.request.use(
   },
   (error) => {
     throw error;
-  }
+  },
 );
 
 type NativeUpdateHandler = (info: {
@@ -661,20 +671,20 @@ function notifyNativeUpdateRequired(info: {
 
 function readResponseHeader(headers: any, name: string): string | undefined {
   if (!headers) return undefined;
-  if (typeof headers.get === "function") {
+  if (typeof headers.get === 'function') {
     const value = headers.get(name);
-    if (typeof value === "string") return value;
+    if (typeof value === 'string') return value;
   }
   const lower = name.toLowerCase();
   const direct = headers[lower] ?? headers[name];
-  return typeof direct === "string" ? direct : undefined;
+  return typeof direct === 'string' ? direct : undefined;
 }
 
 function checkNativeUpdateHeader(headers?: any) {
   if (!headers) return;
-  const isRequired = readResponseHeader(headers, "X-sYnX-Native-Update-Required") === "1";
+  const isRequired = readResponseHeader(headers, 'X-sYnX-Native-Update-Required') === '1';
   if (isRequired) {
-    const downloadUrl = readResponseHeader(headers, "X-sYnX-Native-Update-Url");
+    const downloadUrl = readResponseHeader(headers, 'X-sYnX-Native-Update-Url');
     notifyNativeUpdateRequired({
       downloadUrl,
     });
@@ -689,19 +699,19 @@ function checkUpgradeRequiredResponse(error: AxiosError) {
     | { code?: string; message?: string; downloadUrl?: string; isBlocking?: boolean }
     | undefined;
   const hasRequiredHeader =
-    readResponseHeader(error.response?.headers, "X-sYnX-Native-Update-Required") === "1";
-  if (!hasRequiredHeader && data?.code !== "UPGRADE_REQUIRED") {
+    readResponseHeader(error.response?.headers, 'X-sYnX-Native-Update-Required') === '1';
+  if (!hasRequiredHeader && data?.code !== 'UPGRADE_REQUIRED') {
     return;
   }
 
   const downloadUrl =
-    (typeof data?.downloadUrl === "string" && data.downloadUrl) ||
-    readResponseHeader(error.response?.headers, "X-sYnX-Native-Update-Url");
+    (typeof data?.downloadUrl === 'string' && data.downloadUrl) ||
+    readResponseHeader(error.response?.headers, 'X-sYnX-Native-Update-Url');
 
   notifyNativeUpdateRequired({
     downloadUrl,
     isBlocking: data?.isBlocking !== false,
-    message: typeof data?.message === "string" ? data.message : undefined,
+    message: typeof data?.message === 'string' ? data.message : undefined,
   });
 }
 
@@ -714,7 +724,7 @@ apiClient.interceptors.response.use(
   async (error: AxiosError) => {
     if (error.response) {
       emitMobileNetworkStatus(true);
-    } else if (error.code !== "ERR_CANCELED") {
+    } else if (error.code !== 'ERR_CANCELED') {
       emitMobileNetworkStatus(false);
     }
     if (error.response?.status === 426) {
@@ -764,12 +774,15 @@ apiClient.interceptors.response.use(
       return apiClient.request(original);
     }
 
-    if (refreshed.reason !== "stale_account" && shouldSignOutAfterRefreshFailure(refreshed.reason)) {
+    if (
+      refreshed.reason !== 'stale_account' &&
+      shouldSignOutAfterRefreshFailure(refreshed.reason)
+    ) {
       await notifyAuthFailure(expectedAccountId);
     }
 
     throw error;
-  }
+  },
 );
 
 /**
@@ -784,12 +797,12 @@ export async function registerMobileSession(
   if (DEV_TEST_AUTH_ENABLED) return null;
   try {
     const token = accessToken ?? (await SecureStore.getItemAsync(MOBILE_ACCESS_TOKEN_KEY));
-    if (!token || token.startsWith("e2e_test_session:")) return null;
+    if (!token || token.startsWith('e2e_test_session:')) return null;
 
     const targetAccountId =
       expectedAccountId !== undefined
         ? expectedAccountId
-        : tryDecodeMobileJwtUser(token)?.userId ?? (await getActiveAccountId());
+        : (tryDecodeMobileJwtUser(token)?.userId ?? (await getActiveAccountId()));
 
     if (expectedAccountId) {
       const activeNow = await getActiveAccountId();
@@ -813,14 +826,18 @@ export async function registerMobileSession(
       },
     );
     const sessionId =
-      res.data && typeof res.data.sessionId === "string" && res.data.sessionId
+      res.data && typeof res.data.sessionId === 'string' && res.data.sessionId
         ? res.data.sessionId
         : null;
     if (sessionId) {
       await mutateMobileAccountStore<void>(async (store) => {
         if (store.accounts.length === 0) {
-          const currentTok = await SecureStore.getItemAsync(MOBILE_ACCESS_TOKEN_KEY).catch(() => null);
-          const currentId = currentTok ? tryDecodeMobileJwtUser(currentTok)?.userId ?? null : null;
+          const currentTok = await SecureStore.getItemAsync(MOBILE_ACCESS_TOKEN_KEY).catch(
+            () => null,
+          );
+          const currentId = currentTok
+            ? (tryDecodeMobileJwtUser(currentTok)?.userId ?? null)
+            : null;
           if (targetAccountId && currentId && currentId !== targetAccountId) {
             console.warn(
               `[auth:session] Skipping sessionId write for inactive account ${formatShortAccountId(targetAccountId)}`,
@@ -846,13 +863,10 @@ export async function registerMobileSession(
     return sessionId;
   } catch (err) {
     const axiosErr = err as AxiosError<{ error?: string }> | undefined;
-    if (
-      axiosErr?.response?.status === 401 &&
-      axiosErr.response.data?.error === "Session revoked"
-    ) {
+    if (axiosErr?.response?.status === 401 && axiosErr.response.data?.error === 'Session revoked') {
       const tokenUserId =
         expectedAccountId ??
-        (accessToken ? tryDecodeMobileJwtUser(accessToken)?.userId ?? null : null);
+        (accessToken ? (tryDecodeMobileJwtUser(accessToken)?.userId ?? null) : null);
       await notifyAuthFailure(tokenUserId);
     }
     return null;
@@ -871,10 +885,10 @@ export async function revokeMobileSession(overrides?: {
   try {
     const token =
       overrides?.accessToken ?? (await SecureStore.getItemAsync(MOBILE_ACCESS_TOKEN_KEY));
-    if (!token || token.startsWith("e2e_test_session:")) return;
+    if (!token || token.startsWith('e2e_test_session:')) return;
 
     const sessionId =
-      overrides && "sessionId" in overrides
+      overrides && 'sessionId' in overrides
         ? overrides.sessionId
         : await SecureStore.getItemAsync(MOBILE_SESSION_ID_KEY);
     await dispatchMobileApi(
@@ -905,12 +919,12 @@ export interface RescheduleOverdueResponse {
 }
 
 export async function rescheduleOverdue(
-  payload: RescheduleOverduePayload
+  payload: RescheduleOverduePayload,
 ): Promise<RescheduleOverdueResponse> {
   const res = await dispatchMobileApi<RescheduleOverdueResponse>(
     apiClient,
     API_ENDPOINTS.todos.rescheduleOverdue(),
-    payload
+    payload,
   );
   return res.data;
 }

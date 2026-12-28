@@ -1,8 +1,8 @@
-import React from "react";
-import { Text, TouchableOpacity, StyleSheet } from "react-native";
-import { ChevronDown, ChevronRight } from "lucide-react-native";
-import { useTheme } from "../context/ThemeContext";
-import { typography, MIN_TOUCH_TARGET } from "../theme/theme";
+import React from 'react';
+import { Text, TouchableOpacity, StyleSheet } from 'react-native';
+import { ChevronDown, ChevronRight } from 'lucide-react-native';
+import { useTheme } from '../context/ThemeContext';
+import { typography, MIN_TOUCH_TARGET } from '../theme/theme';
 
 export interface CompletedSectionHeaderProps {
   /** How many completed items the section holds. */
@@ -10,7 +10,7 @@ export interface CompletedSectionHeaderProps {
   expanded: boolean;
   onToggle: () => void;
   /** "tasks" for a list, "subtasks" for a task's subtask list. Used in the screen reader label. */
-  itemLabel?: "tasks" | "subtasks";
+  itemLabel?: 'tasks' | 'subtasks';
   /** Disables toggling (e.g. while auto-expanded during active search). */
   disabled?: boolean;
 }
@@ -20,7 +20,7 @@ export const CompletedSectionHeader: React.FC<CompletedSectionHeaderProps> = ({
   count,
   expanded,
   onToggle,
-  itemLabel = "tasks",
+  itemLabel = 'tasks',
   disabled = false,
 }) => {
   const { theme } = useTheme();
@@ -53,8 +53,8 @@ export const CompletedSectionHeader: React.FC<CompletedSectionHeaderProps> = ({
 
 const styles = StyleSheet.create({
   header: {
-    flexDirection: "row",
-    alignItems: "center",
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 6,
     minHeight: MIN_TOUCH_TARGET,
     marginBottom: 4,
@@ -64,6 +64,6 @@ const styles = StyleSheet.create({
   },
   title: {
     fontSize: typography.sm,
-    fontWeight: "700",
+    fontWeight: '700',
   },
 });

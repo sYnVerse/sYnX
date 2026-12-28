@@ -116,7 +116,7 @@ function generateQrMatrix(text) {
     }
   }
   if (version > 10) {
-    throw new Error("QR payload exceeds maximum supported length for on-device encoding");
+    throw new Error('QR payload exceeds maximum supported length for on-device encoding');
   }
 
   const [totalCw, ecCwPerBlock, numBlocks] = VERSION_TABLE_L[version];
@@ -330,23 +330,23 @@ function renderQrUnicode(text, { quietZone = 2 } = {}) {
 
   const rows = [];
   for (let r = 0; r < total; r += 2) {
-    let line = "";
+    let line = '';
     for (let c = 0; c < total; c++) {
       const top = isDark(r, c);
       const bottom = r + 1 < total ? isDark(r + 1, c) : false;
       if (top && bottom) {
-        line += "█";
+        line += '█';
       } else if (top) {
-        line += "▀";
+        line += '▀';
       } else if (bottom) {
-        line += "▄";
+        line += '▄';
       } else {
-        line += " ";
+        line += ' ';
       }
     }
     rows.push(line);
   }
-  return rows.join("\n");
+  return rows.join('\n');
 }
 
 module.exports = {

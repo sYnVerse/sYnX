@@ -1,20 +1,20 @@
-import type { Todo } from "@synx/backend/services/to-do-manager";
+import type { Todo } from '@synx/backend/services/to-do-manager';
 import {
   applySetCompletedLocal,
   applySetCompletedWithSubtasksLocal,
   getIncompleteSubtasks,
   isRecurring,
   shouldPromptSubtaskCompletion,
-} from "@synx/shared";
-import { MAX_TASKS_PER_LIST } from "@synx/shared/write-limits";
+} from '@synx/shared';
+import { MAX_TASKS_PER_LIST } from '@synx/shared/write-limits';
 import {
   chunkBatchIds,
   createEmptyAggregatedBatchResult,
   type AggregatedBatchResult,
   type BatchActionPayload,
-} from "./batch-actions";
+} from './batch-actions';
 
-export const GUEST_STORAGE_KEY = "synx_guest_lists";
+export const GUEST_STORAGE_KEY = 'synx_guest_lists';
 
 export interface GuestList {
   id: string;
@@ -46,16 +46,16 @@ export function parseGuestLists(raw: string | null, guestId: string): GuestList[
         return parsed;
       }
     } catch (e) {
-      console.error("Failed to load guest lists from localStorage:", e);
+      console.error('Failed to load guest lists from localStorage:', e);
     }
   }
   return [
     {
-      id: guestId || "guest_default",
-      name: "My Tasks",
-      owner_id: guestId || "guest",
+      id: guestId || 'guest_default',
+      name: 'My Tasks',
+      owner_id: guestId || 'guest',
       created_at: 0,
-      share_mode: "private",
+      share_mode: 'private',
       todos: [],
     },
   ];
@@ -67,15 +67,14 @@ export function parseGuestLists(raw: string | null, guestId: string): GuestList[
  */
 export function applyGuestBatchAction(
   lists: GuestList[],
-  payload: BatchActionPayload
+  payload: BatchActionPayload,
 ): { updatedLists: GuestList[]; result: AggregatedBatchResult } {
   const uniqueIds = chunkBatchIds(payload.ids, Number.MAX_SAFE_INTEGER).flat();
-  const clearedReminder =
-    payload.action === "reschedule" ? payload.reminderAt === null : undefined;
+  const clearedReminder = payload.action === 'reschedule' ? payload.reminderAt === null : undefined;
   const result = createEmptyAggregatedBatchResult(
     payload.action,
     uniqueIds.length,
-    clearedReminder
+    clearedReminder,
   );
   result.processedCount = uniqueIds.length;
   result.remainingCount = 0;
@@ -88,7 +87,7 @@ export function applyGuestBatchAction(
   const updatedListIdSet = new Set<string>();
 
   const findTodo = (
-    id: string
+    id: string,
   ): { listIndex: number; todoIndex: number; list: GuestList; todo: Todo } | null => {
     for (let li = 0; li < nextLists.length; li += 1) {
       const list = nextLists[li];
@@ -100,7 +99,7 @@ export function applyGuestBatchAction(
     return null;
   };
 
-  if (payload.action === "complete") {
+  if (payload.action === 'complete') {
     const completedFlag = payload.completed ?? true;
     const orderedIds = [...uniqueIds].sort((a, b) => {
       const aIsSubtask = findTodo(a)?.todo.parentId != null ? 1 : 0;
@@ -111,12 +110,12 @@ export function applyGuestBatchAction(
     for (const id of orderedIds) {
       const found = findTodo(id);
       if (!found) {
-        result.skipped.push({ id, reason: "not_found" });
+        result.skipped.push({ id, reason: 'not_found' });
         continue;
       }
       const { listIndex, list, todo } = found;
       if (list.archived_at) {
-        result.skipped.push({ id, reason: "list_archived" });
+        result.skipped.push({ id, reason: 'list_archived' });
         continue;
       }
 
@@ -140,7 +139,7 @@ export function applyGuestBatchAction(
             list.todos,
             todo.id,
             true,
-            payload.subtaskAction
+            payload.subtaskAction,
           );
           if (updatedTodos) {
             nextLists[listIndex] = { ...list, todos: updatedTodos };
@@ -154,7 +153,7 @@ export function applyGuestBatchAction(
       if (!completedFlag && todo.parentId) {
         const parent = list.todos.find((t) => t.id === todo.parentId);
         if (parent?.completed) {
-          result.skipped.push({ id, reason: "bad_request" });
+          result.skipped.push({ id, reason: 'bad_request' });
           continue;
         }
       }
@@ -171,23 +170,23 @@ export function applyGuestBatchAction(
       }
       updatedListIdSet.add(list.id);
     }
-  } else if (payload.action === "reschedule") {
+  } else if (payload.action === 'reschedule') {
     const updateRecurrenceAnchor = payload.updateRecurrenceAnchor ?? false;
     const nextReminderAt = payload.reminderAt ?? undefined;
 
     for (const id of uniqueIds) {
       const found = findTodo(id);
       if (!found) {
-        result.skipped.push({ id, reason: "not_found" });
+        result.skipped.push({ id, reason: 'not_found' });
         continue;
       }
       const { listIndex, list, todo } = found;
       if (list.archived_at) {
-        result.skipped.push({ id, reason: "list_archived" });
+        result.skipped.push({ id, reason: 'list_archived' });
         continue;
       }
       if (todo.parentId != null) {
-        result.skipped.push({ id, reason: "subtask_cannot_be_rescheduled" });
+        result.skipped.push({ id, reason: 'subtask_cannot_be_rescheduled' });
         continue;
       }
       if ((todo.reminderAt ?? null) === payload.reminderAt && !updateRecurrenceAnchor) {
@@ -211,16 +210,16 @@ export function applyGuestBatchAction(
                 reminderSent: nextReminderAt != null ? false : undefined,
                 recurrenceAnchorAt: nextAnchor,
               }
-            : t
+            : t,
         ),
       };
       result.rescheduledIds.push(id);
       updatedListIdSet.add(list.id);
     }
-  } else if (payload.action === "move") {
+  } else if (payload.action === 'move') {
     const destListIndex = nextLists.findIndex((l) => l.id === payload.targetListId);
     if (destListIndex === -1 || nextLists[destListIndex].archived_at) {
-      const reason = destListIndex === -1 ? "not_found" : "list_archived";
+      const reason = destListIndex === -1 ? 'not_found' : 'list_archived';
       for (const id of uniqueIds) {
         result.skipped.push({ id, reason });
       }
@@ -231,9 +230,9 @@ export function applyGuestBatchAction(
     for (const id of uniqueIds) {
       const found = findTodo(id);
       if (!found) {
-        result.skipped.push({ id, reason: "not_found" });
+        result.skipped.push({ id, reason: 'not_found' });
       } else if (found.list.archived_at) {
-        result.skipped.push({ id, reason: "list_archived" });
+        result.skipped.push({ id, reason: 'list_archived' });
       } else {
         foundById.set(id, found);
       }
@@ -246,7 +245,7 @@ export function applyGuestBatchAction(
       const found = foundById.get(id);
       if (!found) continue;
       if (found.list.id === payload.targetListId) {
-        result.skipped.push({ id, reason: "already_in_list" });
+        result.skipped.push({ id, reason: 'already_in_list' });
         continue;
       }
       if (found.todo.parentId != null && foundById.has(found.todo.parentId)) {
@@ -256,7 +255,7 @@ export function applyGuestBatchAction(
         continue;
       }
       if (found.todo.parentId != null) {
-        result.skipped.push({ id, reason: "subtask_cannot_move_independently" });
+        result.skipped.push({ id, reason: 'subtask_cannot_move_independently' });
         continue;
       }
       candidateParents.push(found);
@@ -272,9 +271,9 @@ export function applyGuestBatchAction(
         .map((t) => ({ ...t, listId: payload.targetListId }));
 
       if (destTaskCount + movedItems.length > MAX_TASKS_PER_LIST) {
-        result.skipped.push({ id: entry.todo.id, reason: "destination_list_full" });
+        result.skipped.push({ id: entry.todo.id, reason: 'destination_list_full' });
         for (const childId of dedupedSubtasksByParentId.get(entry.todo.id) ?? []) {
-          result.skipped.push({ id: childId, reason: "destination_list_full" });
+          result.skipped.push({ id: childId, reason: 'destination_list_full' });
         }
         continue;
       }
@@ -293,7 +292,7 @@ export function applyGuestBatchAction(
       updatedListIdSet.add(sourceList.id);
       updatedListIdSet.add(payload.targetListId);
     }
-  } else if (payload.action === "delete") {
+  } else if (payload.action === 'delete') {
     const initialIds = new Set<string>();
     for (const l of lists) {
       for (const t of l.todos) {
@@ -303,7 +302,7 @@ export function applyGuestBatchAction(
 
     for (const id of uniqueIds) {
       if (!initialIds.has(id)) {
-        result.skipped.push({ id, reason: "not_found" });
+        result.skipped.push({ id, reason: 'not_found' });
         continue;
       }
       const found = findTodo(id);
@@ -312,7 +311,7 @@ export function applyGuestBatchAction(
         continue;
       }
       if (found.list.archived_at) {
-        result.skipped.push({ id, reason: "list_archived" });
+        result.skipped.push({ id, reason: 'list_archived' });
         continue;
       }
       const { listIndex, list } = found;

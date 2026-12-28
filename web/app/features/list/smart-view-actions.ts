@@ -1,8 +1,8 @@
-import { API_ENDPOINTS, isForgottenTimer, type SubtaskCompletionAction } from "@synx/shared";
-import type { SmartViewTask } from "@synx/shared/smart-views";
-import type { CompletionSummary, Todo } from "@synx/backend/services/to-do-manager";
-import { callWebApi } from "~/lib/api-client";
-import type { GuestActionPayload } from "~/guest-context";
+import { API_ENDPOINTS, isForgottenTimer, type SubtaskCompletionAction } from '@synx/shared';
+import type { SmartViewTask } from '@synx/shared/smart-views';
+import type { CompletionSummary, Todo } from '@synx/backend/services/to-do-manager';
+import { callWebApi } from '~/lib/api-client';
+import type { GuestActionPayload } from '~/guest-context';
 
 export interface ForgottenTimerDetails {
   completionId: string;
@@ -18,40 +18,37 @@ export interface CompleteSmartViewTaskCallbacks {
   onOpenSubtasksError?: (
     task: SmartViewTask,
     openSubtaskCount: number,
-    pendingDeleteCount?: number
+    pendingDeleteCount?: number,
   ) => void;
 }
 
 function buildCompleteTaskBody(
   task: SmartViewTask,
-  subtaskAction?: SubtaskCompletionAction
+  subtaskAction?: SubtaskCompletionAction,
 ): Record<string, unknown> {
-  const isRecurringTask = Boolean(task.recurrence && task.recurrence !== "none");
+  const isRecurringTask = Boolean(task.recurrence && task.recurrence !== 'none');
   return {
     completed: !task.completed,
     ...(isRecurringTask ? { expectedReminderAt: task.reminderAt ?? null } : {}),
     ...(subtaskAction ? { subtaskAction } : {}),
-    source: "web",
+    source: 'web',
   };
 }
 
 async function handleCompleteConflict(
   res: Response,
   task: SmartViewTask,
-  callbacks: CompleteSmartViewTaskCallbacks
+  callbacks: CompleteSmartViewTaskCallbacks,
 ): Promise<void> {
   const errData = (await res.json().catch(() => null)) as {
     code?: string;
     openSubtaskCount?: number;
     pendingDeleteCount?: number;
   } | null;
-  if (errData?.code === "open_subtasks" && callbacks.onOpenSubtasksError) {
-    const openCount =
-      typeof errData.openSubtaskCount === "number" ? errData.openSubtaskCount : 1;
+  if (errData?.code === 'open_subtasks' && callbacks.onOpenSubtasksError) {
+    const openCount = typeof errData.openSubtaskCount === 'number' ? errData.openSubtaskCount : 1;
     const pendingDeleteCount =
-      typeof errData.pendingDeleteCount === "number"
-        ? errData.pendingDeleteCount
-        : undefined;
+      typeof errData.pendingDeleteCount === 'number' ? errData.pendingDeleteCount : undefined;
     callbacks.onOpenSubtasksError(task, openCount, pendingDeleteCount);
     return;
   }
@@ -61,7 +58,7 @@ async function handleCompleteConflict(
 function maybeNotifyForgottenTimer(
   task: SmartViewTask,
   data: { completion?: CompletionSummary | null } | null,
-  onForgottenTimer?: (details: ForgottenTimerDetails) => void
+  onForgottenTimer?: (details: ForgottenTimerDetails) => void,
 ): void {
   const completion = data?.completion;
   if (task.completed || !completion?.id || completion.durationSeconds == null) {
@@ -84,7 +81,7 @@ function maybeNotifyForgottenTimer(
 export async function completeSmartViewTask(
   task: SmartViewTask,
   callbacks: CompleteSmartViewTaskCallbacks,
-  subtaskAction?: SubtaskCompletionAction
+  subtaskAction?: SubtaskCompletionAction,
 ): Promise<void> {
   if (task.canEdit === false) return;
 
@@ -123,7 +120,7 @@ export interface ToggleSmartViewTimerCallbacks {
 export async function toggleSmartViewTimer(
   task: SmartViewTask,
   nowMs: number,
-  callbacks: ToggleSmartViewTimerCallbacks
+  callbacks: ToggleSmartViewTimerCallbacks,
 ): Promise<void> {
   if (task.canEdit === false) return;
 
@@ -167,13 +164,13 @@ export interface SaveSmartViewBatchEditOptions {
  */
 export async function saveSmartViewBatchEdit(
   input: SmartViewBatchSaveInput,
-  options: SaveSmartViewBatchEditOptions
+  options: SaveSmartViewBatchEditOptions,
 ): Promise<void> {
   if (input.dirtyFields.length === 0 && !input.targetListId) {
     return;
   }
   if (!options.isLoggedIn) {
-    options.handleGuestAction("updateTodo", {
+    options.handleGuestAction('updateTodo', {
       id: input.todo.id,
       listId: input.todo.listId,
       ...(input.targetListId ? { targetListId: input.targetListId } : {}),

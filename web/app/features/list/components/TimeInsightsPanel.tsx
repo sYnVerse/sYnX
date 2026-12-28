@@ -1,12 +1,12 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState } from 'react';
 import {
   API_ENDPOINTS,
   formatDurationCompact,
   formatShortDate,
   type TimeStatsRangeKey,
   type TimeStatsResponse,
-} from "@synx/shared";
-import { callWebApi } from "~/lib/api-client";
+} from '@synx/shared';
+import { callWebApi } from '~/lib/api-client';
 
 interface TimeInsightsListOption {
   id: string;
@@ -23,10 +23,10 @@ interface TimeInsightsPanelProps {
 }
 
 const RANGE_OPTIONS: ReadonlyArray<{ key: TimeStatsRangeKey; label: string }> = [
-  { key: "7d", label: "7D" },
-  { key: "30d", label: "30D" },
-  { key: "90d", label: "90D" },
-  { key: "all", label: "All" },
+  { key: '7d', label: '7D' },
+  { key: '30d', label: '30D' },
+  { key: '90d', label: '90D' },
+  { key: 'all', label: 'All' },
 ];
 
 export function TimeInsightsPanel({
@@ -37,14 +37,14 @@ export function TimeInsightsPanel({
   onJumpToList,
   refreshSignal = 0,
 }: TimeInsightsPanelProps) {
-  const [range, setRange] = useState<TimeStatsRangeKey>("7d");
+  const [range, setRange] = useState<TimeStatsRangeKey>('7d');
   const [selectedListId, setSelectedListId] = useState<string | null>(null);
   const [stats, setStats] = useState<TimeStatsResponse | null>(null);
   const [loadedKey, setLoadedKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [hoveredBarIndex, setHoveredBarIndex] = useState<number | null>(null);
 
-  const requestKey = `${range}:${selectedListId ?? ""}:${refreshSignal}`;
+  const requestKey = `${range}:${selectedListId ?? ''}:${refreshSignal}`;
   const isLoading = isLoggedIn && loadedKey !== requestKey;
 
   useEffect(() => {
@@ -54,8 +54,8 @@ export function TimeInsightsPanel({
 
     const params = new URLSearchParams({ range });
     const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-    if (tz) params.set("tz", tz);
-    if (selectedListId) params.set("listId", selectedListId);
+    if (tz) params.set('tz', tz);
+    if (selectedListId) params.set('listId', selectedListId);
 
     callWebApi(API_ENDPOINTS.stats.time(params), {
       signal: controller.signal,
@@ -75,8 +75,8 @@ export function TimeInsightsPanel({
       })
       .catch((err: unknown) => {
         if (cancelled) return;
-        if (err instanceof DOMException && err.name === "AbortError") return;
-        setError(err instanceof Error ? err.message : "Failed to load insights");
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+        setError(err instanceof Error ? err.message : 'Failed to load insights');
         setLoadedKey(requestKey);
       });
 
@@ -121,8 +121,8 @@ export function TimeInsightsPanel({
                   onClick={() => setRange(opt.key)}
                   className={`px-2.5 py-1 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
                     active
-                      ? "bg-themeAccentBg text-themeAccentText border border-themeAccentRing/30"
-                      : "text-slate-400 hover:text-white border border-transparent"
+                      ? 'bg-themeAccentBg text-themeAccentText border border-themeAccentRing/30'
+                      : 'text-slate-400 hover:text-white border border-transparent'
                   }`}
                 >
                   {opt.label}
@@ -133,7 +133,7 @@ export function TimeInsightsPanel({
 
           <select
             aria-label="Filter insights by list"
-            value={selectedListId ?? ""}
+            value={selectedListId ?? ''}
             onChange={(e) => setSelectedListId(e.target.value || null)}
             className="text-xs font-medium bg-white/[0.04] text-slate-200 border border-white/[0.08] rounded-xl px-2.5 py-1.5 outline-none focus:border-themeAccentRing/50"
           >
@@ -166,11 +166,10 @@ export function TimeInsightsPanel({
         {header}
         <div className="rounded-2xl border border-white/[0.08] bg-white/[0.03] p-6 text-center space-y-2">
           <div className="text-2xl">📊</div>
-          <h3 className="text-sm font-bold text-white">
-            Sign in to unlock Time Insights
-          </h3>
+          <h3 className="text-sm font-bold text-white">Sign in to unlock Time Insights</h3>
           <p className="text-xs text-slate-400 max-w-md mx-auto">
-            You are currently in Guest Mode. Sign in to sync completion history, view daily focus charts, track streaks, and calibrate task estimates across devices.
+            You are currently in Guest Mode. Sign in to sync completion history, view daily focus
+            charts, track streaks, and calibrate task estimates across devices.
           </p>
         </div>
       </div>
@@ -221,17 +220,14 @@ export function TimeInsightsPanel({
 
   let periodDeltaLabel: string | null = null;
   let periodDeltaPositive = true;
-  if (
-    summary.previousPeriodTotalSeconds != null &&
-    summary.previousPeriodTotalSeconds > 0
-  ) {
+  if (summary.previousPeriodTotalSeconds != null && summary.previousPeriodTotalSeconds > 0) {
     const pct = Math.round(
       ((summary.totalSeconds - summary.previousPeriodTotalSeconds) /
         summary.previousPeriodTotalSeconds) *
-        100
+        100,
     );
     periodDeltaPositive = pct >= 0;
-    periodDeltaLabel = `${pct >= 0 ? "+" : ""}${pct}% vs prior`;
+    periodDeltaLabel = `${pct >= 0 ? '+' : ''}${pct}% vs prior`;
   }
 
   const dailyAvgSeconds =
@@ -239,12 +235,10 @@ export function TimeInsightsPanel({
 
   const maxDailySeconds = dailySeries.reduce(
     (max, pt) => (pt.totalSeconds > max ? pt.totalSeconds : max),
-    0
+    0,
   );
   const activePoint =
-    hoveredBarIndex != null && dailySeries[hoveredBarIndex]
-      ? dailySeries[hoveredBarIndex]
-      : null;
+    hoveredBarIndex != null && dailySeries[hoveredBarIndex] ? dailySeries[hoveredBarIndex] : null;
 
   return (
     <div className="py-2 space-y-5" data-testid="time-insights-panel">
@@ -262,14 +256,14 @@ export function TimeInsightsPanel({
           {periodDeltaLabel ? (
             <div
               className={`text-[11px] font-medium mt-0.5 ${
-                periodDeltaPositive ? "text-emerald-400" : "text-amber-400"
+                periodDeltaPositive ? 'text-emerald-400' : 'text-amber-400'
               }`}
             >
               {periodDeltaLabel}
             </div>
           ) : (
             <div className="text-[11px] text-slate-500 mt-0.5">
-              {selectedListId ? "Filtered list" : "All lists"}
+              {selectedListId ? 'Filtered list' : 'All lists'}
             </div>
           )}
         </div>
@@ -278,9 +272,7 @@ export function TimeInsightsPanel({
           <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
             Timed Sessions
           </div>
-          <div className="text-xl font-bold text-white mt-1 tabular-nums">
-            {summary.timedCount}
-          </div>
+          <div className="text-xl font-bold text-white mt-1 tabular-nums">{summary.timedCount}</div>
           <div className="text-[11px] text-slate-500 mt-0.5">
             {summary.untimedCount > 0
               ? `+${summary.untimedCount} untimed`
@@ -296,7 +288,7 @@ export function TimeInsightsPanel({
             {formatDurationCompact(dailyAvgSeconds)}
           </div>
           <div className="text-[11px] text-slate-500 mt-0.5">
-            {summary.activeDays} active {summary.activeDays === 1 ? "day" : "days"}
+            {summary.activeDays} active {summary.activeDays === 1 ? 'day' : 'days'}
           </div>
         </div>
 
@@ -325,7 +317,8 @@ export function TimeInsightsPanel({
       ) : summary.timedCount === 0 ? (
         <div className="rounded-2xl border border-white/[0.07] bg-white/[0.02] p-6 text-center space-y-1.5">
           <div className="text-sm font-semibold text-slate-200">
-            {summary.untimedCount} untimed {summary.untimedCount === 1 ? "completion" : "completions"} in this range
+            {summary.untimedCount} untimed{' '}
+            {summary.untimedCount === 1 ? 'completion' : 'completions'} in this range
           </div>
           <p className="text-xs text-slate-400">
             Tap Start on a task to track focus time and unlock daily charts and estimate coaching.
@@ -342,10 +335,10 @@ export function TimeInsightsPanel({
               <div className="text-xs text-slate-300 tabular-nums min-h-[1rem]">
                 {activePoint ? (
                   <span>
-                    {activePoint.date}:{" "}
+                    {activePoint.date}:{' '}
                     <strong className="text-white">
                       {formatDurationCompact(activePoint.totalSeconds)}
-                    </strong>{" "}
+                    </strong>{' '}
                     ({activePoint.timedCount} timed)
                   </span>
                 ) : (
@@ -407,10 +400,10 @@ export function TimeInsightsPanel({
                           rx={3}
                           fill={
                             pt.totalSeconds === 0
-                              ? "rgba(255,255,255,0.08)"
+                              ? 'rgba(255,255,255,0.08)'
                               : isHovered
-                                ? "rgb(var(--theme-accent-rgb, 99 102 241))"
-                                : "rgba(var(--theme-accent-rgb, 99 102 241), 0.72)"
+                                ? 'rgb(var(--theme-accent-rgb, 99 102 241))'
+                                : 'rgba(var(--theme-accent-rgb, 99 102 241), 0.72)'
                           }
                         />
                         {showLabel && (
@@ -468,10 +461,10 @@ export function TimeInsightsPanel({
                         }}
                         className={`w-full text-left rounded-xl p-2 transition-all border ${
                           isDeleted
-                            ? "bg-white/[0.02] border-transparent opacity-70 cursor-default"
+                            ? 'bg-white/[0.02] border-transparent opacity-70 cursor-default'
                             : isFiltered
-                              ? "bg-themeAccentBg/40 border-themeAccentRing/40 cursor-pointer"
-                              : "bg-white/[0.02] hover:bg-white/[0.05] border-transparent cursor-pointer"
+                              ? 'bg-themeAccentBg/40 border-themeAccentRing/40 cursor-pointer'
+                              : 'bg-white/[0.02] hover:bg-white/[0.05] border-transparent cursor-pointer'
                         }`}
                       >
                         <div className="flex items-center justify-between text-xs mb-1">
@@ -511,35 +504,30 @@ export function TimeInsightsPanel({
                       <div className="text-base font-bold text-emerald-300 tabular-nums">
                         {estimateAccuracy.onTargetCount}
                       </div>
-                      <div className="text-[10px] font-semibold text-emerald-200/80">
-                        On Target
-                      </div>
+                      <div className="text-[10px] font-semibold text-emerald-200/80">On Target</div>
                     </div>
                     <div className="rounded-xl bg-sky-500/10 border border-sky-500/20 p-2.5">
                       <div className="text-base font-bold text-sky-300 tabular-nums">
                         {estimateAccuracy.underCount}
                       </div>
-                      <div className="text-[10px] font-semibold text-sky-200/80">
-                        Under
-                      </div>
+                      <div className="text-[10px] font-semibold text-sky-200/80">Under</div>
                     </div>
                     <div className="rounded-xl bg-amber-500/10 border border-amber-500/20 p-2.5">
                       <div className="text-base font-bold text-amber-300 tabular-nums">
                         {estimateAccuracy.overCount}
                       </div>
-                      <div className="text-[10px] font-semibold text-amber-200/80">
-                        Over
-                      </div>
+                      <div className="text-[10px] font-semibold text-amber-200/80">Over</div>
                     </div>
                   </div>
                   <div className="text-xs text-slate-400">
-                    Across {estimateAccuracy.comparedCount} estimated{" "}
-                    {estimateAccuracy.comparedCount === 1 ? "session" : "sessions"}
+                    Across {estimateAccuracy.comparedCount} estimated{' '}
+                    {estimateAccuracy.comparedCount === 1 ? 'session' : 'sessions'}
                     {estimateAccuracy.avgDeltaPercent != null && (
                       <>
-                        {" "}• Avg variance:{" "}
+                        {' '}
+                        • Avg variance:{' '}
                         <strong className="text-slate-200">
-                          {estimateAccuracy.avgDeltaPercent >= 0 ? "+" : ""}
+                          {estimateAccuracy.avgDeltaPercent >= 0 ? '+' : ''}
                           {estimateAccuracy.avgDeltaPercent}%
                         </strong>
                       </>
@@ -567,8 +555,8 @@ export function TimeInsightsPanel({
                         {task.taskText}
                       </div>
                       <div className="text-[11px] text-slate-500 truncate">
-                        {task.listName} • {task.timedCount}{" "}
-                        {task.timedCount === 1 ? "session" : "sessions"}
+                        {task.listName} • {task.timedCount}{' '}
+                        {task.timedCount === 1 ? 'session' : 'sessions'}
                       </div>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">

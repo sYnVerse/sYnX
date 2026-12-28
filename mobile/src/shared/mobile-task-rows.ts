@@ -1,5 +1,5 @@
-import { sortTasks, type TaskSortMode, type SortableTask } from "./task-sort";
-import { splitCompletedTasks } from "./task-sections";
+import { sortTasks, type TaskSortMode, type SortableTask } from './task-sort';
+import { splitCompletedTasks } from './task-sections';
 
 export interface PreviewTaskItem<T> {
   task: T;
@@ -13,9 +13,9 @@ export interface ListPreviewTasksResult<T> {
   totalMainCount: number;
 }
 
-function groupTopLevelWithSubtasks<
-  T extends { id: string; parentId?: string | null },
->(todos: readonly T[]): (T & { subtasks: T[] })[] {
+function groupTopLevelWithSubtasks<T extends { id: string; parentId?: string | null }>(
+  todos: readonly T[],
+): (T & { subtasks: T[] })[] {
   const parentMap = new Map<string, T & { subtasks: T[] }>();
   const topLevel: (T & { subtasks: T[] })[] = [];
 
@@ -55,7 +55,7 @@ export function buildListPreviewTasks<
 
   const openTasks: PreviewTaskItem<T>[] = openMain.map((parent) => {
     const { active: openSubtasks, completed: doneSubtasks } = splitCompletedTasks(
-      parent.subtasks || []
+      parent.subtasks || [],
     );
     return { task: parent, openSubtasks, completedSubtaskCount: doneSubtasks.length };
   });
@@ -68,9 +68,9 @@ export function buildListPreviewTasks<
 }
 
 export type InlineTaskListRow<T> =
-  | { kind: "task"; task: T; isSubtask: false }
+  | { kind: 'task'; task: T; isSubtask: false }
   | {
-      kind: "subtask";
+      kind: 'subtask';
       task: T;
       parentId: string;
       parentTitle: string;
@@ -79,13 +79,13 @@ export type InlineTaskListRow<T> =
       activeSiblings: T[];
     }
   | {
-      kind: "subtask-completed-header";
+      kind: 'subtask-completed-header';
       parentId: string;
       parentTitle: string;
       count: number;
       expanded: boolean;
     }
-  | { kind: "completed-header"; count: number };
+  | { kind: 'completed-header'; count: number };
 
 type InlineRowTask = {
   id: string;
@@ -109,10 +109,10 @@ interface AppendSubtasksContext<T extends InlineRowTask> {
 function makeSubtaskRow<T extends InlineRowTask>(
   parent: T,
   task: T,
-  activeSiblings: T[]
+  activeSiblings: T[],
 ): InlineTaskListRow<T> {
   return {
-    kind: "subtask",
+    kind: 'subtask',
     task,
     parentId: parent.id,
     parentTitle: parent.text,
@@ -122,12 +122,15 @@ function makeSubtaskRow<T extends InlineRowTask>(
   };
 }
 
-function sortSubtaskList<T extends InlineRowTask>(items: readonly T[], sortMode: TaskSortMode): T[] {
+function sortSubtaskList<T extends InlineRowTask>(
+  items: readonly T[],
+  sortMode: TaskSortMode,
+): T[] {
   return sortTasks(items as (T & SortableTask & { subtasks?: SortableTask[] })[], sortMode) as T[];
 }
 
 function resolveSubtasksForParent<T extends InlineRowTask>(
-  ctx: AppendSubtasksContext<T>
+  ctx: AppendSubtasksContext<T>,
 ): { allActiveSubs: T[]; activeSubs: T[]; completedSubs: T[] } | null {
   const { parent, q, isSearching, sortMode, hiddenIds } = ctx;
   const rawSubs = ((parent.subtasks ?? []) as readonly T[]).filter((st) => !hiddenIds?.has(st.id));
@@ -149,13 +152,13 @@ function resolveSubtasksForParent<T extends InlineRowTask>(
 function appendCompletedSubtasks<T extends InlineRowTask>(
   ctx: AppendSubtasksContext<T>,
   completedSubs: T[],
-  allActiveSubs: T[]
+  allActiveSubs: T[],
 ): void {
   if (completedSubs.length === 0) return;
   const completedExpanded =
     ctx.isSearching || ctx.expandedCompletedSubtaskParentIds.has(ctx.parent.id);
   ctx.rows.push({
-    kind: "subtask-completed-header",
+    kind: 'subtask-completed-header',
     parentId: ctx.parent.id,
     parentTitle: ctx.parent.text,
     count: completedSubs.length,
@@ -166,7 +169,7 @@ function appendCompletedSubtasks<T extends InlineRowTask>(
 }
 
 function appendParentWithSubtasks<T extends InlineRowTask>(ctx: AppendSubtasksContext<T>): void {
-  ctx.rows.push({ kind: "task", task: ctx.parent, isSubtask: false });
+  ctx.rows.push({ kind: 'task', task: ctx.parent, isSubtask: false });
   const resolved = resolveSubtasksForParent(ctx);
   if (!resolved) return;
 
@@ -179,11 +182,11 @@ function appendParentWithSubtasks<T extends InlineRowTask>(ctx: AppendSubtasksCo
 function matchesSearchParent<T extends InlineRowTask>(
   parent: T,
   q: string,
-  hiddenIds?: ReadonlySet<string>
+  hiddenIds?: ReadonlySet<string>,
 ): boolean {
   if (parent.text.toLowerCase().includes(q)) return true;
   return ((parent.subtasks ?? []) as readonly T[]).some(
-    (st) => !hiddenIds?.has(st.id) && st.text.toLowerCase().includes(q)
+    (st) => !hiddenIds?.has(st.id) && st.text.toLowerCase().includes(q),
   );
 }
 
@@ -207,14 +210,16 @@ export function buildInlineTaskRows<
   completedOpen: boolean;
   hiddenIds?: ReadonlySet<string>;
 }): InlineTaskListRow<T>[] {
-  const { structuredTodos, searchQuery = "", sortMode, hiddenIds } = params;
+  const { structuredTodos, searchQuery = '', sortMode, hiddenIds } = params;
   const q = searchQuery.trim().toLowerCase();
   const isSearching = q.length > 0;
 
   const filteredParents = structuredTodos.filter(
-    (parent) => !hiddenIds?.has(parent.id) && (!isSearching || matchesSearchParent(parent, q, hiddenIds))
+    (parent) =>
+      !hiddenIds?.has(parent.id) && (!isSearching || matchesSearchParent(parent, q, hiddenIds)),
   );
-  const { active: activeParents, completed: completedParents } = splitCompletedTasks(filteredParents);
+  const { active: activeParents, completed: completedParents } =
+    splitCompletedTasks(filteredParents);
   const rows: InlineTaskListRow<T>[] = [];
   const baseCtx = {
     rows,
@@ -229,7 +234,7 @@ export function buildInlineTaskRows<
   for (const parent of activeParents) appendParentWithSubtasks({ ...baseCtx, parent });
   if (completedParents.length === 0) return rows;
 
-  rows.push({ kind: "completed-header", count: completedParents.length });
+  rows.push({ kind: 'completed-header', count: completedParents.length });
   if (isSearching || params.completedOpen) {
     for (const parent of completedParents) appendParentWithSubtasks({ ...baseCtx, parent });
   }

@@ -1,6 +1,6 @@
-import { RouterContextProvider } from "react-router";
-import type { PlatformProxy } from "wrangler";
-import { cloudflareContext } from "./services/context.server";
+import { RouterContextProvider } from 'react-router';
+import type { PlatformProxy } from 'wrangler';
+import { cloudflareContext } from './services/context.server';
 
 declare global {
   interface Env {
@@ -29,9 +29,9 @@ declare global {
 export type GetLoadContextArgs = {
   request: Request;
   context: {
-    cloudflare: Omit<PlatformProxy<Env>, "dispose" | "caches" | "cf"> & {
-      caches: PlatformProxy<Env>["caches"] | CacheStorage;
-      cf?: Request["cf"];
+    cloudflare: Omit<PlatformProxy<Env>, 'dispose' | 'caches' | 'cf'> & {
+      caches: PlatformProxy<Env>['caches'] | CacheStorage;
+      cf?: Request['cf'];
     };
   };
 };

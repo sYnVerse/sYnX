@@ -7,8 +7,8 @@ import {
   useRef,
   useState,
   type ReactNode,
-} from "react";
-import { useBlocker } from "react-router";
+} from 'react';
+import { useBlocker } from 'react-router';
 
 /**
  * Attaches a `beforeunload` listener ONLY while `hasUnsavedChanges` is true,
@@ -16,16 +16,16 @@ import { useBlocker } from "react-router";
  */
 export function useUnsavedChangesWarning(hasUnsavedChanges: boolean): void {
   useEffect(() => {
-    if (!hasUnsavedChanges || typeof window === "undefined") return;
+    if (!hasUnsavedChanges || typeof window === 'undefined') return;
 
     const handleBeforeUnload = (event: BeforeUnloadEvent) => {
       event.preventDefault();
-      event.returnValue = "";
+      event.returnValue = '';
     };
 
-    window.addEventListener("beforeunload", handleBeforeUnload);
+    window.addEventListener('beforeunload', handleBeforeUnload);
     return () => {
-      window.removeEventListener("beforeunload", handleBeforeUnload);
+      window.removeEventListener('beforeunload', handleBeforeUnload);
     };
   }, [hasUnsavedChanges]);
 }
@@ -42,16 +42,14 @@ export interface UnsavedChangesBlockerState {
  * (e.g. in standalone unit tests).
  */
 export function useUnsavedChangesBlocker(
-  hasUnsavedChanges: boolean | (() => boolean)
+  hasUnsavedChanges: boolean | (() => boolean),
 ): UnsavedChangesBlockerState {
   let blocker: ReturnType<typeof useBlocker> | undefined;
   try {
     // eslint-disable-next-line react-hooks/rules-of-hooks
     blocker = useBlocker(({ currentLocation, nextLocation }) => {
       const dirty =
-        typeof hasUnsavedChanges === "function"
-          ? hasUnsavedChanges()
-          : hasUnsavedChanges;
+        typeof hasUnsavedChanges === 'function' ? hasUnsavedChanges() : hasUnsavedChanges;
       return (
         dirty &&
         (currentLocation.pathname !== nextLocation.pathname ||
@@ -71,7 +69,7 @@ export function useUnsavedChangesBlocker(
   }, [blocker]);
 
   return {
-    isBlocked: blocker?.state === "blocked",
+    isBlocked: blocker?.state === 'blocked',
     proceed,
     reset,
   };
@@ -80,9 +78,7 @@ export function useUnsavedChangesBlocker(
 /**
  * Combined `beforeunload` + React Router `useBlocker` guard.
  */
-export function useUnsavedChangesGuard(
-  hasUnsavedChanges: boolean
-): UnsavedChangesBlockerState {
+export function useUnsavedChangesGuard(hasUnsavedChanges: boolean): UnsavedChangesBlockerState {
   useUnsavedChangesWarning(hasUnsavedChanges);
   return useUnsavedChangesBlocker(hasUnsavedChanges);
 }
@@ -96,10 +92,8 @@ interface UnsavedChangesActionsContextValue {
   setSourceDirty: (sourceId: string, dirty: boolean) => void;
 }
 
-const UnsavedChangesStateContext =
-  createContext<UnsavedChangesStateContextValue | null>(null);
-const UnsavedChangesActionsContext =
-  createContext<UnsavedChangesActionsContextValue | null>(null);
+const UnsavedChangesStateContext = createContext<UnsavedChangesStateContextValue | null>(null);
+const UnsavedChangesActionsContext = createContext<UnsavedChangesActionsContextValue | null>(null);
 
 export function UnsavedChangesProvider({ children }: { children: ReactNode }) {
   const [dirtySources, setDirtySources] = useState<Set<string>>(() => new Set());
@@ -124,19 +118,16 @@ export function UnsavedChangesProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
-  const isCurrentlyDirty = useCallback(
-    () => dirtySourcesRef.current.size > 0,
-    []
-  );
+  const isCurrentlyDirty = useCallback(() => dirtySourcesRef.current.size > 0, []);
 
   const hasUnsavedChanges = dirtySources.size > 0;
   const stateValue = useMemo<UnsavedChangesStateContextValue>(
     () => ({ hasUnsavedChanges }),
-    [hasUnsavedChanges]
+    [hasUnsavedChanges],
   );
   const actionsValue = useMemo<UnsavedChangesActionsContextValue>(
     () => ({ isCurrentlyDirty, setSourceDirty }),
-    [isCurrentlyDirty, setSourceDirty]
+    [isCurrentlyDirty, setSourceDirty],
   );
 
   return (
@@ -154,10 +145,7 @@ export function UnsavedChangesProvider({ children }: { children: ReactNode }) {
  * Returns a synchronous clear helper for callers that navigate in the same tick
  * as submitting/closing. Safe no-op when rendered outside a provider.
  */
-export function useRegisterUnsavedChanges(
-  sourceId: string,
-  isDirty: boolean
-): () => void {
+export function useRegisterUnsavedChanges(sourceId: string, isDirty: boolean): () => void {
   const actions = useContext(UnsavedChangesActionsContext);
 
   useEffect(() => {
@@ -180,8 +168,5 @@ export function useHasUnsavedChanges(): boolean {
 
 export function useIsCurrentlyDirty(): () => boolean {
   const actions = useContext(UnsavedChangesActionsContext);
-  return useCallback(
-    () => actions?.isCurrentlyDirty() ?? false,
-    [actions]
-  );
+  return useCallback(() => actions?.isCurrentlyDirty() ?? false, [actions]);
 }

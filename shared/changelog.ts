@@ -1,4 +1,4 @@
-export type ChangelogCategory = "NEW" | "IMPR" | "FIX";
+export type ChangelogCategory = 'NEW' | 'IMPR' | 'FIX';
 
 /**
  * Display order for changelog items within a single release:
@@ -9,7 +9,7 @@ export type ChangelogCategory = "NEW" | "IMPR" | "FIX";
  * (mobile) is written in this order, and both What's New views also sort with
  * `sortChangelogItems` so the order holds even if an entry is added out of place.
  */
-export const CHANGELOG_CATEGORY_ORDER: readonly ChangelogCategory[] = ["NEW", "IMPR", "FIX"];
+export const CHANGELOG_CATEGORY_ORDER: readonly ChangelogCategory[] = ['NEW', 'IMPR', 'FIX'];
 
 export interface ChangelogItem {
   type: ChangelogCategory;
@@ -36,6 +36,10 @@ export function changelogCategoryRank(type: ChangelogCategory): number {
 export function sortChangelogItems<T extends ChangelogItem>(items: readonly T[]): T[] {
   return items
     .map((item, index) => ({ item, index }))
-    .sort((a, b) => changelogCategoryRank(a.item.type) - changelogCategoryRank(b.item.type) || a.index - b.index)
+    .sort(
+      (a, b) =>
+        changelogCategoryRank(a.item.type) - changelogCategoryRank(b.item.type) ||
+        a.index - b.index,
+    )
     .map(({ item }) => item);
 }

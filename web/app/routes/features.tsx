@@ -1,89 +1,89 @@
-import { useState } from "react";
-import { Link } from "react-router";
-import type { Route } from "./+types/features";
+import { useState } from 'react';
+import { Link } from 'react-router';
+import type { Route } from './+types/features';
 import {
   MCP_CLIENT_SNIPPETS,
   MCP_ENDPOINT_URL,
   MCP_MANIFEST_URL,
   MCP_RESOURCE_METADATA_URL,
   MCP_SERVER_CARD_URL,
-} from "~/constants/mcp";
-import { SITE_URL, buildDefaultMeta } from "~/lib/seo";
+} from '~/constants/mcp';
+import { SITE_URL, buildDefaultMeta } from '~/lib/seo';
 
 export const meta: Route.MetaFunction = () =>
   buildDefaultMeta({
-    title: "Features | sYnX — Collaborative Tasks & Wishlists",
+    title: 'Features | sYnX — Collaborative Tasks & Wishlists',
     description:
-      "Explore sYnX features: real-time collaborative lists, spoiler-free Wishlist Mode with guest claiming, Smart Views, recurring tasks, time tracking, and Android sync.",
+      'Explore sYnX features: real-time collaborative lists, spoiler-free Wishlist Mode with guest claiming, Smart Views, recurring tasks, time tracking, and Android sync.',
     canonicalUrl: `${SITE_URL}/features`,
   });
 
 const FEATURES = [
   {
-    badge: "Real-Time Sync",
-    badgeClass: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30",
-    title: "Collaborative lists that stay in sync",
+    badge: 'Real-Time Sync',
+    badgeClass: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
+    title: 'Collaborative lists that stay in sync',
     description:
-      "Share any list as view-only or collaborative edit with a single link. Changes propagate instantaneously across browsers and devices via Cloudflare Durable Objects.",
+      'Share any list as view-only or collaborative edit with a single link. Changes propagate instantaneously across browsers and devices via Cloudflare Durable Objects.',
     bullets: [
-      "Owner-approved delete requests for shared lists",
-      "Per-list notification mute controls",
-      "Activity log tracking collaborator updates",
+      'Owner-approved delete requests for shared lists',
+      'Per-list notification mute controls',
+      'Activity log tracking collaborator updates',
     ],
   },
   {
-    badge: "Wishlist Mode",
-    badgeClass: "bg-sky-500/15 text-sky-300 border-sky-500/30",
-    title: "Spoiler-free gift wishlists",
+    badge: 'Wishlist Mode',
+    badgeClass: 'bg-sky-500/15 text-sky-300 border-sky-500/30',
+    title: 'Spoiler-free gift wishlists',
     description:
-      "Flip any list into Wishlist Mode with Surprise Mode enabled. Friends and family can claim gifts directly from the link with zero sign-up required while keeping claims hidden from the owner.",
+      'Flip any list into Wishlist Mode with Surprise Mode enabled. Friends and family can claim gifts directly from the link with zero sign-up required while keeping claims hidden from the owner.',
     bullets: [
-      "One-tap guest claiming with undo support",
-      "Automatic link metadata, price, and store previews",
-      "Rich Open Graph cards when sharing wishlist links",
+      'One-tap guest claiming with undo support',
+      'Automatic link metadata, price, and store previews',
+      'Rich Open Graph cards when sharing wishlist links',
     ],
   },
   {
-    badge: "Smart Views",
-    badgeClass: "bg-indigo-500/15 text-indigo-300 border-indigo-500/30",
-    title: "Focus on what matters next",
+    badge: 'Smart Views',
+    badgeClass: 'bg-indigo-500/15 text-indigo-300 border-indigo-500/30',
+    title: 'Focus on what matters next',
     description:
-      "Smart Views pull tasks across all your lists into Today, Upcoming, Overdue, and Unscheduled queues so nothing slips through the cracks.",
+      'Smart Views pull tasks across all your lists into Today, Upcoming, Overdue, and Unscheduled queues so nothing slips through the cracks.',
     bullets: [
-      "Natural-language quick add for dates, durations, and priorities",
-      "One-click overdue rescheduling",
-      "Calendar view for visual time planning",
+      'Natural-language quick add for dates, durations, and priorities',
+      'One-click overdue rescheduling',
+      'Calendar view for visual time planning',
     ],
   },
   {
-    badge: "Task Depth",
-    badgeClass: "bg-amber-500/15 text-amber-300 border-amber-500/30",
-    title: "Built for real daily workflows",
+    badge: 'Task Depth',
+    badgeClass: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
+    title: 'Built for real daily workflows',
     description:
-      "Keep simple lists fast and unlock deeper tools whenever a project grows — without cluttering your screen.",
+      'Keep simple lists fast and unlock deeper tools whenever a project grows — without cluttering your screen.',
     bullets: [
-      "Recurring tasks, nested subtasks, and completion prompts",
-      "Focus timer, estimated durations, and Time Insights export",
-      "Bulk actions, drag-and-drop ordering, and list archiving",
+      'Recurring tasks, nested subtasks, and completion prompts',
+      'Focus timer, estimated durations, and Time Insights export',
+      'Bulk actions, drag-and-drop ordering, and list archiving',
     ],
   },
 ] as const;
 
 const FAQ_ITEMS = [
   {
-    question: "Do I need an account to try sYnX?",
+    question: 'Do I need an account to try sYnX?',
     answer:
-      "No. Open sYnX and start creating lists immediately in guest mode. Sign in with sYnID anytime to sync your lists across devices and unlock reminders.",
+      'No. Open sYnX and start creating lists immediately in guest mode. Sign in with sYnID anytime to sync your lists across devices and unlock reminders.',
   },
   {
-    question: "Can friends claim wishlist items without signing in?",
+    question: 'Can friends claim wishlist items without signing in?',
     answer:
-      "Yes. Guests visiting a shared wishlist link can claim or unclaim items without creating an account, and Surprise Mode keeps who claimed what hidden from the list owner.",
+      'Yes. Guests visiting a shared wishlist link can claim or unclaim items without creating an account, and Surprise Mode keeps who claimed what hidden from the list owner.',
   },
   {
-    question: "Which platforms does sYnX support?",
+    question: 'Which platforms does sYnX support?',
     answer:
-      "sYnX runs in any modern web browser (desktop and mobile) and ships a companion Android app with offline support, reminder notifications, and home screen widgets.",
+      'sYnX runs in any modern web browser (desktop and mobile) and ships a companion Android app with offline support, reminder notifications, and home screen widgets.',
   },
 ] as const;
 
@@ -126,9 +126,7 @@ function FeaturesHeader() {
               />
             </svg>
           </span>
-          <span className="font-display text-xl font-extrabold tracking-tight">
-            sYnX
-          </span>
+          <span className="font-display text-xl font-extrabold tracking-tight">sYnX</span>
         </Link>
         <nav aria-label="Primary" className="flex items-center gap-4 text-sm font-medium">
           <a
@@ -137,10 +135,7 @@ function FeaturesHeader() {
           >
             Android App
           </a>
-          <Link
-            to="/login"
-            className="text-slate-300 hover:text-emerald-300 transition-colors"
-          >
+          <Link to="/login" className="text-slate-300 hover:text-emerald-300 transition-colors">
             Sign In
           </Link>
           <Link
@@ -165,8 +160,8 @@ function FeaturesHero() {
         Sync your tasks. Execute your day.
       </h1>
       <p className="mt-5 text-lg leading-relaxed text-slate-300">
-        sYnX brings real-time collaborative to-do lists, Smart Views, and
-        spoiler-free gift wishlists together in one fast, distraction-free workspace.
+        sYnX brings real-time collaborative to-do lists, Smart Views, and spoiler-free gift
+        wishlists together in one fast, distraction-free workspace.
       </p>
       <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
         <Link
@@ -200,12 +195,8 @@ function FeatureCard({ feature }: { feature: (typeof FEATURES)[number] }) {
       >
         {feature.badge}
       </span>
-      <h3 className="mt-3 font-display text-xl font-bold text-white">
-        {feature.title}
-      </h3>
-      <p className="mt-2 text-sm leading-relaxed text-slate-300">
-        {feature.description}
-      </p>
+      <h3 className="mt-3 font-display text-xl font-bold text-white">{feature.title}</h3>
+      <p className="mt-2 text-sm leading-relaxed text-slate-300">{feature.description}</p>
       <ul className="mt-4 space-y-2 text-sm text-slate-300">
         {feature.bullets.map((bullet) => (
           <li key={bullet} className="flex items-start gap-2">
@@ -249,17 +240,14 @@ function McpIntegrationSection() {
       <span className="inline-block rounded-full border border-emerald-500/30 bg-emerald-500/15 px-2.5 py-0.5 text-xs font-semibold text-emerald-300">
         AI Integrations · MCP
       </span>
-      <h2
-        id="mcp-heading"
-        className="mt-3 font-display text-2xl font-bold text-white sm:text-3xl"
-      >
+      <h2 id="mcp-heading" className="mt-3 font-display text-2xl font-bold text-white sm:text-3xl">
         Connect with MCP
       </h2>
       <p className="mt-2 max-w-2xl text-sm leading-relaxed text-slate-300">
-        Connect compatible AI clients to your sYnX lists over Streamable HTTP using
-        OAuth 2.1 Bearer authentication via sYnID. Query Smart Views, search tasks,
-        create lists, and complete items with instant sync to web and Android — while
-        Wishlist Surprise Mode keeps gift claims hidden from list owners.
+        Connect compatible AI clients to your sYnX lists over Streamable HTTP using OAuth 2.1 Bearer
+        authentication via sYnID. Query Smart Views, search tasks, create lists, and complete items
+        with instant sync to web and Android — while Wishlist Surprise Mode keeps gift claims hidden
+        from list owners.
       </p>
       <div className="mt-5 flex flex-wrap items-center gap-3">
         <code className="rounded-xl border border-white/10 bg-slate-950/90 px-4 py-2.5 text-sm text-emerald-300 select-all">
@@ -292,10 +280,7 @@ function McpIntegrationSection() {
 function FaqSection() {
   return (
     <section aria-labelledby="faq-heading" className="mt-20">
-      <h2
-        id="faq-heading"
-        className="font-display text-2xl font-bold text-white sm:text-3xl"
-      >
+      <h2 id="faq-heading" className="font-display text-2xl font-bold text-white sm:text-3xl">
         Frequently asked questions
       </h2>
       <div className="mt-6 grid gap-4 md:grid-cols-3">
@@ -305,9 +290,7 @@ function FaqSection() {
             className="rounded-2xl border border-white/10 bg-slate-900/60 p-5"
           >
             <h3 className="text-base font-bold text-white">{item.question}</h3>
-            <p className="mt-2 text-sm leading-relaxed text-slate-300">
-              {item.answer}
-            </p>
+            <p className="mt-2 text-sm leading-relaxed text-slate-300">{item.answer}</p>
           </article>
         ))}
       </div>
@@ -320,7 +303,7 @@ function FeaturesFooter() {
     <footer className="border-t border-white/10 bg-slate-900/50">
       <div className="mx-auto flex max-w-5xl flex-col items-center justify-between gap-4 px-6 py-8 text-sm text-slate-400 sm:flex-row">
         <p>
-          sYnX · Built by{" "}
+          sYnX · Built by{' '}
           <a
             href="https://christran.io"
             target="_blank"
@@ -396,7 +379,7 @@ function McpClientCard({
             onClick={() => onCopy(client.id, client.snippet)}
             className="rounded-lg border border-white/15 bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-slate-200 hover:border-emerald-400/50 hover:text-emerald-200 transition-colors cursor-pointer"
           >
-            {isCopied ? "Copied!" : client.copyLabel}
+            {isCopied ? 'Copied!' : client.copyLabel}
           </button>
         </div>
       </div>

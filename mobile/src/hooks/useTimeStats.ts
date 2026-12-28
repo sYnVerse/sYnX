@@ -1,11 +1,11 @@
-import { useQuery } from "@tanstack/react-query";
-import { callMobileApi } from "../api/callMobileApi";
+import { useQuery } from '@tanstack/react-query';
+import { callMobileApi } from '../api/callMobileApi';
 import {
   API_ENDPOINTS,
   getLocalTimeZone,
   type TimeStatsRangeKey,
   type TimeStatsResponse,
-} from "../shared";
+} from '../shared';
 
 export interface UseTimeStatsOptions {
   range: TimeStatsRangeKey;
@@ -13,15 +13,11 @@ export interface UseTimeStatsOptions {
   enabled?: boolean;
 }
 
-export function useTimeStats({
-  range,
-  listId = null,
-  enabled = true,
-}: UseTimeStatsOptions) {
-  const timeZone = getLocalTimeZone() ?? "UTC";
+export function useTimeStats({ range, listId = null, enabled = true }: UseTimeStatsOptions) {
+  const timeZone = getLocalTimeZone() ?? 'UTC';
 
   return useQuery<TimeStatsResponse>({
-    queryKey: ["time-stats", range, listId ?? "all", timeZone],
+    queryKey: ['time-stats', range, listId ?? 'all', timeZone],
     enabled,
     staleTime: 30_000,
     queryFn: async () => {
@@ -32,7 +28,7 @@ export function useTimeStats({
       const response = await callMobileApi<TimeStatsResponse & { success?: boolean }>(
         API_ENDPOINTS.stats.time(),
         undefined,
-        { params }
+        { params },
       );
       return response.data;
     },

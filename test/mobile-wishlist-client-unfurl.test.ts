@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { findFirst, collectText } from "./helpers/jsxTree";
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { findFirst, collectText } from './helpers/jsxTree';
 
 const mocks = vi.hoisted(() => {
   const jsx = (type: unknown, props: Record<string, unknown> | null, key?: unknown) => ({
@@ -7,7 +7,7 @@ const mocks = vi.hoisted(() => {
     props: props ?? {},
     key: key ?? null,
   });
-  const jsxRuntime = { jsx, jsxs: jsx, jsxDEV: jsx, Fragment: Symbol.for("react.fragment") };
+  const jsxRuntime = { jsx, jsxs: jsx, jsxDEV: jsx, Fragment: Symbol.for('react.fragment') };
 
   const stateStore: unknown[] = [];
   const stateSetters: ReturnType<typeof vi.fn>[] = [];
@@ -27,10 +27,10 @@ const mocks = vi.hoisted(() => {
     useState: <T>(initial: T | (() => T)) => {
       const idx = stateCursor++;
       if (!(idx in stateStore)) {
-        stateStore[idx] = typeof initial === "function" ? (initial as () => T)() : initial;
+        stateStore[idx] = typeof initial === 'function' ? (initial as () => T)() : initial;
         const setter = vi.fn((next: unknown) => {
           stateStore[idx] =
-            typeof next === "function"
+            typeof next === 'function'
               ? (next as (prev: unknown) => unknown)(stateStore[idx])
               : next;
         });
@@ -45,7 +45,7 @@ const mocks = vi.hoisted(() => {
   };
   react.default = react;
 
-  const getStringAsync = vi.fn<() => Promise<string>>().mockResolvedValue("");
+  const getStringAsync = vi.fn<() => Promise<string>>().mockResolvedValue('');
   const setStringAsync = vi.fn().mockResolvedValue(true);
   const callMobileApi = vi.fn();
 
@@ -79,7 +79,7 @@ const mocks = vi.hoisted(() => {
     ScrollView,
     Image,
     ActivityIndicator,
-    Platform: { OS: "android" as const },
+    Platform: { OS: 'android' as const },
     StyleSheet: {
       create: <T>(styles: T) => styles,
     },
@@ -100,74 +100,74 @@ const mocks = vi.hoisted(() => {
   };
 });
 
-vi.mock("react", () => mocks.react);
-vi.mock("react/jsx-runtime", () => mocks.jsxRuntime);
-vi.mock("react/jsx-dev-runtime", () => mocks.jsxRuntime);
-vi.mock("react-native", () => mocks.reactNative);
+vi.mock('react', () => mocks.react);
+vi.mock('react/jsx-runtime', () => mocks.jsxRuntime);
+vi.mock('react/jsx-dev-runtime', () => mocks.jsxRuntime);
+vi.mock('react-native', () => mocks.reactNative);
 
-vi.mock("expo-clipboard", () => ({
+vi.mock('expo-clipboard', () => ({
   getStringAsync: mocks.getStringAsync,
   setStringAsync: mocks.setStringAsync,
 }));
 
-vi.mock("expo-device", () => ({
-  manufacturer: "Google",
-  modelName: "Pixel 8",
-  osName: "Android",
-  osVersion: "14",
+vi.mock('expo-device', () => ({
+  manufacturer: 'Google',
+  modelName: 'Pixel 8',
+  osName: 'Android',
+  osVersion: '14',
 }));
 
-vi.mock("expo-haptics", () => ({
-  ImpactFeedbackStyle: { Light: "light", Medium: "medium", Heavy: "heavy" },
-  NotificationFeedbackType: { Success: "success", Warning: "warning", Error: "error" },
+vi.mock('expo-haptics', () => ({
+  ImpactFeedbackStyle: { Light: 'light', Medium: 'medium', Heavy: 'heavy' },
+  NotificationFeedbackType: { Success: 'success', Warning: 'warning', Error: 'error' },
   impactAsync: vi.fn(),
   notificationAsync: vi.fn(),
 }));
 
-vi.mock("react-native-safe-area-context", () => ({
+vi.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
 
-vi.mock("../mobile/src/context/ThemeContext", () => ({
+vi.mock('../mobile/src/context/ThemeContext', () => ({
   useTheme: () => ({
     hapticsEnabled: true,
     theme: {
-      surface: "#ffffff",
-      cardBorder: "#e2e8f0",
-      inputBg: "#f8fafc",
-      inputBorder: "#cbd5e1",
-      textPrimary: "#0f172a",
-      textMuted: "#64748b",
-      accent: "#6366f1",
-      danger: "#ef4444",
+      surface: '#ffffff',
+      cardBorder: '#e2e8f0',
+      inputBg: '#f8fafc',
+      inputBorder: '#cbd5e1',
+      textPrimary: '#0f172a',
+      textMuted: '#64748b',
+      accent: '#6366f1',
+      danger: '#ef4444',
     },
   }),
 }));
 
-vi.mock("../mobile/src/api/callMobileApi", () => ({
+vi.mock('../mobile/src/api/callMobileApi', () => ({
   callMobileApi: mocks.callMobileApi,
 }));
 
-vi.mock("../mobile/src/components/MobileModal", () => ({
+vi.mock('../mobile/src/components/MobileModal', () => ({
   MobileModal: ({ visible, children }: { visible: boolean; children: unknown }) =>
-    visible ? mocks.jsx("MobileModal", { children }) : null,
+    visible ? mocks.jsx('MobileModal', { children }) : null,
 }));
 
-vi.mock("../web/app/components/WebModal", () => ({
+vi.mock('../web/app/components/WebModal', () => ({
   WebModal: ({ open, children }: { open: boolean; children: unknown }) =>
-    open ? mocks.jsx("WebModal", { children }) : null,
+    open ? mocks.jsx('WebModal', { children }) : null,
 }));
 
-import { unfurlWishlistUrlClient } from "../mobile/src/services/wishlistClientUnfurl";
-import { WishlistItemModal as MobileWishlistItemModal } from "../mobile/src/components/WishlistItemModal";
-import { WishlistItemModal as WebWishlistItemModal } from "../web/app/features/list/components/WishlistItemModal";
+import { unfurlWishlistUrlClient } from '../mobile/src/services/wishlistClientUnfurl';
+import { WishlistItemModal as MobileWishlistItemModal } from '../mobile/src/components/WishlistItemModal';
+import { WishlistItemModal as WebWishlistItemModal } from '../web/app/features/list/components/WishlistItemModal';
 
-describe("mobile wishlistClientUnfurl", () => {
+describe('mobile wishlistClientUnfurl', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
-  it("extracts Amazon title, image, and price from HTML", async () => {
+  it('extracts Amazon title, image, and price from HTML', async () => {
     const html = `
       <html>
         <head><title>Sony Headphones - Amazon</title></head>
@@ -178,57 +178,57 @@ describe("mobile wishlistClientUnfurl", () => {
         </body>
       </html>
     `;
-    const mockFetch = vi.fn(async () =>
-      new Response(html, {
-        status: 200,
-        headers: { "Content-Type": "text/html" },
-      })
+    const mockFetch = vi.fn(
+      async () =>
+        new Response(html, {
+          status: 200,
+          headers: { 'Content-Type': 'text/html' },
+        }),
     ) as unknown as typeof fetch;
 
     const result = await unfurlWishlistUrlClient(
-      "https://www.amazon.com/dp/B09XS7JWHH?tag=abc-20",
-      mockFetch
+      'https://www.amazon.com/dp/B09XS7JWHH?tag=abc-20',
+      mockFetch,
     );
     expect(result.ok).toBe(true);
     expect(result.partial).toBe(false);
     expect(result.blocked).toBe(false);
-    expect(result.url).toBe("https://www.amazon.com/dp/B09XS7JWHH");
-    expect(result.title).toBe("Sony WH-1000XM5 Wireless");
-    expect(result.imageUrl).toBe("https://m.media-amazon.com/images/sony.jpg");
-    expect(result.price).toBe("$348.00");
+    expect(result.url).toBe('https://www.amazon.com/dp/B09XS7JWHH');
+    expect(result.title).toBe('Sony WH-1000XM5 Wireless');
+    expect(result.imageUrl).toBe('https://m.media-amazon.com/images/sony.jpg');
+    expect(result.price).toBe('$348.00');
   });
 
-  it("returns blocked: true on challenge pages and HTTP 403/503 responses", async () => {
-    const challengeFetch = vi.fn(async () =>
-      new Response("<html><title>Robot Check</title></html>", {
-        status: 200,
-        headers: { "Content-Type": "text/html" },
-      })
+  it('returns blocked: true on challenge pages and HTTP 403/503 responses', async () => {
+    const challengeFetch = vi.fn(
+      async () =>
+        new Response('<html><title>Robot Check</title></html>', {
+          status: 200,
+          headers: { 'Content-Type': 'text/html' },
+        }),
     ) as unknown as typeof fetch;
     expect(
-      await unfurlWishlistUrlClient("https://www.amazon.com/dp/B09XS7JWHH", challengeFetch)
+      await unfurlWishlistUrlClient('https://www.amazon.com/dp/B09XS7JWHH', challengeFetch),
     ).toMatchObject({ ok: false, blocked: true });
 
-    const forbiddenFetch = vi.fn(async () =>
-      new Response("Forbidden", { status: 403 })
+    const forbiddenFetch = vi.fn(
+      async () => new Response('Forbidden', { status: 403 }),
     ) as unknown as typeof fetch;
     expect(
-      await unfurlWishlistUrlClient("https://www.bestbuy.com/site/item/123.p", forbiddenFetch)
+      await unfurlWishlistUrlClient('https://www.bestbuy.com/site/item/123.p', forbiddenFetch),
     ).toMatchObject({ ok: false, blocked: true });
   });
 
-  it("handles invalid URLs and network errors gracefully without throwing", async () => {
-    expect(await unfurlWishlistUrlClient("javascript:alert(1)")).toEqual({
+  it('handles invalid URLs and network errors gracefully without throwing', async () => {
+    expect(await unfurlWishlistUrlClient('javascript:alert(1)')).toEqual({
       ok: false,
       blocked: false,
     });
 
     const failingFetch = vi.fn(async () => {
-      throw new Error("Network down");
+      throw new Error('Network down');
     }) as unknown as typeof fetch;
-    expect(
-      await unfurlWishlistUrlClient("https://example.com/product", failingFetch)
-    ).toEqual({
+    expect(await unfurlWishlistUrlClient('https://example.com/product', failingFetch)).toEqual({
       ok: false,
       blocked: false,
     });
@@ -236,15 +236,15 @@ describe("mobile wishlistClientUnfurl", () => {
 });
 
 function renderFunctionTree(node: unknown): unknown {
-  if (!node || typeof node !== "object") return node;
+  if (!node || typeof node !== 'object') return node;
   const el = node as { type: unknown; props?: Record<string, unknown> };
-  if (typeof el.type === "function") {
+  if (typeof el.type === 'function') {
     return (el.type as (props: Record<string, unknown>) => unknown)(el.props ?? {});
   }
   return node;
 }
 
-describe("WishlistItemModal Paste button & mobile fallback", () => {
+describe('WishlistItemModal Paste button & mobile fallback', () => {
   const originalFetch = globalThis.fetch;
   const originalNavigator = globalThis.navigator;
 
@@ -252,25 +252,25 @@ describe("WishlistItemModal Paste button & mobile fallback", () => {
     vi.clearAllMocks();
     mocks.resetHooks();
     globalThis.fetch = originalFetch;
-    Object.defineProperty(globalThis, "navigator", {
+    Object.defineProperty(globalThis, 'navigator', {
       value: originalNavigator,
       configurable: true,
       writable: true,
     });
   });
 
-  it("Mobile WishlistItemModal enables Paste when empty, falls back to client unfurl on blocked Worker response", async () => {
+  it('Mobile WishlistItemModal enables Paste when empty, falls back to client unfurl on blocked Worker response', async () => {
     mocks.getStringAsync.mockResolvedValueOnce(
-      "https://www.amazon.com/Sony-WH-1000XM5/dp/B09XS7JWHH?tag=foo-20"
+      'https://www.amazon.com/Sony-WH-1000XM5/dp/B09XS7JWHH?tag=foo-20',
     );
     mocks.callMobileApi.mockResolvedValueOnce({
       data: {
         ok: true,
         partial: true,
         blocked: true,
-        url: "https://www.amazon.com/Sony-WH-1000XM5/dp/B09XS7JWHH",
-        domain: "amazon.com",
-        title: "Sony WH 1000XM5",
+        url: 'https://www.amazon.com/Sony-WH-1000XM5/dp/B09XS7JWHH',
+        domain: 'amazon.com',
+        title: 'Sony WH 1000XM5',
         imageUrl: null,
         price: null,
         notes: null,
@@ -286,11 +286,12 @@ describe("WishlistItemModal Paste button & mobile fallback", () => {
         </body>
       </html>
     `;
-    globalThis.fetch = vi.fn(async () =>
-      new Response(clientHtml, {
-        status: 200,
-        headers: { "Content-Type": "text/html" },
-      })
+    globalThis.fetch = vi.fn(
+      async () =>
+        new Response(clientHtml, {
+          status: 200,
+          headers: { 'Content-Type': 'text/html' },
+        }),
     ) as unknown as typeof fetch;
 
     mocks.beginRender();
@@ -304,11 +305,11 @@ describe("WishlistItemModal Paste button & mobile fallback", () => {
 
     const pasteBtn = findFirst(
       tree,
-      (el) => el.props?.accessibilityLabel === "Paste product link from clipboard"
+      (el) => el.props?.accessibilityLabel === 'Paste product link from clipboard',
     );
     expect(pasteBtn).not.toBeNull();
     expect(pasteBtn!.props.disabled).toBe(false);
-    expect(collectText(pasteBtn)).toContain("Paste");
+    expect(collectText(pasteBtn)).toContain('Paste');
 
     await (pasteBtn!.props.onPress as () => Promise<void>)();
     // Flush async unfurl promises
@@ -318,14 +319,14 @@ describe("WishlistItemModal Paste button & mobile fallback", () => {
     expect(mocks.callMobileApi).toHaveBeenCalledTimes(1);
     expect(globalThis.fetch).toHaveBeenCalledTimes(1);
     // Client-side recovery populated price and imageUrl
-    expect(mocks.stateStore[2]).toBe("$348.00");
-    expect(mocks.stateStore[3]).toBe("https://m.media-amazon.com/images/sony.jpg");
+    expect(mocks.stateStore[2]).toBe('$348.00');
+    expect(mocks.stateStore[3]).toBe('https://m.media-amazon.com/images/sony.jpg');
     // No fallback hint when full details recovered
     expect(mocks.stateStore[6]).toBeNull();
   });
 
-  it("Mobile WishlistItemModal shows hint when clipboard is empty or lacks a valid URL", async () => {
-    mocks.getStringAsync.mockResolvedValueOnce("just some plain text");
+  it('Mobile WishlistItemModal shows hint when clipboard is empty or lacks a valid URL', async () => {
+    mocks.getStringAsync.mockResolvedValueOnce('just some plain text');
 
     mocks.beginRender();
     const wrapper = MobileWishlistItemModal({
@@ -337,7 +338,7 @@ describe("WishlistItemModal Paste button & mobile fallback", () => {
     const tree = renderFunctionTree(wrapper);
     const pasteBtn = findFirst(
       tree,
-      (el) => el.props?.accessibilityLabel === "Paste product link from clipboard"
+      (el) => el.props?.accessibilityLabel === 'Paste product link from clipboard',
     );
     expect(pasteBtn).not.toBeNull();
 
@@ -346,30 +347,32 @@ describe("WishlistItemModal Paste button & mobile fallback", () => {
     expect(mocks.stateStore[6]).toBe("Clipboard doesn't contain a valid http:// or https:// link.");
   });
 
-  it("Web WishlistItemModal enables Paste when empty, reads clipboard, unfurls, and handles errors", async () => {
-    const readText = vi.fn<() => Promise<string>>()
-      .mockResolvedValueOnce("https://www.example.com/products/q1")
-      .mockResolvedValueOnce("no link here")
-      .mockRejectedValueOnce(new Error("Permission denied"));
+  it('Web WishlistItemModal enables Paste when empty, reads clipboard, unfurls, and handles errors', async () => {
+    const readText = vi
+      .fn<() => Promise<string>>()
+      .mockResolvedValueOnce('https://www.example.com/products/q1')
+      .mockResolvedValueOnce('no link here')
+      .mockRejectedValueOnce(new Error('Permission denied'));
 
-    Object.defineProperty(globalThis, "navigator", {
+    Object.defineProperty(globalThis, 'navigator', {
       value: { clipboard: { readText } },
       configurable: true,
       writable: true,
     });
-    globalThis.fetch = vi.fn(async () =>
-      new Response(
-        JSON.stringify({
-          ok: true,
-          partial: false,
-          url: "https://www.example.com/products/q1",
-          title: "Keychron Q1",
-          price: "$199.00",
-          imageUrl: "https://cdn.example.com/q1.jpg",
-          notes: "Mechanical keyboard",
-        }),
-        { status: 200, headers: { "Content-Type": "application/json" } }
-      )
+    globalThis.fetch = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            ok: true,
+            partial: false,
+            url: 'https://www.example.com/products/q1',
+            title: 'Keychron Q1',
+            price: '$199.00',
+            imageUrl: 'https://cdn.example.com/q1.jpg',
+            notes: 'Mechanical keyboard',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
     ) as unknown as typeof fetch;
 
     mocks.beginRender();
@@ -383,33 +386,33 @@ describe("WishlistItemModal Paste button & mobile fallback", () => {
     const tree = renderFunctionTree(wrapper);
     const pasteBtn = findFirst(
       tree,
-      (el) => el.props?.["aria-label"] === "Paste product link from clipboard"
+      (el) => el.props?.['aria-label'] === 'Paste product link from clipboard',
     );
     expect(pasteBtn).not.toBeNull();
     expect(pasteBtn!.props.disabled).toBe(false);
-    expect(collectText(pasteBtn)).toContain("Paste");
+    expect(collectText(pasteBtn)).toContain('Paste');
 
     // 1. Valid clipboard URL triggers unfurl
     await (pasteBtn!.props.onClick as () => Promise<void>)();
     await new Promise((r) => setTimeout(r, 10));
     expect(readText).toHaveBeenCalledTimes(1);
     expect(globalThis.fetch).toHaveBeenCalledWith(
-      "/api/v1/wishlist/unfurl",
-      expect.objectContaining({ method: "POST" })
+      '/api/v1/wishlist/unfurl',
+      expect.objectContaining({ method: 'POST' }),
     );
-    expect(mocks.stateStore[0]).toBe("Keychron Q1");
-    expect(mocks.stateStore[2]).toBe("$199.00");
+    expect(mocks.stateStore[0]).toBe('Keychron Q1');
+    expect(mocks.stateStore[2]).toBe('$199.00');
 
     // 2. Invalid clipboard text shows hint
     await (pasteBtn!.props.onClick as () => Promise<void>)();
     expect(mocks.stateStore[6]).toBe(
-      "Clipboard doesn't contain a valid http:// or https:// product link."
+      "Clipboard doesn't contain a valid http:// or https:// product link.",
     );
 
     // 3. Denied clipboard access shows permission hint
     await (pasteBtn!.props.onClick as () => Promise<void>)();
     expect(mocks.stateStore[6]).toBe(
-      "Clipboard access was denied — paste the link directly into the field."
+      'Clipboard access was denied — paste the link directly into the field.',
     );
   });
 });

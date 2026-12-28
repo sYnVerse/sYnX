@@ -16,7 +16,7 @@
  * Skips without failing when credentials are missing.
  */
 
-const fs = require("node:fs");
+const fs = require('node:fs');
 const {
   DEFAULT_R2_BUCKET,
   DEFAULT_R2_PREFIX,
@@ -28,29 +28,29 @@ const {
   pruneOldApksInR2,
   normalizePrefix,
   normalizeKeepCount,
-} = require("./r2-apk-storage");
+} = require('./r2-apk-storage');
 
-const EXPO_GRAPHQL = "https://api.expo.dev/graphql";
-const DEFAULT_WORKER_NAME = "synx";
+const EXPO_GRAPHQL = 'https://api.expo.dev/graphql';
+const DEFAULT_WORKER_NAME = 'synx';
 
 function isValidHttpUrl(value) {
-  if (typeof value !== "string" || !value.trim()) return false;
+  if (typeof value !== 'string' || !value.trim()) return false;
   try {
     const parsed = new URL(value.trim());
-    return parsed.protocol === "http:" || parsed.protocol === "https:";
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
   } catch {
     return false;
   }
 }
 
 async function fetchExpoBuildInfo(buildId, env = process.env, fetchImpl = globalThis.fetch) {
-  const normalizedBuildId = typeof buildId === "string" ? buildId.trim() : "";
+  const normalizedBuildId = typeof buildId === 'string' ? buildId.trim() : '';
   if (!normalizedBuildId) {
-    throw new Error("buildId is required to resolve the APK URL");
+    throw new Error('buildId is required to resolve the APK URL');
   }
-  const token = (env.EXPO_TOKEN || env.EXPO_ACCESS_TOKEN || "").trim();
+  const token = (env.EXPO_TOKEN || env.EXPO_ACCESS_TOKEN || '').trim();
   if (!token) {
-    throw new Error("EXPO_TOKEN (or EXPO_ACCESS_TOKEN) is required to resolve the APK URL");
+    throw new Error('EXPO_TOKEN (or EXPO_ACCESS_TOKEN) is required to resolve the APK URL');
   }
 
   const query = `
@@ -72,9 +72,9 @@ async function fetchExpoBuildInfo(buildId, env = process.env, fetchImpl = global
   `;
 
   const res = await fetchImpl(EXPO_GRAPHQL, {
-    method: "POST",
+    method: 'POST',
     headers: {
-      "Content-Type": "application/json",
+      'Content-Type': 'application/json',
       Authorization: `Bearer ${token}`,
     },
     body: JSON.stringify({ query, variables: { buildId: normalizedBuildId } }),
@@ -93,7 +93,7 @@ async function fetchExpoBuildInfo(buildId, env = process.env, fetchImpl = global
   if (!build) {
     throw new Error(`Build ${normalizedBuildId} not found`);
   }
-  if (build.status && build.status !== "FINISHED") {
+  if (build.status && build.status !== 'FINISHED') {
     throw new Error(`Build ${normalizedBuildId} has status ${build.status} (expected FINISHED)`);
   }
   if (build.expirationDate) {
@@ -104,13 +104,13 @@ async function fetchExpoBuildInfo(buildId, env = process.env, fetchImpl = global
   }
 
   const candidate = build.artifacts?.buildUrl || build.artifacts?.applicationArchiveUrl;
-  const buildUrl = typeof candidate === "string" ? candidate.trim() : "";
+  const buildUrl = typeof candidate === 'string' ? candidate.trim() : '';
   if (!isValidHttpUrl(buildUrl)) {
     throw new Error(`No artifacts.buildUrl for build ${normalizedBuildId}`);
   }
   return {
     buildUrl,
-    appVersion: typeof build.appVersion === "string" ? build.appVersion.trim() : "",
+    appVersion: typeof build.appVersion === 'string' ? build.appVersion.trim() : '',
   };
 }
 
@@ -123,27 +123,27 @@ async function updateCloudflareWorkerSecret(
   secretName,
   secretValue,
   env = process.env,
-  fetchImpl = globalThis.fetch
+  fetchImpl = globalThis.fetch,
 ) {
-  const token = (env.CLOUDFLARE_API_TOKEN || "").trim();
-  const accountId = (env.CLOUDFLARE_ACCOUNT_ID || "").trim();
+  const token = (env.CLOUDFLARE_API_TOKEN || '').trim();
+  const accountId = (env.CLOUDFLARE_ACCOUNT_ID || '').trim();
   const workerName = (env.CLOUDFLARE_WORKER_NAME || DEFAULT_WORKER_NAME).trim();
 
   if (!token || !accountId) {
-    throw new Error("CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are required");
+    throw new Error('CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are required');
   }
 
   const endpoint = `https://api.cloudflare.com/client/v4/accounts/${accountId}/workers/scripts/${workerName}/secrets`;
   const res = await fetchImpl(endpoint, {
-    method: "PUT",
+    method: 'PUT',
     headers: {
       Authorization: `Bearer ${token}`,
-      "Content-Type": "application/json",
+      'Content-Type': 'application/json',
     },
     body: JSON.stringify({
       name: secretName,
       text: secretValue,
-      type: "secret_text",
+      type: 'secret_text',
     }),
   });
 
@@ -157,68 +157,76 @@ async function updateCloudflareWorkerSecret(
 async function updateCloudflareAndroidDownloadUrl(
   downloadUrl,
   env = process.env,
-  fetchImpl = globalThis.fetch
+  fetchImpl = globalThis.fetch,
 ) {
-  return updateCloudflareWorkerSecret("ANDROID_DOWNLOAD_URL", downloadUrl, env, fetchImpl);
+  return updateCloudflareWorkerSecret('ANDROID_DOWNLOAD_URL', downloadUrl, env, fetchImpl);
 }
 
 function hasCloudflareCredentials(env = process.env) {
-  return Boolean((env.CLOUDFLARE_API_TOKEN || "").trim() && (env.CLOUDFLARE_ACCOUNT_ID || "").trim());
+  return Boolean(
+    (env.CLOUDFLARE_API_TOKEN || '').trim() && (env.CLOUDFLARE_ACCOUNT_ID || '').trim(),
+  );
 }
 
 async function resolveDownloadUrl(env = process.env, fetchImpl = globalThis.fetch) {
-  const direct = (env.ANDROID_DOWNLOAD_URL || "").trim();
-  if (direct && !direct.includes("/download/android")) {
+  const direct = (env.ANDROID_DOWNLOAD_URL || '').trim();
+  if (direct && !direct.includes('/download/android')) {
     return direct;
   }
 
-  const buildId = (env.BUILD_ID || "").trim();
+  const buildId = (env.BUILD_ID || '').trim();
   if (!buildId) {
-    throw new Error("BUILD_ID is required when ANDROID_DOWNLOAD_URL is not set to a concrete APK URL");
+    throw new Error(
+      'BUILD_ID is required when ANDROID_DOWNLOAD_URL is not set to a concrete APK URL',
+    );
   }
 
   return fetchExpoBuildArtifactUrl(buildId, env, fetchImpl);
 }
 
 function exportWorkflowOutput(downloadUrl, env = process.env) {
-  const outputPath = (env.EAS_OUTPUT || env.GITHUB_OUTPUT || "").trim();
+  const outputPath = (env.EAS_OUTPUT || env.GITHUB_OUTPUT || '').trim();
   if (!outputPath) return;
-  fs.appendFileSync(outputPath, `download_url=${downloadUrl}\n`, "utf8");
+  fs.appendFileSync(outputPath, `download_url=${downloadUrl}\n`, 'utf8');
 }
 
 async function main(env = process.env, fetchImpl = globalThis.fetch) {
-  const buildStatus = (env.BUILD_STATUS || "").trim();
-  const buildId = (env.BUILD_ID || "").trim();
+  const buildStatus = (env.BUILD_STATUS || '').trim();
+  const buildId = (env.BUILD_ID || '').trim();
 
-  if (buildStatus && buildStatus !== "success") {
+  if (buildStatus && buildStatus !== 'success') {
     console.warn(`Skipping ANDROID_DOWNLOAD_URL update because BUILD_STATUS=${buildStatus}`);
-    return { skipped: true, reason: "build_not_success" };
+    return { skipped: true, reason: 'build_not_success' };
   }
 
-  const direct = (env.ANDROID_DOWNLOAD_URL || "").trim();
+  const direct = (env.ANDROID_DOWNLOAD_URL || '').trim();
   if (!buildId && !direct) {
-    console.warn("No BUILD_ID / ANDROID_DOWNLOAD_URL; skipping Worker download URL update.");
-    return { skipped: true, reason: "missing_build_id" };
+    console.warn('No BUILD_ID / ANDROID_DOWNLOAD_URL; skipping Worker download URL update.');
+    return { skipped: true, reason: 'missing_build_id' };
   }
 
   if (!hasCloudflareCredentials(env)) {
     console.warn(
-      "CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID not set; skipping ANDROID_DOWNLOAD_URL update."
+      'CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID not set; skipping ANDROID_DOWNLOAD_URL update.',
     );
-    return { skipped: true, reason: "missing_cloudflare_credentials" };
+    return { skipped: true, reason: 'missing_cloudflare_credentials' };
   }
 
   let downloadUrl;
   let objectKey = null;
-  let resolvedAppVersion = (env.APP_VERSION || "").trim();
+  let resolvedAppVersion = (env.APP_VERSION || '').trim();
 
-  if (direct && !direct.includes("/download/android")) {
+  if (direct && !direct.includes('/download/android')) {
     downloadUrl = direct;
   } else {
-    const { buildUrl: expoArtifactUrl, appVersion } = await fetchExpoBuildInfo(buildId, env, fetchImpl);
+    const { buildUrl: expoArtifactUrl, appVersion } = await fetchExpoBuildInfo(
+      buildId,
+      env,
+      fetchImpl,
+    );
     resolvedAppVersion = resolvedAppVersion || appVersion;
-    const accountId = (env.CLOUDFLARE_ACCOUNT_ID || "").trim();
-    const apiToken = (env.CLOUDFLARE_API_TOKEN || "").trim();
+    const accountId = (env.CLOUDFLARE_ACCOUNT_ID || '').trim();
+    const apiToken = (env.CLOUDFLARE_API_TOKEN || '').trim();
     const bucket = (env.R2_APK_BUCKET || DEFAULT_R2_BUCKET).trim();
     const prefix = normalizePrefix(env.R2_APK_PREFIX || DEFAULT_R2_PREFIX);
     const baseUrl = (env.R2_APK_PUBLIC_BASE_URL || DEFAULT_R2_PUBLIC_BASE_URL).trim();
@@ -255,11 +263,11 @@ async function main(env = process.env, fetchImpl = globalThis.fetch) {
   exportWorkflowOutput(downloadUrl, env);
 
   const metadataSecrets = [
-    ["MOBILE_LATEST_APP_VERSION", resolvedAppVersion],
-    ["MOBILE_LATEST_BUILD_VERSION", (env.APP_BUILD_VERSION || "").trim()],
-    ["MOBILE_LATEST_RUNTIME_VERSION", (env.RUNTIME_VERSION || "").trim()],
+    ['MOBILE_LATEST_APP_VERSION', resolvedAppVersion],
+    ['MOBILE_LATEST_BUILD_VERSION', (env.APP_BUILD_VERSION || '').trim()],
+    ['MOBILE_LATEST_RUNTIME_VERSION', (env.RUNTIME_VERSION || '').trim()],
   ];
-  const updatedSecrets = ["ANDROID_DOWNLOAD_URL"];
+  const updatedSecrets = ['ANDROID_DOWNLOAD_URL'];
   for (const [secretName, secretValue] of metadataSecrets) {
     if (!secretValue) continue;
     try {
@@ -267,12 +275,14 @@ async function main(env = process.env, fetchImpl = globalThis.fetch) {
       updatedSecrets.push(secretName);
     } catch (err) {
       console.warn(
-        `Warning: failed to update ${secretName} secret (ANDROID_DOWNLOAD_URL was updated): ${err?.message || err}`
+        `Warning: failed to update ${secretName} secret (ANDROID_DOWNLOAD_URL was updated): ${err?.message || err}`,
       );
     }
   }
 
-  console.log(`Updated ${updatedSecrets.join(", ")} for Worker (ANDROID_DOWNLOAD_URL=${downloadUrl})`);
+  console.log(
+    `Updated ${updatedSecrets.join(', ')} for Worker (ANDROID_DOWNLOAD_URL=${downloadUrl})`,
+  );
   return { skipped: false, downloadUrl, updatedSecrets, ...(objectKey ? { objectKey } : {}) };
 }
 

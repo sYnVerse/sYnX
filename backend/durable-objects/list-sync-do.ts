@@ -1,4 +1,4 @@
-import { DurableObject } from "cloudflare:workers";
+import { DurableObject } from 'cloudflare:workers';
 import {
   SILENT_SYNC_HIGH_THROTTLE_MS,
   SILENT_SYNC_NORMAL_THROTTLE_MS,
@@ -11,7 +11,7 @@ import {
   type SilentSyncUrgency,
   type SyncChannel,
   type UserChannelServerEvent,
-} from "@synx/shared";
+} from '@synx/shared';
 
 export interface ListSyncSocketAttachment {
   channel: SyncChannel;
@@ -23,14 +23,14 @@ export interface ListSyncSocketAttachment {
 }
 
 export const SYNC_INTERNAL_HEADERS = {
-  channel: "X-Sync-Channel",
-  listId: "X-Sync-List-Id",
-  userId: "X-Sync-User-Id",
-  sessionId: "X-Sync-Session-Id",
-  isGuest: "X-Sync-Is-Guest",
-  clientId: "X-Sync-Client-Id",
-  listRevision: "X-Sync-List-Revision",
-  lastSeenRevision: "X-Sync-Last-Seen-Revision",
+  channel: 'X-Sync-Channel',
+  listId: 'X-Sync-List-Id',
+  userId: 'X-Sync-User-Id',
+  sessionId: 'X-Sync-Session-Id',
+  isGuest: 'X-Sync-Is-Guest',
+  clientId: 'X-Sync-Client-Id',
+  listRevision: 'X-Sync-List-Revision',
+  lastSeenRevision: 'X-Sync-Last-Seen-Revision',
 } as const;
 
 function safeSend(ws: WebSocket, payload: string): boolean {
@@ -39,7 +39,7 @@ function safeSend(ws: WebSocket, payload: string): boolean {
     return true;
   } catch {
     try {
-      ws.close(1011, "Send failed");
+      ws.close(1011, 'Send failed');
     } catch {
       // Ignore already-closed sockets
     }
@@ -58,7 +58,7 @@ function safeClose(ws: WebSocket, code: number, reason: string): void {
 function readAttachment(ws: WebSocket): ListSyncSocketAttachment | null {
   try {
     const raw = ws.deserializeAttachment() as ListSyncSocketAttachment | null;
-    return raw && typeof raw === "object" ? raw : null;
+    return raw && typeof raw === 'object' ? raw : null;
   } catch {
     return null;
   }
@@ -81,9 +81,9 @@ function pruneExpiredThrottleEntries(map: Map<string, ThrottleEntry>, now: numbe
 function tryClaimThrottleSlot(
   entry: ThrottleEntry,
   urgency: SilentSyncUrgency,
-  now: number
+  now: number,
 ): ThrottleEntry | null {
-  if (urgency === "high") {
+  if (urgency === 'high') {
     const inWindow =
       entry.lastHighAt !== undefined &&
       now >= entry.lastHighAt &&
@@ -103,11 +103,11 @@ function parseUpgradeAttachment(request: Request): {
   error?: Response;
 } {
   const channel: SyncChannel =
-    request.headers.get(SYNC_INTERNAL_HEADERS.channel) === "user" ? "user" : "list";
+    request.headers.get(SYNC_INTERNAL_HEADERS.channel) === 'user' ? 'user' : 'list';
   const listId = request.headers.get(SYNC_INTERNAL_HEADERS.listId) || undefined;
   const userId = request.headers.get(SYNC_INTERNAL_HEADERS.userId) || undefined;
   const sessionId = request.headers.get(SYNC_INTERNAL_HEADERS.sessionId) || null;
-  const isGuest = request.headers.get(SYNC_INTERNAL_HEADERS.isGuest) === "1";
+  const isGuest = request.headers.get(SYNC_INTERNAL_HEADERS.isGuest) === '1';
   const clientId = request.headers.get(SYNC_INTERNAL_HEADERS.clientId) || null;
 
   const attachment: ListSyncSocketAttachment = {
@@ -119,32 +119,32 @@ function parseUpgradeAttachment(request: Request): {
     ...(clientId ? { clientId } : {}),
   };
 
-  if (channel === "list" && !listId) {
-    return { channel, attachment, error: new Response("Missing listId", { status: 400 }) };
+  if (channel === 'list' && !listId) {
+    return { channel, attachment, error: new Response('Missing listId', { status: 400 }) };
   }
-  if (channel === "user" && !userId) {
-    return { channel, attachment, error: new Response("Missing userId", { status: 400 }) };
+  if (channel === 'user' && !userId) {
+    return { channel, attachment, error: new Response('Missing userId', { status: 400 }) };
   }
   return { channel, attachment };
 }
 
 function buildWelcomePayload(request: Request, attachment: ListSyncSocketAttachment): string {
-  if (attachment.channel === "list" && attachment.listId) {
+  if (attachment.channel === 'list' && attachment.listId) {
     const parsedRevision = Number(request.headers.get(SYNC_INTERNAL_HEADERS.listRevision) ?? 0);
     const revision = Number.isFinite(parsedRevision) && parsedRevision >= 0 ? parsedRevision : 0;
     const lastSeenRevision = parseLastSeenRevisionParam(
-      request.headers.get(SYNC_INTERNAL_HEADERS.lastSeenRevision)
+      request.headers.get(SYNC_INTERNAL_HEADERS.lastSeenRevision),
     );
     const catchUpNeeded = lastSeenRevision !== null && lastSeenRevision !== revision;
     const welcome: ListChannelServerEvent = {
-      type: "connected",
+      type: 'connected',
       listId: attachment.listId,
       revision,
       ...(catchUpNeeded ? { catchUpNeeded: true } : {}),
     };
     return JSON.stringify(welcome);
   }
-  const welcome: UserChannelServerEvent = { type: "connected", channel: "user" };
+  const welcome: UserChannelServerEvent = { type: 'connected', channel: 'user' };
   return JSON.stringify(welcome);
 }
 
@@ -160,7 +160,7 @@ export class ListSyncDO extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     // Keep sockets hibernated across 30s client heartbeats with zero DO wakeups.
-    this.ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
+    this.ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
   }
 
   private async loadThrottleMap(): Promise<Map<string, ThrottleEntry>> {
@@ -168,12 +168,10 @@ export class ListSyncDO extends DurableObject<Env> {
     if (!this.throttleLoadPromise) {
       this.throttleLoadPromise = (async () => {
         const stored =
-          (await this.ctx.storage.get<Record<string, ThrottleEntry>>(
-            "silent_sync_throttle"
-          )) ?? {};
+          (await this.ctx.storage.get<Record<string, ThrottleEntry>>('silent_sync_throttle')) ?? {};
         const map = new Map<string, ThrottleEntry>();
         for (const [k, v] of Object.entries(stored)) {
-          if (v && typeof v === "object") {
+          if (v && typeof v === 'object') {
             map.set(k, v);
           }
         }
@@ -199,12 +197,12 @@ export class ListSyncDO extends DurableObject<Env> {
     now?: number;
   }): Promise<string[]> {
     const now =
-      typeof input.now === "number" && Number.isFinite(input.now) ? input.now : Date.now();
+      typeof input.now === 'number' && Number.isFinite(input.now) ? input.now : Date.now();
     const map = await this.loadThrottleMap();
     const allowed: string[] = [];
     let dirty = pruneExpiredThrottleEntries(map, now);
 
-    const listScope = input.listId || "";
+    const listScope = input.listId || '';
     const seenUsers = new Set<string>();
     for (const userId of input.userIds) {
       if (!userId || seenUsers.has(userId)) continue;
@@ -218,16 +216,16 @@ export class ListSyncDO extends DurableObject<Env> {
     }
 
     if (dirty) {
-      await this.ctx.storage.put("silent_sync_throttle", Object.fromEntries(map));
+      await this.ctx.storage.put('silent_sync_throttle', Object.fromEntries(map));
     }
     return allowed;
   }
 
   async fetch(request: Request): Promise<Response> {
-    if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
-      return new Response("Expected WebSocket upgrade", {
+    if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') {
+      return new Response('Expected WebSocket upgrade', {
         status: 426,
-        headers: { Upgrade: "websocket" },
+        headers: { Upgrade: 'websocket' },
       });
     }
 
@@ -238,9 +236,9 @@ export class ListSyncDO extends DurableObject<Env> {
     const [client, server] = Object.values(pair);
 
     const tags =
-      channel === "list" && attachment.listId
-        ? ["channel:list", `list:${attachment.listId.slice(0, 200)}`]
-        : ["channel:user", `user:${(attachment.userId || "").slice(0, 200)}`];
+      channel === 'list' && attachment.listId
+        ? ['channel:list', `list:${attachment.listId.slice(0, 200)}`]
+        : ['channel:user', `user:${(attachment.userId || '').slice(0, 200)}`];
 
     this.ctx.acceptWebSocket(server, tags);
     server.serializeAttachment(attachment);
@@ -250,21 +248,17 @@ export class ListSyncDO extends DurableObject<Env> {
   }
 
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
-    if (message === "ping") {
-      safeSend(ws, "pong");
+    if (message === 'ping') {
+      safeSend(ws, 'pong');
     }
   }
 
-  async webSocketClose(
-    ws: WebSocket,
-    code: number,
-    reason: string
-  ): Promise<void> {
+  async webSocketClose(ws: WebSocket, code: number, reason: string): Promise<void> {
     safeClose(ws, code, reason);
   }
 
   async webSocketError(ws: WebSocket): Promise<void> {
-    safeClose(ws, 1011, "WebSocket error");
+    safeClose(ws, 1011, 'WebSocket error');
   }
 
   async broadcastList(event: {
@@ -276,7 +270,7 @@ export class ListSyncDO extends DurableObject<Env> {
     excludeUserId?: string | null;
   }): Promise<void> {
     const frame: ListChannelServerEvent = {
-      type: "list_updated",
+      type: 'list_updated',
       listId: event.listId,
       revision: event.revision,
       ...(event.actorClientId ? { actorClientId: event.actorClientId } : {}),
@@ -305,12 +299,12 @@ export class ListSyncDO extends DurableObject<Env> {
     ownerId: string;
     shareMode: ShareMode;
   }): Promise<void> {
-    if (input.shareMode !== "private") {
+    if (input.shareMode !== 'private') {
       return;
     }
 
     const revokedFrame: ListChannelServerEvent = {
-      type: "access_revoked",
+      type: 'access_revoked',
       listId: input.listId,
     };
     const payload = JSON.stringify(revokedFrame);
@@ -318,35 +312,33 @@ export class ListSyncDO extends DurableObject<Env> {
     for (const ws of this.ctx.getWebSockets()) {
       const attachment = readAttachment(ws);
       const isOwnerSocket =
-        !attachment?.isGuest &&
-        Boolean(attachment?.userId) &&
-        attachment?.userId === input.ownerId;
+        !attachment?.isGuest && Boolean(attachment?.userId) && attachment?.userId === input.ownerId;
       if (isOwnerSocket) {
         continue;
       }
       safeSend(ws, payload);
-      safeClose(ws, SYNC_WS_CLOSE_FORBIDDEN, "Access revoked");
+      safeClose(ws, SYNC_WS_CLOSE_FORBIDDEN, 'Access revoked');
     }
   }
 
   async closeListDeleted(listId: string): Promise<void> {
     const deletedFrame: ListChannelServerEvent = {
-      type: "list_deleted",
+      type: 'list_deleted',
       listId,
     };
     const payload = JSON.stringify(deletedFrame);
 
     for (const ws of this.ctx.getWebSockets()) {
       safeSend(ws, payload);
-      safeClose(ws, SYNC_WS_CLOSE_NOT_FOUND, "List deleted");
+      safeClose(ws, SYNC_WS_CLOSE_NOT_FOUND, 'List deleted');
     }
   }
 
   async broadcastUser(
-    event: Exclude<UserChannelServerEvent, { type: "connected" } | { type: "session_revoked" }>
+    event: Exclude<UserChannelServerEvent, { type: 'connected' } | { type: 'session_revoked' }>,
   ): Promise<void> {
     const payload = JSON.stringify(event);
-    const actorClientId = "actorClientId" in event ? event.actorClientId : undefined;
+    const actorClientId = 'actorClientId' in event ? event.actorClientId : undefined;
 
     for (const ws of this.ctx.getWebSockets()) {
       const attachment = readAttachment(ws);
@@ -362,8 +354,8 @@ export class ListSyncDO extends DurableObject<Env> {
     sessionId?: string | null;
     reason?: string;
   }): Promise<void> {
-    const payload = JSON.stringify({ type: "session_revoked" } satisfies UserChannelServerEvent);
-    const reason = input?.reason || "Session revoked";
+    const payload = JSON.stringify({ type: 'session_revoked' } satisfies UserChannelServerEvent);
+    const reason = input?.reason || 'Session revoked';
     const targetSessionId = input?.sessionId || null;
     const targetUserId = input?.userId || null;
 

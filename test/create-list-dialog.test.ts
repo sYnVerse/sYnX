@@ -1,7 +1,7 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { env } from "cloudflare:test";
-import type { ListRow } from "../backend/services/api-helpers.server";
-import type { ListActionContext } from "../web/app/features/list/actions/context";
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { env } from 'cloudflare:test';
+import type { ListRow } from '../backend/services/api-helpers.server';
+import type { ListActionContext } from '../web/app/features/list/actions/context';
 
 type VNode = {
   type: unknown;
@@ -15,15 +15,15 @@ const mocks = vi.hoisted(() => {
     props: props ?? {},
     key: key ?? null,
   });
-  const jsxRuntime = { jsx, jsxs: jsx, jsxDEV: jsx, Fragment: Symbol.for("react.fragment") };
+  const jsxRuntime = { jsx, jsxs: jsx, jsxDEV: jsx, Fragment: Symbol.for('react.fragment') };
   const react = {
     default: {},
-    useState: <T,>(initial: T): [T, (v: T) => void] => [initial, () => {}],
+    useState: <T>(initial: T): [T, (v: T) => void] => [initial, () => {}],
     useCallback: <T extends (...args: never[]) => unknown>(fn: T): T => fn,
-    useMemo: <T,>(fn: () => T): T => fn(),
+    useMemo: <T>(fn: () => T): T => fn(),
     useEffect: () => {},
     useContext: (ctx: { _currentValue?: unknown }) => ctx?._currentValue,
-    createContext: <T,>(defaultValue: T) => ({
+    createContext: <T>(defaultValue: T) => ({
       _currentValue: defaultValue,
       Provider: ({ children }: { children?: unknown }) => children,
     }),
@@ -37,27 +37,27 @@ const storageState = vi.hoisted(() => ({
   writes: [] as Array<{ key: string; value: string }>,
 }));
 
-vi.mock("react", () => mocks.react);
-vi.mock("../node_modules/react", () => mocks.react);
-vi.mock("../node_modules/react/index.js", () => mocks.react);
-vi.mock("react/jsx-runtime", () => mocks.jsxRuntime);
-vi.mock("react/jsx-dev-runtime", () => mocks.jsxRuntime);
+vi.mock('react', () => mocks.react);
+vi.mock('../node_modules/react', () => mocks.react);
+vi.mock('../node_modules/react/index.js', () => mocks.react);
+vi.mock('react/jsx-runtime', () => mocks.jsxRuntime);
+vi.mock('react/jsx-dev-runtime', () => mocks.jsxRuntime);
 
-vi.mock("react-router", () => ({
-  href: (_pattern: string, params?: { id?: string }) => `/${params?.id ?? ""}`,
+vi.mock('react-router', () => ({
+  href: (_pattern: string, params?: { id?: string }) => `/${params?.id ?? ''}`,
   redirect: (url: string) => new Response(null, { status: 302, headers: { Location: url } }),
 }));
 
-vi.mock("~/components/WebModal", () => ({
+vi.mock('~/components/WebModal', () => ({
   WebModal: ({ open, children }: { open: boolean; children: unknown }) =>
-    open ? mocks.react.jsx("div", { "data-testid": "web-modal", children }) : null,
+    open ? mocks.react.jsx('div', { 'data-testid': 'web-modal', children }) : null,
 }));
 
-vi.mock("~/components/UnsavedChangesModal", () => ({
+vi.mock('~/components/UnsavedChangesModal', () => ({
   UnsavedChangesModal: () => null,
 }));
 
-vi.mock("~/client-storage", () => ({
+vi.mock('~/client-storage', () => ({
   readStoredValue: () => storageState.raw,
   useHydrated: () => true,
   useStoredValue: () => [storageState.raw, () => {}] as const,
@@ -71,15 +71,15 @@ vi.mock("~/client-storage", () => ({
   },
 }));
 
-import { ListDialogs } from "../web/app/features/list/components/ListDialogs";
-import { useGuestLists } from "../web/app/features/list/hooks/useGuestLists";
-import { handleCreateList } from "../web/app/features/list/actions/lists.server";
+import { ListDialogs } from '../web/app/features/list/components/ListDialogs';
+import { useGuestLists } from '../web/app/features/list/hooks/useGuestLists';
+import { handleCreateList } from '../web/app/features/list/actions/lists.server';
 
-import { WebModal } from "~/components/WebModal";
+import { WebModal } from '~/components/WebModal';
 
 function findNodes(node: unknown, predicate: (n: VNode) => boolean): VNode[] {
   const results: VNode[] = [];
-  if (!node || typeof node !== "object") return results;
+  if (!node || typeof node !== 'object') return results;
   if (Array.isArray(node)) {
     for (const child of node) results.push(...findNodes(child, predicate));
     return results;
@@ -89,19 +89,19 @@ function findNodes(node: unknown, predicate: (n: VNode) => boolean): VNode[] {
     return results;
   }
   if (predicate(vnode)) results.push(vnode);
-  if (vnode.props && "children" in vnode.props) {
+  if (vnode.props && 'children' in vnode.props) {
     results.push(...findNodes(vnode.props.children, predicate));
   }
   return results;
 }
 
 function nodeText(node: unknown): string {
-  if (typeof node === "string" || typeof node === "number") return String(node);
-  if (Array.isArray(node)) return node.map(nodeText).join("");
-  if (node && typeof node === "object" && "props" in node) {
+  if (typeof node === 'string' || typeof node === 'number') return String(node);
+  if (Array.isArray(node)) return node.map(nodeText).join('');
+  if (node && typeof node === 'object' && 'props' in node) {
     return nodeText((node as VNode).props?.children);
   }
-  return "";
+  return '';
 }
 
 function makeListDialogsProps(overrides: Record<string, any> = {}) {
@@ -114,37 +114,37 @@ function makeListDialogsProps(overrides: Record<string, any> = {}) {
 
     listToRename: null,
     setListToRename: vi.fn(),
-    renameInput: "",
+    renameInput: '',
     setRenameInput: vi.fn(),
     renameListInputRef: { current: null },
 
     isLoggedIn: false,
     isSharedServerList: false,
     handleGuestAction: vi.fn(),
-    listFetcher: { submit: vi.fn(), state: "idle", data: undefined } as any,
+    listFetcher: { submit: vi.fn(), state: 'idle', data: undefined } as any,
 
     listToDelete: null,
     setListToDelete: vi.fn(),
     lists: [],
-    userId: "guest-1",
+    userId: 'guest-1',
     guestLists: [],
     navigate: vi.fn(),
 
     isCreateListOpen: true,
     setIsCreateListOpen: vi.fn(),
     createListInputRef: { current: null },
-    newListInput: "Shopping",
+    newListInput: 'Shopping',
     setNewListInput: vi.fn(),
-    newListCategory: "Personal",
+    newListCategory: 'Personal',
     setNewListCategory: vi.fn(),
-    customCategoryInput: "",
+    customCategoryInput: '',
     setCustomCategoryInput: vi.fn(),
 
     listToEditCategory: null,
     setListToEditCategory: vi.fn(),
-    editCategorySelection: "",
+    editCategorySelection: '',
     setEditCategorySelection: vi.fn(),
-    editCustomCategoryInput: "",
+    editCustomCategoryInput: '',
     setEditCustomCategoryInput: vi.fn(),
     editCategoryInputRef: { current: null },
     ...overrides,
@@ -154,7 +154,7 @@ function makeListDialogsProps(overrides: Record<string, any> = {}) {
 function renderDialogForm(overrides: Record<string, any> = {}) {
   const props = makeListDialogsProps(overrides);
   const tree = ListDialogs(props);
-  const forms = findNodes(tree, (n) => n.type === "form");
+  const forms = findNodes(tree, (n) => n.type === 'form');
   return { props, tree, forms, form: forms[0] };
 }
 
@@ -168,153 +168,223 @@ function submitDialogForm(overrides: Record<string, any>) {
 function toggleWishlistCheckbox(overrides: Record<string, any>, id: string, checked: boolean) {
   const props = makeListDialogsProps(overrides);
   const tree = ListDialogs(props);
-  const [checkbox] = findNodes(tree, (n) => n.type === "input" && n.props.id === id);
+  const [checkbox] = findNodes(tree, (n) => n.type === 'input' && n.props.id === id);
   checkbox.props.onChange({ target: { checked } });
   return props;
 }
 
 function expectSubmitButtonStyles(className: string) {
-  expect(className).toContain("enabled:hover:bg-themeAccentTo");
-  expect(className).toContain("disabled:opacity-50");
-  expect(className).toContain("disabled:cursor-not-allowed");
+  expect(className).toContain('enabled:hover:bg-themeAccentTo');
+  expect(className).toContain('disabled:opacity-50');
+  expect(className).toContain('disabled:cursor-not-allowed');
 }
 
-describe("Create List dialog Enter-key submit and category persistence (#350)", () => {
+describe('Create List dialog Enter-key submit and category persistence (#350)', () => {
   beforeEach(() => {
     storageState.raw = null;
     storageState.writes.length = 0;
   });
 
   afterEach(async () => {
-    await env.DB.exec("DELETE FROM list_activity");
-    await env.DB.exec("DELETE FROM todos");
-    await env.DB.exec("DELETE FROM lists");
+    await env.DB.exec('DELETE FROM list_activity');
+    await env.DB.exec('DELETE FROM todos');
+    await env.DB.exec('DELETE FROM lists');
   });
 
   it("wraps Create List fields and buttons in <form onSubmit> with type='submit' only on Create List", () => {
     const { forms, form } = renderDialogForm({
-      newListInput: "Roadmap",
-      newListCategory: "Custom",
-      customCategoryInput: "Project Alpha",
+      newListInput: 'Roadmap',
+      newListCategory: 'Custom',
+      customCategoryInput: 'Project Alpha',
     });
     expect(forms).toHaveLength(1);
-    expect(typeof form.props.onSubmit).toBe("function");
-    expect(findNodes(form, (n) => n.type === "input" && n.props.id === "create-list-name")).toHaveLength(1);
-    expect(findNodes(form, (n) => n.type === "input" && n.props.id === "create-list-custom-category")).toHaveLength(1);
+    expect(typeof form.props.onSubmit).toBe('function');
+    expect(
+      findNodes(form, (n) => n.type === 'input' && n.props.id === 'create-list-name'),
+    ).toHaveLength(1);
+    expect(
+      findNodes(form, (n) => n.type === 'input' && n.props.id === 'create-list-custom-category'),
+    ).toHaveLength(1);
 
-    const buttons = findNodes(form, (n) => n.type === "button");
-    const submitButtons = buttons.filter((b) => b.props.type === "submit");
-    const nonSubmitButtons = buttons.filter((b) => b.props.type !== "submit");
+    const buttons = findNodes(form, (n) => n.type === 'button');
+    const submitButtons = buttons.filter((b) => b.props.type === 'submit');
+    const nonSubmitButtons = buttons.filter((b) => b.props.type !== 'submit');
 
     expect(submitButtons).toHaveLength(1);
-    expect(nodeText(submitButtons[0]).trim()).toBe("Create List");
+    expect(nodeText(submitButtons[0]).trim()).toBe('Create List');
     expect(submitButtons[0].props.disabled).toBe(false);
     expectSubmitButtonStyles(submitButtons[0].props.className);
     expect(nonSubmitButtons.length).toBeGreaterThan(1);
-    for (const btn of nonSubmitButtons) expect(btn.props.type).toBe("button");
+    for (const btn of nonSubmitButtons) expect(btn.props.type).toBe('button');
 
-    const { tree: blankTree } = renderDialogForm({ newListInput: "   " });
-    const [blankSubmit] = findNodes(blankTree, (n) => n.type === "button" && n.props.type === "submit");
+    const { tree: blankTree } = renderDialogForm({ newListInput: '   ' });
+    const [blankSubmit] = findNodes(
+      blankTree,
+      (n) => n.type === 'button' && n.props.type === 'submit',
+    );
     expect(blankSubmit.props.disabled).toBe(true);
   });
 
-  it("submits via form onSubmit with preset or custom category and ignores blank list names", () => {
-    const blank = submitDialogForm({ newListInput: "   " });
+  it('submits via form onSubmit with preset or custom category and ignores blank list names', () => {
+    const blank = submitDialogForm({ newListInput: '   ' });
     expect(blank.preventDefault).toHaveBeenCalledTimes(1);
     expect(blank.props.handleGuestAction).not.toHaveBeenCalled();
     expect(blank.props.setIsCreateListOpen).not.toHaveBeenCalled();
 
     const custom = submitDialogForm({
       isLoggedIn: false,
-      newListInput: "  Launch Plan  ",
-      newListCategory: "Custom",
-      customCategoryInput: "  Project Alpha  ",
+      newListInput: '  Launch Plan  ',
+      newListCategory: 'Custom',
+      customCategoryInput: '  Project Alpha  ',
     });
     expect(custom.props.handleGuestAction).toHaveBeenCalledWith(
-      "createList",
-      expect.objectContaining({ name: "Launch Plan", category: "Project Alpha" })
+      'createList',
+      expect.objectContaining({ name: 'Launch Plan', category: 'Project Alpha' }),
     );
     expect(custom.props.setIsCreateListOpen).toHaveBeenCalledWith(false);
     expect(custom.props.navigate).toHaveBeenCalledTimes(1);
 
     const signedIn = submitDialogForm({
       isLoggedIn: true,
-      newListInput: "  Groceries  ",
-      newListCategory: "Shopping",
+      newListInput: '  Groceries  ',
+      newListCategory: 'Shopping',
     });
     expect(signedIn.props.listFetcher.submit).toHaveBeenCalledWith(
-      { intent: "createList", listName: "Groceries", category: "Shopping" },
-      { method: "post" }
+      { intent: 'createList', listName: 'Groceries', category: 'Shopping' },
+      { method: 'post' },
     );
     expect(signedIn.props.setIsCreateListOpen).toHaveBeenCalledWith(false);
   });
 
-  it("auto-selects Wishlist category when enabling Wishlist Mode only if no category is chosen", () => {
+  it('auto-selects Wishlist category when enabling Wishlist Mode only if no category is chosen', () => {
     // 1. Create List: empty category -> auto-selects "Wishlist"
-    const emptyCreate = toggleWishlistCheckbox({ newListCategory: "", customCategoryInput: "" }, "create-list-wishlist", true);
-    expect(emptyCreate.setNewListCategory).toHaveBeenCalledWith("Wishlist");
-    expect(emptyCreate.setCustomCategoryInput).toHaveBeenCalledWith("");
+    const emptyCreate = toggleWishlistCheckbox(
+      { newListCategory: '', customCategoryInput: '' },
+      'create-list-wishlist',
+      true,
+    );
+    expect(emptyCreate.setNewListCategory).toHaveBeenCalledWith('Wishlist');
+    expect(emptyCreate.setCustomCategoryInput).toHaveBeenCalledWith('');
 
     // 2. Create List: Custom mode with blank input -> exits custom mode and selects "Wishlist"
-    const blankCustom = toggleWishlistCheckbox({ newListCategory: "Custom", customCategoryInput: "   " }, "create-list-wishlist", true);
-    expect(blankCustom.setNewListCategory).toHaveBeenCalledWith("Wishlist");
-    expect(blankCustom.setCustomCategoryInput).toHaveBeenCalledWith("");
+    const blankCustom = toggleWishlistCheckbox(
+      { newListCategory: 'Custom', customCategoryInput: '   ' },
+      'create-list-wishlist',
+      true,
+    );
+    expect(blankCustom.setNewListCategory).toHaveBeenCalledWith('Wishlist');
+    expect(blankCustom.setCustomCategoryInput).toHaveBeenCalledWith('');
 
     // 3. Create List: existing custom tag "Birthday" -> preserved
-    const customTag = toggleWishlistCheckbox({ newListCategory: "Custom", customCategoryInput: "Birthday" }, "create-list-wishlist", true);
+    const customTag = toggleWishlistCheckbox(
+      { newListCategory: 'Custom', customCategoryInput: 'Birthday' },
+      'create-list-wishlist',
+      true,
+    );
     expect(customTag.setNewListCategory).not.toHaveBeenCalled();
 
     // 4. Create List: existing preset "Shopping" -> preserved; toggling OFF does not clear
-    const presetOn = toggleWishlistCheckbox({ newListCategory: "Shopping" }, "create-list-wishlist", true);
+    const presetOn = toggleWishlistCheckbox(
+      { newListCategory: 'Shopping' },
+      'create-list-wishlist',
+      true,
+    );
     expect(presetOn.setNewListCategory).not.toHaveBeenCalled();
-    const presetOff = toggleWishlistCheckbox({ newListCategory: "Shopping" }, "create-list-wishlist", false);
+    const presetOff = toggleWishlistCheckbox(
+      { newListCategory: 'Shopping' },
+      'create-list-wishlist',
+      false,
+    );
     expect(presetOff.setNewListCategory).not.toHaveBeenCalled();
 
     // 5. Edit List: empty category -> auto-selects "Wishlist"
     const emptyEdit = toggleWishlistCheckbox(
-      { isCreateListOpen: false, listToEditCategory: { id: "list-1", name: "My List", category: null }, editCategorySelection: "", editCustomCategoryInput: "" },
-      "edit-list-wishlist",
-      true
+      {
+        isCreateListOpen: false,
+        listToEditCategory: { id: 'list-1', name: 'My List', category: null },
+        editCategorySelection: '',
+        editCustomCategoryInput: '',
+      },
+      'edit-list-wishlist',
+      true,
     );
-    expect(emptyEdit.setEditCategorySelection).toHaveBeenCalledWith("Wishlist");
-    expect(emptyEdit.setEditCustomCategoryInput).toHaveBeenCalledWith("");
+    expect(emptyEdit.setEditCategorySelection).toHaveBeenCalledWith('Wishlist');
+    expect(emptyEdit.setEditCustomCategoryInput).toHaveBeenCalledWith('');
 
     // 6. Edit List: existing custom tag "Birthday" -> preserved
     const editCustom = toggleWishlistCheckbox(
-      { isCreateListOpen: false, listToEditCategory: { id: "list-1", name: "My List", category: "Birthday" }, editCategorySelection: "Custom", editCustomCategoryInput: "Birthday" },
-      "edit-list-wishlist",
-      true
+      {
+        isCreateListOpen: false,
+        listToEditCategory: { id: 'list-1', name: 'My List', category: 'Birthday' },
+        editCategorySelection: 'Custom',
+        editCustomCategoryInput: 'Birthday',
+      },
+      'edit-list-wishlist',
+      true,
     );
     expect(editCustom.setEditCategorySelection).not.toHaveBeenCalled();
   });
 
-  it("Rename List dialog uses <form onSubmit>, disables Save Changes when blank, and submits trimmed name", () => {
-    const blank = submitDialogForm({ isCreateListOpen: false, listToRename: { id: "list-1", name: "Old Name" }, renameInput: "   " });
+  it('Rename List dialog uses <form onSubmit>, disables Save Changes when blank, and submits trimmed name', () => {
+    const blank = submitDialogForm({
+      isCreateListOpen: false,
+      listToRename: { id: 'list-1', name: 'Old Name' },
+      renameInput: '   ',
+    });
     expect(blank.forms).toHaveLength(1);
-    const renameButtons = findNodes(blank.form, (n) => n.type === "button");
-    const saveButtons = renameButtons.filter((b) => b.props.type === "submit");
+    const renameButtons = findNodes(blank.form, (n) => n.type === 'button');
+    const saveButtons = renameButtons.filter((b) => b.props.type === 'submit');
     expect(saveButtons).toHaveLength(1);
-    expect(nodeText(saveButtons[0]).trim()).toBe("Save Changes");
+    expect(nodeText(saveButtons[0]).trim()).toBe('Save Changes');
     expect(saveButtons[0].props.disabled).toBe(true);
     expectSubmitButtonStyles(saveButtons[0].props.className);
-    expect(renameButtons.filter((b) => b.props.type === "button")).toHaveLength(1);
+    expect(renameButtons.filter((b) => b.props.type === 'button')).toHaveLength(1);
     expect(blank.preventDefault).toHaveBeenCalledTimes(1);
     expect(blank.props.handleGuestAction).not.toHaveBeenCalled();
     expect(blank.props.listFetcher.submit).not.toHaveBeenCalled();
     expect(blank.props.setListToRename).not.toHaveBeenCalled();
 
-    const guest = submitDialogForm({ isCreateListOpen: false, isLoggedIn: false, isSharedServerList: false, listToRename: { id: "list-1", name: "Old Name" }, renameInput: "  New Guest Name  " });
-    const [guestSaveBtn] = findNodes(guest.form, (n) => n.type === "button" && n.props.type === "submit");
+    const guest = submitDialogForm({
+      isCreateListOpen: false,
+      isLoggedIn: false,
+      isSharedServerList: false,
+      listToRename: { id: 'list-1', name: 'Old Name' },
+      renameInput: '  New Guest Name  ',
+    });
+    const [guestSaveBtn] = findNodes(
+      guest.form,
+      (n) => n.type === 'button' && n.props.type === 'submit',
+    );
     expect(guestSaveBtn.props.disabled).toBe(false);
-    expect(guest.props.handleGuestAction).toHaveBeenCalledWith("renameList", { listId: "list-1", newName: "New Guest Name" });
+    expect(guest.props.handleGuestAction).toHaveBeenCalledWith('renameList', {
+      listId: 'list-1',
+      newName: 'New Guest Name',
+    });
     expect(guest.props.setListToRename).toHaveBeenCalledWith(null);
 
-    const signedIn = submitDialogForm({ isCreateListOpen: false, isLoggedIn: true, listToRename: { id: "list-2", name: "Old Name" }, renameInput: "  New Server Name  " });
-    expect(signedIn.props.listFetcher.submit).toHaveBeenCalledWith({ intent: "renameList", listId: "list-2", newName: "New Server Name" }, { method: "post" });
+    const signedIn = submitDialogForm({
+      isCreateListOpen: false,
+      isLoggedIn: true,
+      listToRename: { id: 'list-2', name: 'Old Name' },
+      renameInput: '  New Server Name  ',
+    });
+    expect(signedIn.props.listFetcher.submit).toHaveBeenCalledWith(
+      { intent: 'renameList', listId: 'list-2', newName: 'New Server Name' },
+      { method: 'post' },
+    );
     expect(signedIn.props.setListToRename).toHaveBeenCalledWith(null);
 
-    const sharedGuest = submitDialogForm({ isCreateListOpen: false, isLoggedIn: false, isSharedServerList: true, listToRename: { id: "list-shared", name: "Old Shared Name" }, renameInput: "  New Shared Name  " });
-    expect(sharedGuest.props.listFetcher.submit).toHaveBeenCalledWith({ intent: "renameList", listId: "list-shared", newName: "New Shared Name" }, { method: "post" });
+    const sharedGuest = submitDialogForm({
+      isCreateListOpen: false,
+      isLoggedIn: false,
+      isSharedServerList: true,
+      listToRename: { id: 'list-shared', name: 'Old Shared Name' },
+      renameInput: '  New Shared Name  ',
+    });
+    expect(sharedGuest.props.listFetcher.submit).toHaveBeenCalledWith(
+      { intent: 'renameList', listId: 'list-shared', newName: 'New Shared Name' },
+      { method: 'post' },
+    );
     expect(sharedGuest.props.handleGuestAction).not.toHaveBeenCalled();
     expect(sharedGuest.props.setListToRename).toHaveBeenCalledWith(null);
   });
@@ -323,101 +393,119 @@ describe("Create List dialog Enter-key submit and category persistence (#350)", 
     const empty = submitDialogForm({
       isCreateListOpen: false,
       isLoggedIn: false,
-      listToEditCategory: { id: "list-1", name: "Tasks", category: "Work" },
-      editCategorySelection: "",
-      editCustomCategoryInput: "",
+      listToEditCategory: { id: 'list-1', name: 'Tasks', category: 'Work' },
+      editCategorySelection: '',
+      editCustomCategoryInput: '',
     });
     expect(empty.forms).toHaveLength(1);
-    const buttons = findNodes(empty.form, (n) => n.type === "button");
-    const submitButtons = buttons.filter((b) => b.props.type === "submit");
-    const nonSubmitButtons = buttons.filter((b) => b.props.type !== "submit");
+    const buttons = findNodes(empty.form, (n) => n.type === 'button');
+    const submitButtons = buttons.filter((b) => b.props.type === 'submit');
+    const nonSubmitButtons = buttons.filter((b) => b.props.type !== 'submit');
     expect(submitButtons).toHaveLength(1);
-    expect(nodeText(submitButtons[0]).trim()).toBe("Save Category");
+    expect(nodeText(submitButtons[0]).trim()).toBe('Save Category');
     expect(submitButtons[0].props.disabled).toBeUndefined();
     expect(nonSubmitButtons.length).toBeGreaterThan(1);
-    for (const btn of nonSubmitButtons) expect(btn.props.type).toBe("button");
+    for (const btn of nonSubmitButtons) expect(btn.props.type).toBe('button');
     expect(empty.preventDefault).toHaveBeenCalledTimes(1);
-    expect(empty.props.handleGuestAction).toHaveBeenCalledWith("updateListCategory", { id: "list-1", category: "" });
+    expect(empty.props.handleGuestAction).toHaveBeenCalledWith('updateListCategory', {
+      id: 'list-1',
+      category: '',
+    });
     expect(empty.props.setListToEditCategory).toHaveBeenCalledWith(null);
 
     const custom = submitDialogForm({
       isCreateListOpen: false,
       isLoggedIn: false,
-      listToEditCategory: { id: "list-1", name: "Tasks", category: null },
-      editCategorySelection: "Custom",
-      editCustomCategoryInput: "  Special Project  ",
+      listToEditCategory: { id: 'list-1', name: 'Tasks', category: null },
+      editCategorySelection: 'Custom',
+      editCustomCategoryInput: '  Special Project  ',
     });
-    expect(findNodes(custom.form, (n) => n.type === "input" && n.props.id === "edit-list-custom-category")).toHaveLength(1);
-    expect(custom.props.handleGuestAction).toHaveBeenCalledWith("updateListCategory", { id: "list-1", category: "Special Project" });
+    expect(
+      findNodes(
+        custom.form,
+        (n) => n.type === 'input' && n.props.id === 'edit-list-custom-category',
+      ),
+    ).toHaveLength(1);
+    expect(custom.props.handleGuestAction).toHaveBeenCalledWith('updateListCategory', {
+      id: 'list-1',
+      category: 'Special Project',
+    });
     expect(custom.props.setListToEditCategory).toHaveBeenCalledWith(null);
 
     const signedIn = submitDialogForm({
       isCreateListOpen: false,
       isLoggedIn: true,
-      listToEditCategory: { id: "list-2", name: "Tasks", category: null },
-      editCategorySelection: "Work",
-      editCustomCategoryInput: "",
+      listToEditCategory: { id: 'list-2', name: 'Tasks', category: null },
+      editCategorySelection: 'Work',
+      editCustomCategoryInput: '',
     });
-    expect(signedIn.props.listFetcher.submit).toHaveBeenCalledWith({ intent: "updateListCategory", listId: "list-2", category: "Work" }, { method: "post" });
+    expect(signedIn.props.listFetcher.submit).toHaveBeenCalledWith(
+      { intent: 'updateListCategory', listId: 'list-2', category: 'Work' },
+      { method: 'post' },
+    );
     expect(signedIn.props.setListToEditCategory).toHaveBeenCalledWith(null);
   });
 
-  it("guest createList preserves preset and custom category and omits empty category", () => {
+  it('guest createList preserves preset and custom category and omits empty category', () => {
     const { handleGuestAction } = useGuestLists({
       isLoggedIn: false,
-      userId: "guest-user",
+      userId: 'guest-user',
       serverLists: [],
       activeListId: undefined,
     });
 
-    handleGuestAction("createList", { id: "list-preset", name: "Work Tasks", category: "Work" });
+    handleGuestAction('createList', { id: 'list-preset', name: 'Work Tasks', category: 'Work' });
     let saved = JSON.parse(storageState.raw!) as Array<{ id: string; category?: string }>;
-    expect(saved.find((l) => l.id === "list-preset")?.category).toBe("Work");
+    expect(saved.find((l) => l.id === 'list-preset')?.category).toBe('Work');
 
-    handleGuestAction("createList", { id: "list-custom", name: "Alpha Tasks", category: "  Project Alpha  " });
+    handleGuestAction('createList', {
+      id: 'list-custom',
+      name: 'Alpha Tasks',
+      category: '  Project Alpha  ',
+    });
     saved = JSON.parse(storageState.raw!) as Array<{ id: string; category?: string }>;
-    expect(saved.find((l) => l.id === "list-custom")?.category).toBe("Project Alpha");
+    expect(saved.find((l) => l.id === 'list-custom')?.category).toBe('Project Alpha');
 
-    handleGuestAction("createList", { id: "list-empty", name: "Plain Tasks", category: "   " });
+    handleGuestAction('createList', { id: 'list-empty', name: 'Plain Tasks', category: '   ' });
     saved = JSON.parse(storageState.raw!) as Array<{ id: string; category?: string }>;
-    const emptyList = saved.find((l) => l.id === "list-empty");
+    const emptyList = saved.find((l) => l.id === 'list-empty');
     expect(emptyList).toBeDefined();
-    expect("category" in emptyList!).toBe(false);
+    expect('category' in emptyList!).toBe(false);
   });
 
-  it("signed-in handleCreateList binds trimmed preset and custom category into D1 INSERT INTO lists", async () => {
+  it('signed-in handleCreateList binds trimmed preset and custom category into D1 INSERT INTO lists', async () => {
     const makeCtx = (formData: FormData): ListActionContext => ({
       isLoggedIn: true,
-      userId: "user-350",
-      email: "user350@example.com",
+      userId: 'user-350',
+      email: 'user350@example.com',
       formData,
       db: env.DB,
-      activeListId: "",
-      intent: "createList",
+      activeListId: '',
+      intent: 'createList',
       hasOwnership: true,
       isCollaborative: false,
-      activeShareMode: "private",
-      listOwnerId: "user-350",
+      activeShareMode: 'private',
+      listOwnerId: 'user-350',
       todoManager: null as any,
       env: {} as any,
       scheduleActivityLog: () => {},
-      request: new Request("http://localhost/"),
+      request: new Request('http://localhost/'),
       waitUntil: () => {},
     });
 
     for (const [listName, rawCat, expectedName, expectedCat] of [
-      ["Work List", "  Work  ", "Work List", "Work"],
-      ["Alpha List", "  Project Alpha  ", "Alpha List", "Project Alpha"],
+      ['Work List', '  Work  ', 'Work List', 'Work'],
+      ['Alpha List', '  Project Alpha  ', 'Alpha List', 'Project Alpha'],
     ] as const) {
       const form = new FormData();
-      form.append("listName", listName);
-      form.append("category", rawCat);
+      form.append('listName', listName);
+      form.append('category', rawCat);
       const res = await handleCreateList(makeCtx(form));
       expect(res.status).toBe(302);
-      const id = res.headers.get("Location")!.replace("/", "");
-      const row = await env.DB.prepare("SELECT name, category FROM lists WHERE id = ?")
+      const id = res.headers.get('Location')!.replace('/', '');
+      const row = await env.DB.prepare('SELECT name, category FROM lists WHERE id = ?')
         .bind(id)
-        .first<Pick<ListRow, "name" | "category">>();
+        .first<Pick<ListRow, 'name' | 'category'>>();
       expect(row).toEqual({ name: expectedName, category: expectedCat });
     }
   });

@@ -1,14 +1,14 @@
-type ShareMode = "private" | "public_read" | "public_edit";
+type ShareMode = 'private' | 'public_read' | 'public_edit';
 
-export type ListAccessDenialCode = "NOT_FOUND" | "PRIVATE_LIST" | "ACCESS_DENIED";
+export type ListAccessDenialCode = 'NOT_FOUND' | 'PRIVATE_LIST' | 'ACCESS_DENIED';
 
-export type ListPermissionTone = "private" | "view_only" | "collaborative";
+export type ListPermissionTone = 'private' | 'view_only' | 'collaborative';
 
 export interface ListPermissionPresentation {
   label: string;
   description: string;
   tone: ListPermissionTone;
-  icon: "lock" | "eye" | "users";
+  icon: 'lock' | 'eye' | 'users';
 }
 
 export interface ListPermissionInput {
@@ -19,14 +19,14 @@ export interface ListPermissionInput {
 }
 
 function describeViewOnlyList(isOwner: boolean, ownerLabel: string | null): string {
-  if (isOwner) return "Anyone with the link can view — they cannot edit.";
+  if (isOwner) return 'Anyone with the link can view — they cannot edit.';
   return ownerLabel
     ? `Shared by ${ownerLabel}. Editing is disabled.`
-    : "You are viewing a shared list. Editing is disabled.";
+    : 'You are viewing a shared list. Editing is disabled.';
 }
 
 function describeCollaborativeList(isOwner: boolean, ownerLabel: string | null): string {
-  if (isOwner) return "Anyone with the link can view; signed-in users can edit.";
+  if (isOwner) return 'Anyone with the link can view; signed-in users can edit.';
   return ownerLabel
     ? `Shared by ${ownerLabel}. You're editing a collaborative list.`
     : "You're editing a shared collaborative list.";
@@ -36,32 +36,32 @@ function describeCollaborativeList(isOwner: boolean, ownerLabel: string | null):
  * Pure UI helper: turn share-mode + ownership into a consistent permission banner.
  */
 export function getListPermissionPresentation(
-  input: ListPermissionInput
+  input: ListPermissionInput,
 ): ListPermissionPresentation {
   const { shareMode, isOwner, canEdit } = input;
   const ownerLabel = input.ownerDisplayName?.trim() || null;
 
-  if (shareMode === "private") {
+  if (shareMode === 'private') {
     return {
-      label: "Private",
-      description: isOwner ? "Only you can view and edit this list." : "This list is private.",
-      tone: "private",
-      icon: "lock",
+      label: 'Private',
+      description: isOwner ? 'Only you can view and edit this list.' : 'This list is private.',
+      tone: 'private',
+      icon: 'lock',
     };
   }
-  if (shareMode === "public_read" || !canEdit) {
+  if (shareMode === 'public_read' || !canEdit) {
     return {
-      label: "View-Only",
+      label: 'View-Only',
       description: describeViewOnlyList(isOwner, ownerLabel),
-      tone: "view_only",
-      icon: "eye",
+      tone: 'view_only',
+      icon: 'eye',
     };
   }
   return {
-    label: "Collaborative",
+    label: 'Collaborative',
     description: describeCollaborativeList(isOwner, ownerLabel),
-    tone: "collaborative",
-    icon: "users",
+    tone: 'collaborative',
+    icon: 'users',
   };
 }
 
@@ -69,13 +69,13 @@ export function getListPermissionPresentation(
  * Whether a user can edit a list with the given share mode.
  */
 export function canEditList(shareMode: ShareMode, isOwner: boolean, isLoggedIn: boolean): boolean {
-  return isOwner || (shareMode === "public_edit" && isLoggedIn);
+  return isOwner || (shareMode === 'public_edit' && isLoggedIn);
 }
 
 const SHARE_MODE_LABELS: Readonly<Record<ShareMode, string>> = {
-  private: "Private",
-  public_read: "View-Only",
-  public_edit: "Collaborative",
+  private: 'Private',
+  public_read: 'View-Only',
+  public_edit: 'Collaborative',
 };
 
 /** Human labels matching web + mobile share-mode pickers. */
@@ -85,7 +85,7 @@ export function getShareModeLabel(mode: ShareMode): string {
 
 /** True when a list goes from Private to View-Only or Collaborative. */
 export function isMakingListPublic(from: ShareMode, to: ShareMode): boolean {
-  return from === "private" && to !== "private";
+  return from === 'private' && to !== 'private';
 }
 
 /**
@@ -93,16 +93,16 @@ export function isMakingListPublic(from: ShareMode, to: ShareMode): boolean {
  */
 export function getSharedNameNotice(
   shareMode: ShareMode,
-  ownerDisplayName?: string | null
+  ownerDisplayName?: string | null,
 ): string {
   const name = ownerDisplayName?.trim();
-  const yourName = name ? `your display name, "${name}",` : "your display name";
-  if (shareMode === "private") {
+  const yourName = name ? `your display name, "${name}",` : 'your display name';
+  if (shareMode === 'private') {
     return `Sharing this list shows ${yourName} to anyone with the link.`;
   }
   return name
     ? `Anyone with the link can see your display name, "${name}".`
-    : "Anyone with the link can see your display name.";
+    : 'Anyone with the link can see your display name.';
 }
 
 export interface TaskCreatorInfo {
@@ -111,9 +111,7 @@ export interface TaskCreatorInfo {
   createdBy?: string | null;
 }
 
-function buildChildrenByParent(
-  tasks: readonly TaskCreatorInfo[]
-): Map<string, TaskCreatorInfo[]> {
+function buildChildrenByParent(tasks: readonly TaskCreatorInfo[]): Map<string, TaskCreatorInfo[]> {
   const childrenByParent = new Map<string, TaskCreatorInfo[]>();
   for (const t of tasks) {
     if (!t.parentId) continue;
@@ -130,7 +128,7 @@ function buildChildrenByParent(
 export function isOwnTaskTree(
   tasks: readonly TaskCreatorInfo[],
   taskId: string,
-  userId: string | null | undefined
+  userId: string | null | undefined,
 ): boolean {
   if (!userId) return false;
   const root = tasks.find((t) => t.id === taskId);

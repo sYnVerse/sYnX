@@ -1,12 +1,5 @@
 import { createWidget } from 'expo-widgets';
-import {
-  Box,
-  Row,
-  Column,
-  Text,
-  Button,
-  LazyColumn,
-} from '@expo/ui/jetpack-compose';
+import { Box, Row, Column, Text, Button, LazyColumn } from '@expo/ui/jetpack-compose';
 import {
   padding,
   paddingAll,
@@ -22,7 +15,7 @@ import type { ListWidgetSnapshot, WidgetTaskItem } from '../shared/widget-snapsh
 
 export function CurrentListWidget(
   props: ListWidgetSnapshot,
-  environment: { colorScheme?: 'light' | 'dark'; width?: number; height?: number }
+  environment: { colorScheme?: 'light' | 'dark'; width?: number; height?: number },
 ) {
   'widget';
   const isDark = environment?.colorScheme !== 'light';
@@ -32,10 +25,7 @@ export function CurrentListWidget(
   const countWidth = countLabel.length * 7 + 12;
   const addButtonWidth = props.canEdit ? (isNarrowHeader ? 36 : 64) : 0;
   const titleWidth = Math.max(48, widgetWidth - 24 - countWidth - addButtonWidth - 12);
-  const taskTextWidth = Math.max(
-    60,
-    widgetWidth - 24 - 12 - (props.canEdit ? 40 : 0) - 6 - 8
-  );
+  const taskTextWidth = Math.max(60, widgetWidth - 24 - 12 - (props.canEdit ? 40 : 0) - 6 - 8);
   const undoButtonWidth = 52;
   const pendingTextWidth = Math.max(48, taskTextWidth - undoButtonWidth - 6);
 
@@ -66,9 +56,7 @@ export function CurrentListWidget(
       return null;
     }
     const hasAfterTimer = Boolean(task.subtaskProgress || task.reminderLabel);
-    const subtaskText = task.reminderLabel
-      ? `${task.subtaskProgress} · `
-      : task.subtaskProgress;
+    const subtaskText = task.reminderLabel ? `${task.subtaskProgress} · ` : task.subtaskProgress;
     return (
       <Row verticalAlignment="center">
         {task.isRunning ? (
@@ -172,14 +160,14 @@ export function CurrentListWidget(
     const opId = `w_${taskId}_${now}_${Math.floor(Math.random() * 1e9).toString(36)}`;
     const isRecurring = Boolean(currentTask.recurrence && currentTask.recurrence !== 'none');
     const nextTasks = existingTasks.map((t) =>
-      t.id === taskId ? { ...t, completed: true, pendingCompletedAt: now } : t
+      t.id === taskId ? { ...t, completed: true, pendingCompletedAt: now } : t,
     );
     const incremented = (props.doneCount || 0) + 1;
     const nextDone = isRecurring
       ? props.doneCount || 0
       : props.totalCount > 0
-      ? Math.min(incremented, props.totalCount)
-      : incremented;
+        ? Math.min(incremented, props.totalCount)
+        : incremented;
     const nextOp = {
       todoId: taskId,
       listId: props.listId,
@@ -203,7 +191,12 @@ export function CurrentListWidget(
     return (
       <Row
         key={task.id}
-        modifiers={[fillMaxWidth(), padding(6, 4, 6, 4), background(colors.cardBg), cornerRadius(8)]}
+        modifiers={[
+          fillMaxWidth(),
+          padding(6, 4, 6, 4),
+          background(colors.cardBg),
+          cornerRadius(8),
+        ]}
         verticalAlignment="center"
       >
         <Button
@@ -261,15 +254,17 @@ export function CurrentListWidget(
   const renderEditableRow = (task: WidgetTaskItem, priorityDotColor: string) => {
     const opensAppToComplete = Boolean(task.hasOpenSubtasks) && !isRecurringTask(task);
     const completeModifiers = opensAppToComplete
-      ? [
-          size(40, 32),
-          openURL(`synx://list/${props.listId}?task=${task.id}&action=completeTask`),
-        ]
+      ? [size(40, 32), openURL(`synx://list/${props.listId}?task=${task.id}&action=completeTask`)]
       : [size(40, 32)];
     return (
       <Row
         key={task.id}
-        modifiers={[fillMaxWidth(), padding(6, 4, 6, 4), background(colors.cardBg), cornerRadius(8)]}
+        modifiers={[
+          fillMaxWidth(),
+          padding(6, 4, 6, 4),
+          background(colors.cardBg),
+          cornerRadius(8),
+        ]}
         verticalAlignment="center"
       >
         <Button
@@ -280,7 +275,12 @@ export function CurrentListWidget(
         >
           <Box modifiers={[size(40, 32)]} contentAlignment="center">
             <Box
-              modifiers={[size(18, 18), background(colors.textMuted), cornerRadius(4), paddingAll(2)]}
+              modifiers={[
+                size(18, 18),
+                background(colors.textMuted),
+                cornerRadius(4),
+                paddingAll(2),
+              ]}
             >
               <Box modifiers={[fillMaxSize(), background(colors.cardBg), cornerRadius(3)]} />
             </Box>
@@ -311,7 +311,12 @@ export function CurrentListWidget(
         modifiers={[openURL(`synx://list/${props.listId}?task=${task.id}`)]}
       >
         <Row
-          modifiers={[fillMaxWidth(), padding(6, 4, 6, 4), background(colors.cardBg), cornerRadius(8)]}
+          modifiers={[
+            fillMaxWidth(),
+            padding(6, 4, 6, 4),
+            background(colors.cardBg),
+            cornerRadius(8),
+          ]}
           verticalAlignment="center"
         >
           {renderTaskContent(task, priorityDotColor)}
@@ -357,11 +362,17 @@ export function CurrentListWidget(
           modifiers={[width(titleWidth), openURL(`synx://list/${props.listId}`)]}
         >
           <Row verticalAlignment="center">
-            <Text style={{ fontSize: 15, fontWeight: 'bold' }} color={colors.textPrimary} maxLines={1}>
+            <Text
+              style={{ fontSize: 15, fontWeight: 'bold' }}
+              color={colors.textPrimary}
+              maxLines={1}
+            >
               {titleText}
             </Text>
             {showOwnershipBadge ? (
-              <Box modifiers={[padding(6, 2, 6, 2), background(colors.accentLight), cornerRadius(6)]}>
+              <Box
+                modifiers={[padding(6, 2, 6, 2), background(colors.accentLight), cornerRadius(6)]}
+              >
                 <Text style={{ fontSize: 10, fontWeight: '600' }} color={colors.accent}>
                   {props.ownershipLabel}
                 </Text>
@@ -406,7 +417,11 @@ export function CurrentListWidget(
     <Column modifiers={[fillMaxSize(), paddingAll(12), background(colors.bg), cornerRadius(16)]}>
       {renderHeader()}
       {displayTasks.length === 0 ? (
-        <Column modifiers={[fillMaxSize()]} horizontalAlignment="center" verticalArrangement="center">
+        <Column
+          modifiers={[fillMaxSize()]}
+          horizontalAlignment="center"
+          verticalArrangement="center"
+        >
           <Text style={{ fontSize: 14, fontWeight: '500' }} color={colors.textMuted}>
             All caught up! 🎉
           </Text>
@@ -426,7 +441,10 @@ export function CurrentListWidget(
           ) : null}
         </Column>
       ) : (
-        <LazyColumn modifiers={[fillMaxWidth(), fillMaxSize()]} verticalArrangement={{ spacedBy: 4 }}>
+        <LazyColumn
+          modifiers={[fillMaxWidth(), fillMaxSize()]}
+          verticalArrangement={{ spacedBy: 4 }}
+        >
           {displayTasks.map(renderTaskRow)}
         </LazyColumn>
       )}

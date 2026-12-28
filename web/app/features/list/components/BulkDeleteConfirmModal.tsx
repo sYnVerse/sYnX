@@ -1,4 +1,4 @@
-import { WebModal } from "~/components/WebModal";
+import { WebModal } from '~/components/WebModal';
 
 export interface BulkDeleteSummary {
   totalCount: number;
@@ -24,17 +24,12 @@ export function BulkDeleteConfirmModal({
 }: BulkDeleteConfirmModalProps) {
   if (!summary) return null;
 
-  const {
-    totalCount,
-    directDeleteCount,
-    requestDeleteCount,
-    parentWithSubtasksCount,
-  } = summary;
+  const { totalCount, directDeleteCount, requestDeleteCount, parentWithSubtasksCount } = summary;
 
   const title =
     directDeleteCount === 0 && requestDeleteCount > 0
-      ? `Request deletion of ${totalCount} ${totalCount === 1 ? "task" : "tasks"}?`
-      : `Delete ${totalCount} ${totalCount === 1 ? "task" : "tasks"}?`;
+      ? `Request deletion of ${totalCount} ${totalCount === 1 ? 'task' : 'tasks'}?`
+      : `Delete ${totalCount} ${totalCount === 1 ? 'task' : 'tasks'}?`;
 
   return (
     <WebModal
@@ -59,35 +54,37 @@ export function BulkDeleteConfirmModal({
         {directDeleteCount > 0 && requestDeleteCount > 0 ? (
           <p>
             <span className="font-semibold text-rose-300">
-              {directDeleteCount} {directDeleteCount === 1 ? "task" : "tasks"}
-            </span>{" "}
-            will be deleted, and{" "}
+              {directDeleteCount} {directDeleteCount === 1 ? 'task' : 'tasks'}
+            </span>{' '}
+            will be deleted, and{' '}
             <span className="font-semibold text-amber-300">
-              {requestDeleteCount} {requestDeleteCount === 1 ? "task" : "tasks"}
-            </span>{" "}
-            will send delete requests to the list owner for approval. You will have 5 seconds to undo this action before anything is sent.
+              {requestDeleteCount} {requestDeleteCount === 1 ? 'task' : 'tasks'}
+            </span>{' '}
+            will send delete requests to the list owner for approval. You will have 5 seconds to
+            undo this action before anything is sent.
           </p>
         ) : requestDeleteCount > 0 ? (
           <p>
-            Delete requests for{" "}
+            Delete requests for{' '}
             <span className="font-semibold text-amber-300">
-              {requestDeleteCount} {requestDeleteCount === 1 ? "task" : "tasks"}
-            </span>{" "}
-            will be sent to the list owner for approval. You will have 5 seconds to undo this action before anything is sent.
+              {requestDeleteCount} {requestDeleteCount === 1 ? 'task' : 'tasks'}
+            </span>{' '}
+            will be sent to the list owner for approval. You will have 5 seconds to undo this action
+            before anything is sent.
           </p>
         ) : (
           <p>
-            You will have 5 seconds to undo this action before the selected{" "}
-            {totalCount === 1 ? "task is" : "tasks are"} permanently removed.
+            You will have 5 seconds to undo this action before the selected{' '}
+            {totalCount === 1 ? 'task is' : 'tasks are'} permanently removed.
           </p>
         )}
 
         {parentWithSubtasksCount > 0 && (
           <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-amber-200">
-            {parentWithSubtasksCount}{" "}
+            {parentWithSubtasksCount}{' '}
             {parentWithSubtasksCount === 1
-              ? "selected task has subtasks that will also be deleted."
-              : "selected tasks have subtasks that will also be deleted."}
+              ? 'selected task has subtasks that will also be deleted.'
+              : 'selected tasks have subtasks that will also be deleted.'}
           </p>
         )}
       </div>
@@ -111,9 +108,9 @@ export function BulkDeleteConfirmModal({
         >
           {directDeleteCount === 0 && requestDeleteCount > 0
             ? requestDeleteCount === 1
-              ? "Send delete request"
-              : "Send delete requests"
-            : "Delete"}
+              ? 'Send delete request'
+              : 'Send delete requests'
+            : 'Delete'}
         </button>
       </div>
     </WebModal>

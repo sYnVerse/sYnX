@@ -1,10 +1,10 @@
-import { defineCloudflareOptions } from "@sentry/cloudflare";
+import { defineCloudflareOptions } from '@sentry/cloudflare';
 import {
   RESTRICTIVE_DATA_COLLECTION,
   scrubBreadcrumb,
   scrubEvent,
   scrubSpan,
-} from "@synx/shared/sentry-scrub";
+} from '@synx/shared/sentry-scrub';
 
 type SentryEnv = Env & {
   SENTRY_DSN?: string;
@@ -25,8 +25,8 @@ export interface TraceSamplingContext {
 }
 
 function extractPathname(raw: unknown): string | null {
-  if (typeof raw !== "string" || raw.length === 0) return null;
-  if (raw.startsWith("/")) {
+  if (typeof raw !== 'string' || raw.length === 0) return null;
+  if (raw.startsWith('/')) {
     const cut = raw.search(/[?#]/);
     return cut === -1 ? raw : raw.slice(0, cut);
   }
@@ -38,9 +38,9 @@ function extractPathname(raw: unknown): string | null {
 }
 
 function extractPathFromSpanName(name: unknown): string | null {
-  if (typeof name !== "string" || name.length === 0) return null;
+  if (typeof name !== 'string' || name.length === 0) return null;
   const trimmed = name.trim();
-  const spaceIndex = trimmed.indexOf(" ");
+  const spaceIndex = trimmed.indexOf(' ');
   const candidate = spaceIndex === -1 ? trimmed : trimmed.slice(spaceIndex + 1);
   return extractPathname(candidate);
 }
@@ -49,9 +49,9 @@ function resolveRequestPathname(context: TraceSamplingContext): string | null {
   const attrs = context.attributes;
   const candidates = [
     extractPathname(context.normalizedRequest?.url),
-    extractPathname(attrs?.["url.path"]),
-    extractPathname(attrs?.["http.target"]),
-    extractPathname(attrs?.["url.full"]),
+    extractPathname(attrs?.['url.path']),
+    extractPathname(attrs?.['http.target']),
+    extractPathname(attrs?.['url.full']),
     extractPathname(context.location?.pathname),
     extractPathFromSpanName(context.name),
   ];
@@ -64,7 +64,7 @@ export function isMcpTraceContext(context: TraceSamplingContext): boolean {
 }
 
 export function createTracesSampler(environment: string) {
-  const isDev = environment === "development";
+  const isDev = environment === 'development';
   return (context: TraceSamplingContext): number => {
     if (isDev) return FULL_SAMPLE_RATE;
     return isMcpTraceContext(context) ? FULL_SAMPLE_RATE : DEFAULT_PROD_SAMPLE_RATE;
@@ -72,7 +72,7 @@ export function createTracesSampler(environment: string) {
 }
 
 export default defineCloudflareOptions((env: SentryEnv) => {
-  const environment = env.SENTRY_ENVIRONMENT || "production";
+  const environment = env.SENTRY_ENVIRONMENT || 'production';
   const release = env.SENTRY_RELEASE || env.CF_VERSION_METADATA?.id;
 
   return {

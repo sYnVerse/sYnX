@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from 'react';
 
 interface UseListDialogsOptions {
   showUnsavedPrompt: boolean;
@@ -19,11 +19,11 @@ interface UseListDialogsOptions {
 export function useListDialogs(options: UseListDialogsOptions) {
   const [listToDelete, setListToDelete] = useState<{ id: string; name: string } | null>(null);
   const [listToRename, setListToRename] = useState<{ id: string; name: string } | null>(null);
-  const [renameInput, setRenameInput] = useState("");
+  const [renameInput, setRenameInput] = useState('');
   const [isCreateListOpen, setIsCreateListOpen] = useState(false);
-  const [newListInput, setNewListInput] = useState("");
-  const [newListCategory, setNewListCategory] = useState("");
-  const [customCategoryInput, setCustomCategoryInput] = useState("");
+  const [newListInput, setNewListInput] = useState('');
+  const [newListCategory, setNewListCategory] = useState('');
+  const [customCategoryInput, setCustomCategoryInput] = useState('');
 
   const [listToEditCategory, setListToEditCategory] = useState<{
     id: string;
@@ -32,8 +32,8 @@ export function useListDialogs(options: UseListDialogsOptions) {
     is_wishlist?: number | boolean | null;
     hide_claims_from_owner?: number | boolean | null;
   } | null>(null);
-  const [editCategorySelection, setEditCategorySelection] = useState("");
-  const [editCustomCategoryInput, setEditCustomCategoryInput] = useState("");
+  const [editCategorySelection, setEditCategorySelection] = useState('');
+  const [editCustomCategoryInput, setEditCustomCategoryInput] = useState('');
 
   const renameListInputRef = useRef<HTMLInputElement>(null);
   const createListInputRef = useRef<HTMLInputElement>(null);
@@ -62,7 +62,7 @@ export function useListDialogs(options: UseListDialogsOptions) {
   }, [isCreateListOpen]);
 
   useEffect(() => {
-    if (listToEditCategory && editCategorySelection === "Custom") {
+    if (listToEditCategory && editCategorySelection === 'Custom') {
       editCategoryInputRef.current?.focus();
     }
   }, [listToEditCategory, editCategorySelection]);

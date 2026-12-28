@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   NativeScrollEvent,
   NativeSyntheticEvent,
@@ -9,20 +9,13 @@ import {
   TouchableOpacity,
   View,
   type ScrollViewInstance,
-} from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
-import { MobileModal } from "./MobileModal";
-import {
-  Archive,
-  CheckSquare,
-  GripVertical,
-  Sparkles,
-  Timer,
-  Wand2,
-} from "lucide-react-native";
-import * as Haptics from "expo-haptics";
-import { useTheme } from "../context/ThemeContext";
-import { typography, spacing, MIN_TOUCH_TARGET } from "../theme/theme";
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { MobileModal } from './MobileModal';
+import { Archive, CheckSquare, GripVertical, Sparkles, Timer, Wand2 } from 'lucide-react-native';
+import * as Haptics from 'expo-haptics';
+import { useTheme } from '../context/ThemeContext';
+import { typography, spacing, MIN_TOUCH_TARGET } from '../theme/theme';
 
 type SlideIcon = React.ComponentType<{ size?: number; color?: string }>;
 
@@ -35,38 +28,38 @@ interface WelcomeSlide {
 
 const SLIDES: WelcomeSlide[] = [
   {
-    key: "welcome",
-    title: "Welcome to sYnX",
-    body: "Sync your tasks. Execute your day. Here is a quick look at what is new in this version.",
+    key: 'welcome',
+    title: 'Welcome to sYnX',
+    body: 'Sync your tasks. Execute your day. Here is a quick look at what is new in this version.',
     Icon: Sparkles,
   },
   {
-    key: "smart-add",
-    title: "Smart Quick Add",
-    body: "Type naturally — dates, times, repeats, priority, and duration are detected as you go, with chips to clear anything you do not want.",
+    key: 'smart-add',
+    title: 'Smart Quick Add',
+    body: 'Type naturally — dates, times, repeats, priority, and duration are detected as you go, with chips to clear anything you do not want.',
     Icon: Wand2,
   },
   {
-    key: "timers",
-    title: "Time Tracking",
-    body: "Start a timer from any task row, see actual or average completion times in details, and check running timers on home screen widgets.",
+    key: 'timers',
+    title: 'Time Tracking',
+    body: 'Start a timer from any task row, see actual or average completion times in details, and check running timers on home screen widgets.',
     Icon: Timer,
   },
   {
-    key: "archive",
-    title: "Archive Lists",
-    body: "Hide finished lists from your active lists and widgets without deleting them. Add a new task later and the list unarchives automatically.",
+    key: 'archive',
+    title: 'Archive Lists',
+    body: 'Hide finished lists from your active lists and widgets without deleting them. Add a new task later and the list unarchives automatically.',
     Icon: Archive,
   },
   {
-    key: "sort",
-    title: "Custom Sort",
-    body: "Use Manual sort and drag handles to reorder active tasks and subtasks — including within or across Priority tiers — synced with web.",
+    key: 'sort',
+    title: 'Custom Sort',
+    body: 'Use Manual sort and drag handles to reorder active tasks and subtasks — including within or across Priority tiers — synced with web.',
     Icon: GripVertical,
   },
   {
-    key: "ready",
-    title: "You are all set",
+    key: 'ready',
+    title: 'You are all set',
     body: "Use Tasks, Calendar, Lists, and Settings from the tab bar. What's New has the full release notes whenever you want more detail.",
     Icon: CheckSquare,
   },
@@ -102,7 +95,7 @@ export const WelcomeTutorialModal: React.FC<WelcomeTutorialModalProps> = ({
   }, [visible]);
 
   const tap = useCallback(() => {
-    if (hapticsEnabled && Platform.OS !== "web") {
+    if (hapticsEnabled && Platform.OS !== 'web') {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     }
   }, [hapticsEnabled]);
@@ -147,7 +140,7 @@ export const WelcomeTutorialModal: React.FC<WelcomeTutorialModalProps> = ({
       contentStyle={styles.centerContent}
       dismissAccessibilityLabel="Dismiss welcome tutorial"
     >
-      <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
+      <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
         <View
           style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.cardBorder }]}
           onLayout={(e) => {
@@ -211,7 +204,11 @@ export const WelcomeTutorialModal: React.FC<WelcomeTutorialModalProps> = ({
             <View style={styles.slidePlaceholder} />
           )}
 
-          <View style={styles.dots} accessibilityRole="adjustable" accessibilityLabel="Slide progress">
+          <View
+            style={styles.dots}
+            accessibilityRole="adjustable"
+            accessibilityLabel="Slide progress"
+          >
             {SLIDES.map((slide, i) => (
               <View
                 key={slide.key}
@@ -232,9 +229,11 @@ export const WelcomeTutorialModal: React.FC<WelcomeTutorialModalProps> = ({
             style={[styles.primaryBtn, { backgroundColor: theme.accent }]}
             onPress={handlePrimary}
             accessibilityRole="button"
-            accessibilityLabel={isLast ? "Get started" : "Next slide"}
+            accessibilityLabel={isLast ? 'Get started' : 'Next slide'}
           >
-            <Text style={[styles.primaryText, { color: theme.onAccent }]}>{isLast ? "Get started" : "Next"}</Text>
+            <Text style={[styles.primaryText, { color: theme.onAccent }]}>
+              {isLast ? 'Get started' : 'Next'}
+            </Text>
           </TouchableOpacity>
         </View>
       </SafeAreaView>
@@ -245,48 +244,48 @@ export const WelcomeTutorialModal: React.FC<WelcomeTutorialModalProps> = ({
 const styles = StyleSheet.create({
   centerContent: {
     maxWidth: 440,
-    maxHeight: "85%",
+    maxHeight: '85%',
   },
   safe: {
-    width: "100%",
+    width: '100%',
     flexShrink: 1,
   },
   card: {
-    width: "100%",
+    width: '100%',
     maxWidth: 440,
-    alignSelf: "center",
+    alignSelf: 'center',
     borderRadius: 24,
     borderWidth: 1,
     paddingTop: spacing.md,
     paddingBottom: spacing.lg,
-    overflow: "hidden",
+    overflow: 'hidden',
   },
   topBar: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     paddingHorizontal: spacing.lg,
     marginBottom: spacing.sm,
     minHeight: MIN_TOUCH_TARGET,
   },
   brand: {
     fontSize: typography.lg,
-    fontWeight: "800",
+    fontWeight: '800',
     letterSpacing: 0.3,
   },
   skipBtn: {
     minHeight: MIN_TOUCH_TARGET,
     minWidth: MIN_TOUCH_TARGET,
-    alignItems: "flex-end",
-    justifyContent: "center",
+    alignItems: 'flex-end',
+    justifyContent: 'center',
   },
   skipText: {
     fontSize: typography.sm,
-    fontWeight: "600",
+    fontWeight: '600',
   },
   slide: {
     paddingHorizontal: spacing.lg,
-    alignItems: "center",
+    alignItems: 'center',
     paddingBottom: spacing.sm,
   },
   slidePlaceholder: {
@@ -296,26 +295,26 @@ const styles = StyleSheet.create({
     width: 64,
     height: 64,
     borderRadius: 20,
-    alignItems: "center",
-    justifyContent: "center",
+    alignItems: 'center',
+    justifyContent: 'center',
     marginBottom: spacing.md,
   },
   title: {
     fontSize: typography.xxl,
-    fontWeight: "800",
-    textAlign: "center",
+    fontWeight: '800',
+    textAlign: 'center',
     marginBottom: spacing.sm,
   },
   body: {
     fontSize: typography.md,
     lineHeight: 22,
-    textAlign: "center",
+    textAlign: 'center',
     minHeight: 88,
   },
   dots: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
     gap: 6,
     marginVertical: spacing.md,
     minHeight: 12,
@@ -328,12 +327,12 @@ const styles = StyleSheet.create({
     marginHorizontal: spacing.lg,
     minHeight: MIN_TOUCH_TARGET,
     borderRadius: 14,
-    alignItems: "center",
-    justifyContent: "center",
+    alignItems: 'center',
+    justifyContent: 'center',
     paddingVertical: 14,
   },
   primaryText: {
-    fontWeight: "700",
+    fontWeight: '700',
     fontSize: typography.md,
   },
 });

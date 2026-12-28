@@ -1,20 +1,24 @@
-import type { ApiRouteArgs } from "../types";
-import { ReorderTodosSchema } from "@synx/shared";
-import { getCloudflareContext } from "../../services/context.server";
-import { getRequestApiAuth } from "../../services/auth-context.server";
-import { computeListAccess, prepareListAccess, type ListRow } from "../../services/api-helpers.server";
-import { batchPair } from "../../services/d1-batch.server";
-import { InvalidReorderTaskIdsError, TodoManager } from "../../services/to-do-manager";
-import { internalServerError, parseJsonBody } from "../../services/request-body.server";
+import type { ApiRouteArgs } from '../types';
+import { ReorderTodosSchema } from '@synx/shared';
+import { getCloudflareContext } from '../../services/context.server';
+import { getRequestApiAuth } from '../../services/auth-context.server';
+import {
+  computeListAccess,
+  prepareListAccess,
+  type ListRow,
+} from '../../services/api-helpers.server';
+import { batchPair } from '../../services/d1-batch.server';
+import { InvalidReorderTaskIdsError, TodoManager } from '../../services/to-do-manager';
+import { internalServerError, parseJsonBody } from '../../services/request-body.server';
 import {
   broadcastListUpdate,
   getRequestClientId,
   getRequestDeviceId,
-} from "../../services/list-sync-broadcast.server";
+} from '../../services/list-sync-broadcast.server';
 
 async function loadReorderAccessAndParent(
   db: D1Database,
-  params: { listId: string; userId: string; parentId: string | null }
+  params: { listId: string; userId: string; parentId: string | null },
 ): Promise<{
   access: ReturnType<typeof computeListAccess>;
   parentExists: boolean;
@@ -33,9 +37,9 @@ async function loadReorderAccessAndParent(
            AND EXISTS (
              SELECT 1 FROM lists
              WHERE id = ? AND (owner_id = ? OR share_mode = 'public_edit')
-           )`
+           )`,
       )
-      .bind(params.parentId, params.listId, params.listId, params.userId)
+      .bind(params.parentId, params.listId, params.listId, params.userId),
   );
   return {
     access: computeListAccess(listRows[0] ?? null, params.userId),
@@ -44,15 +48,15 @@ async function loadReorderAccessAndParent(
 }
 
 export async function action({ request, context }: ApiRouteArgs) {
-  if (request.method !== "POST") {
-    return Response.json({ error: "Method not allowed" }, { status: 405 });
+  if (request.method !== 'POST') {
+    return Response.json({ error: 'Method not allowed' }, { status: 405 });
   }
 
   const { env, ctx: cfCtx } = getCloudflareContext(context);
   const db = env.DB as D1Database;
   const user = await getRequestApiAuth(request, context);
   if (!user) {
-    return Response.json({ error: "Unauthorized" }, { status: 401 });
+    return Response.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
   const bodyResult = await parseJsonBody(request, ReorderTodosSchema);
@@ -69,20 +73,16 @@ export async function action({ request, context }: ApiRouteArgs) {
       parentId: normalizedParentId,
     });
     if (!access.list) {
-      return Response.json({ error: "List not found" }, { status: 404 });
+      return Response.json({ error: 'List not found' }, { status: 404 });
     }
     if (!access.canEdit) {
-      return Response.json({ error: "Edit permission denied for list" }, { status: 403 });
+      return Response.json({ error: 'Edit permission denied for list' }, { status: 403 });
     }
     if (normalizedParentId && !parentExists) {
-      return Response.json({ error: "Parent task not found" }, { status: 400 });
+      return Response.json({ error: 'Parent task not found' }, { status: 400 });
     }
 
-    const todoManager = new TodoManager(
-      db,
-      listId,
-      access.list.expiration_ttl ?? undefined,
-    );
+    const todoManager = new TodoManager(db, listId, access.list.expiration_ttl ?? undefined);
     const todos = await todoManager.reorder(orderedIds, normalizedParentId);
     broadcastListUpdate(cfCtx, env, {
       listId,
@@ -90,7 +90,7 @@ export async function action({ request, context }: ApiRouteArgs) {
       shareMode: access.list.share_mode,
       actorClientId: getRequestClientId(request),
       actorDeviceId: getRequestDeviceId(request),
-      reason: "tasks_reordered",
+      reason: 'tasks_reordered',
       skipUserBroadcast: true,
     });
     return Response.json({ success: true, todos });
@@ -98,6 +98,6 @@ export async function action({ request, context }: ApiRouteArgs) {
     if (err instanceof InvalidReorderTaskIdsError) {
       return Response.json({ error: err.message }, { status: 400 });
     }
-    return internalServerError("todos.reorder", "Failed to reorder todos", err);
+    return internalServerError('todos.reorder', 'Failed to reorder todos', err);
   }
 }

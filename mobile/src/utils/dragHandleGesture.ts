@@ -1,4 +1,4 @@
-import type { PanResponderCallbacks } from "react-native";
+import type { PanResponderCallbacks } from 'react-native';
 
 /** What a task row's drag handle does at each stage of a vertical drag. */
 export interface DragHandleHandlers {

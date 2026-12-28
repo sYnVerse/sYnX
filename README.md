@@ -25,43 +25,43 @@ Live at [synx.christran.io](https://synx.christran.io).
 
 **Lists and tasks** (web and mobile)
 
-* Multiple lists (with archiving), each with a category: `Checklist`, `Study`, `Shopping`, `Movies`, `Work`, `Personal`, `Travel`, `Fitness`, or a custom one.
-* Smart Quick Add with natural priority words (`high priority`, `urgent`, `medium`, `low`) and recurrence parsing.
-* Tasks with a priority (none, low, medium, high), an optional duration (`5m` to `60m` presets or a custom value), start/stop task timers, and subtasks nested under their parent task.
-* Reminders, with quick presets or a picked date and time, and recurrence (daily, weekly, bi-weekly, monthly, or custom intervals every *N* days, weeks, months, or years). Repeating tasks keep their local clock time in your home time zone, including across daylight saving changes, and reset subtasks per cycle.
-* Click any task or subtask (in list or calendar view) to open the Task Details modal, with simplified task rows (`•••` action menus on web) and outside-tap/Escape dismissal that confirms before discarding unsaved edits.
-* Inline editing of task and list titles, drag-to-reorder custom task ordering, search (including subtask text), filters (all, active, done), sorting by date created, priority, reminder time or name, and clearing completed tasks.
-* A calendar view next to the list view. On the web you can drag unscheduled tasks onto a day.
+- Multiple lists (with archiving), each with a category: `Checklist`, `Study`, `Shopping`, `Movies`, `Work`, `Personal`, `Travel`, `Fitness`, or a custom one.
+- Smart Quick Add with natural priority words (`high priority`, `urgent`, `medium`, `low`) and recurrence parsing.
+- Tasks with a priority (none, low, medium, high), an optional duration (`5m` to `60m` presets or a custom value), start/stop task timers, and subtasks nested under their parent task.
+- Reminders, with quick presets or a picked date and time, and recurrence (daily, weekly, bi-weekly, monthly, or custom intervals every _N_ days, weeks, months, or years). Repeating tasks keep their local clock time in your home time zone, including across daylight saving changes, and reset subtasks per cycle.
+- Click any task or subtask (in list or calendar view) to open the Task Details modal, with simplified task rows (`•••` action menus on web) and outside-tap/Escape dismissal that confirms before discarding unsaved edits.
+- Inline editing of task and list titles, drag-to-reorder custom task ordering, search (including subtask text), filters (all, active, done), sorting by date created, priority, reminder time or name, and clearing completed tasks.
+- A calendar view next to the list view. On the web you can drag unscheduled tasks onto a day.
 
 **Real-time sync and conflict recovery**
 
-* Live updates for tasks, subtasks, and lists across open web tabs, Android devices, and shared-list collaborators over `ListSyncDO` WebSockets without refreshing.
-* Two-tier silent FCM background sync keeps Android reminders, notifications, device calendars, and home-screen widgets up to date when tasks or lists change elsewhere, preventing stale reminders from firing.
-* Field-level versioning (`409 version_conflict`) and atomic task detail saves prevent silent overwrites across devices. Failed or conflicting task edits and inline renames persist drafts locally across reloads/restarts and show a **"Reopen"** notice to restore your draft and choose *Keep mine* or *Use latest*.
-* Completing a parent task prompts for open subtasks—including subtasks awaiting delete approval on shared lists—and duplicate completions across devices or offline replays won't double-advance repeating schedules.
+- Live updates for tasks, subtasks, and lists across open web tabs, Android devices, and shared-list collaborators over `ListSyncDO` WebSockets without refreshing.
+- Two-tier silent FCM background sync keeps Android reminders, notifications, device calendars, and home-screen widgets up to date when tasks or lists change elsewhere, preventing stale reminders from firing.
+- Field-level versioning (`409 version_conflict`) and atomic task detail saves prevent silent overwrites across devices. Failed or conflicting task edits and inline renames persist drafts locally across reloads/restarts and show a **"Reopen"** notice to restore your draft and choose _Keep mine_ or _Use latest_.
+- Completing a parent task prompts for open subtasks—including subtasks awaiting delete approval on shared lists—and duplicate completions across devices or offline replays won't double-advance repeating schedules.
 
 **Sharing**
 
-* Each list is Private, View-Only or Collaborative. Anyone with the link can open a View-Only list, and anyone with the link can edit a Collaborative one.
-* Lists you open from someone else's link appear under "Shared with me", with the owner's display name. Emails are never shown.
+- Each list is Private, View-Only or Collaborative. Anyone with the link can open a View-Only list, and anyone with the link can edit a Collaborative one.
+- Lists you open from someone else's link appear under "Shared with me", with the owner's display name. Emails are never shown.
 
 **Accounts and guest mode**
 
-* Sign-in goes through sYnID, an OpenAuth server at `auth.christran.io`, with PKCE. Sessions renew in the background.
-* Multi-account support (up to 5 signed-in accounts) with an account switcher in Settings on both web and mobile.
-* Without signing in, the web app works in guest mode. Guest lists are kept in the browser's local storage, and signing in shows an import checklist so you can choose which guest lists to bring into your account.
+- Sign-in goes through sYnID, an OpenAuth server at `auth.christran.io`, with PKCE. Sessions renew in the background.
+- Multi-account support (up to 5 signed-in accounts) with an account switcher in Settings on both web and mobile.
+- Without signing in, the web app works in guest mode. Guest lists are kept in the browser's local storage, and signing in shows an import checklist so you can choose which guest lists to bring into your account.
 
 **Reminders and notifications**
 
-* A cron trigger runs every minute and sends due reminders by email (Resend), text message (an email-to-SMS carrier gateway through Resend, or Twilio), Discord webhook, and push notification to your phones (Firebase Cloud Messaging).
-* Silent Android background sync pushes reconcile scheduled and presented reminders across devices when tasks are completed, deleted, or rescheduled elsewhere.
-* The web app can also show browser notifications while it's open.
-* Reminder channels, your display name and your home time zone are set in Settings.
+- A cron trigger runs every minute and sends due reminders by email (Resend), text message (an email-to-SMS carrier gateway through Resend, or Twilio), Discord webhook, and push notification to your phones (Firebase Cloud Messaging).
+- Silent Android background sync pushes reconcile scheduled and presented reminders across devices when tasks are completed, deleted, or rescheduled elsewhere.
+- The web app can also show browser notifications while it's open.
+- Reminder channels, your display name and your home time zone are set in Settings.
 
 **Web extras**
 
-* Five color themes: Midnight Indigo (default), Emerald Forest, Sunset Rose, Cyberpunk Neon and Light Pastel.
-* A progress ring for each list, confetti when you finish the last task, and a What's New popup for each release.
+- Five color themes: Midnight Indigo (default), Emerald Forest, Sunset Rose, Cyberpunk Neon and Light Pastel.
+- A progress ring for each list, confetti when you finish the last task, and a What's New popup for each release.
 
 ![sYnX web app calendar view](docs/screenshots/web-calendar.png)
 
@@ -69,15 +69,15 @@ For the Android app's extras, see [Mobile app](#mobile-app).
 
 ## Web and backend
 
-| | |
-|---|---|
-| Framework | [React Router](https://reactrouter.com/) 8 (on Vite 8) with React 19, running on [Cloudflare Workers](https://developers.cloudflare.com/workers/) with static assets |
-| Database | [Cloudflare D1](https://developers.cloudflare.com/d1/) (`synx-db`, binding `DB`) |
+|                |                                                                                                                                                                        |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Framework      | [React Router](https://reactrouter.com/) 8 (on Vite 8) with React 19, running on [Cloudflare Workers](https://developers.cloudflare.com/workers/) with static assets   |
+| Database       | [Cloudflare D1](https://developers.cloudflare.com/d1/) (`synx-db`, binding `DB`)                                                                                       |
 | Real-time sync | [Cloudflare Durable Objects](https://developers.cloudflare.com/durable-objects/) (`ListSyncDO`, SQLite-backed with WebSockets Hibernation API, binding `LIST_SYNC_DO`) |
-| Styling | Tailwind CSS 3 |
-| Auth | [OpenAuth](https://openauth.js.org/) client (`@openauthjs/openauth`) against sYnID |
-| Validation | [Valibot](https://valibot.dev/) |
-| Tooling | Wrangler 4, TypeScript 6.0, ESLint 9 (flat config), Vitest 4 with `@cloudflare/vitest-plugin` |
+| Styling        | Tailwind CSS 3                                                                                                                                                         |
+| Auth           | [OpenAuth](https://openauth.js.org/) client (`@openauthjs/openauth`) against sYnID                                                                                     |
+| Validation     | [Valibot](https://valibot.dev/)                                                                                                                                        |
+| Tooling        | Wrangler 4, TypeScript 6.0, ESLint 9 (flat config), Vitest 4 with `@cloudflare/vitest-plugin`                                                                          |
 
 `backend/server.ts` is the Worker entry. Its `fetch` handler dispatches `/api/v1/*` requests (including WebSocket upgrades) through `backend/api/router.ts` and falls through to the React Router web app (`web/`), while its `scheduled` handler runs the every-minute reminder cron and hourly expired guest-list cleanup (`triggers.crons` in `backend/wrangler.jsonc`).
 
@@ -87,27 +87,27 @@ For the Android app's extras, see [Mobile app](#mobile-app).
 
 The mobile app uses these routes (`backend/api/v1/`). They expect a sYnID access token in an `Authorization: Bearer <token>` header (list WebSocket upgrades also support rate-limited guest sessions).
 
-| Route | Methods |
-|---|---|
-| `/api/v1/lists` | `GET`, `POST` |
-| `/api/v1/lists/:id` | `GET`, `PUT`, `DELETE` |
-| `/api/v1/lists/:id/share-mode` | `PUT` |
-| `/api/v1/lists/:id/shared` | `DELETE` (remove from Shared with me) |
-| `/api/v1/lists/:id/ws` | `GET` (WebSocket upgrade for live list updates) |
-| `/api/v1/sync/ws` | `GET` (WebSocket upgrade for authenticated user-channel updates) |
-| `/api/v1/todos` | `GET`, `POST` |
-| `/api/v1/todos/:id` | `PUT`, `DELETE` |
-| `/api/v1/todos/:id/completed` | `POST` |
-| `/api/v1/todos/:id/toggle` | `POST` |
-| `/api/v1/todos/:id/start` | `POST` (start timer), `DELETE` (cancel timer) |
-| `/api/v1/todos/:id/undo-repeat` | `POST` |
-| `/api/v1/todos/:id/mark-reminder-sent` | `POST` |
-| `/api/v1/todos/reorder` | `POST` |
-| `/api/v1/todos/clear-completed` | `POST` |
-| `/api/v1/settings` | `GET`, `PUT` |
-| `/api/v1/settings/time-zone` | `PUT` |
-| `/api/v1/devices` | `POST` (register a push token), `DELETE` (unregister it) |
-| `/api/v1/mobile/update-notify` | `POST` (trigger OTA / native update notifications) |
+| Route                                  | Methods                                                          |
+| -------------------------------------- | ---------------------------------------------------------------- |
+| `/api/v1/lists`                        | `GET`, `POST`                                                    |
+| `/api/v1/lists/:id`                    | `GET`, `PUT`, `DELETE`                                           |
+| `/api/v1/lists/:id/share-mode`         | `PUT`                                                            |
+| `/api/v1/lists/:id/shared`             | `DELETE` (remove from Shared with me)                            |
+| `/api/v1/lists/:id/ws`                 | `GET` (WebSocket upgrade for live list updates)                  |
+| `/api/v1/sync/ws`                      | `GET` (WebSocket upgrade for authenticated user-channel updates) |
+| `/api/v1/todos`                        | `GET`, `POST`                                                    |
+| `/api/v1/todos/:id`                    | `PUT`, `DELETE`                                                  |
+| `/api/v1/todos/:id/completed`          | `POST`                                                           |
+| `/api/v1/todos/:id/toggle`             | `POST`                                                           |
+| `/api/v1/todos/:id/start`              | `POST` (start timer), `DELETE` (cancel timer)                    |
+| `/api/v1/todos/:id/undo-repeat`        | `POST`                                                           |
+| `/api/v1/todos/:id/mark-reminder-sent` | `POST`                                                           |
+| `/api/v1/todos/reorder`                | `POST`                                                           |
+| `/api/v1/todos/clear-completed`        | `POST`                                                           |
+| `/api/v1/settings`                     | `GET`, `PUT`                                                     |
+| `/api/v1/settings/time-zone`           | `PUT`                                                            |
+| `/api/v1/devices`                      | `POST` (register a push token), `DELETE` (unregister it)         |
+| `/api/v1/mobile/update-notify`         | `POST` (trigger OTA / native update notifications)               |
 
 ### Remote MCP server (`/mcp`)
 
@@ -121,11 +121,11 @@ sYnX exposes an OAuth 2.1 protected Streamable HTTP Model Context Protocol (MCP)
 
 **Client setup**
 
-* **Claude Code:**
+- **Claude Code:**
   ```bash
   claude mcp add --transport http synx https://synx.christran.io/mcp
   ```
-* **VS Code** ([Install in VS Code](vscode:mcp/install?%7B%22name%22%3A%22synx%22%2C%22type%22%3A%22http%22%2C%22url%22%3A%22https%3A%2F%2Fsynx.christran.io%2Fmcp%22%7D)) — `.vscode/mcp.json`:
+- **VS Code** ([Install in VS Code](vscode:mcp/install?%7B%22name%22%3A%22synx%22%2C%22type%22%3A%22http%22%2C%22url%22%3A%22https%3A%2F%2Fsynx.christran.io%2Fmcp%22%7D)) — `.vscode/mcp.json`:
   ```json
   {
     "servers": {
@@ -136,7 +136,7 @@ sYnX exposes an OAuth 2.1 protected Streamable HTTP Model Context Protocol (MCP)
     }
   }
   ```
-* **Cursor** — `.cursor/mcp.json` (or `~/.cursor/mcp.json`):
+- **Cursor** — `.cursor/mcp.json` (or `~/.cursor/mcp.json`):
   ```json
   {
     "mcpServers": {
@@ -146,7 +146,7 @@ sYnX exposes an OAuth 2.1 protected Streamable HTTP Model Context Protocol (MCP)
     }
   }
   ```
-* **Gemini CLI** — `~/.gemini/settings.json` (or `.gemini/settings.json`):
+- **Gemini CLI** — `~/.gemini/settings.json` (or `.gemini/settings.json`):
   ```json
   {
     "mcpServers": {
@@ -170,17 +170,17 @@ mcp-publisher publish
 
 Set these on the Worker in the Cloudflare dashboard, or locally in a `.dev.vars` file (gitignored). Only `DB` is needed to run locally. Each notification channel is skipped when its secret isn't set.
 
-| Name | Used for |
-|---|---|
-| `DB` | D1 binding, set up in `backend/wrangler.jsonc` |
-| `LIST_SYNC_DO` | `ListSyncDO` Durable Object binding, set up in `backend/wrangler.jsonc` |
-| `GUEST_WRITE_LIMITER` | Cloudflare rate-limit binding for guest writes and guest WebSocket upgrades |
-| `OPENAUTH_ISSUER` | sYnID issuer URL (defaults to `https://auth.christran.io`) |
-| `CLIENT_ID_MAP` | Optional JSON map from hostname to OAuth client ID (defaults to `synx`) |
-| `SYNX_ALLOWED_CLIENT_IDS` | Optional comma-separated list of accepted token audiences (defaults to `synx`) |
-| `RESEND_API_KEY` | Reminder emails and email-to-SMS |
-| `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER` | Text messages through Twilio, used when no carrier is set |
-| `FIREBASE_SERVICE_ACCOUNT_JSON` | Push notifications and silent Android background sync through FCM |
+| Name                                                            | Used for                                                                       |
+| --------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| `DB`                                                            | D1 binding, set up in `backend/wrangler.jsonc`                                 |
+| `LIST_SYNC_DO`                                                  | `ListSyncDO` Durable Object binding, set up in `backend/wrangler.jsonc`        |
+| `GUEST_WRITE_LIMITER`                                           | Cloudflare rate-limit binding for guest writes and guest WebSocket upgrades    |
+| `OPENAUTH_ISSUER`                                               | sYnID issuer URL (defaults to `https://auth.christran.io`)                     |
+| `CLIENT_ID_MAP`                                                 | Optional JSON map from hostname to OAuth client ID (defaults to `synx`)        |
+| `SYNX_ALLOWED_CLIENT_IDS`                                       | Optional comma-separated list of accepted token audiences (defaults to `synx`) |
+| `RESEND_API_KEY`                                                | Reminder emails and email-to-SMS                                               |
+| `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER` | Text messages through Twilio, used when no carrier is set                      |
+| `FIREBASE_SERVICE_ACCOUNT_JSON`                                 | Push notifications and silent Android background sync through FCM              |
 
 ## Mobile app
 
@@ -188,24 +188,24 @@ The Android app lives in [`mobile/`](mobile/). It's an Expo SDK 58 app (React Na
 
 **Features**
 
-* Tasks, Calendar, Lists and Settings tabs, with the same lists, tasks, subtasks, priorities, durations, timers, reminders, custom recurrence, and sharing as the web app.
-* Sign-in with sYnID (PKCE) through the system browser, with multi-account support (up to 5 accounts), atomic account switching, and push reminders for all signed-in accounts. Sessions are kept in secure storage and renew in the background.
-* Live WebSocket sync while open (with quiet offline/reconnecting status and automatic outbox drain on reconnect/wake) plus two-tier silent FCM background sync (`v5.0.0+`) that keeps reminders, device calendars, and widgets fresh in the background.
-* Instant optimistic UI updates with tap-time haptics, 6-dot drag handle reordering, atomic task detail saves with persisted **"Reopen"** draft recovery across restarts, and a unified offline outbox that preserves completions, snoozes, and widget check-offs across cold starts.
-* Push notifications for reminders through Firebase Cloud Messaging. The phone's push token and device ID are registered with `/api/v1/devices` and removed when you sign out.
-* Three Android home screen widgets: **Active List** (check off tasks), **Pinned List & Up Next**, and **Progress & Quick Add** (a progress ring and one-tap add). Checking off a task with open subtasks from a widget or reminder opens the app to confirm; offline check-offs queue in the outbox and sync later.
-* Optional sync of tasks that have reminders to a device calendar you choose.
-* An offline copy of your lists (TanStack Query, saved to AsyncStorage), light, dark and system themes, deep links (`synx://` links and `synx.christran.io` list links, including a quick-add action), and a skippable first-launch welcome tour (reopenable from Settings).
-* OTA & native build update notifications with a skip-able in-app restart toast and Settings badge, plus a full-screen update gate when the native binary is below the required version.
-* Home time zone support: when you travel, the app asks before switching your repeating reminders to the local time.
+- Tasks, Calendar, Lists and Settings tabs, with the same lists, tasks, subtasks, priorities, durations, timers, reminders, custom recurrence, and sharing as the web app.
+- Sign-in with sYnID (PKCE) through the system browser, with multi-account support (up to 5 accounts), atomic account switching, and push reminders for all signed-in accounts. Sessions are kept in secure storage and renew in the background.
+- Live WebSocket sync while open (with quiet offline/reconnecting status and automatic outbox drain on reconnect/wake) plus two-tier silent FCM background sync (`v5.0.0+`) that keeps reminders, device calendars, and widgets fresh in the background.
+- Instant optimistic UI updates with tap-time haptics, 6-dot drag handle reordering, atomic task detail saves with persisted **"Reopen"** draft recovery across restarts, and a unified offline outbox that preserves completions, snoozes, and widget check-offs across cold starts.
+- Push notifications for reminders through Firebase Cloud Messaging. The phone's push token and device ID are registered with `/api/v1/devices` and removed when you sign out.
+- Three Android home screen widgets: **Active List** (check off tasks), **Pinned List & Up Next**, and **Progress & Quick Add** (a progress ring and one-tap add). Checking off a task with open subtasks from a widget or reminder opens the app to confirm; offline check-offs queue in the outbox and sync later.
+- Optional sync of tasks that have reminders to a device calendar you choose.
+- An offline copy of your lists (TanStack Query, saved to AsyncStorage), light, dark and system themes, deep links (`synx://` links and `synx.christran.io` list links, including a quick-add action), and a skippable first-launch welcome tour (reopenable from Settings).
+- OTA & native build update notifications with a skip-able in-app restart toast and Settings badge, plus a full-screen update gate when the native binary is below the required version.
+- Home time zone support: when you travel, the app asks before switching your repeating reminders to the local time.
 
 <img src="docs/screenshots/mobile-widgets.png" width="320" alt="Android home screen with the Progress &amp; Quick Add widget and the Active List widget">
 
 ### Shared code and versions
 
-* [`shared/`](shared/) holds code that both apps use: validation schemas, recurrence and time zone logic, list permissions, changelog types, widget snapshot logic, real-time sync event contracts (`sync-events.ts`), unified offline outbox helpers (`offline-outbox.ts`), draft recovery (`draft-recovery.ts`), and subtask completion rules (`todo-completed.ts`). `mobile/scripts/sync-shared.js` copies it into `mobile/src/shared/`. The copy runs on `npm start`, `prebuild` and the EAS pre-install hook, and CI fails if it's out of date.
-* The mobile version's single source of truth is `MOBILE_APP_VERSION` in [`shared/mobile-version.ts`](shared/mobile-version.ts). `cd mobile && npm run sync-version` copies it into `mobile/package.json` and `mobile/app.json`, and `mobile/app.config.js` sets Expo's `version` from it. EAS manages the Android `versionCode` remotely.
-* The current version and its release notes are in the [mobile changelog](mobile/src/constants/changelog.ts).
+- [`shared/`](shared/) holds code that both apps use: validation schemas, recurrence and time zone logic, list permissions, changelog types, widget snapshot logic, real-time sync event contracts (`sync-events.ts`), unified offline outbox helpers (`offline-outbox.ts`), draft recovery (`draft-recovery.ts`), and subtask completion rules (`todo-completed.ts`). `mobile/scripts/sync-shared.js` copies it into `mobile/src/shared/`. The copy runs on `npm start`, `prebuild` and the EAS pre-install hook, and CI fails if it's out of date.
+- The mobile version's single source of truth is `MOBILE_APP_VERSION` in [`shared/mobile-version.ts`](shared/mobile-version.ts). `cd mobile && npm run sync-version` copies it into `mobile/package.json` and `mobile/app.json`, and `mobile/app.config.js` sets Expo's `version` from it. EAS manages the Android `versionCode` remotely.
+- The current version and its release notes are in the [mobile changelog](mobile/src/constants/changelog.ts).
 
 ### Local development
 
@@ -225,11 +225,11 @@ Push notifications need `mobile/google-services.json`, which is gitignored. In E
 
 ### EAS builds
 
-* [`mobile/.eas/workflows/android-preview.yml`](mobile/.eas/workflows/android-preview.yml) gates preview releases on native runtime fingerprints on every push to `main` that touches `mobile/**` or `shared/**`, ignoring Markdown files. For pure JS/TS changes matching an existing preview build's native fingerprint, it publishes an Over-The-Air (OTA) update to the `preview` channel (saving EAS build credits). When native dependencies or configs change, it triggers a full Android preview APK compilation. Pull requests never start a build.
-* When the workflow finishes, `mobile/scripts/post-build-comment.js` comments on the merged pull request with either the OTA update details or the direct APK download link with an embedded QR code. It needs the `SYNX_GITHUB_COMMENT_TOKEN` secret in the EAS `preview` environment.
-* To skip the build, put `[eas skip]` in the commit message (or in the PR title, for squash merges).
-* `mobile/eas.json` also has `development` and `production` (app bundle) profiles.
-* Over-The-Air (OTA) updates architecture, runtime compatibility rules, and rollout plan are documented in [`docs/mobile-ota-updates.md`](docs/mobile-ota-updates.md).
+- [`mobile/.eas/workflows/android-preview.yml`](mobile/.eas/workflows/android-preview.yml) gates preview releases on native runtime fingerprints on every push to `main` that touches `mobile/**` or `shared/**`, ignoring Markdown files. For pure JS/TS changes matching an existing preview build's native fingerprint, it publishes an Over-The-Air (OTA) update to the `preview` channel (saving EAS build credits). When native dependencies or configs change, it triggers a full Android preview APK compilation. Pull requests never start a build.
+- When the workflow finishes, `mobile/scripts/post-build-comment.js` comments on the merged pull request with either the OTA update details or the direct APK download link with an embedded QR code. It needs the `SYNX_GITHUB_COMMENT_TOKEN` secret in the EAS `preview` environment.
+- To skip the build, put `[eas skip]` in the commit message (or in the PR title, for squash merges).
+- `mobile/eas.json` also has `development` and `production` (app bundle) profiles.
+- Over-The-Air (OTA) updates architecture, runtime compatibility rules, and rollout plan are documented in [`docs/mobile-ota-updates.md`](docs/mobile-ota-updates.md).
 
 ## Development
 
@@ -243,29 +243,29 @@ npm run dev                                                                     
 
 The local app runs in guest mode until you sign in. Signing in locally needs a sYnID client that allows your local callback URL.
 
-| Script | What it does |
-|---|---|
-| `npm run dev` | React Router dev server (Vite), with the Cloudflare bindings from `backend/wrangler.jsonc` |
-| `npm run build` | Production build into `web/build/` |
-| `npm run preview` | Build, then run it in the Workers runtime with `wrangler dev` |
-| `npm start` | `wrangler dev` on an existing build (`web/build/server/wrangler.json`) |
-| `npm run check` | Typecheck, build, React Compiler check, and `wrangler deploy --dry-run` |
-| `npm run cf-typegen` | Regenerate `backend/worker-configuration.d.ts` (binding types) |
-| `npm run lint` | ESLint |
-| `npm test` | Vitest |
-| `npm run test:e2e` | Playwright end-to-end tests against local `wrangler dev` |
-| `npm run typecheck` | Web, backend, and root workspace typechecks |
-| `npm run typecheck:mobile-tests` | Typecheck the root tests that import mobile code, using the mobile types |
-| `npm run deploy` | Build, apply D1 migrations to production, then deploy. Workers Builds runs this; don't run it by hand |
-| `npm run deploy:preview` | Build, apply D1 migrations to the preview database, then deploy a Worker Preview. Workers Builds runs this for PRs; don't run it by hand |
+| Script                           | What it does                                                                                                                             |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run dev`                    | React Router dev server (Vite), with the Cloudflare bindings from `backend/wrangler.jsonc`                                               |
+| `npm run build`                  | Production build into `web/build/`                                                                                                       |
+| `npm run preview`                | Build, then run it in the Workers runtime with `wrangler dev`                                                                            |
+| `npm start`                      | `wrangler dev` on an existing build (`web/build/server/wrangler.json`)                                                                   |
+| `npm run check`                  | Typecheck, build, React Compiler check, and `wrangler deploy --dry-run`                                                                  |
+| `npm run cf-typegen`             | Regenerate `backend/worker-configuration.d.ts` (binding types)                                                                           |
+| `npm run lint`                   | ESLint                                                                                                                                   |
+| `npm test`                       | Vitest                                                                                                                                   |
+| `npm run test:e2e`               | Playwright end-to-end tests against local `wrangler dev`                                                                                 |
+| `npm run typecheck`              | Web, backend, and root workspace typechecks                                                                                              |
+| `npm run typecheck:mobile-tests` | Typecheck the root tests that import mobile code, using the mobile types                                                                 |
+| `npm run deploy`                 | Build, apply D1 migrations to production, then deploy. Workers Builds runs this; don't run it by hand                                    |
+| `npm run deploy:preview`         | Build, apply D1 migrations to the preview database, then deploy a Worker Preview. Workers Builds runs this for PRs; don't run it by hand |
 
 ## Testing and CI
 
 Tests live in [`test/`](test/) (Vitest), [`e2e/`](e2e/) (Playwright), and [`.maestro/`](.maestro/) (Maestro Android E2E).
 
-* **Unit and Integration Tests** (`test/`) run inside the Workers runtime with `@cloudflare/vitest-plugin`. Each test file gets its own isolated D1 database built from `backend/migrations/`, and tests cover backend API handlers, `ListSyncDO` Durable Object hibernation/throttling, silent FCM push dispatch, web server routes and hooks, `shared/`, and mobile services/hooks.
-* **Web End-to-End Tests** (`e2e/`) run in real Chromium via Playwright against a local `wrangler dev` Worker instance backed by a local D1 database. They cover guest workflows, guest-list import prompts, synthetic test authentication, multi-user list sharing, permissions, and live WebSocket sync (`e2e/realtime-sync.spec.ts`).
-* **Mobile End-to-End Tests** (`.maestro/`) run on Android emulators via Maestro in [`.github/workflows/mobile-e2e.yml`](.github/workflows/mobile-e2e.yml) across four parallel shards (`smoke-tasks`, `smoke-lists-calendar`, `tour-and-widget`, `account-switcher`) with an always-reporting gate job. Pure JS/TS changes repack a cached debug APK (`.github/scripts/repack-debug-apk.mjs`) instead of recompiling Gradle from scratch. Flows cover live 409 conflict detection and recovery, offline completion and reconnect, subtask prompts, widget check-offs, and multi-account switching.
+- **Unit and Integration Tests** (`test/`) run inside the Workers runtime with `@cloudflare/vitest-plugin`. Each test file gets its own isolated D1 database built from `backend/migrations/`, and tests cover backend API handlers, `ListSyncDO` Durable Object hibernation/throttling, silent FCM push dispatch, web server routes and hooks, `shared/`, and mobile services/hooks.
+- **Web End-to-End Tests** (`e2e/`) run in real Chromium via Playwright against a local `wrangler dev` Worker instance backed by a local D1 database. They cover guest workflows, guest-list import prompts, synthetic test authentication, multi-user list sharing, permissions, and live WebSocket sync (`e2e/realtime-sync.spec.ts`).
+- **Mobile End-to-End Tests** (`.maestro/`) run on Android emulators via Maestro in [`.github/workflows/mobile-e2e.yml`](.github/workflows/mobile-e2e.yml) across four parallel shards (`smoke-tasks`, `smoke-lists-calendar`, `tour-and-widget`, `account-switcher`) with an always-reporting gate job. Pure JS/TS changes repack a cached debug APK (`.github/scripts/repack-debug-apk.mjs`) instead of recompiling Gradle from scratch. Flows cover live 409 conflict detection and recovery, offline completion and reconnect, subtask prompts, widget check-offs, and multi-account switching.
 
 [GitHub Actions](.github/workflows/ci.yml) runs parallel CI jobs (`Backend`, `Web`, `Mobile`) plus `E2E / Web (Playwright)` ([`.github/workflows/web-e2e.yml`](.github/workflows/web-e2e.yml)), `E2E / Mobile (Maestro)` ([`.github/workflows/mobile-e2e.yml`](.github/workflows/mobile-e2e.yml)), and `CodeQL` on every pull request (branch protection gates merge on all checks passing):
 
@@ -300,21 +300,25 @@ CI also checks that `mobile/src/shared/` and the mobile version files are in syn
 Playwright tests run against a local `wrangler dev` server automatically managed by `e2e/playwright.config.ts`.
 
 **1. One-time browser setup:**
+
 ```bash
 npx playwright install --with-deps chromium
 ```
 
 **2. Ensure local D1 migrations are applied:**
+
 ```bash
 npx wrangler d1 migrations apply synx-db --local --config backend/wrangler.jsonc --persist-to backend/.wrangler/state
 ```
 
 **3. Run the E2E test suite:**
+
 ```bash
 npm run test:e2e
 ```
 
 **4. Run specific test files or UI mode:**
+
 ```bash
 npx playwright test e2e/guest-list-check.spec.ts
 npx playwright test --ui
@@ -324,8 +328,8 @@ npx playwright test --ui
 
 The `synx` Worker deploys through [Cloudflare Workers Builds](https://developers.cloudflare.com/workers/ci-cd/builds/), which is connected to this repo:
 
-* **Pull requests and other branches** run `npm run deploy:preview`: build, apply any pending D1 migrations to the preview database (`synx-preview`), then `wrangler preview`.
-* **`main`** runs `npm run deploy`: build, apply any pending D1 migrations to production, then `wrangler deploy`.
+- **Pull requests and other branches** run `npm run deploy:preview`: build, apply any pending D1 migrations to the preview database (`synx-preview`), then `wrangler preview`.
+- **`main`** runs `npm run deploy`: build, apply any pending D1 migrations to production, then `wrangler deploy`.
 
 ### Database schema and migrations
 
@@ -345,9 +349,9 @@ The app stores its data in a Cloudflare D1 (SQLite) database named `synx-db`. Th
 
 Rules:
 
-* Never edit a migration that has already been applied. Fix mistakes with a new migration.
-* Keep changes additive within a release (expand, then contract): add the new column or table first, ship code that uses it, and only drop the old one in a later release.
-* Don't run DDL (`CREATE`/`ALTER`/`DROP`) from app code. The app assumes the schema from `backend/migrations/` is already in place.
+- Never edit a migration that has already been applied. Fix mistakes with a new migration.
+- Keep changes additive within a release (expand, then contract): add the new column or table first, ship code that uses it, and only drop the old one in a later release.
+- Don't run DDL (`CREATE`/`ALTER`/`DROP`) from app code. The app assumes the schema from `backend/migrations/` is already in place.
 
 #### Production
 
@@ -361,9 +365,9 @@ npx wrangler d1 migrations list synx-db --remote --config backend/wrangler.jsonc
 
 The web and mobile apps have separate SemVer version lines: minor versions for features, patch versions for fixes, and major versions for breaking changes. The full rules, including when to bump and the release checklist, are in [`AGENTS.md`](AGENTS.md).
 
-* **Web**: `WEB_VERSION` and the What's New entries are in the [web changelog](web/app/constants/changelog.ts). Bump it only for user-facing web changes.
-* **Mobile**: `MOBILE_APP_VERSION` is in [`shared/mobile-version.ts`](shared/mobile-version.ts), and the release notes are in the [mobile changelog](mobile/src/constants/changelog.ts).
-* Within each version, changelog items go NEW, then IMPR, then FIX. `test/changelog-order.test.ts` enforces this.
+- **Web**: `WEB_VERSION` and the What's New entries are in the [web changelog](web/app/constants/changelog.ts). Bump it only for user-facing web changes.
+- **Mobile**: `MOBILE_APP_VERSION` is in [`shared/mobile-version.ts`](shared/mobile-version.ts), and the release notes are in the [mobile changelog](mobile/src/constants/changelog.ts).
+- Within each version, changelog items go NEW, then IMPR, then FIX. `test/changelog-order.test.ts` enforces this.
 
 ## Project structure
 

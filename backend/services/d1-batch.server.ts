@@ -12,7 +12,7 @@ export type D1QueryResult<T = unknown> = { results?: T[] };
  */
 export async function executeD1Reads<T>(
   db: D1Database,
-  statements: readonly D1PreparedStatement[]
+  statements: readonly D1PreparedStatement[],
 ): Promise<T[]> {
   if (statements.length === 0) return [];
   const resultSets =
@@ -34,7 +34,7 @@ export async function executeD1Reads<T>(
 export function flattenBatchSlice<T>(
   resultSets: ReadonlyArray<D1QueryResult<unknown>>,
   startIndex: number,
-  count: number
+  count: number,
 ): T[] {
   const rows: T[] = [];
   for (let i = startIndex; i < startIndex + count; i++) {
@@ -52,7 +52,7 @@ export function flattenBatchSlice<T>(
 export async function runUpdateAndSelect<T>(
   db: D1Database,
   updateStmt: D1PreparedStatement | null,
-  selectStmt: D1PreparedStatement
+  selectStmt: D1PreparedStatement,
 ): Promise<T | null> {
   if (!updateStmt) {
     return selectStmt.first<T>();
@@ -71,7 +71,7 @@ export async function runUpdateAndSelect<T>(
 export async function batchPair<A, B>(
   db: D1Database,
   first: D1PreparedStatement,
-  second: D1PreparedStatement
+  second: D1PreparedStatement,
 ): Promise<[A[], B[]]> {
   const [a, b] = (await db.batch([first, second])) as unknown as [
     D1QueryResult<A>,
@@ -88,7 +88,7 @@ export async function batchTriple<A, B, C>(
   db: D1Database,
   first: D1PreparedStatement,
   second: D1PreparedStatement,
-  third: D1PreparedStatement
+  third: D1PreparedStatement,
 ): Promise<[A[], B[], C[]]> {
   const [a, b, c] = (await db.batch([first, second, third])) as unknown as [
     D1QueryResult<A>,

@@ -1,11 +1,11 @@
-import React, { useEffect, useState } from "react";
-import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
-import * as Haptics from "expo-haptics";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Check, Square } from "lucide-react-native";
-import { useTheme } from "../context/ThemeContext";
-import { formatStickyElapsed } from "../shared";
-import { spacing } from "../theme/theme";
+import React, { useEffect, useState } from 'react';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import * as Haptics from 'expo-haptics';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Check, Square } from 'lucide-react-native';
+import { useTheme } from '../context/ThemeContext';
+import { formatStickyElapsed } from '../shared';
+import { spacing } from '../theme/theme';
 
 export interface MobileStickyTimerItem {
   id: string;
@@ -68,10 +68,7 @@ export function StickyActiveTimerBar<T extends MobileStickyTimerItem>({
     >
       {isDrawerOpen && (
         <View
-          style={[
-            styles.drawer,
-            { backgroundColor: theme.cardBg, borderColor: theme.cardBorder },
-          ]}
+          style={[styles.drawer, { backgroundColor: theme.cardBg, borderColor: theme.cardBorder }]}
         >
           {runningTimers.slice(1).map((task) => (
             <View key={task.id} style={styles.drawerRow}>
@@ -83,10 +80,7 @@ export function StickyActiveTimerBar<T extends MobileStickyTimerItem>({
                 }}
                 accessibilityRole="button"
               >
-                <Text
-                  style={[styles.drawerTitle, { color: theme.textPrimary }]}
-                  numberOfLines={1}
-                >
+                <Text style={[styles.drawerTitle, { color: theme.textPrimary }]} numberOfLines={1}>
                   {task.text}
                 </Text>
               </TouchableOpacity>
@@ -117,12 +111,7 @@ export function StickyActiveTimerBar<T extends MobileStickyTimerItem>({
         </View>
       )}
 
-      <View
-        style={[
-          styles.bar,
-          { backgroundColor: theme.cardBg, borderColor: theme.accent },
-        ]}
-      >
+      <View style={[styles.bar, { backgroundColor: theme.cardBg, borderColor: theme.accent }]}>
         <TouchableOpacity
           style={styles.taskButton}
           onPress={() => onOpenTask(primary)}
@@ -133,10 +122,7 @@ export function StickyActiveTimerBar<T extends MobileStickyTimerItem>({
           <Text style={[styles.elapsedText, { color: theme.accent }]}>
             {formatStickyElapsed(primary.startedAt, nowMs)}
           </Text>
-          <Text
-            style={[styles.taskTitle, { color: theme.textPrimary }]}
-            numberOfLines={1}
-          >
+          <Text style={[styles.taskTitle, { color: theme.textPrimary }]} numberOfLines={1}>
             {primary.text}
           </Text>
         </TouchableOpacity>
@@ -160,9 +146,7 @@ export function StickyActiveTimerBar<T extends MobileStickyTimerItem>({
             accessibilityRole="button"
             accessibilityLabel="Stop timer"
           >
-            <Text style={[styles.actionText, { color: theme.textSecondary }]}>
-              Stop
-            </Text>
+            <Text style={[styles.actionText, { color: theme.textSecondary }]}>Stop</Text>
           </TouchableOpacity>
           <TouchableOpacity
             style={[
@@ -173,9 +157,7 @@ export function StickyActiveTimerBar<T extends MobileStickyTimerItem>({
             accessibilityRole="button"
             accessibilityLabel="Complete task"
           >
-            <Text style={[styles.actionText, { color: theme.success }]}>
-              Complete
-            </Text>
+            <Text style={[styles.actionText, { color: theme.success }]}>Complete</Text>
           </TouchableOpacity>
         </View>
       </View>
@@ -185,7 +167,7 @@ export function StickyActiveTimerBar<T extends MobileStickyTimerItem>({
 
 const styles = StyleSheet.create({
   wrapper: {
-    position: "absolute",
+    position: 'absolute',
     left: spacing.md,
     right: spacing.md,
     zIndex: 30,
@@ -198,8 +180,8 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   drawerRow: {
-    flexDirection: "row",
-    alignItems: "center",
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 8,
     paddingHorizontal: 6,
     paddingVertical: 4,
@@ -209,26 +191,26 @@ const styles = StyleSheet.create({
   },
   drawerTitle: {
     fontSize: 12,
-    fontWeight: "600",
+    fontWeight: '600',
   },
   smallActionBtn: {
     width: 28,
     height: 28,
     borderRadius: 8,
     borderWidth: 1,
-    alignItems: "center",
-    justifyContent: "center",
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   bar: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     borderRadius: 16,
     borderWidth: 1,
     paddingHorizontal: 12,
     paddingVertical: 10,
     gap: 8,
-    shadowColor: "#000",
+    shadowColor: '#000',
     shadowOpacity: 0.2,
     shadowRadius: 8,
     shadowOffset: { width: 0, height: 4 },
@@ -236,8 +218,8 @@ const styles = StyleSheet.create({
   },
   taskButton: {
     flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 8,
   },
   pulseDot: {
@@ -247,17 +229,17 @@ const styles = StyleSheet.create({
   },
   elapsedText: {
     fontSize: 12,
-    fontWeight: "700",
-    fontVariant: ["tabular-nums"],
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
   },
   taskTitle: {
     flex: 1,
     fontSize: 13,
-    fontWeight: "600",
+    fontWeight: '600',
   },
   actions: {
-    flexDirection: "row",
-    alignItems: "center",
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 6,
   },
   morePill: {
@@ -268,7 +250,7 @@ const styles = StyleSheet.create({
   },
   morePillText: {
     fontSize: 11,
-    fontWeight: "600",
+    fontWeight: '600',
   },
   actionBtn: {
     paddingHorizontal: 10,
@@ -278,6 +260,6 @@ const styles = StyleSheet.create({
   },
   actionText: {
     fontSize: 11,
-    fontWeight: "700",
+    fontWeight: '700',
   },
 });

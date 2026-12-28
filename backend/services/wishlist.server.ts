@@ -5,23 +5,19 @@
  * - Fail-closed Surprise Mode claim projection
  */
 
-import {
-  parseSafeHttpUrl,
-  parseSafeHttpsUrl,
-  stripWishlistTrackingParams,
-} from "@synx/shared";
+import { parseSafeHttpUrl, parseSafeHttpsUrl, stripWishlistTrackingParams } from '@synx/shared';
 import {
   MAX_WISHLIST_CLAIMER_NAME_LENGTH,
   MAX_WISHLIST_NOTES_LENGTH,
   MAX_WISHLIST_PRICE_LENGTH,
   MAX_WISHLIST_URL_LENGTH,
-} from "@synx/shared/write-limits";
-import { parseWishlistClaimerCookie } from "./auth-cookies.server";
+} from '@synx/shared/write-limits';
+import { parseWishlistClaimerCookie } from './auth-cookies.server';
 
 const UUID_V4_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export function isValidUuidV4(value: string | null | undefined): value is string {
-  return typeof value === "string" && UUID_V4_RE.test(value.trim());
+  return typeof value === 'string' && UUID_V4_RE.test(value.trim());
 }
 
 /**
@@ -38,11 +34,11 @@ export function getWishlistClaimerToken(request: Request): string | null {
  */
 export async function sha256Hex(value: string): Promise<string> {
   const data = new TextEncoder().encode(value);
-  const hashBuffer = await crypto.subtle.digest("SHA-256", data);
+  const hashBuffer = await crypto.subtle.digest('SHA-256', data);
   const bytes = new Uint8Array(hashBuffer);
-  let hex = "";
+  let hex = '';
   for (let i = 0; i < bytes.length; i++) {
-    hex += bytes[i].toString(16).padStart(2, "0");
+    hex += bytes[i].toString(16).padStart(2, '0');
   }
   return hex;
 }
@@ -69,8 +65,8 @@ export function timingSafeEqualStrings(a: string, b: string): boolean {
 }
 
 export function normalizeClaimerName(raw: string | null | undefined): string | null {
-  if (typeof raw !== "string") return null;
-  const collapsed = raw.trim().replace(/\s+/g, " ");
+  if (typeof raw !== 'string') return null;
+  const collapsed = raw.trim().replace(/\s+/g, ' ');
   if (!collapsed) return null;
   return collapsed.slice(0, MAX_WISHLIST_CLAIMER_NAME_LENGTH);
 }
@@ -94,9 +90,9 @@ type FieldResult = { ok: true; value: string | null } | { ok: false; error: stri
 function validateOptionalTextField(
   raw: string | null,
   maxLength: number,
-  label: string
+  label: string,
 ): FieldResult {
-  if (raw === null || raw.trim() === "") return { ok: true, value: null };
+  if (raw === null || raw.trim() === '') return { ok: true, value: null };
   const trimmed = raw.trim();
   if (trimmed.length > maxLength) {
     return { ok: false, error: `${label} must be ${maxLength} characters or less.` };
@@ -111,7 +107,7 @@ function validateOptionalUrlField(
     schemeError: string;
     isSafe: (url: string) => unknown;
     transform?: (url: string) => string;
-  }
+  },
 ): FieldResult {
   const base = validateOptionalTextField(raw, MAX_WISHLIST_URL_LENGTH, options.label);
   if (!base.ok || base.value === null) return base;
@@ -131,18 +127,18 @@ function validateOptionalUrlField(
  * Empty strings normalize to `null` (clear value).
  */
 export function validateWishlistItemFields(
-  input: WishlistItemFieldInput
+  input: WishlistItemFieldInput,
 ): { ok: true; values: ValidatedWishlistItemFields } | { ok: false; error: string } {
   const values: ValidatedWishlistItemFields = {};
 
   const checks: Array<[keyof ValidatedWishlistItemFields, () => FieldResult]> = [];
   if (input.itemUrl !== undefined) {
     checks.push([
-      "itemUrl",
+      'itemUrl',
       () =>
         validateOptionalUrlField(input.itemUrl!, {
-          label: "Product URL",
-          schemeError: "Product URL must start with http:// or https://.",
+          label: 'Product URL',
+          schemeError: 'Product URL must start with http:// or https://.',
           isSafe: parseSafeHttpUrl,
           transform: stripWishlistTrackingParams,
         }),
@@ -150,25 +146,25 @@ export function validateWishlistItemFields(
   }
   if (input.itemImageUrl !== undefined) {
     checks.push([
-      "itemImageUrl",
+      'itemImageUrl',
       () =>
         validateOptionalUrlField(input.itemImageUrl!, {
-          label: "Image URL",
-          schemeError: "Image URL must start with https://.",
+          label: 'Image URL',
+          schemeError: 'Image URL must start with https://.',
           isSafe: parseSafeHttpsUrl,
         }),
     ]);
   }
   if (input.itemPrice !== undefined) {
     checks.push([
-      "itemPrice",
-      () => validateOptionalTextField(input.itemPrice!, MAX_WISHLIST_PRICE_LENGTH, "Price"),
+      'itemPrice',
+      () => validateOptionalTextField(input.itemPrice!, MAX_WISHLIST_PRICE_LENGTH, 'Price'),
     ]);
   }
   if (input.itemNotes !== undefined) {
     checks.push([
-      "itemNotes",
-      () => validateOptionalTextField(input.itemNotes!, MAX_WISHLIST_NOTES_LENGTH, "Notes"),
+      'itemNotes',
+      () => validateOptionalTextField(input.itemNotes!, MAX_WISHLIST_NOTES_LENGTH, 'Notes'),
     ]);
   }
 
@@ -187,7 +183,9 @@ export interface WishlistListFlags {
   owner_id: string;
 }
 
-export function isListWishlist(list: Pick<WishlistListFlags, "is_wishlist"> | null | undefined): boolean {
+export function isListWishlist(
+  list: Pick<WishlistListFlags, 'is_wishlist'> | null | undefined,
+): boolean {
   return Boolean(list?.is_wishlist);
 }
 
@@ -236,9 +234,11 @@ export function projectTodoClaimState(
     userId?: string | null;
     isLoggedIn?: boolean;
     claimerTokenHash?: string | null;
-  }
+  },
 ): ProjectedClaimState {
-  const isOwner = Boolean(viewer.isLoggedIn && viewer.userId && list && list.owner_id === viewer.userId);
+  const isOwner = Boolean(
+    viewer.isLoggedIn && viewer.userId && list && list.owner_id === viewer.userId,
+  );
   if (isOwner && isSurpriseModeActive(list)) {
     return { ...STRIPPED_CLAIM_STATE };
   }

@@ -1,6 +1,13 @@
-import { useEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from "react";
-import { href, type FetcherWithComponents } from "react-router";
-import type { GuestActionPayload } from "~/guest-context";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type Dispatch,
+  type RefObject,
+  type SetStateAction,
+} from 'react';
+import { href, type FetcherWithComponents } from 'react-router';
+import type { GuestActionPayload } from '~/guest-context';
 import {
   DEFAULT_TASK_SORT_MODE,
   TASK_SORT_OPTIONS,
@@ -10,21 +17,21 @@ import {
   resolveTaskSortMode,
   type ListActivityEntry,
   type TaskSortMode,
-} from "@synx/shared";
-import type { Filter } from "../hooks/useVisibleTodos";
+} from '@synx/shared';
+import type { Filter } from '../hooks/useVisibleTodos';
 
 const TASK_SORT_EMOJI: Record<TaskSortMode, string> = {
-  created: "🕒",
-  priority: "🔴",
-  reminder: "⏰",
-  alphabetical: "🔤",
-  manual: "↕️",
+  created: '🕒',
+  priority: '🔴',
+  reminder: '⏰',
+  alphabetical: '🔤',
+  manual: '↕️',
 };
 
 const filterButtons: { key: Filter; label: string }[] = [
-  { key: "all", label: "All" },
-  { key: "active", label: "Active" },
-  { key: "completed", label: "Done" },
+  { key: 'all', label: 'All' },
+  { key: 'active', label: 'Active' },
+  { key: 'completed', label: 'Done' },
 ];
 
 interface TaskToolbarProps {
@@ -37,8 +44,8 @@ interface TaskToolbarProps {
   totalCount: number;
   activeCount: number;
   completedCount: number;
-  viewMode: "list" | "calendar";
-  changeViewMode: (mode: "list" | "calendar") => void;
+  viewMode: 'list' | 'calendar';
+  changeViewMode: (mode: 'list' | 'calendar') => void;
   pendingClearCompleted: boolean;
   clearFetcher: FetcherWithComponents<unknown>;
   isLoggedIn: boolean;
@@ -47,7 +54,7 @@ interface TaskToolbarProps {
   isOwner: boolean;
   canEdit?: boolean;
   clearCompletedNeedsApproval: boolean;
-  activeListShareMode: "private" | "public_read" | "public_edit";
+  activeListShareMode: 'private' | 'public_read' | 'public_edit';
   loaderListActivity?: unknown;
   setActivityEntries?: (entries: ListActivityEntry[]) => void;
   setActivityHasMore?: (hasMore: boolean) => void;
@@ -139,15 +146,15 @@ export function TaskToolbar({
       }
     };
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
+      if (e.key === 'Escape') {
         setMobileMenuOpen(false);
       }
     };
-    document.addEventListener("mousedown", handlePointerDown);
-    document.addEventListener("keydown", handleKeyDown);
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
     return () => {
-      document.removeEventListener("mousedown", handlePointerDown);
-      document.removeEventListener("keydown", handleKeyDown);
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
     };
   }, [mobileMenuOpen]);
 
@@ -172,58 +179,88 @@ export function TaskToolbar({
           setMobileMenuOpen(false);
           setShowSharePopover((prev) => !prev);
         }}
-        aria-label={`Share List (${activeListShareMode === "private" ? "Private" : activeListShareMode === "public_read" ? "View-Only" : "Collaborative"})`}
+        aria-label={`Share List (${activeListShareMode === 'private' ? 'Private' : activeListShareMode === 'public_read' ? 'View-Only' : 'Collaborative'})`}
         className="flex items-center justify-center gap-1.5 w-9 h-9 full:w-auto full:h-auto rounded-xl full:rounded-none border border-white/[0.06] full:border-0 bg-white/[0.03] full:bg-transparent text-xs text-slate-400 hover:text-themeAccentText font-semibold transition-colors duration-200 cursor-pointer"
       >
-        <svg className="w-4 h-4 full:w-3.5 full:h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-          <path strokeLinecap="round" strokeLinejoin="round" d="M8.684 10.742l5.053-2.526m0 3.568l-5.053-2.526A3 3 0 1111 8a3 3 0 011.684 2.742l5.053 2.526A3 3 0 1112 21a3 3 0 01-3.316-2.258l-5.053-2.526A3 3 0 118.684 10.742z" />
+        <svg
+          className="w-4 h-4 full:w-3.5 full:h-3.5"
+          fill="none"
+          viewBox="0 0 24 24"
+          stroke="currentColor"
+          strokeWidth="2"
+        >
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            d="M8.684 10.742l5.053-2.526m0 3.568l-5.053-2.526A3 3 0 1111 8a3 3 0 011.684 2.742l5.053 2.526A3 3 0 1112 21a3 3 0 01-3.316-2.258l-5.053-2.526A3 3 0 118.684 10.742z"
+          />
         </svg>
         <span className="hidden full:inline">
-          Share List ({activeListShareMode === "private" ? "Private" : activeListShareMode === "public_read" ? "View-Only" : "Collaborative"})
+          Share List (
+          {activeListShareMode === 'private'
+            ? 'Private'
+            : activeListShareMode === 'public_read'
+              ? 'View-Only'
+              : 'Collaborative'}
+          )
         </span>
       </button>
 
       {showSharePopover && (
         <div className="absolute right-0 top-full mt-2.5 z-[60] bg-slate-900 border border-white/10 rounded-xl p-4 shadow-2xl min-w-[260px] flex flex-col gap-3">
           <div className="flex flex-col gap-1">
-            <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Share Settings</span>
-            <p className="text-[10px] text-slate-400">Configure access permissions for this list.</p>
+            <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
+              Share Settings
+            </span>
+            <p className="text-[10px] text-slate-400">
+              Configure access permissions for this list.
+            </p>
           </div>
 
           {isOwner ? (
             <div className="flex flex-col gap-2">
-              {(["private", "public_read", "public_edit"] as const).map((mode) => (
+              {(['private', 'public_read', 'public_edit'] as const).map((mode) => (
                 <button
                   key={mode}
                   type="button"
                   className={`w-full text-left text-xs font-semibold p-2.5 rounded-lg border transition-all duration-200 flex items-center justify-between
-                    ${activeListShareMode === mode
-                      ? "bg-themeAccentBg border-themeAccentRing text-themeAccentText"
-                      : "bg-white/[0.02] border-white/[0.04] text-slate-400 hover:bg-white/[0.04] hover:text-slate-200"
+                    ${
+                      activeListShareMode === mode
+                        ? 'bg-themeAccentBg border-themeAccentRing text-themeAccentText'
+                        : 'bg-white/[0.02] border-white/[0.04] text-slate-400 hover:bg-white/[0.04] hover:text-slate-200'
                     }`}
                   onClick={() => {
-                    listFetcher.submit({
-                      intent: "updateShareMode",
-                      listId: activeListId || "",
-                      shareMode: mode,
-                    }, { method: "post" });
+                    listFetcher.submit(
+                      {
+                        intent: 'updateShareMode',
+                        listId: activeListId || '',
+                        shareMode: mode,
+                      },
+                      { method: 'post' },
+                    );
                     showToast(
                       isMakingListPublic(activeListShareMode, mode)
                         ? `✓ Shared as ${getShareModeLabel(mode)}. ${getSharedNameNotice(mode, ownDisplayName)}`
-                        : `✓ Share permission updated to ${getShareModeLabel(mode)}!`
+                        : `✓ Share permission updated to ${getShareModeLabel(mode)}!`,
                     );
                   }}
                 >
                   <span>
-                    {mode === "private" ? "🔒 Private" : mode === "public_read" ? "👁 View-Only" : "🤝 Collaborative"}
+                    {mode === 'private'
+                      ? '🔒 Private'
+                      : mode === 'public_read'
+                        ? '👁 View-Only'
+                        : '🤝 Collaborative'}
                   </span>
                   {activeListShareMode === mode && <span className="text-xs">✓</span>}
                 </button>
               ))}
               <p className="text-[10px] text-slate-400 leading-snug">
                 {getSharedNameNotice(activeListShareMode, ownDisplayName)}
-                {activeListShareMode === "public_edit" && " Anyone with the link can view; editors must sign in."}
-                {isWishlist && " Guests can claim gifts without signing in on View-Only or Collaborative lists."}
+                {activeListShareMode === 'public_edit' &&
+                  ' Anyone with the link can view; editors must sign in.'}
+                {isWishlist &&
+                  ' Guests can claim gifts without signing in on View-Only or Collaborative lists.'}
               </p>
               {isWishlist && (
                 <label className="mt-1 flex items-center justify-between gap-2 rounded-lg bg-white/[0.03] border border-white/[0.06] px-2.5 py-2 cursor-pointer">
@@ -236,17 +273,17 @@ export function TaskToolbar({
                     onChange={(e) => {
                       listFetcher.submit(
                         {
-                          intent: "updateWishlistSettings",
-                          listId: activeListId || "",
-                          isWishlist: "true",
-                          hideClaimsFromOwner: e.target.checked ? "true" : "false",
+                          intent: 'updateWishlistSettings',
+                          listId: activeListId || '',
+                          isWishlist: 'true',
+                          hideClaimsFromOwner: e.target.checked ? 'true' : 'false',
                         },
-                        { method: "post" }
+                        { method: 'post' },
                       );
                       showToast(
                         e.target.checked
-                          ? "Surprise Mode ON — claims hidden"
-                          : "Surprise Mode OFF — claims visible"
+                          ? 'Surprise Mode ON — claims hidden'
+                          : 'Surprise Mode OFF — claims visible',
                       );
                     }}
                     className="w-3.5 h-3.5 accent-themeAccentFrom rounded cursor-pointer"
@@ -264,13 +301,13 @@ export function TaskToolbar({
 
           <button
             type="button"
-            disabled={activeListShareMode === "private" && !isOwner}
+            disabled={activeListShareMode === 'private' && !isOwner}
             onClick={() => {
               const url = activeListId
-                ? `${window.location.origin}${href("/list/:id", { id: activeListId })}`
+                ? `${window.location.origin}${href('/list/:id', { id: activeListId })}`
                 : window.location.href;
               navigator.clipboard.writeText(url).then(() => {
-                showToast("✓ Link copied to clipboard!");
+                showToast('✓ Link copied to clipboard!');
               });
               setShowSharePopover(false);
             }}
@@ -289,7 +326,7 @@ export function TaskToolbar({
         {/* Search Box: expandable row on mobile, inline flex-1 on desktop */}
         <div
           className={`relative min-w-0 order-3 basis-full full:order-1 full:basis-auto full:flex-1 full:max-w-sm ${
-            isMobileSearchExpanded ? "block" : "hidden full:block"
+            isMobileSearchExpanded ? 'block' : 'hidden full:block'
           }`}
         >
           <input
@@ -301,14 +338,24 @@ export function TaskToolbar({
             onChange={(e) => setSearchQuery(e.target.value)}
             className="w-full min-w-0 text-xs rounded-xl bg-white/[0.03] border border-white/[0.06] text-slate-200 placeholder-slate-500 pl-8 pr-7 py-2 full:py-2.5 focus:outline-none focus:ring-1 focus:ring-themeAccentRing/50"
           />
-          <svg className="w-4 h-4 text-slate-500 absolute left-2.5 top-2.5 full:top-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-            <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+          <svg
+            className="w-4 h-4 text-slate-500 absolute left-2.5 top-2.5 full:top-3"
+            fill="none"
+            viewBox="0 0 24 24"
+            stroke="currentColor"
+            strokeWidth="2"
+          >
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"
+            />
           </svg>
           {searchQuery && (
             <button
               type="button"
               title="Clear search"
-              onClick={() => setSearchQuery("")}
+              onClick={() => setSearchQuery('')}
               className="text-slate-500 hover:text-slate-300 absolute right-2.5 top-2 full:top-2.5 text-xs font-bold cursor-pointer"
             >
               ✕
@@ -339,12 +386,22 @@ export function TaskToolbar({
             onClick={handleToggleMobileSearch}
             className={`full:hidden inline-flex items-center justify-center w-9 h-9 rounded-xl border transition-colors cursor-pointer ${
               isMobileSearchExpanded
-                ? "bg-themeAccentBg border-themeAccentRing text-themeAccentText"
-                : "bg-white/[0.03] border-white/[0.06] text-slate-400 hover:text-slate-200"
+                ? 'bg-themeAccentBg border-themeAccentRing text-themeAccentText'
+                : 'bg-white/[0.03] border-white/[0.06] text-slate-400 hover:text-slate-200'
             }`}
           >
-            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+            <svg
+              className="w-4 h-4"
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+              strokeWidth="2"
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"
+              />
             </svg>
           </button>
 
@@ -362,8 +419,18 @@ export function TaskToolbar({
               }}
               className="flex items-center justify-center gap-1.5 w-9 h-9 full:w-auto full:h-auto rounded-xl full:rounded-none border border-white/[0.06] full:border-0 bg-white/[0.03] full:bg-transparent text-xs text-slate-400 hover:text-themeAccentText font-semibold transition-colors duration-200 cursor-pointer shrink-0"
             >
-              <svg className="w-4 h-4 full:w-3.5 full:h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+              <svg
+                className="w-4 h-4 full:w-3.5 full:h-3.5"
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+                strokeWidth="2"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"
+                />
               </svg>
               <span className="hidden full:inline">Activity</span>
             </button>
@@ -380,7 +447,7 @@ export function TaskToolbar({
       {/* Search Box: inline row on mobile when expanded, left side of Row 1 on desktop */}
       <div
         className={`relative min-w-0 order-3 basis-full full:order-1 full:basis-auto full:flex-1 full:max-w-sm ${
-          isMobileSearchExpanded ? "block" : "hidden full:block"
+          isMobileSearchExpanded ? 'block' : 'hidden full:block'
         }`}
       >
         <input
@@ -391,14 +458,24 @@ export function TaskToolbar({
           onChange={(e) => setSearchQuery(e.target.value)}
           className="w-full min-w-0 text-xs rounded-xl bg-white/[0.03] border border-white/[0.06] text-slate-200 placeholder-slate-500 pl-8 pr-7 py-2 full:py-2.5 focus:outline-none focus:ring-1 focus:ring-themeAccentRing/50"
         />
-        <svg className="w-4 h-4 text-slate-500 absolute left-2.5 top-2.5 full:top-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-          <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+        <svg
+          className="w-4 h-4 text-slate-500 absolute left-2.5 top-2.5 full:top-3"
+          fill="none"
+          viewBox="0 0 24 24"
+          stroke="currentColor"
+          strokeWidth="2"
+        >
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"
+          />
         </svg>
         {searchQuery && (
           <button
             type="button"
             title="Clear search"
-            onClick={() => setSearchQuery("")}
+            onClick={() => setSearchQuery('')}
             className="text-slate-500 hover:text-slate-300 absolute right-2.5 top-2 full:top-2.5 text-xs font-bold cursor-pointer"
           >
             ✕
@@ -417,14 +494,15 @@ export function TaskToolbar({
             type="button"
             onClick={() => setFilter(f.key)}
             className={`text-[11px] full:text-xs font-semibold px-2 full:px-3.5 py-1.5 rounded-lg transition-all duration-200 cursor-pointer whitespace-nowrap
-              ${filter === f.key
-                ? "bg-themeAccentBg text-themeAccentText shadow-sm"
-                : "text-slate-500 hover:text-slate-350"
+              ${
+                filter === f.key
+                  ? 'bg-themeAccentBg text-themeAccentText shadow-sm'
+                  : 'text-slate-500 hover:text-slate-350'
               }`}
           >
             {f.label}
             <span className="ml-1 full:ml-1.5 opacity-50 font-bold tabular-nums">
-              {f.key === "all" ? totalCount : f.key === "active" ? activeCount : completedCount}
+              {f.key === 'all' ? totalCount : f.key === 'active' ? activeCount : completedCount}
             </span>
           </button>
         ))}
@@ -434,22 +512,24 @@ export function TaskToolbar({
       <div className="hidden full:flex full:order-5 gap-1 bg-white/[0.02] border border-white/[0.04] rounded-xl p-1 self-start shrink-0">
         <button
           type="button"
-          onClick={() => changeViewMode("list")}
+          onClick={() => changeViewMode('list')}
           className={`text-xs font-semibold px-3.5 py-1.5 rounded-lg transition-all duration-200 cursor-pointer
-            ${viewMode === "list"
-              ? "bg-themeAccentBg text-themeAccentText shadow-sm"
-              : "text-slate-500 hover:text-slate-350"
+            ${
+              viewMode === 'list'
+                ? 'bg-themeAccentBg text-themeAccentText shadow-sm'
+                : 'text-slate-500 hover:text-slate-350'
             }`}
         >
           📝 List
         </button>
         <button
           type="button"
-          onClick={() => changeViewMode("calendar")}
+          onClick={() => changeViewMode('calendar')}
           className={`text-xs font-semibold px-3.5 py-1.5 rounded-lg transition-all duration-200 cursor-pointer
-            ${viewMode === "calendar"
-              ? "bg-themeAccentBg text-themeAccentText shadow-sm"
-              : "text-slate-500 hover:text-slate-350"
+            ${
+              viewMode === 'calendar'
+                ? 'bg-themeAccentBg text-themeAccentText shadow-sm'
+                : 'text-slate-500 hover:text-slate-350'
             }`}
         >
           📅 Calendar
@@ -460,52 +540,59 @@ export function TaskToolbar({
       <div className="hidden full:block full:flex-1 full:order-6" aria-hidden="true" />
 
       {/* Selection controls bar: compact full-width row below toolbar on mobile, inline on desktop */}
-      {viewMode === "list" && canEdit && (hasSelectableTasks || isSelectionMode) && isSelectionMode && (
-        <div
-          className="order-4 basis-full full:order-7 full:basis-auto flex items-center justify-between full:justify-start gap-1.5"
-          data-testid="list-selection-controls"
-        >
-          <span className="text-xs font-semibold text-themeAccentText px-2 py-1 rounded-lg bg-themeAccentBg border border-themeAccentRing/25 tabular-nums">
-            {selectedCount} selected
-          </span>
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={isAllSelected ? onDeselectAll : onSelectAll}
-              data-testid="list-select-all"
-              className="text-xs font-semibold px-2.5 py-1.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] text-slate-200 border border-white/[0.08] transition-colors cursor-pointer"
-            >
-              {isAllSelected ? "Deselect all" : "Select all"}
-            </button>
-            <button
-              type="button"
-              onClick={onExitSelectionMode}
-              data-testid="list-select-mode-cancel"
-              className="text-xs font-semibold px-2.5 py-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer"
-            >
-              Done
-            </button>
+      {viewMode === 'list' &&
+        canEdit &&
+        (hasSelectableTasks || isSelectionMode) &&
+        isSelectionMode && (
+          <div
+            className="order-4 basis-full full:order-7 full:basis-auto flex items-center justify-between full:justify-start gap-1.5"
+            data-testid="list-selection-controls"
+          >
+            <span className="text-xs font-semibold text-themeAccentText px-2 py-1 rounded-lg bg-themeAccentBg border border-themeAccentRing/25 tabular-nums">
+              {selectedCount} selected
+            </span>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={isAllSelected ? onDeselectAll : onSelectAll}
+                data-testid="list-select-all"
+                className="text-xs font-semibold px-2.5 py-1.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] text-slate-200 border border-white/[0.08] transition-colors cursor-pointer"
+              >
+                {isAllSelected ? 'Deselect all' : 'Select all'}
+              </button>
+              <button
+                type="button"
+                onClick={onExitSelectionMode}
+                data-testid="list-select-mode-cancel"
+                className="text-xs font-semibold px-2.5 py-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer"
+              >
+                Done
+              </button>
+            </div>
           </div>
-        </div>
-      )}
+        )}
 
       {/* Sort & Actions: popover menu on mobile, unwrapped into Desktop Row 1 & Row 2 via full:contents */}
       <div
         ref={mobileMenuRef}
         className={
           mobileMenuOpen
-            ? "absolute right-0 top-11 z-50 w-64 rounded-xl bg-slate-900 border border-white/10 p-3 shadow-2xl flex flex-col items-stretch gap-2.5 full:contents"
-            : "hidden full:contents"
+            ? 'absolute right-0 top-11 z-50 w-64 rounded-xl bg-slate-900 border border-white/10 p-3 shadow-2xl flex flex-col items-stretch gap-2.5 full:contents'
+            : 'hidden full:contents'
         }
       >
         {/* Sort Dropdown (Desktop Row 1 right) */}
         <div className="full:order-2 full:ml-auto flex flex-col items-stretch full:items-end gap-1 shrink-0">
           <div className="flex items-center justify-between full:justify-start gap-2">
-            <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Sort by</span>
+            <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
+              Sort by
+            </span>
             <select
               aria-label="Sort by"
               value={sortBy}
-              onChange={(e) => setSavedSortBy(resolveTaskSortMode(DEFAULT_TASK_SORT_MODE, e.target.value))}
+              onChange={(e) =>
+                setSavedSortBy(resolveTaskSortMode(DEFAULT_TASK_SORT_MODE, e.target.value))
+              }
               className="rounded-xl bg-white/[0.03] border border-white/[0.06] text-slate-300 text-xs px-3 py-2 focus:outline-none focus:ring-1 focus:ring-themeAccentRing/50 cursor-pointer appearance-none bg-slate-900 pr-8 relative max-w-[11rem]"
               style={{
                 backgroundImage: `url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3E%3Cpath stroke='%2394a3b8' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5' d='m6 8 4 4 4-4'/%3E%3C/svg%3E")`,
@@ -526,14 +613,14 @@ export function TaskToolbar({
               ))}
             </select>
           </div>
-          {canEdit && viewMode === "list" && sortBy !== "manual" && (
+          {canEdit && viewMode === 'list' && sortBy !== 'manual' && (
             <p className="text-[11px] text-slate-500 text-left full:text-right">
               <span className="hidden full:inline">Reordering moves tied tasks here &mdash; </span>
               <button
                 type="button"
                 data-testid="switch-to-manual-sort"
                 onClick={() => {
-                  setSavedSortBy("manual");
+                  setSavedSortBy('manual');
                   setMobileMenuOpen(false);
                 }}
                 className="text-themeAccentText hover:underline font-medium cursor-pointer"
@@ -546,19 +633,22 @@ export function TaskToolbar({
         </div>
 
         {/* Select button (Desktop Row 2 right) */}
-        {viewMode === "list" && canEdit && (hasSelectableTasks || isSelectionMode) && !isSelectionMode && (
-          <button
-            type="button"
-            onClick={() => {
-              onEnterSelectionMode?.();
-              setMobileMenuOpen(false);
-            }}
-            data-testid="list-select-mode-toggle"
-            className="full:order-7 text-left full:text-center text-xs font-semibold px-3 py-2 full:py-1.5 rounded-xl bg-white/[0.03] hover:bg-white/[0.08] text-slate-300 border border-white/[0.06] transition-colors cursor-pointer shrink-0"
-          >
-            Select
-          </button>
-        )}
+        {viewMode === 'list' &&
+          canEdit &&
+          (hasSelectableTasks || isSelectionMode) &&
+          !isSelectionMode && (
+            <button
+              type="button"
+              onClick={() => {
+                onEnterSelectionMode?.();
+                setMobileMenuOpen(false);
+              }}
+              data-testid="list-select-mode-toggle"
+              className="full:order-7 text-left full:text-center text-xs font-semibold px-3 py-2 full:py-1.5 rounded-xl bg-white/[0.03] hover:bg-white/[0.08] text-slate-300 border border-white/[0.06] transition-colors cursor-pointer shrink-0"
+            >
+              Select
+            </button>
+          )}
 
         {/* Clear completed / Clear requested (Desktop Row 2 right) */}
         {completedCount > 0 && !pendingClearCompleted && (
@@ -567,7 +657,7 @@ export function TaskToolbar({
             className="full:order-8 shrink-0"
             onSubmit={() => {
               if (!isLoggedIn && !isSharedServerList) {
-                handleGuestAction("clearCompleted", {});
+                handleGuestAction('clearCompleted', {});
               }
               setMobileMenuOpen(false);
             }}
@@ -577,12 +667,17 @@ export function TaskToolbar({
               type="submit"
               className="w-full full:w-auto text-left full:text-center text-xs text-slate-400 full:text-slate-500 hover:text-rose-400 font-semibold py-1.5 full:py-0 px-1 full:px-0 transition-colors duration-200 cursor-pointer bg-transparent"
             >
-              {isOwner || !isSharedServerList || !clearCompletedNeedsApproval ? "Clear completed" : "Request clear completed"}
+              {isOwner || !isSharedServerList || !clearCompletedNeedsApproval
+                ? 'Clear completed'
+                : 'Request clear completed'}
             </button>
           </clearFetcher.Form>
         )}
         {pendingClearCompleted && (
-          <span className="full:order-8 text-xs text-amber-300/90 font-semibold px-1 full:px-0 shrink-0" title="Waiting for the list owner">
+          <span
+            className="full:order-8 text-xs text-amber-300/90 font-semibold px-1 full:px-0 shrink-0"
+            title="Waiting for the list owner"
+          >
             Clear requested
           </span>
         )}
@@ -601,8 +696,18 @@ export function TaskToolbar({
             }}
             className="full:order-9 flex items-center gap-1.5 text-xs text-slate-400 hover:text-themeAccentText font-semibold py-1.5 full:py-0 px-1 full:px-0 transition-colors duration-200 cursor-pointer bg-transparent shrink-0"
           >
-            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+            <svg
+              className="w-3.5 h-3.5"
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+              strokeWidth="2"
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"
+              />
             </svg>
             Activity
           </button>
@@ -620,12 +725,22 @@ export function TaskToolbar({
           onClick={handleToggleMobileSearch}
           className={`full:hidden inline-flex items-center justify-center w-9 h-9 rounded-xl border transition-colors cursor-pointer ${
             isMobileSearchExpanded
-              ? "bg-themeAccentBg border-themeAccentRing text-themeAccentText"
-              : "bg-white/[0.03] border-white/[0.06] text-slate-400 hover:text-slate-200"
+              ? 'bg-themeAccentBg border-themeAccentRing text-themeAccentText'
+              : 'bg-white/[0.03] border-white/[0.06] text-slate-400 hover:text-slate-200'
           }`}
         >
-          <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-            <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+          <svg
+            className="w-4 h-4"
+            fill="none"
+            viewBox="0 0 24 24"
+            stroke="currentColor"
+            strokeWidth="2"
+          >
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"
+            />
           </svg>
         </button>
 
@@ -633,11 +748,11 @@ export function TaskToolbar({
         <button
           type="button"
           data-testid="mobile-toolbar-view-toggle"
-          aria-label={viewMode === "list" ? "Switch to calendar view" : "Switch to list view"}
-          onClick={() => changeViewMode(viewMode === "list" ? "calendar" : "list")}
+          aria-label={viewMode === 'list' ? 'Switch to calendar view' : 'Switch to list view'}
+          onClick={() => changeViewMode(viewMode === 'list' ? 'calendar' : 'list')}
           className="full:hidden inline-flex items-center justify-center w-9 h-9 rounded-xl border border-white/[0.06] bg-white/[0.03] text-slate-300 hover:text-white transition-colors cursor-pointer text-sm leading-none"
         >
-          <span aria-hidden="true">{viewMode === "list" ? "📅" : "📝"}</span>
+          <span aria-hidden="true">{viewMode === 'list' ? '📅' : '📝'}</span>
         </button>
 
         {/* 3. Mobile Sort & Actions menu toggle */}
@@ -653,12 +768,22 @@ export function TaskToolbar({
           }}
           className={`full:hidden relative inline-flex items-center justify-center w-9 h-9 rounded-xl border transition-colors cursor-pointer ${
             mobileMenuOpen
-              ? "bg-themeAccentBg border-themeAccentRing text-themeAccentText"
-              : "bg-white/[0.03] border-white/[0.06] text-slate-400 hover:text-slate-200"
+              ? 'bg-themeAccentBg border-themeAccentRing text-themeAccentText'
+              : 'bg-white/[0.03] border-white/[0.06] text-slate-400 hover:text-slate-200'
           }`}
         >
-          <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-            <path strokeLinecap="round" strokeLinejoin="round" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4" />
+          <svg
+            className="w-4 h-4"
+            fill="none"
+            viewBox="0 0 24 24"
+            stroke="currentColor"
+            strokeWidth="2"
+          >
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4"
+            />
           </svg>
           {hasMobileMenuBadge && (
             <span

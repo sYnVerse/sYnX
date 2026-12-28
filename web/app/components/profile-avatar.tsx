@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useState, type ReactNode } from 'react';
 
 /**
  * Round profile picture with an initials fallback. Shows the provider photo when

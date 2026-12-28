@@ -1,15 +1,15 @@
-import React, { createContext, useContext, useEffect, useRef } from "react";
-import { BackHandler, StyleSheet, View } from "react-native";
-import type { BottomTabBarProps } from "@react-navigation/bottom-tabs";
-import { TasksScreen } from "../screens/TasksScreen";
-import { CalendarScreen } from "../screens/CalendarScreen";
-import { ListsScreen } from "../screens/ListsScreen";
-import { SettingsScreen, type SettingsSectionId } from "../screens/SettingsScreen";
-import { FloatingTabBar } from "../components/FloatingTabBar";
-import { SmartViewPane } from "../components/SmartViewPane";
-import { TimeInsightsPane } from "../components/TimeInsightsPane";
-import { TaskModal } from "../components/TaskModal";
-import { useTheme } from "../context/ThemeContext";
+import React, { createContext, useContext, useEffect, useRef } from 'react';
+import { BackHandler, StyleSheet, View } from 'react-native';
+import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
+import { TasksScreen } from '../screens/TasksScreen';
+import { CalendarScreen } from '../screens/CalendarScreen';
+import { ListsScreen } from '../screens/ListsScreen';
+import { SettingsScreen, type SettingsSectionId } from '../screens/SettingsScreen';
+import { FloatingTabBar } from '../components/FloatingTabBar';
+import { SmartViewPane } from '../components/SmartViewPane';
+import { TimeInsightsPane } from '../components/TimeInsightsPane';
+import { TaskModal } from '../components/TaskModal';
+import { useTheme } from '../context/ThemeContext';
 import type {
   OverdueRescheduleTarget,
   PriorityLevel,
@@ -17,10 +17,10 @@ import type {
   RecurrencePattern,
   SmartViewKind,
   SmartViewTask,
-} from "../shared";
-import { isTabRouteName, type TabRouteName } from "./navigationRoutes";
-import type { NewTaskRequest, OpenTaskRequest } from "./useDeepLinkRouting";
-import type { SettingsDirtyActions } from "./useUpdatePrompts";
+} from '../shared';
+import { isTabRouteName, type TabRouteName } from './navigationRoutes';
+import type { NewTaskRequest, OpenTaskRequest } from './useDeepLinkRouting';
+import type { SettingsDirtyActions } from './useUpdatePrompts';
 
 export interface NavigatorShellContextValue {
   activeTab: TabRouteName;
@@ -58,10 +58,7 @@ export interface NavigatorShellContextValue {
   availableSmartViewLists: { id: string; name: string }[];
   editingSmartTask: SmartViewTask | null;
   setEditingSmartTask: (task: SmartViewTask | null) => void;
-  onSaveSmartEditedTask: (
-    task: SmartViewTask,
-    payload: Record<string, unknown>
-  ) => Promise<void>;
+  onSaveSmartEditedTask: (task: SmartViewTask, payload: Record<string, unknown>) => Promise<void>;
   newTaskRequest: NewTaskRequest | null;
   clearNewTaskRequest: () => void;
   openTaskRequest: OpenTaskRequest | null;
@@ -78,14 +75,12 @@ export interface NavigatorShellContextValue {
   clearSettingsSectionRequest: () => void;
 }
 
-export const NavigatorShellContext = createContext<NavigatorShellContextValue | null>(
-  null
-);
+export const NavigatorShellContext = createContext<NavigatorShellContextValue | null>(null);
 
 function useShell(): NavigatorShellContextValue {
   const ctx = useContext(NavigatorShellContext);
   if (!ctx) {
-    throw new Error("NavigatorShellContext is missing.");
+    throw new Error('NavigatorShellContext is missing.');
   }
   return ctx;
 }
@@ -133,9 +128,7 @@ const ListsPaneContent: React.FC = () => {
   );
 };
 
-const TimeInsightsMainPane: React.FC<{ shell: NavigatorShellContextValue }> = ({
-  shell,
-}) => (
+const TimeInsightsMainPane: React.FC<{ shell: NavigatorShellContextValue }> = ({ shell }) => (
   <TimeInsightsPane
     onSelectList={(listId) => {
       shell.onSelectTimeInsights(false);
@@ -144,12 +137,10 @@ const TimeInsightsMainPane: React.FC<{ shell: NavigatorShellContextValue }> = ({
   />
 );
 
-const SmartTaskEditorModal: React.FC<{ shell: NavigatorShellContextValue }> = ({
-  shell,
-}) => {
+const SmartTaskEditorModal: React.FC<{ shell: NavigatorShellContextValue }> = ({ shell }) => {
   const editing = shell.editingSmartTask;
-  const priority: PriorityLevel = (editing?.priority as PriorityLevel) ?? "none";
-  const recurrence: RecurrencePattern = (editing?.recurrence as RecurrencePattern) ?? "none";
+  const priority: PriorityLevel = (editing?.priority as PriorityLevel) ?? 'none';
+  const recurrence: RecurrencePattern = (editing?.recurrence as RecurrencePattern) ?? 'none';
 
   return (
     <TaskModal
@@ -221,9 +212,7 @@ function resolveMatchingNewTask(shell: NavigatorShellContextValue) {
   return req;
 }
 
-const TasksListMainPane: React.FC<{ shell: NavigatorShellContextValue }> = ({
-  shell,
-}) => {
+const TasksListMainPane: React.FC<{ shell: NavigatorShellContextValue }> = ({ shell }) => {
   const newTask = resolveMatchingNewTask(shell);
   return (
     <TasksScreen
@@ -235,7 +224,7 @@ const TasksListMainPane: React.FC<{ shell: NavigatorShellContextValue }> = ({
       openTaskRequest={resolveOpenTaskRequest(shell)}
       onOpenTaskRequestHandled={shell.clearOpenTaskRequest}
       onGoToMyLists={shell.onGoToMyLists}
-      onSwitchLists={shell.isTwoPane ? undefined : () => shell.handleTabSwitch("lists")}
+      onSwitchLists={shell.isTwoPane ? undefined : () => shell.handleTabSwitch('lists')}
     />
   );
 };
@@ -280,15 +269,16 @@ const TwoPaneWorkspace: React.FC = () => {
   );
 };
 
-const DualPaneAwareTabScreen: React.FC<{ role: "tasks" | "lists" }> = ({ role }) => {
+const DualPaneAwareTabScreen: React.FC<{ role: 'tasks' | 'lists' }> = ({ role }) => {
   const shell = useShell();
   if (shell.isTwoPane) {
-    const ownsWorkspace = role === "lists" ? shell.activeTab === "lists" : shell.activeTab !== "lists";
+    const ownsWorkspace =
+      role === 'lists' ? shell.activeTab === 'lists' : shell.activeTab !== 'lists';
     return ownsWorkspace ? <TwoPaneWorkspace /> : null;
   }
   return (
     <View style={styles.tasksMainPane}>
-      {role === "lists" ? <ListsPaneContent /> : <TasksMainContent />}
+      {role === 'lists' ? <ListsPaneContent /> : <TasksMainContent />}
     </View>
   );
 };
@@ -334,13 +324,9 @@ export const NavigationTabBar: React.FC<NavigationTabBarProps> = ({
   settingsBadge,
 }) => {
   const currentName = tabBarProps.state.routes[tabBarProps.state.index]?.name;
-  const activeTab: TabRouteName = isTabRouteName(currentName) ? currentName : "tasks";
+  const activeTab: TabRouteName = isTabRouteName(currentName) ? currentName : 'tasks';
   return (
-    <FloatingTabBar
-      activeTab={activeTab}
-      onTabChange={onSelectTab}
-      settingsBadge={settingsBadge}
-    />
+    <FloatingTabBar activeTab={activeTab} onTabChange={onSelectTab} settingsBadge={settingsBadge} />
   );
 };
 
@@ -352,14 +338,12 @@ export interface UnsavedSettingsBackGuardOptions {
 }
 
 function shouldBlockSettingsBack(options: UnsavedSettingsBackGuardOptions): boolean {
-  if (options.activeTab !== "settings") return false;
+  if (options.activeTab !== 'settings') return false;
   if (!options.settingsDirty) return false;
   return options.hasActions;
 }
 
-export function useUnsavedSettingsBackGuard(
-  options: UnsavedSettingsBackGuardOptions
-): void {
+export function useUnsavedSettingsBackGuard(options: UnsavedSettingsBackGuardOptions): void {
   const shouldBlock = shouldBlockSettingsBack(options);
   const handlerRef = useRef<() => boolean>(() => false);
   useEffect(() => {
@@ -371,12 +355,10 @@ export function useUnsavedSettingsBackGuard(
   });
 
   useEffect(() => {
-    if (!shouldBlock || typeof BackHandler?.addEventListener !== "function") {
+    if (!shouldBlock || typeof BackHandler?.addEventListener !== 'function') {
       return;
     }
-    const sub = BackHandler.addEventListener("hardwareBackPress", () =>
-      handlerRef.current()
-    );
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => handlerRef.current());
     return () => sub.remove();
   }, [shouldBlock]);
 }
@@ -386,7 +368,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   twoPaneShellRow: {
-    flexDirection: "row",
+    flexDirection: 'row',
   },
   listsSidebarPane: {
     borderRightWidth: StyleSheet.hairlineWidth,

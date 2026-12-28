@@ -9,7 +9,7 @@
  * and never changes the input.
  */
 export function splitCompletedTasks<T extends { completed: boolean }>(
-  tasks: readonly T[]
+  tasks: readonly T[],
 ): { active: T[]; completed: T[] } {
   const active: T[] = [];
   const completed: T[] = [];

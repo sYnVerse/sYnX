@@ -33,7 +33,7 @@ export function categoryError(category?: string | null): string | null {
 
 /** Normalizes an optional category input into a trimmed string or null when empty/unset. */
 export function normalizeOptionalCategory(category: unknown): string | null {
-  if (typeof category !== "string") return null;
+  if (typeof category !== 'string') return null;
   const trimmed = category.trim();
   return trimmed.length > 0 ? trimmed : null;
 }
@@ -46,8 +46,8 @@ export const MAX_PHONE_CARRIER_LENGTH = 64;
  * fit. Pass trimmed values; the settings routes store them trimmed.
  */
 export function phoneSettingsError(phoneNumber: string, phoneCarrier: string): string | null {
-  if (phoneNumber.length > MAX_PHONE_NUMBER_LENGTH) return "Phone number is too long";
-  if (phoneCarrier.length > MAX_PHONE_CARRIER_LENGTH) return "Phone carrier is too long";
+  if (phoneNumber.length > MAX_PHONE_NUMBER_LENGTH) return 'Phone number is too long';
+  if (phoneCarrier.length > MAX_PHONE_CARRIER_LENGTH) return 'Phone carrier is too long';
   return null;
 }
 

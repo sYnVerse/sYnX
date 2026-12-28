@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 const harness = vi.hoisted(() => {
   (globalThis as unknown as { __DEV__?: boolean }).__DEV__ = false;
@@ -8,7 +8,7 @@ const harness = vi.hoisted(() => {
   };
   const instances = new Map<string, HookState>();
   const mountedPaths = new Set<string>();
-  let currentPath = "";
+  let currentPath = '';
   let hookIdx = 0;
   let pendingEffects: { path: string; idx: number }[] = [];
   let rootRenderFn: (() => void) | null = null;
@@ -37,9 +37,9 @@ const harness = vi.hoisted(() => {
   const ContextStack = new Map<symbol, any[]>();
 
   function createContext<T>(defaultValue: T) {
-    const id = Symbol("Context");
+    const id = Symbol('Context');
     const Provider = ({ value, children }: { value: T; children?: any }) => ({
-      $$typeof: Symbol.for("react.context.provider"),
+      $$typeof: Symbol.for('react.context.provider'),
       id,
       value,
       children,
@@ -58,11 +58,11 @@ const harness = vi.hoisted(() => {
     const idx = hookIdx++;
     const inst = getInstance(path);
     if (!(idx in inst.hooks)) {
-      inst.hooks[idx] = typeof initial === "function" ? (initial as () => T)() : initial;
+      inst.hooks[idx] = typeof initial === 'function' ? (initial as () => T)() : initial;
     }
     const setState = (next: T | ((prev: T) => T)) => {
       const prev = inst.hooks[idx];
-      const val = typeof next === "function" ? (next as (p: T) => T)(prev) : next;
+      const val = typeof next === 'function' ? (next as (p: T) => T)(prev) : next;
       if (!Object.is(prev, val)) {
         inst.hooks[idx] = val;
         scheduleRender();
@@ -110,7 +110,7 @@ const harness = vi.hoisted(() => {
 
   function useSyncExternalStore<T>(
     subscribe: (onStoreChange: () => void) => () => void,
-    getSnapshot: () => T
+    getSnapshot: () => T,
   ): T {
     const [, forceUpdate] = useState(0);
     const snap = getSnapshot();
@@ -120,13 +120,13 @@ const harness = vi.hoisted(() => {
     return snap;
   }
 
-  const Fragment = Symbol.for("react.fragment");
+  const Fragment = Symbol.for('react.fragment');
 
   function createElement(type: any, props: any, ...children: any[]) {
     const flatChildren =
       children.length === 0 ? props?.children : children.length === 1 ? children[0] : children;
     return {
-      $$typeof: Symbol.for("react.transitional.element"),
+      $$typeof: Symbol.for('react.transitional.element'),
       type,
       key: props?.key ?? null,
       props: { ...(props || {}), children: flatChildren },
@@ -135,7 +135,7 @@ const harness = vi.hoisted(() => {
 
   function jsx(type: any, props: any, key?: any) {
     return {
-      $$typeof: Symbol.for("react.transitional.element"),
+      $$typeof: Symbol.for('react.transitional.element'),
       type,
       key: key ?? null,
       props: props || {},
@@ -161,18 +161,18 @@ const harness = vi.hoisted(() => {
   const jsxRuntimeMock = { Fragment, jsx, jsxs: jsx, jsxDEV: jsx };
 
   function renderNode(node: any, path: string, nextMounted: Set<string>): any {
-    if (node == null || typeof node === "boolean") return null;
-    if (typeof node === "string" || typeof node === "number") return String(node);
+    if (node == null || typeof node === 'boolean') return null;
+    if (typeof node === 'string' || typeof node === 'number') return String(node);
     if (Array.isArray(node)) {
       return node.map((child, i) => {
         const keyPart =
-          child && typeof child === "object" && child.key != null ? `k:${child.key}` : `i:${i}`;
+          child && typeof child === 'object' && child.key != null ? `k:${child.key}` : `i:${i}`;
         return renderNode(child, `${path}/${keyPart}`, nextMounted);
       });
     }
-    if (typeof node !== "object") return null;
+    if (typeof node !== 'object') return null;
 
-    if (node.$$typeof === Symbol.for("react.context.provider")) {
+    if (node.$$typeof === Symbol.for('react.context.provider')) {
       let stack = ContextStack.get(node.id);
       if (!stack) {
         stack = [];
@@ -190,9 +190,9 @@ const harness = vi.hoisted(() => {
       return renderNode(node.props?.children, `${path}/frag`, nextMounted);
     }
 
-    if (typeof node.type === "function") {
-      const compName = node.type.name || "Fn";
-      const compPath = `${path}/${compName}${node.key != null ? `#${node.key}` : ""}`;
+    if (typeof node.type === 'function') {
+      const compName = node.type.name || 'Fn';
+      const compPath = `${path}/${compName}${node.key != null ? `#${node.key}` : ''}`;
       nextMounted.add(compPath);
       const prevPath = currentPath;
       const prevIdx = hookIdx;
@@ -206,16 +206,16 @@ const harness = vi.hoisted(() => {
         hookIdx = prevIdx;
       }
       return {
-        kind: "component",
+        kind: 'component',
         name: compName,
         props: node.props,
         child: renderNode(out, compPath, nextMounted),
       };
     }
 
-    const hostName = typeof node.type === "string" ? node.type : "Host";
+    const hostName = typeof node.type === 'string' ? node.type : 'Host';
     return {
-      kind: "host",
+      kind: 'host',
       type: hostName,
       props: node.props || {},
       children: renderNode(node.props?.children, `${path}/${hostName}`, nextMounted),
@@ -229,9 +229,9 @@ const harness = vi.hoisted(() => {
         const inst = instances.get(path);
         const eff = inst?.effects[idx];
         if (!eff) continue;
-        if (typeof eff.cleanup === "function") eff.cleanup();
+        if (typeof eff.cleanup === 'function') eff.cleanup();
         const cleanup = eff.fn();
-        eff.cleanup = typeof cleanup === "function" ? cleanup : undefined;
+        eff.cleanup = typeof cleanup === 'function' ? cleanup : undefined;
       }
     }
   }
@@ -265,7 +265,7 @@ const harness = vi.hoisted(() => {
         do {
           rerenderQueued = false;
           const nextMounted = new Set<string>();
-          renderNode(elementFactory(), "root", nextMounted);
+          renderNode(elementFactory(), 'root', nextMounted);
           unmountMissing(nextMounted);
           flushEffects();
         } while (rerenderQueued);
@@ -299,14 +299,14 @@ const mocks = vi.hoisted(() => {
 
   return {
     reactNative: {
-      Platform: { OS: "android" },
+      Platform: { OS: 'android' },
       Alert: { alert: vi.fn() },
     },
     haptics: {
       impactAsync: vi.fn(async () => {}),
       notificationAsync: vi.fn(async () => {}),
-      ImpactFeedbackStyle: { Light: "light" },
-      NotificationFeedbackType: { Success: "success", Error: "error" },
+      ImpactFeedbackStyle: { Light: 'light' },
+      NotificationFeedbackType: { Success: 'success', Error: 'error' },
     },
     apiClient: {
       get: vi.fn<(...args: any[]) => any>(),
@@ -324,29 +324,29 @@ const mocks = vi.hoisted(() => {
   };
 });
 
-vi.mock("react", () => harness.reactMock);
-vi.mock("../node_modules/react", () => harness.reactMock);
-vi.mock("../node_modules/react/index.js", () => harness.reactMock);
-vi.mock("react/jsx-runtime", () => harness.jsxRuntimeMock);
-vi.mock("../node_modules/react/jsx-runtime", () => harness.jsxRuntimeMock);
-vi.mock("../node_modules/react/jsx-runtime.js", () => harness.jsxRuntimeMock);
-vi.mock("react/jsx-dev-runtime", () => harness.jsxRuntimeMock);
-vi.mock("../node_modules/react/jsx-dev-runtime", () => harness.jsxRuntimeMock);
-vi.mock("../node_modules/react/jsx-dev-runtime.js", () => harness.jsxRuntimeMock);
-vi.mock("react-native", () => mocks.reactNative);
-vi.mock("../node_modules/react-native", () => mocks.reactNative);
-vi.mock("../node_modules/react-native/index.js", () => mocks.reactNative);
-vi.mock("expo-haptics", () => mocks.haptics);
-vi.mock("../node_modules/expo-haptics", () => mocks.haptics);
-vi.mock("../node_modules/expo-haptics/build/Haptics.js", () => mocks.haptics);
-vi.mock("../mobile/src/api/client", () => ({
+vi.mock('react', () => harness.reactMock);
+vi.mock('../node_modules/react', () => harness.reactMock);
+vi.mock('../node_modules/react/index.js', () => harness.reactMock);
+vi.mock('react/jsx-runtime', () => harness.jsxRuntimeMock);
+vi.mock('../node_modules/react/jsx-runtime', () => harness.jsxRuntimeMock);
+vi.mock('../node_modules/react/jsx-runtime.js', () => harness.jsxRuntimeMock);
+vi.mock('react/jsx-dev-runtime', () => harness.jsxRuntimeMock);
+vi.mock('../node_modules/react/jsx-dev-runtime', () => harness.jsxRuntimeMock);
+vi.mock('../node_modules/react/jsx-dev-runtime.js', () => harness.jsxRuntimeMock);
+vi.mock('react-native', () => mocks.reactNative);
+vi.mock('../node_modules/react-native', () => mocks.reactNative);
+vi.mock('../node_modules/react-native/index.js', () => mocks.reactNative);
+vi.mock('expo-haptics', () => mocks.haptics);
+vi.mock('../node_modules/expo-haptics', () => mocks.haptics);
+vi.mock('../node_modules/expo-haptics/build/Haptics.js', () => mocks.haptics);
+vi.mock('../mobile/src/api/client', () => ({
   apiClient: mocks.apiClient,
 }));
-vi.mock("../mobile/src/services/calendar", () => mocks.calendar);
-vi.mock("../mobile/src/context/ThemeContext", () => ({
+vi.mock('../mobile/src/services/calendar', () => mocks.calendar);
+vi.mock('../mobile/src/context/ThemeContext', () => ({
   useTheme: () => ({ hapticsEnabled: true }),
 }));
-vi.mock("../mobile/src/context/ToastContext", () => ({
+vi.mock('../mobile/src/context/ToastContext', () => ({
   useToast: () => ({
     showError: mocks.showError,
     showSuccess: mocks.showSuccess,
@@ -357,15 +357,15 @@ vi.mock("../mobile/src/context/ToastContext", () => ({
 import {
   QueryClient,
   QueryClientProvider,
-} from "../node_modules/@tanstack/react-query/build/modern/index.js";
+} from '../node_modules/@tanstack/react-query/build/modern/index.js';
 import {
   SLOW_MUTATION_THRESHOLD_MS,
   useSetTodoCompleted,
-} from "../mobile/src/hooks/useSetTodoCompleted";
-import { getCurrentAppAlert, resetAppAlertsForTest } from "../mobile/src/utils/appAlert";
-import { useStartTodo } from "../mobile/src/hooks/useStartTodo";
-import { useTaskMutations } from "../mobile/src/hooks/useTaskMutations";
-import { UPDATED_ON_ANOTHER_DEVICE_MESSAGE, type TodoItem } from "../shared";
+} from '../mobile/src/hooks/useSetTodoCompleted';
+import { getCurrentAppAlert, resetAppAlertsForTest } from '../mobile/src/utils/appAlert';
+import { useStartTodo } from '../mobile/src/hooks/useStartTodo';
+import { useTaskMutations } from '../mobile/src/hooks/useTaskMutations';
+import { UPDATED_ON_ANOTHER_DEVICE_MESSAGE, type TodoItem } from '../shared';
 
 function createDeferred<T>() {
   let resolve!: (value: T) => void;
@@ -384,28 +384,28 @@ async function flushAsync(turns = 8) {
   }
 }
 
-describe("mobile optimistic update safeguards (#170)", () => {
+describe('mobile optimistic update safeguards (#170)', () => {
   let queryClient: QueryClient;
 
   const baseTask: TodoItem = {
-    id: "todo-1",
-    listId: "list-1",
-    text: "Buy milk",
+    id: 'todo-1',
+    listId: 'list-1',
+    text: 'Buy milk',
     completed: false,
-    priority: "low",
-    recurrence: "none",
+    priority: 'low',
+    recurrence: 'none',
     reminderAt: 1_800_000_000_000,
     reminderSent: false,
     createdAt: 1000,
   };
 
   const siblingTask: TodoItem = {
-    id: "todo-2",
-    listId: "list-1",
-    text: "Sibling task",
+    id: 'todo-2',
+    listId: 'list-1',
+    text: 'Sibling task',
     completed: true,
-    priority: "none",
-    recurrence: "none",
+    priority: 'none',
+    recurrence: 'none',
     reminderSent: false,
     createdAt: 1001,
   };
@@ -419,8 +419,8 @@ describe("mobile optimistic update safeguards (#170)", () => {
         mutations: { retry: false },
       },
     });
-    queryClient.setQueryData(["lists", "all"], [{ id: "list-1", name: "Personal" }]);
-    queryClient.setQueryData(["todos", "list-1"], [baseTask, siblingTask]);
+    queryClient.setQueryData(['lists', 'all'], [{ id: 'list-1', name: 'Personal' }]);
+    queryClient.setQueryData(['todos', 'list-1'], [baseTask, siblingTask]);
   });
 
   afterEach(() => {
@@ -428,7 +428,7 @@ describe("mobile optimistic update safeguards (#170)", () => {
     vi.useRealTimers();
   });
 
-  function mountCompletedHook(listId = "list-1") {
+  function mountCompletedHook(listId = 'list-1') {
     let api!: ReturnType<typeof useSetTodoCompleted>;
     const Probe = () => {
       api = useSetTodoCompleted(listId);
@@ -438,13 +438,13 @@ describe("mobile optimistic update safeguards (#170)", () => {
       harness.reactMock.createElement(
         QueryClientProvider,
         { client: queryClient },
-        harness.reactMock.createElement(Probe, null)
-      )
+        harness.reactMock.createElement(Probe, null),
+      ),
     );
     return () => api;
   }
 
-  function mountTaskMutationsHook(listId = "list-1") {
+  function mountTaskMutationsHook(listId = 'list-1') {
     let api!: ReturnType<typeof useTaskMutations>;
     const Probe = () => {
       api = useTaskMutations(listId);
@@ -454,13 +454,13 @@ describe("mobile optimistic update safeguards (#170)", () => {
       harness.reactMock.createElement(
         QueryClientProvider,
         { client: queryClient },
-        harness.reactMock.createElement(Probe, null)
-      )
+        harness.reactMock.createElement(Probe, null),
+      ),
     );
     return () => api;
   }
 
-  it("rolls back failed setCompleted without clobbering siblings, restores native calendar, and shows undo error", async () => {
+  it('rolls back failed setCompleted without clobbering siblings, restores native calendar, and shows undo error', async () => {
     const d1 = createDeferred<{ data: { todo: TodoItem; rescheduled: boolean } }>();
     mocks.apiClient.post.mockImplementationOnce(() => d1.promise);
 
@@ -469,26 +469,26 @@ describe("mobile optimistic update safeguards (#170)", () => {
     await flushAsync();
 
     // Optimistically updated before server responds
-    const during = queryClient.getQueryData<TodoItem[]>(["todos", "list-1"])!;
-    expect(during.find((t) => t.id === "todo-1")?.completed).toBe(true);
-    expect(getHook().isPendingId("todo-1")).toBe(true);
+    const during = queryClient.getQueryData<TodoItem[]>(['todos', 'list-1'])!;
+    expect(during.find((t) => t.id === 'todo-1')?.completed).toBe(true);
+    expect(getHook().isPendingId('todo-1')).toBe(true);
 
-    d1.reject({ response: { data: { error: "D1 write failed" } } });
+    d1.reject({ response: { data: { error: 'D1 write failed' } } });
     await flushAsync();
 
-    const after = queryClient.getQueryData<TodoItem[]>(["todos", "list-1"])!;
-    expect(after.find((t) => t.id === "todo-1")?.completed).toBe(false);
-    expect(after.find((t) => t.id === "todo-2")?.completed).toBe(true);
-    expect(getHook().isPendingId("todo-1")).toBe(false);
+    const after = queryClient.getQueryData<TodoItem[]>(['todos', 'list-1'])!;
+    expect(after.find((t) => t.id === 'todo-1')?.completed).toBe(false);
+    expect(after.find((t) => t.id === 'todo-2')?.completed).toBe(true);
+    expect(getHook().isPendingId('todo-1')).toBe(false);
 
     expect(mocks.calendar.syncTaskToNativeCalendar).toHaveBeenCalledWith(
-      expect.objectContaining({ id: "todo-1", completed: false }),
-      { listName: "Personal" }
+      expect.objectContaining({ id: 'todo-1', completed: false }),
+      { listName: 'Personal' },
     );
     expect(mocks.showError).toHaveBeenCalledWith("Couldn't save, change undone: D1 write failed");
   });
 
-  it("handles out-of-order check/uncheck responses so the last intended state wins", async () => {
+  it('handles out-of-order check/uncheck responses so the last intended state wins', async () => {
     const d1 = createDeferred<{ data: { todo: TodoItem; rescheduled: boolean } }>();
     const d2 = createDeferred<{ data: { todo: TodoItem; rescheduled: boolean } }>();
     mocks.apiClient.post
@@ -505,45 +505,45 @@ describe("mobile optimistic update safeguards (#170)", () => {
     expect(mocks.apiClient.post).toHaveBeenCalledTimes(2);
     expect(mocks.apiClient.post).toHaveBeenNthCalledWith(
       1,
-      "/api/v1/todos/todo-1/completed",
+      '/api/v1/todos/todo-1/completed',
       expect.objectContaining({
         completed: true,
         baseFields: { completed: false },
-      })
+      }),
     );
     expect(mocks.apiClient.post).toHaveBeenNthCalledWith(
       2,
-      "/api/v1/todos/todo-1/completed",
+      '/api/v1/todos/todo-1/completed',
       expect.objectContaining({
         completed: false,
         baseFields: { completed: false },
-      })
+      }),
     );
     expect(
-      queryClient.getQueryData<TodoItem[]>(["todos", "list-1"])?.find((t) => t.id === "todo-1")
-        ?.completed
+      queryClient.getQueryData<TodoItem[]>(['todos', 'list-1'])?.find((t) => t.id === 'todo-1')
+        ?.completed,
     ).toBe(false);
 
     // Second request finishes first, then stale first request arrives
     d2.resolve({ data: { todo: { ...baseTask, completed: false }, rescheduled: false } });
     await flushAsync();
-    expect(getHook().isPendingId("todo-1")).toBe(false);
+    expect(getHook().isPendingId('todo-1')).toBe(false);
 
     d1.resolve({ data: { todo: { ...baseTask, completed: true }, rescheduled: false } });
     await flushAsync();
 
     const finalTask = queryClient
-      .getQueryData<TodoItem[]>(["todos", "list-1"])
-      ?.find((t) => t.id === "todo-1");
+      .getQueryData<TodoItem[]>(['todos', 'list-1'])
+      ?.find((t) => t.id === 'todo-1');
     expect(finalTask?.completed).toBe(false);
     expect(mocks.calendar.syncTaskToNativeCalendar).toHaveBeenCalledTimes(1);
     expect(mocks.calendar.syncTaskToNativeCalendar).toHaveBeenCalledWith(
-      expect.objectContaining({ id: "todo-1", completed: false }),
-      { listName: "Personal" }
+      expect.objectContaining({ id: 'todo-1', completed: false }),
+      { listName: 'Personal' },
     );
   });
 
-  it("ignores stale earlier failure when superseded by a newer toggle", async () => {
+  it('ignores stale earlier failure when superseded by a newer toggle', async () => {
     const d1 = createDeferred<{ data: { todo: TodoItem; rescheduled: boolean } }>();
     const d2 = createDeferred<{ data: { todo: TodoItem; rescheduled: boolean } }>();
     mocks.apiClient.post
@@ -555,22 +555,22 @@ describe("mobile optimistic update safeguards (#170)", () => {
     getHook().setCompleted(baseTask, false);
     await flushAsync();
 
-    d1.reject(new Error("Timed out"));
+    d1.reject(new Error('Timed out'));
     await flushAsync();
     // Stale request error should not flash an undo toast or clear pending state for #2
     expect(mocks.showError).not.toHaveBeenCalled();
-    expect(getHook().isPendingId("todo-1")).toBe(true);
+    expect(getHook().isPendingId('todo-1')).toBe(true);
 
     d2.resolve({ data: { todo: { ...baseTask, completed: false }, rescheduled: false } });
     await flushAsync();
-    expect(getHook().isPendingId("todo-1")).toBe(false);
+    expect(getHook().isPendingId('todo-1')).toBe(false);
     expect(
-      queryClient.getQueryData<TodoItem[]>(["todos", "list-1"])?.find((t) => t.id === "todo-1")
-        ?.completed
+      queryClient.getQueryData<TodoItem[]>(['todos', 'list-1'])?.find((t) => t.id === 'todo-1')
+        ?.completed,
     ).toBe(false);
   });
 
-  it("suppresses duplicate same-value submissions while in flight", async () => {
+  it('suppresses duplicate same-value submissions while in flight', async () => {
     const d1 = createDeferred<{ data: { todo: TodoItem; rescheduled: boolean } }>();
     mocks.apiClient.post.mockImplementationOnce(() => d1.promise);
 
@@ -591,14 +591,14 @@ describe("mobile optimistic update safeguards (#170)", () => {
     expect(mocks.apiClient.post).toHaveBeenCalledTimes(1);
   });
 
-  it("optimistically advances recurring task reminderAt and reconciles to server reminder date", async () => {
+  it('optimistically advances recurring task reminderAt and reconciles to server reminder date', async () => {
     const recurringTask: TodoItem = {
       ...baseTask,
-      id: "todo-rec",
-      recurrence: "daily",
+      id: 'todo-rec',
+      recurrence: 'daily',
       reminderAt: 1_800_000_000_000,
     };
-    queryClient.setQueryData(["todos", "list-1"], [recurringTask]);
+    queryClient.setQueryData(['todos', 'list-1'], [recurringTask]);
 
     const serverNextReminder = 1_800_090_000_000;
     const d1 = createDeferred<{ data: { todo: TodoItem; rescheduled: boolean } }>();
@@ -609,27 +609,32 @@ describe("mobile optimistic update safeguards (#170)", () => {
     await flushAsync();
 
     const optimistic = queryClient
-      .getQueryData<TodoItem[]>(["todos", "list-1"])
-      ?.find((t) => t.id === "todo-rec");
+      .getQueryData<TodoItem[]>(['todos', 'list-1'])
+      ?.find((t) => t.id === 'todo-rec');
     expect(optimistic?.completed).toBe(false);
     expect(optimistic?.reminderAt).toBeGreaterThan(recurringTask.reminderAt!);
 
     d1.resolve({
       data: {
-        todo: { ...recurringTask, completed: false, reminderAt: serverNextReminder, reminderSent: false },
+        todo: {
+          ...recurringTask,
+          completed: false,
+          reminderAt: serverNextReminder,
+          reminderSent: false,
+        },
         rescheduled: true,
       },
     });
     await flushAsync();
 
     const reconciled = queryClient
-      .getQueryData<TodoItem[]>(["todos", "list-1"])
-      ?.find((t) => t.id === "todo-rec");
+      .getQueryData<TodoItem[]>(['todos', 'list-1'])
+      ?.find((t) => t.id === 'todo-rec');
     expect(reconciled?.reminderAt).toBe(serverNextReminder);
     expect(mocks.showSuccess).toHaveBeenCalledTimes(1);
   });
 
-  it("flags isSlowPendingId after 10 seconds and clears it when settled", async () => {
+  it('flags isSlowPendingId after 10 seconds and clears it when settled', async () => {
     vi.useFakeTimers();
     const d1 = createDeferred<{ data: { todo: TodoItem; rescheduled: boolean } }>();
     mocks.apiClient.post.mockImplementationOnce(() => d1.promise);
@@ -638,23 +643,23 @@ describe("mobile optimistic update safeguards (#170)", () => {
     getHook().setCompleted(baseTask, true);
     await vi.advanceTimersByTimeAsync(0);
 
-    expect(getHook().isPendingId("todo-1")).toBe(true);
-    expect(getHook().isSlowPendingId("todo-1")).toBe(false);
+    expect(getHook().isPendingId('todo-1')).toBe(true);
+    expect(getHook().isSlowPendingId('todo-1')).toBe(false);
 
     await vi.advanceTimersByTimeAsync(SLOW_MUTATION_THRESHOLD_MS - 1);
-    expect(getHook().isSlowPendingId("todo-1")).toBe(false);
+    expect(getHook().isSlowPendingId('todo-1')).toBe(false);
 
     await vi.advanceTimersByTimeAsync(1);
-    expect(getHook().isSlowPendingId("todo-1")).toBe(true);
+    expect(getHook().isSlowPendingId('todo-1')).toBe(true);
 
     d1.resolve({ data: { todo: { ...baseTask, completed: true }, rescheduled: false } });
     await vi.advanceTimersByTimeAsync(0);
 
-    expect(getHook().isPendingId("todo-1")).toBe(false);
-    expect(getHook().isSlowPendingId("todo-1")).toBe(false);
+    expect(getHook().isPendingId('todo-1')).toBe(false);
+    expect(getHook().isSlowPendingId('todo-1')).toBe(false);
   });
 
-  it("useTaskMutations updateMutation optimistically patches, rolls back + restores calendar on error, and drops stale responses", async () => {
+  it('useTaskMutations updateMutation optimistically patches, rolls back + restores calendar on error, and drops stale responses', async () => {
     const getMutations = mountTaskMutationsHook();
 
     // 1) Failure rolls back cache + native calendar and shows undo toast
@@ -663,32 +668,32 @@ describe("mobile optimistic update safeguards (#170)", () => {
 
     const mutatePromise = getMutations()
       .updateMutation.mutateAsync({
-        id: "todo-1",
-        payload: { text: "Buy oat milk", priority: "high", reminderAt: null },
+        id: 'todo-1',
+        payload: { text: 'Buy oat milk', priority: 'high', reminderAt: null },
       })
       .catch(() => {});
 
     await flushAsync();
     const optimistic = queryClient
-      .getQueryData<TodoItem[]>(["todos", "list-1"])
-      ?.find((t) => t.id === "todo-1");
-    expect(optimistic?.text).toBe("Buy oat milk");
-    expect(optimistic?.priority).toBe("high");
+      .getQueryData<TodoItem[]>(['todos', 'list-1'])
+      ?.find((t) => t.id === 'todo-1');
+    expect(optimistic?.text).toBe('Buy oat milk');
+    expect(optimistic?.priority).toBe('high');
     expect(optimistic?.reminderAt).toBeUndefined();
 
-    errDeferred.reject({ response: { data: { error: "Conflict" } } });
+    errDeferred.reject({ response: { data: { error: 'Conflict' } } });
     await mutatePromise;
     await flushAsync();
 
     const rolledBack = queryClient
-      .getQueryData<TodoItem[]>(["todos", "list-1"])
-      ?.find((t) => t.id === "todo-1");
-    expect(rolledBack?.text).toBe("Buy milk");
-    expect(rolledBack?.priority).toBe("low");
+      .getQueryData<TodoItem[]>(['todos', 'list-1'])
+      ?.find((t) => t.id === 'todo-1');
+    expect(rolledBack?.text).toBe('Buy milk');
+    expect(rolledBack?.priority).toBe('low');
     expect(rolledBack?.reminderAt).toBe(1_800_000_000_000);
     expect(mocks.calendar.syncTaskToNativeCalendar).toHaveBeenCalledWith(
-      expect.objectContaining({ id: "todo-1", text: "Buy milk", reminderAt: 1_800_000_000_000 }),
-      { listName: "Personal" }
+      expect.objectContaining({ id: 'todo-1', text: 'Buy milk', reminderAt: 1_800_000_000_000 }),
+      { listName: 'Personal' },
     );
     expect(mocks.showError).toHaveBeenCalledWith("Couldn't save, change undone: Conflict");
 
@@ -698,15 +703,15 @@ describe("mobile optimistic update safeguards (#170)", () => {
     mocks.apiClient.put.mockImplementationOnce(() => unscheduledErr.promise);
     const p2 = getMutations()
       .updateMutation.mutateAsync({
-        id: "todo-2",
+        id: 'todo-2',
         payload: { reminderAt: 1_900_000_000_000 },
       })
       .catch(() => {});
     await flushAsync();
-    unscheduledErr.reject(new Error("Offline"));
+    unscheduledErr.reject(new Error('Offline'));
     await p2;
     await flushAsync();
-    expect(mocks.calendar.removeTaskFromNativeCalendar).toHaveBeenCalledWith("todo-2");
+    expect(mocks.calendar.removeTaskFromNativeCalendar).toHaveBeenCalledWith('todo-2');
 
     // 3) Out-of-order responses keep last intended edit
     vi.clearAllMocks();
@@ -717,36 +722,36 @@ describe("mobile optimistic update safeguards (#170)", () => {
       .mockImplementationOnce(() => dSecond.promise);
 
     const pFirst = getMutations().updateMutation.mutateAsync({
-      id: "todo-1",
-      payload: { text: "Draft 1", priority: "medium" },
+      id: 'todo-1',
+      payload: { text: 'Draft 1', priority: 'medium' },
     });
     const pSecond = getMutations().updateMutation.mutateAsync({
-      id: "todo-1",
-      payload: { text: "Draft 2", priority: "high" },
+      id: 'todo-1',
+      payload: { text: 'Draft 2', priority: 'high' },
     });
     await flushAsync();
 
     dSecond.resolve({
-      data: { todo: { ...baseTask, text: "Draft 2", priority: "high" } },
+      data: { todo: { ...baseTask, text: 'Draft 2', priority: 'high' } },
     });
     await pSecond;
     await flushAsync();
 
     dFirst.resolve({
-      data: { todo: { ...baseTask, text: "Draft 1", priority: "medium" } },
+      data: { todo: { ...baseTask, text: 'Draft 1', priority: 'medium' } },
     });
     await pFirst;
     await flushAsync();
 
     const finalTask = queryClient
-      .getQueryData<TodoItem[]>(["todos", "list-1"])
-      ?.find((t) => t.id === "todo-1");
-    expect(finalTask?.text).toBe("Draft 2");
-    expect(finalTask?.priority).toBe("high");
+      .getQueryData<TodoItem[]>(['todos', 'list-1'])
+      ?.find((t) => t.id === 'todo-1');
+    expect(finalTask?.text).toBe('Draft 2');
+    expect(finalTask?.priority).toBe('high');
   });
 
-  it("earlier request succeeds, later request fails: rolls back to confirmed server state, preserves baseline while earlier request is in flight, and reconciles", async () => {
-    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
+  it('earlier request succeeds, later request fails: rolls back to confirmed server state, preserves baseline while earlier request is in flight, and reconciles', async () => {
+    const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries');
     const getHook = mountCompletedHook();
 
     // Case 1: seq 1 (check) succeeds first, then seq 2 (uncheck) fails
@@ -764,27 +769,27 @@ describe("mobile optimistic update safeguards (#170)", () => {
     await flushAsync();
     // Stale optimistic UI still shows seq 2's unchecked value until seq 2 settles
     expect(
-      queryClient.getQueryData<TodoItem[]>(["todos", "list-1"])?.find((t) => t.id === "todo-1")
-        ?.completed
+      queryClient.getQueryData<TodoItem[]>(['todos', 'list-1'])?.find((t) => t.id === 'todo-1')
+        ?.completed,
     ).toBe(false);
 
-    d2.reject({ response: { data: { error: "Conflict" } } });
+    d2.reject({ response: { data: { error: 'Conflict' } } });
     await flushAsync();
 
     // Rollback must restore seq 1's server-confirmed completed=true (not pre-burst false)
     const afterRollback = queryClient
-      .getQueryData<TodoItem[]>(["todos", "list-1"])
-      ?.find((t) => t.id === "todo-1");
+      .getQueryData<TodoItem[]>(['todos', 'list-1'])
+      ?.find((t) => t.id === 'todo-1');
     expect(afterRollback?.completed).toBe(true);
     expect(mocks.calendar.syncTaskToNativeCalendar).toHaveBeenCalledWith(
-      expect.objectContaining({ id: "todo-1", completed: true }),
-      { listName: "Personal" }
+      expect.objectContaining({ id: 'todo-1', completed: true }),
+      { listName: 'Personal' },
     );
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["todos", "list-1"] });
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['todos', 'list-1'] });
 
     // Case 2: seq 2 settles BEFORE seq 1; seq 3 started afterward still keeps a valid baseline
     vi.clearAllMocks();
-    queryClient.setQueryData(["todos", "list-1"], [{ ...baseTask, completed: false }]);
+    queryClient.setQueryData(['todos', 'list-1'], [{ ...baseTask, completed: false }]);
     const s1 = createDeferred<{ data: { todo: TodoItem; rescheduled: boolean } }>();
     const s2 = createDeferred<{ data: { todo: TodoItem; rescheduled: boolean } }>();
     const s3 = createDeferred<{ data: { todo: TodoItem; rescheduled: boolean } }>();
@@ -798,30 +803,30 @@ describe("mobile optimistic update safeguards (#170)", () => {
     await flushAsync();
 
     // seq 2 settles first while seq 1 is still in flight
-    s2.reject(new Error("Temporary error"));
+    s2.reject(new Error('Temporary error'));
     await flushAsync();
 
     // Now seq 3 starts while seq 1 is still in flight, then fails -> must still restore baseline (false)
     getHook().setCompleted(baseTask, true); // seq 3
     await flushAsync();
     expect(
-      queryClient.getQueryData<TodoItem[]>(["todos", "list-1"])?.find((t) => t.id === "todo-1")
-        ?.completed
+      queryClient.getQueryData<TodoItem[]>(['todos', 'list-1'])?.find((t) => t.id === 'todo-1')
+        ?.completed,
     ).toBe(true);
 
-    s3.reject(new Error("Failed again"));
+    s3.reject(new Error('Failed again'));
     await flushAsync();
     expect(
-      queryClient.getQueryData<TodoItem[]>(["todos", "list-1"])?.find((t) => t.id === "todo-1")
-        ?.completed
+      queryClient.getQueryData<TodoItem[]>(['todos', 'list-1'])?.find((t) => t.id === 'todo-1')
+        ?.completed,
     ).toBe(false);
 
     s1.resolve({ data: { todo: { ...baseTask, completed: true }, rescheduled: false } });
     await flushAsync();
   });
 
-  it("useTaskMutations updateMutation restores seq 1 server state when seq 1 succeeds before seq 2 fails", async () => {
-    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
+  it('useTaskMutations updateMutation restores seq 1 server state when seq 1 succeeds before seq 2 fails', async () => {
+    const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries');
     const getMutations = mountTaskMutationsHook();
 
     const u1 = createDeferred<{ data: { todo: TodoItem } }>();
@@ -831,55 +836,61 @@ describe("mobile optimistic update safeguards (#170)", () => {
       .mockImplementationOnce(() => u2.promise);
 
     const p1 = getMutations()
-      .updateMutation.mutateAsync({ id: "todo-1", payload: { text: "Confirmed Draft", priority: "medium" } })
+      .updateMutation.mutateAsync({
+        id: 'todo-1',
+        payload: { text: 'Confirmed Draft', priority: 'medium' },
+      })
       .catch(() => {});
     const p2 = getMutations()
-      .updateMutation.mutateAsync({ id: "todo-1", payload: { text: "Rejected Draft", priority: "high" } })
+      .updateMutation.mutateAsync({
+        id: 'todo-1',
+        payload: { text: 'Rejected Draft', priority: 'high' },
+      })
       .catch(() => {});
     await flushAsync();
 
     u1.resolve({
-      data: { todo: { ...baseTask, text: "Confirmed Draft", priority: "medium" } },
+      data: { todo: { ...baseTask, text: 'Confirmed Draft', priority: 'medium' } },
     });
     await p1;
     await flushAsync();
 
-    u2.reject({ response: { data: { error: "Conflict" } } });
+    u2.reject({ response: { data: { error: 'Conflict' } } });
     await p2;
     await flushAsync();
 
     const finalTask = queryClient
-      .getQueryData<TodoItem[]>(["todos", "list-1"])
-      ?.find((t) => t.id === "todo-1");
-    expect(finalTask?.text).toBe("Confirmed Draft");
-    expect(finalTask?.priority).toBe("medium");
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["todos", "list-1"] });
+      .getQueryData<TodoItem[]>(['todos', 'list-1'])
+      ?.find((t) => t.id === 'todo-1');
+    expect(finalTask?.text).toBe('Confirmed Draft');
+    expect(finalTask?.priority).toBe('medium');
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['todos', 'list-1'] });
   });
 
-  it("quick-tap 409 version_conflict patches serverTodo into cache and shows refreshed toast in useSetTodoCompleted and useStartTodo", async () => {
+  it('quick-tap 409 version_conflict patches serverTodo into cache and shows refreshed toast in useSetTodoCompleted and useStartTodo', async () => {
     const mon = Date.UTC(2026, 11, 7, 9, 0, 0);
     const tue = Date.UTC(2026, 11, 8, 9, 0, 0);
     const repeatingTask: TodoItem = {
       ...baseTask,
-      id: "todo-rep",
-      text: "Daily stretch",
-      recurrence: "daily",
+      id: 'todo-rep',
+      text: 'Daily stretch',
+      recurrence: 'daily',
       reminderAt: mon,
       version: 1,
     };
-    queryClient.setQueryData(["todos", "list-1"], [repeatingTask]);
+    queryClient.setQueryData(['todos', 'list-1'], [repeatingTask]);
 
     let startHook!: ReturnType<typeof useStartTodo>;
     const StartProbe = () => {
-      startHook = useStartTodo("list-1");
+      startHook = useStartTodo('list-1');
       return null;
     };
     harness.mount(() =>
       harness.reactMock.createElement(
         QueryClientProvider,
         { client: queryClient },
-        harness.reactMock.createElement(StartProbe, null)
-      )
+        harness.reactMock.createElement(StartProbe, null),
+      ),
     );
 
     const refreshedServerTodo: TodoItem = {
@@ -887,13 +898,13 @@ describe("mobile optimistic update safeguards (#170)", () => {
       reminderAt: tue,
       version: 2,
     };
-    const conflictErr: any = new Error("Conflict");
+    const conflictErr: any = new Error('Conflict');
     conflictErr.isAxiosError = true;
     conflictErr.response = {
       status: 409,
       data: {
-        code: "version_conflict",
-        conflictingFields: ["reminderAt"],
+        code: 'version_conflict',
+        conflictingFields: ['reminderAt'],
         todo: refreshedServerTodo,
       },
     };
@@ -903,28 +914,28 @@ describe("mobile optimistic update safeguards (#170)", () => {
     await flushAsync();
 
     expect(mocks.apiClient.post).toHaveBeenCalledWith(
-      "/api/v1/todos/todo-rep/start",
+      '/api/v1/todos/todo-rep/start',
       expect.objectContaining({
         expectedReminderAt: mon,
         baseFields: { startedAt: null, reminderAt: mon },
-      })
+      }),
     );
-    const afterStart = queryClient.getQueryData<TodoItem[]>(["todos", "list-1"])?.[0];
+    const afterStart = queryClient.getQueryData<TodoItem[]>(['todos', 'list-1'])?.[0];
     expect(afterStart?.reminderAt).toBe(tue);
     expect(afterStart?.version).toBe(2);
-    expect(mocks.showToast).toHaveBeenCalledWith(UPDATED_ON_ANOTHER_DEVICE_MESSAGE, "info");
+    expect(mocks.showToast).toHaveBeenCalledWith(UPDATED_ON_ANOTHER_DEVICE_MESSAGE, 'info');
 
     // Same for useSetTodoCompleted 409 version_conflict
     mocks.showToast.mockClear();
     const completedHook = mountCompletedHook();
-    const serverUpdated: TodoItem = { ...refreshedServerTodo, version: 3, recurrence: "weekly" };
-    const completeConflictErr: any = new Error("Conflict");
+    const serverUpdated: TodoItem = { ...refreshedServerTodo, version: 3, recurrence: 'weekly' };
+    const completeConflictErr: any = new Error('Conflict');
     completeConflictErr.isAxiosError = true;
     completeConflictErr.response = {
       status: 409,
       data: {
-        code: "version_conflict",
-        conflictingFields: ["recurrence"],
+        code: 'version_conflict',
+        conflictingFields: ['recurrence'],
         todo: serverUpdated,
       },
     };
@@ -933,23 +944,23 @@ describe("mobile optimistic update safeguards (#170)", () => {
     completedHook().setCompleted(refreshedServerTodo, true);
     await flushAsync();
 
-    const afterComplete = queryClient.getQueryData<TodoItem[]>(["todos", "list-1"])?.[0];
-    expect(afterComplete?.recurrence).toBe("weekly");
+    const afterComplete = queryClient.getQueryData<TodoItem[]>(['todos', 'list-1'])?.[0];
+    expect(afterComplete?.recurrence).toBe('weekly');
     expect(afterComplete?.version).toBe(3);
-    expect(mocks.showToast).toHaveBeenCalledWith(UPDATED_ON_ANOTHER_DEVICE_MESSAGE, "info");
+    expect(mocks.showToast).toHaveBeenCalledWith(UPDATED_ON_ANOTHER_DEVICE_MESSAGE, 'info');
   });
 
-  it("re-prompt on 409 open_subtasks uses server openSubtaskCount and pendingDeleteCount even when cache is stale", async () => {
+  it('re-prompt on 409 open_subtasks uses server openSubtaskCount and pendingDeleteCount even when cache is stale', async () => {
     // Local cache has only the parent (no subtasks cached yet)
-    const staleParent: TodoItem = { ...baseTask, id: "p-stale", text: "Stale parent" };
-    queryClient.setQueryData(["todos", "list-1"], [staleParent]);
+    const staleParent: TodoItem = { ...baseTask, id: 'p-stale', text: 'Stale parent' };
+    queryClient.setQueryData(['todos', 'list-1'], [staleParent]);
 
-    const openSubtasksErr: any = new Error("Open subtasks");
+    const openSubtasksErr: any = new Error('Open subtasks');
     openSubtasksErr.isAxiosError = true;
     openSubtasksErr.response = {
       status: 409,
       data: {
-        code: "open_subtasks",
+        code: 'open_subtasks',
         openSubtaskCount: 3,
         pendingDeleteCount: 2,
       },
@@ -963,7 +974,9 @@ describe("mobile optimistic update safeguards (#170)", () => {
 
     const alert = getCurrentAppAlert();
     expect(alert).not.toBeNull();
-    expect(alert?.title).toBe("Complete subtasks too?");
-    expect(alert?.message).toContain("3 incomplete subtasks, including 2 waiting for delete approval");
+    expect(alert?.title).toBe('Complete subtasks too?');
+    expect(alert?.message).toContain(
+      '3 incomplete subtasks, including 2 waiting for delete approval',
+    );
   });
 });

@@ -1,9 +1,9 @@
-import { useEffect } from "react";
-import { AppState, Platform } from "react-native";
-import * as Updates from "expo-updates";
-import * as Application from "expo-application";
-import Constants from "expo-constants";
-import AsyncStorage from "@react-native-async-storage/async-storage";
+import { useEffect } from 'react';
+import { AppState, Platform } from 'react-native';
+import * as Updates from 'expo-updates';
+import * as Application from 'expo-application';
+import Constants from 'expo-constants';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   API_ENDPOINTS,
   DEFAULT_NATIVE_UPDATE_CONFIG,
@@ -14,13 +14,13 @@ import {
   NATIVE_UPDATE_DISMISSED_AT_KEY,
   type NativeUpdateOpenAction,
   type NativeUpdateReason,
-} from "../shared";
-import { callMobileApi } from "../api/callMobileApi";
-import { onNativeUpdateRequired } from "../api/client";
-import { MOBILE_APP_VERSION } from "../shared/mobile-version";
+} from '../shared';
+import { callMobileApi } from '../api/callMobileApi';
+import { onNativeUpdateRequired } from '../api/client';
+import { MOBILE_APP_VERSION } from '../shared/mobile-version';
 
 export const UPDATE_CHECK_COOLDOWN_MS = 15 * 60 * 1000; // 15 minutes
-export const SKIPPED_OTA_UPDATE_ID_KEY = "synx_skipped_ota_update_id";
+export const SKIPPED_OTA_UPDATE_ID_KEY = 'synx_skipped_ota_update_id';
 
 export interface NativeUpdateState {
   isUpdateRequired: boolean;
@@ -89,7 +89,8 @@ function resolveNativeBuildVersion(): string | null {
     (Constants.expoConfig?.android?.versionCode
       ? String(Constants.expoConfig.android.versionCode)
       : null) ??
-    (Constants.expoConfig?.ios?.buildNumber ?? null)
+    Constants.expoConfig?.ios?.buildNumber ??
+    null
   );
 }
 
@@ -111,7 +112,7 @@ export const defaultNativeUpdateState: NativeUpdateState = {
 };
 
 function isDevelopmentChannel(channel: string | null | undefined): boolean {
-  return (channel || "").toLowerCase() === "development";
+  return (channel || '').toLowerCase() === 'development';
 }
 
 /**
@@ -120,7 +121,7 @@ function isDevelopmentChannel(channel: string | null | undefined): boolean {
  */
 export function applyNativeUpdateClientPolicy(
   state: NativeUpdateState,
-  options?: { channel?: string | null; fromServer?: boolean }
+  options?: { channel?: string | null; fromServer?: boolean },
 ): NativeUpdateState {
   const channel = options?.channel ?? currentState.channel;
   const fromServer = options?.fromServer ?? state.fromServer;
@@ -140,7 +141,7 @@ export function applyNativeUpdateClientPolicy(
 /** Resolves what the Update / Install button should open for the current channel. */
 export function getNativeUpdateOpenAction(
   native: NativeUpdateState,
-  options?: { platform?: string; channel?: string | null }
+  options?: { platform?: string; channel?: string | null },
 ): NativeUpdateOpenAction {
   return resolveNativeUpdateOpenAction({
     platform: options?.platform || Platform.OS,
@@ -183,7 +184,7 @@ function notifyListeners(): void {
     try {
       listener(currentState);
     } catch (e) {
-      console.warn("[updates] Error in update listener:", e);
+      console.warn('[updates] Error in update listener:', e);
     }
   }
 }
@@ -229,10 +230,10 @@ export function markNativeUpdateRequired(options?: {
       message:
         options?.message ||
         currentState.nativeUpdate.message ||
-        "A native app update is required. Over-The-Air updates are no longer supported on this build.",
+        'A native app update is required. Over-The-Air updates are no longer supported on this build.',
       fromServer: options?.isBlocking != null ? true : currentState.nativeUpdate.fromServer,
     },
-    { fromServer: options?.isBlocking != null ? true : currentState.nativeUpdate.fromServer }
+    { fromServer: options?.isBlocking != null ? true : currentState.nativeUpdate.fromServer },
   );
 
   updateState({ nativeUpdate: next });
@@ -268,23 +269,23 @@ onNativeUpdateRequired(markNativeUpdateRequired);
 function resolvePendingUpdateId(
   isPending: boolean,
   isRollBack: boolean,
-  candidateId?: string | null
+  candidateId?: string | null,
 ): string | null {
   if (!isPending) return null;
-  if (typeof candidateId === "string" && candidateId.trim()) {
+  if (typeof candidateId === 'string' && candidateId.trim()) {
     return candidateId.trim();
   }
   if (isRollBack) {
-    return `rollback:${currentState.updateId ?? "embedded"}`;
+    return `rollback:${currentState.updateId ?? 'embedded'}`;
   }
   if (
     currentState.isUpdatePending &&
     currentState.pendingUpdateId &&
-    !currentState.pendingUpdateId.startsWith("rollback:")
+    !currentState.pendingUpdateId.startsWith('rollback:')
   ) {
     return currentState.pendingUpdateId;
   }
-  return "pending-update";
+  return 'pending-update';
 }
 
 let skippedHydrationPromise: Promise<string | null> | null = null;
@@ -326,7 +327,7 @@ export async function hydrateSkippedOtaUpdateId(): Promise<string | null> {
  */
 export async function skipPendingOtaUpdateToast(updateId?: string | null): Promise<void> {
   const targetId =
-    (typeof updateId === "string" && updateId.trim()) || currentState.pendingUpdateId;
+    (typeof updateId === 'string' && updateId.trim()) || currentState.pendingUpdateId;
   if (!targetId) return;
   try {
     await AsyncStorage.setItem(SKIPPED_OTA_UPDATE_ID_KEY, targetId);
@@ -373,23 +374,23 @@ export function syncNativeUpdateContext(context?: any): void {
 
   const patch: Partial<UpdateState> = {};
 
-  if (typeof ctx.isUpdatePending === "boolean") {
+  if (typeof ctx.isUpdatePending === 'boolean') {
     patch.isUpdatePending = isPending;
     patch.isRollBackToEmbedded = isRollBack;
     patch.pendingUpdateId = resolvePendingUpdateId(isPending, isRollBack, candidateId);
   }
-  if (typeof ctx.isUpdateAvailable === "boolean") {
+  if (typeof ctx.isUpdateAvailable === 'boolean') {
     patch.isUpdateAvailable = isAvailable;
   }
-  if (typeof ctx.isChecking === "boolean") {
+  if (typeof ctx.isChecking === 'boolean') {
     patch.isChecking = ctx.isChecking;
   }
-  if (typeof ctx.isDownloading === "boolean") {
+  if (typeof ctx.isDownloading === 'boolean') {
     patch.isDownloading = ctx.isDownloading;
   }
 
   const hasChanges = Object.keys(patch).some(
-    (key) => (currentState as any)[key] !== (patch as any)[key]
+    (key) => (currentState as any)[key] !== (patch as any)[key],
   );
   if (hasChanges) {
     updateState(patch);
@@ -403,7 +404,7 @@ let nativeSubscription: { remove: () => void } | null = null;
  * startup-downloaded updates, background fetches, or rollback directives.
  */
 export function registerNativeUpdatesListener(): () => void {
-  if (typeof (Updates as any).addUpdatesStateChangeListener !== "function") {
+  if (typeof (Updates as any).addUpdatesStateChangeListener !== 'function') {
     return () => {};
   }
   if (nativeSubscription) {
@@ -425,7 +426,7 @@ export function registerNativeUpdatesListener(): () => void {
       nativeSubscription = null;
     };
   } catch (e) {
-    console.warn("[updates] Failed to register native updates state listener:", e);
+    console.warn('[updates] Failed to register native updates state listener:', e);
     return () => {};
   }
 }
@@ -443,14 +444,14 @@ export function bridgeNativeUpdatesState(nativeState: any): void {
 
   const isPending = Boolean(nativeState.isUpdatePending);
   const isAvailable = Boolean(nativeState.isUpdateAvailable);
-  const isRollBack = isPending && Boolean(
-    nativeState.downloadedUpdate?.type === "rollback" ||
-    (!nativeState.downloadedUpdate?.manifest && nativeState.availableUpdate?.type === "rollback")
-  );
+  const isRollBack =
+    isPending &&
+    Boolean(
+      nativeState.downloadedUpdate?.type === 'rollback' ||
+      (!nativeState.downloadedUpdate?.manifest && nativeState.availableUpdate?.type === 'rollback'),
+    );
   const candidateId =
-    nativeState.downloadedUpdate?.manifest?.id ||
-    nativeState.downloadedUpdate?.updateId ||
-    null;
+    nativeState.downloadedUpdate?.manifest?.id || nativeState.downloadedUpdate?.updateId || null;
 
   const patch: Partial<UpdateState> = {
     isUpdatePending: isPending,
@@ -459,15 +460,15 @@ export function bridgeNativeUpdatesState(nativeState: any): void {
     pendingUpdateId: resolvePendingUpdateId(isPending, isRollBack, candidateId),
   };
 
-  if (typeof nativeState.isChecking === "boolean") {
+  if (typeof nativeState.isChecking === 'boolean') {
     patch.isChecking = nativeState.isChecking;
   }
-  if (typeof nativeState.isDownloading === "boolean") {
+  if (typeof nativeState.isDownloading === 'boolean') {
     patch.isDownloading = nativeState.isDownloading;
   }
 
   const hasChanges = Object.keys(patch).some(
-    (key) => (currentState as any)[key] !== (patch as any)[key]
+    (key) => (currentState as any)[key] !== (patch as any)[key],
   );
   if (hasChanges) {
     updateState(patch);
@@ -479,7 +480,8 @@ export function bridgeNativeUpdatesState(nativeState: any): void {
  * into the sYnX update state singleton from a React component.
  */
 export function useUpdatesBridge(): void {
-  const nativeState = typeof (Updates as any).useUpdates === "function" ? (Updates as any).useUpdates() : null;
+  const nativeState =
+    typeof (Updates as any).useUpdates === 'function' ? (Updates as any).useUpdates() : null;
 
   useEffect(() => {
     if (nativeState) {
@@ -543,7 +545,7 @@ export function subscribeUpdateState(listener: StateListener): () => void {
  * Formats a short identifier (e.g. first 7 characters of a hash or UUID)
  * for compact display in diagnostics.
  */
-export function formatShortId(id: string | null | undefined, fallback = "None"): string {
+export function formatShortId(id: string | null | undefined, fallback = 'None'): string {
   if (!id) return fallback;
   return id.length > 8 ? id.slice(0, 8) : id;
 }
@@ -558,7 +560,7 @@ function sanitizeIosUpdateUrl(url: string | null | undefined): string | null {
  * API (/api/v1/mobile/version) for any dynamic or remote updates to the floor.
  */
 export async function checkNativeAppUpdate(): Promise<NativeUpdateState> {
-  if (Platform.OS === "web") {
+  if (Platform.OS === 'web') {
     return currentState.nativeUpdate;
   }
 
@@ -576,8 +578,9 @@ export async function checkNativeAppUpdate(): Promise<NativeUpdateState> {
     // Ignore storage read error
   }
 
-  const platformKey = Platform.OS === "ios" ? "ios" : "android";
-  const localConfig = DEFAULT_NATIVE_UPDATE_CONFIG[platformKey] || DEFAULT_NATIVE_UPDATE_CONFIG.android;
+  const platformKey = Platform.OS === 'ios' ? 'ios' : 'android';
+  const localConfig =
+    DEFAULT_NATIVE_UPDATE_CONFIG[platformKey] || DEFAULT_NATIVE_UPDATE_CONFIG.android;
 
   const localEval = checkNativeUpdateRequired(
     {
@@ -586,7 +589,7 @@ export async function checkNativeAppUpdate(): Promise<NativeUpdateState> {
       buildVersion: currentBuildVersion,
       runtimeVersion: currentRuntime,
     },
-    localConfig
+    localConfig,
   );
 
   // Offline / pre-network: keep a soft prompt from the embedded floor, but never hard-block.
@@ -607,7 +610,7 @@ export async function checkNativeAppUpdate(): Promise<NativeUpdateState> {
       isDismissed,
       fromServer: false,
     },
-    { fromServer: false }
+    { fromServer: false },
   );
 
   try {
@@ -636,7 +639,7 @@ export async function checkNativeAppUpdate(): Promise<NativeUpdateState> {
       skipAuthRefresh: true,
       timeout: 5000,
     });
-    if (res.data && typeof res.data.updateRequired === "boolean") {
+    if (res.data && typeof res.data.updateRequired === 'boolean') {
       nativeResult = applyNativeUpdateClientPolicy(
         {
           isUpdateRequired: Boolean(res.data.updateRequired),
@@ -655,7 +658,7 @@ export async function checkNativeAppUpdate(): Promise<NativeUpdateState> {
           isDismissed,
           fromServer: true,
         },
-        { fromServer: true }
+        { fromServer: true },
       );
       authoritativeUpdateRequired = nativeResult.isUpdateRequired;
       lastAuthoritativeCheckAt = Date.now();
@@ -692,7 +695,7 @@ export async function dismissNativeUpdatePrompt(): Promise<void> {
 export async function checkForUpdate(options?: {
   manual?: boolean;
 }): Promise<CheckForUpdateResult> {
-  if (Platform.OS === "web") {
+  if (Platform.OS === 'web') {
     return { hasUpdate: false };
   }
 
@@ -711,7 +714,7 @@ export async function checkForUpdate(options?: {
         nativeUpdateMessage: nativeResult.message || undefined,
       };
     }
-    return { hasUpdate: false, error: "OTA updates are disabled in this build." };
+    return { hasUpdate: false, error: 'OTA updates are disabled in this build.' };
   }
 
   // Throttle automatic checks
@@ -773,11 +776,7 @@ export async function checkForUpdate(options?: {
         isDownloading: false,
         isUpdatePending: isPending,
         isRollBackToEmbedded: effectiveRollBack,
-        pendingUpdateId: resolvePendingUpdateId(
-          isPending,
-          effectiveRollBack,
-          downloadedManifestId
-        ),
+        pendingUpdateId: resolvePendingUpdateId(isPending, effectiveRollBack, downloadedManifestId),
       });
       const nativeResult = await nativeCheckPromise;
       return {
@@ -809,8 +808,8 @@ export async function checkForUpdate(options?: {
       nativeUpdateMessage: nativeResult.message || undefined,
     };
   } catch (err: any) {
-    const message = err?.message || "Failed to check for updates.";
-    console.warn("[updates] Update check/download failed:", message);
+    const message = err?.message || 'Failed to check for updates.';
+    console.warn('[updates] Update check/download failed:', message);
     const nativeResult = await nativeCheckPromise;
     updateState({
       isChecking: false,
@@ -842,8 +841,8 @@ export async function reloadToApplyUpdate(): Promise<boolean> {
     await Updates.reloadAsync();
     return true;
   } catch (e: any) {
-    console.error("[updates] Failed to reload application:", e);
-    updateState({ updateError: e?.message || "Failed to reload update." });
+    console.error('[updates] Failed to reload application:', e);
+    updateState({ updateError: e?.message || 'Failed to reload update.' });
     return false;
   }
 }
@@ -855,7 +854,7 @@ export async function reloadToApplyUpdate(): Promise<boolean> {
  * - Listens for AppState active transitions to perform throttled checks
  */
 export function startPeriodicUpdateService(): () => void {
-  if (Platform.OS === "web" || !Updates.isEnabled) {
+  if (Platform.OS === 'web' || !Updates.isEnabled) {
     return () => {};
   }
 
@@ -869,8 +868,8 @@ export function startPeriodicUpdateService(): () => void {
     void checkForUpdate({ manual: false });
   }, 3000);
 
-  const sub = AppState.addEventListener("change", (nextState) => {
-    if (nextState === "active") {
+  const sub = AppState.addEventListener('change', (nextState) => {
+    if (nextState === 'active') {
       syncNativeUpdateContext();
       void checkForUpdate({ manual: false });
     }

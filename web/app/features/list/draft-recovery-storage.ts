@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef } from 'react';
 import {
   RECOVERED_DRAFT_TTL_MS,
   getRecoveredDraftScope,
@@ -9,18 +9,18 @@ import {
   parseRecoveredTaskDraftMap,
   serializeRecoveredTaskDraftMap,
   type RecoveredTaskDraft,
-} from "@synx/shared";
+} from '@synx/shared';
 import {
   readStoredValue,
   removeStoredValuesMatching,
   writeStoredValueStrict,
-} from "~/client-storage";
+} from '~/client-storage';
 
 export const DEFAULT_DRAFT_AUTOSAVE_DEBOUNCE_MS = 400;
 
 export function pruneExpiredDraftMap(
   drafts: Record<string, RecoveredTaskDraft>,
-  now: number = Date.now()
+  now: number = Date.now(),
 ): Record<string, RecoveredTaskDraft> {
   const next: Record<string, RecoveredTaskDraft> = {};
   for (const [key, draft] of Object.entries(drafts)) {
@@ -33,7 +33,7 @@ export function pruneExpiredDraftMap(
 
 export function loadRecoveredDraftMap(
   storageKey: string,
-  now: number = Date.now()
+  now: number = Date.now(),
 ): { drafts: Record<string, RecoveredTaskDraft>; pruned: boolean } {
   const raw = readStoredValue(storageKey);
   return parseRecoveredTaskDraftMap(raw, now, RECOVERED_DRAFT_TTL_MS);
@@ -42,7 +42,7 @@ export function loadRecoveredDraftMap(
 export function saveRecoveredDraftToStorage(
   storageKey: string,
   draft: RecoveredTaskDraft,
-  now: number = Date.now()
+  now: number = Date.now(),
 ): boolean {
   const existingParsed = loadRecoveredDraftMap(storageKey, now);
   const nextMap = pruneExpiredDraftMap(
@@ -50,7 +50,7 @@ export function saveRecoveredDraftToStorage(
       ...existingParsed.drafts,
       [draft.todoId]: draft,
     },
-    now
+    now,
   );
   return writeStoredValueStrict(storageKey, serializeRecoveredTaskDraftMap(nextMap));
 }
@@ -58,26 +58,33 @@ export function saveRecoveredDraftToStorage(
 export function removeRecoveredDraftFromStorage(
   storageKey: string,
   todoId: string,
-  now: number = Date.now()
+  now: number = Date.now(),
 ): boolean {
   const existingParsed = loadRecoveredDraftMap(storageKey, now);
-  if (!Object.prototype.hasOwnProperty.call(existingParsed.drafts, todoId) && !existingParsed.pruned) {
+  if (
+    !Object.prototype.hasOwnProperty.call(existingParsed.drafts, todoId) &&
+    !existingParsed.pruned
+  ) {
     return true;
   }
   const nextMap = { ...existingParsed.drafts };
   delete nextMap[todoId];
   return writeStoredValueStrict(
     storageKey,
-    serializeRecoveredTaskDraftMap(pruneExpiredDraftMap(nextMap, now))
+    serializeRecoveredTaskDraftMap(pruneExpiredDraftMap(nextMap, now)),
   );
 }
 
 function isNonGuestDraftStorageKey(key: string | null): key is string {
-  return Boolean(key) && isRecoveredDraftStorageKey(key as string) && !isGuestRecoveredDraftStorageKey(key as string);
+  return (
+    Boolean(key) &&
+    isRecoveredDraftStorageKey(key as string) &&
+    !isGuestRecoveredDraftStorageKey(key as string)
+  );
 }
 
 function countAllNonGuestDrafts(now: number): number {
-  if (typeof localStorage === "undefined") return 0;
+  if (typeof localStorage === 'undefined') return 0;
   let count = 0;
   try {
     for (let i = 0; i < localStorage.length; i++) {
@@ -100,7 +107,7 @@ export function countWebRecoveredDraftsForSignOut(options?: {
   const now = options?.now ?? Date.now();
   if (!options?.all && options?.userId) {
     const key = getRecoveredDraftStorageKey(
-      getRecoveredDraftScope({ isGuest: false, userId: options.userId })
+      getRecoveredDraftScope({ isGuest: false, userId: options.userId }),
     );
     const { drafts } = loadRecoveredDraftMap(key, now);
     return Object.keys(drafts).length;
@@ -118,7 +125,7 @@ export function purgeWebRecoveredDraftsOnSignOut(options?: {
 }): void {
   if (!options?.all && options?.userId) {
     const key = getRecoveredDraftStorageKey(
-      getRecoveredDraftScope({ isGuest: false, userId: options.userId })
+      getRecoveredDraftScope({ isGuest: false, userId: options.userId }),
     );
     writeStoredValueStrict(key, null);
     return;
@@ -129,7 +136,7 @@ export function purgeWebRecoveredDraftsOnSignOut(options?: {
 function persistDraftToTarget(
   draft: RecoveredTaskDraft,
   onSaveDraft: ((draft: RecoveredTaskDraft) => void) | undefined,
-  fallbackStorageKey: string | undefined
+  fallbackStorageKey: string | undefined,
 ): void {
   if (onSaveDraft) {
     onSaveDraft(draft);
@@ -141,7 +148,7 @@ function persistDraftToTarget(
 function clearDraftFromTarget(
   onClearDraft: ((todoId: string) => void) | undefined,
   fallbackStorageKey: string | undefined,
-  todoId: string
+  todoId: string,
 ): void {
   if (onClearDraft) {
     onClearDraft(todoId);
@@ -152,7 +159,7 @@ function clearDraftFromTarget(
 
 function subscribeDraftFlushListeners(flushNow: () => void): () => void {
   const handleVisibilityChange = () => {
-    if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
       flushNow();
     }
   };
@@ -160,19 +167,19 @@ function subscribeDraftFlushListeners(flushNow: () => void): () => void {
     flushNow();
   };
 
-  if (typeof document !== "undefined") {
-    document.addEventListener("visibilitychange", handleVisibilityChange);
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', handleVisibilityChange);
   }
-  if (typeof window !== "undefined") {
-    window.addEventListener("pagehide", handlePageHide);
+  if (typeof window !== 'undefined') {
+    window.addEventListener('pagehide', handlePageHide);
   }
 
   return () => {
-    if (typeof document !== "undefined") {
-      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
     }
-    if (typeof window !== "undefined") {
-      window.removeEventListener("pagehide", handlePageHide);
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('pagehide', handlePageHide);
     }
   };
 }
@@ -193,7 +200,9 @@ export interface UseTaskDraftAutoSaveOptions {
   preserveExistingDraft?: boolean;
 }
 
-function flushLatestDraft(current: Omit<UseTaskDraftAutoSaveOptions, "changeKey" | "debounceMs">): boolean {
+function flushLatestDraft(
+  current: Omit<UseTaskDraftAutoSaveOptions, 'changeKey' | 'debounceMs'>,
+): boolean {
   if (!current.enabled || !current.isDirty) return false;
   const draft = current.buildDraft();
   if (!draft || draft.dirtyFields.length === 0) return false;
@@ -208,20 +217,40 @@ function flushLatestDraft(current: Omit<UseTaskDraftAutoSaveOptions, "changeKey"
  */
 export function useTaskDraftAutoSave(options: UseTaskDraftAutoSaveOptions) {
   const {
-    enabled, isDirty, todoId, changeKey,
+    enabled,
+    isDirty,
+    todoId,
+    changeKey,
     debounceMs = DEFAULT_DRAFT_AUTOSAVE_DEBOUNCE_MS,
-    buildDraft, onSaveDraft, onClearDraft, fallbackStorageKey,
+    buildDraft,
+    onSaveDraft,
+    onClearDraft,
+    fallbackStorageKey,
     preserveExistingDraft = false,
   } = options;
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const autoSavedByUsRef = useRef(false);
   const latestRef = useRef({
-    enabled, isDirty, todoId, buildDraft, onSaveDraft, onClearDraft, fallbackStorageKey, preserveExistingDraft,
+    enabled,
+    isDirty,
+    todoId,
+    buildDraft,
+    onSaveDraft,
+    onClearDraft,
+    fallbackStorageKey,
+    preserveExistingDraft,
   });
 
   useEffect(() => {
     latestRef.current = {
-      enabled, isDirty, todoId, buildDraft, onSaveDraft, onClearDraft, fallbackStorageKey, preserveExistingDraft,
+      enabled,
+      isDirty,
+      todoId,
+      buildDraft,
+      onSaveDraft,
+      onClearDraft,
+      fallbackStorageKey,
+      preserveExistingDraft,
     };
   });
 
@@ -252,10 +281,22 @@ export function useTaskDraftAutoSave(options: UseTaskDraftAutoSaveOptions) {
       }
       return;
     }
-    void changeKey;
-    timerRef.current = setTimeout(() => { timerRef.current = null; flushNow(); }, debounceMs);
+    timerRef.current = setTimeout(() => {
+      timerRef.current = null;
+      flushNow();
+    }, debounceMs);
     return () => cancelPendingSave();
-  }, [enabled, isDirty, todoId, changeKey, debounceMs, preserveExistingDraft, fallbackStorageKey, cancelPendingSave, flushNow]);
+  }, [
+    enabled,
+    isDirty,
+    todoId,
+    changeKey,
+    debounceMs,
+    preserveExistingDraft,
+    fallbackStorageKey,
+    cancelPendingSave,
+    flushNow,
+  ]);
 
   const markSavedOrDiscarded = useCallback(() => {
     autoSavedByUsRef.current = false;

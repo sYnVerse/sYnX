@@ -1,6 +1,6 @@
-import type { Route } from "./+types/logout";
-import { href, redirect } from "react-router";
-import { RouteErrorBoundary } from "~/components/RouteErrorBoundary";
+import type { Route } from './+types/logout';
+import { href, redirect } from 'react-router';
+import { RouteErrorBoundary } from '~/components/RouteErrorBoundary';
 import {
   buildAuthClearCookieHeaders,
   clearAccountVaultCookie,
@@ -12,22 +12,22 @@ import {
   parseSessionIdCookie,
   verifyAccessToken,
   type AuthEnv,
-} from "@synx/backend/services/auth.server";
+} from '@synx/backend/services/auth.server';
 import {
   revokeAuthSessionById,
   revokeAuthSessionForToken,
-} from "@synx/backend/services/auth-sessions.server";
+} from '@synx/backend/services/auth-sessions.server';
 import {
   clearVault,
   listVaultSlots,
   removeVaultAccount,
-} from "@synx/backend/services/account-vault.server";
-import { activateWebAccountSlot } from "@synx/backend/services/web-account-switch.server";
-import { planLogoutAction, planLogoutLoader } from "@synx/backend/services/logout-policy.server";
-import { getCloudflareContext } from "@synx/backend/services/context.server";
-import { broadcastSessionRevoked } from "@synx/backend/services/list-sync-broadcast.server";
+} from '@synx/backend/services/account-vault.server';
+import { activateWebAccountSlot } from '@synx/backend/services/web-account-switch.server';
+import { planLogoutAction, planLogoutLoader } from '@synx/backend/services/logout-policy.server';
+import { getCloudflareContext } from '@synx/backend/services/context.server';
+import { broadcastSessionRevoked } from '@synx/backend/services/list-sync-broadcast.server';
 
-type LogoutEnv = AuthEnv & { DB?: D1Database; LIST_SYNC_DO?: Env["LIST_SYNC_DO"] };
+type LogoutEnv = AuthEnv & { DB?: D1Database; LIST_SYNC_DO?: Env['LIST_SYNC_DO'] };
 type ExecCtx = { waitUntil?: (p: Promise<unknown>) => void } | null;
 
 interface LogoutContext {
@@ -37,12 +37,12 @@ interface LogoutContext {
 }
 
 function isTruthyParam(value: FormDataEntryValue | string | null): boolean {
-  return value === "true" || value === "1";
+  return value === 'true' || value === '1';
 }
 
 async function queryUserIdBySessionId(db: D1Database, sessionId: string): Promise<string | null> {
   const row = await db
-    .prepare("SELECT user_id FROM auth_sessions WHERE id = ?")
+    .prepare('SELECT user_id FROM auth_sessions WHERE id = ?')
     .bind(sessionId)
     .first<{ user_id: string }>();
   return row?.user_id ?? null;
@@ -51,7 +51,7 @@ async function queryUserIdBySessionId(db: D1Database, sessionId: string): Promis
 async function querySlotUserId(
   db: D1Database,
   vaultId: string,
-  column: "session_id" | "access_token",
+  column: 'session_id' | 'access_token',
   value: string,
 ): Promise<string | null> {
   const row = await db
@@ -76,17 +76,17 @@ async function tryRevokeAccessTokenSession(
     const result = await revokeAuthSessionForToken(ctx.env.DB, {
       token: accessToken,
       userId: verified.userId,
-      source: "web",
+      source: 'web',
       sessionId,
-      reason: "logout_local",
+      reason: 'logout_local',
     });
     broadcastSessionRevoked(ctx.execCtx, ctx.env, verified.userId, {
       sessionId: result.sessionId,
-      reason: "Logged out",
+      reason: 'Logged out',
     });
     return { userId: verified.userId, revoked: true };
   } catch (err) {
-    console.error("Failed to revoke web token on local logout:", err);
+    console.error('Failed to revoke web token on local logout:', err);
     return { userId: null, revoked: false };
   }
 }
@@ -97,10 +97,10 @@ async function revokeSessionByIdFallback(
   knownUserId: string | null,
 ): Promise<string | null> {
   try {
-    await revokeAuthSessionById(db, sessionId, "logout_local");
+    await revokeAuthSessionById(db, sessionId, 'logout_local');
     return knownUserId ?? (await queryUserIdBySessionId(db, sessionId));
   } catch (err) {
-    console.error("Failed to revoke web session by id on local logout:", err);
+    console.error('Failed to revoke web session by id on local logout:', err);
     return knownUserId;
   }
 }
@@ -128,7 +128,7 @@ async function revokeLocalWebSession(
   if (resolvedUserId) {
     broadcastSessionRevoked(execCtx, env, resolvedUserId, {
       sessionId,
-      reason: "Logged out",
+      reason: 'Logged out',
     });
   }
 
@@ -154,35 +154,35 @@ async function resolveActiveUserIdForLogout(
     const fromSession = await queryUserIdBySessionId(db, sessionId);
     if (fromSession) return fromSession;
     if (vaultId) {
-      const fromSlot = await querySlotUserId(db, vaultId, "session_id", sessionId);
+      const fromSlot = await querySlotUserId(db, vaultId, 'session_id', sessionId);
       if (fromSlot) return fromSlot;
     }
   }
 
   if (vaultId && accessToken) {
-    return querySlotUserId(db, vaultId, "access_token", accessToken);
+    return querySlotUserId(db, vaultId, 'access_token', accessToken);
   }
   return null;
 }
 
 function isFormContentType(contentType: string): boolean {
   return (
-    contentType.includes("application/x-www-form-urlencoded") ||
-    contentType.includes("multipart/form-data")
+    contentType.includes('application/x-www-form-urlencoded') ||
+    contentType.includes('multipart/form-data')
   );
 }
 
 async function isSignOutAllRequested(request: Request): Promise<boolean> {
   const url = new URL(request.url);
-  if (isTruthyParam(url.searchParams.get("all"))) return true;
-  if (request.method !== "POST") return false;
+  if (isTruthyParam(url.searchParams.get('all'))) return true;
+  if (request.method !== 'POST') return false;
 
-  const contentType = request.headers.get("Content-Type") || "";
+  const contentType = request.headers.get('Content-Type') || '';
   if (!isFormContentType(contentType)) return false;
 
   try {
     const form = await request.clone().formData();
-    return isTruthyParam(form.get("all"));
+    return isTruthyParam(form.get('all'));
   } catch {
     return false;
   }
@@ -198,18 +198,18 @@ async function revokeAllVaultSessions(
     const slots = await listVaultSlots(db, vaultId);
     for (const slot of slots) {
       if (slot.sessionId) {
-        await revokeAuthSessionById(db, slot.sessionId, "logout_all").catch(() => {});
+        await revokeAuthSessionById(db, slot.sessionId, 'logout_all').catch(() => {});
       }
       if (env && slot.userId) {
         broadcastSessionRevoked(execCtx, env, slot.userId, {
           sessionId: slot.sessionId ?? null,
-          reason: "Signed out of all accounts",
+          reason: 'Signed out of all accounts',
         });
       }
     }
     await clearVault(db, vaultId);
   } catch (err) {
-    console.error("Failed to revoke all vault sessions:", err);
+    console.error('Failed to revoke all vault sessions:', err);
   }
 }
 
@@ -221,7 +221,7 @@ function buildLogoutPlanRedirect(
   const plan = planLogoutAction(requestUrl, options);
   const headers = plan.headers ?? new Headers();
   if (vaultId) {
-    headers.append("Set-Cookie", clearAccountVaultCookie(requestUrl));
+    headers.append('Set-Cookie', clearAccountVaultCookie(requestUrl));
   }
   return redirect(plan.location, { headers });
 }
@@ -244,12 +244,12 @@ async function tryVaultSingleAccountLogout(
   if (remaining.length === 1) {
     const activated = await activateWebAccountSlot(request, env, vaultId, remaining[0]);
     if (activated.ok) {
-      return redirect(`${href("/")}?switched=1`, { headers: activated.headers });
+      return redirect(`${href('/')}?switched=1`, { headers: activated.headers });
     }
     return null;
   }
   if (remaining.length >= 2) {
-    return redirect(href("/accounts/select"), {
+    return redirect(href('/accounts/select'), {
       headers: buildAuthClearCookieHeaders(request.url),
     });
   }
@@ -257,14 +257,14 @@ async function tryVaultSingleAccountLogout(
 }
 
 export const action = async ({ request, context }: Route.ActionArgs) => {
-  if (request.method !== "POST") {
-    return new Response("Method Not Allowed", { status: 405 });
+  if (request.method !== 'POST') {
+    return new Response('Method Not Allowed', { status: 405 });
   }
 
   const { env, ctx: execCtx } = getCloudflareContext(context);
   const { clientID, issuer } = getAuthSettings(request, env);
   const forceLocal = isLocalTestAuthAllowed(request, env);
-  const isLocalOnly = new URL(request.url).searchParams.get("local") === "true" || forceLocal;
+  const isLocalOnly = new URL(request.url).searchParams.get('local') === 'true' || forceLocal;
   const vaultId = parseAccountVaultCookie(request);
   const planOptions = { clientID, issuer, forceLocal };
 
@@ -292,8 +292,8 @@ export const loader = async ({ request, context }: Route.LoaderArgs) => {
   const forceLocal = isLocalTestAuthAllowed(request, env);
   const url = new URL(request.url);
   const vaultId = parseAccountVaultCookie(request);
-  const signOutAll = isTruthyParam(url.searchParams.get("all"));
-  const shouldRevoke = url.searchParams.get("local") === "true" || forceLocal || signOutAll;
+  const signOutAll = isTruthyParam(url.searchParams.get('all'));
+  const shouldRevoke = url.searchParams.get('local') === 'true' || forceLocal || signOutAll;
 
   if (shouldRevoke) {
     await revokeLocalWebSession(request, env, execCtx);
@@ -305,7 +305,7 @@ export const loader = async ({ request, context }: Route.LoaderArgs) => {
   const headers = plan.headers ? new Headers(plan.headers) : null;
   if (signOutAll && vaultId) {
     const outHeaders = headers ?? new Headers();
-    outHeaders.append("Set-Cookie", clearAccountVaultCookie(request.url));
+    outHeaders.append('Set-Cookie', clearAccountVaultCookie(request.url));
     return redirect(plan.location, { headers: outHeaders });
   }
   return redirect(plan.location, headers ? { headers } : undefined);

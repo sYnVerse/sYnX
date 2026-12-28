@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from 'react';
 
 export interface UseTaskSelectionReturn {
   isSelectionMode: boolean;
@@ -15,7 +15,7 @@ export interface UseTaskSelectionReturn {
 
 function pruneToVisible(
   source: ReadonlySet<string>,
-  visibleIdSet: ReadonlySet<string>
+  visibleIdSet: ReadonlySet<string>,
 ): Set<string> {
   const next = new Set<string>();
   for (const id of source) {
@@ -31,7 +31,7 @@ function computeRangeSelection(
   visibleIds: readonly string[],
   visibleIdSet: ReadonlySet<string>,
   anchorId: string,
-  targetId: string
+  targetId: string,
 ): Set<string> | null {
   const anchorIndex = visibleIds.indexOf(anchorId);
   const targetIndex = visibleIds.indexOf(targetId);
@@ -51,16 +51,18 @@ function canPerformRangeSelect(
   anchorId: string | null,
   visibleIdSet: ReadonlySet<string>,
   selectableVisibleIds: readonly string[],
-  targetId: string
+  targetId: string,
 ): anchorId is string {
   if (!opts?.shiftKey || !anchorId || !visibleIdSet.has(anchorId)) return false;
-  return selectableVisibleIds.indexOf(anchorId) !== -1 && selectableVisibleIds.indexOf(targetId) !== -1;
+  return (
+    selectableVisibleIds.indexOf(anchorId) !== -1 && selectableVisibleIds.indexOf(targetId) !== -1
+  );
 }
 
 function toggleSingleSelection(
   prev: ReadonlySet<string>,
   visibleIdSet: ReadonlySet<string>,
-  id: string
+  id: string,
 ): Set<string> {
   const next = pruneToVisible(prev, visibleIdSet);
   if (next.has(id)) {
@@ -75,17 +77,12 @@ function toggleSingleSelection(
  * Manages Selection Mode state, anchor-based Shift+Click range selection,
  * and automatic pruning against currently visible selectable task IDs.
  */
-export function useTaskSelection(
-  selectableVisibleIds: readonly string[]
-): UseTaskSelectionReturn {
+export function useTaskSelection(selectableVisibleIds: readonly string[]): UseTaskSelectionReturn {
   const [isSelectionMode, setIsSelectionMode] = useState(false);
   const [rawSelectedIds, setRawSelectedIds] = useState<Set<string>>(() => new Set());
   const [anchorId, setAnchorId] = useState<string | null>(null);
 
-  const visibleIdSet = useMemo(
-    () => new Set(selectableVisibleIds),
-    [selectableVisibleIds]
-  );
+  const visibleIdSet = useMemo(() => new Set(selectableVisibleIds), [selectableVisibleIds]);
 
   const selectedIds = useMemo(() => {
     if (!isSelectionMode || rawSelectedIds.size === 0) return new Set<string>();
@@ -99,7 +96,7 @@ export function useTaskSelection(
       setRawSelectedIds(hasValidInitial && initialId ? new Set([initialId]) : new Set());
       setAnchorId(hasValidInitial && initialId ? initialId : null);
     },
-    [visibleIdSet]
+    [visibleIdSet],
   );
 
   const exitSelectionMode = useCallback(() => {
@@ -116,7 +113,7 @@ export function useTaskSelection(
       if (canPerformRangeSelect(opts, anchorId, visibleIdSet, selectableVisibleIds, id)) {
         setRawSelectedIds(
           (prev) =>
-            computeRangeSelection(prev, selectableVisibleIds, visibleIdSet, anchorId, id) ?? prev
+            computeRangeSelection(prev, selectableVisibleIds, visibleIdSet, anchorId, id) ?? prev,
         );
         return;
       }
@@ -124,7 +121,7 @@ export function useTaskSelection(
       setRawSelectedIds((prev) => toggleSingleSelection(prev, visibleIdSet, id));
       setAnchorId(id);
     },
-    [anchorId, selectableVisibleIds, visibleIdSet]
+    [anchorId, selectableVisibleIds, visibleIdSet],
   );
 
   const selectAll = useCallback(() => {
@@ -141,8 +138,7 @@ export function useTaskSelection(
   const selectedIdList = useMemo(() => Array.from(selectedIds), [selectedIds]);
   const selectedCount = selectedIds.size;
   const isAllSelected =
-    selectableVisibleIds.length > 0 &&
-    selectableVisibleIds.every((id) => selectedIds.has(id));
+    selectableVisibleIds.length > 0 && selectableVisibleIds.every((id) => selectedIds.has(id));
 
   return {
     isSelectionMode,

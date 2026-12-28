@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   ScrollView,
@@ -6,34 +6,24 @@ import {
   Text,
   TouchableOpacity,
   View,
-} from "react-native";
-import { DateTimePicker } from "@expo/ui/community/datetime-picker";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
-import * as Haptics from "expo-haptics";
-import {
-  Calendar,
-  Check,
-  FolderInput,
-  Trash2,
-  X,
-} from "lucide-react-native";
-import {
-  combineDateAndTime,
-  defaultPickerValue,
-  nextFullHour,
-} from "../shared";
-import { useTheme } from "../context/ThemeContext";
-import { useToast } from "../context/ToastContext";
-import { useTimeFormatPreference } from "../hooks/useTimeFormatPreference";
+} from 'react-native';
+import { DateTimePicker } from '@expo/ui/community/datetime-picker';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import * as Haptics from 'expo-haptics';
+import { Calendar, Check, FolderInput, Trash2, X } from 'lucide-react-native';
+import { combineDateAndTime, defaultPickerValue, nextFullHour } from '../shared';
+import { useTheme } from '../context/ThemeContext';
+import { useToast } from '../context/ToastContext';
+import { useTimeFormatPreference } from '../hooks/useTimeFormatPreference';
 import {
   FLOATING_TAB_BAR_HEIGHT,
   MIN_TOUCH_TARGET,
   getSheetBottomPadding,
   spacing,
   typography,
-} from "../theme/theme";
-import { getBulkReschedulePresets } from "../utils/batchActions";
-import { MobileModal } from "./MobileModal";
+} from '../theme/theme';
+import { getBulkReschedulePresets } from '../utils/batchActions';
+import { MobileModal } from './MobileModal';
 
 export interface BulkActionBarProps {
   visible: boolean;
@@ -52,12 +42,12 @@ export interface BulkActionBarProps {
 function formatPresetSublabel(timestamp: number, use24Hour: boolean): string {
   const date = new Date(timestamp);
   return date.toLocaleString(undefined, {
-    weekday: "short",
-    month: "short",
-    day: "numeric",
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
     ...(use24Hour
-      ? { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }
-      : { hour: "numeric", minute: "2-digit", hour12: true }),
+      ? { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }
+      : { hour: 'numeric', minute: '2-digit', hour12: true }),
   });
 }
 
@@ -71,7 +61,7 @@ export const BulkActionBar: React.FC<BulkActionBarProps> = ({
   onReschedule,
   onMoveToList,
   onDelete,
-  testID = "bulk-action-bar",
+  testID = 'bulk-action-bar',
 }) => {
   const { theme, hapticsEnabled } = useTheme();
   const { showError } = useToast();
@@ -79,7 +69,7 @@ export const BulkActionBar: React.FC<BulkActionBarProps> = ({
   const insets = useSafeAreaInsets();
   const [rescheduleOpenedAt, setRescheduleOpenedAt] = useState<number | null>(null);
   const [moveVisible, setMoveVisible] = useState(false);
-  const [pickerStep, setPickerStep] = useState<"date" | "time" | null>(null);
+  const [pickerStep, setPickerStep] = useState<'date' | 'time' | null>(null);
   const [pickerDraft, setPickerDraft] = useState<Date>(() => new Date(defaultPickerValue(null)));
   const [minPickerDate, setMinPickerDate] = useState<Date>(() => {
     const d = new Date();
@@ -102,15 +92,14 @@ export const BulkActionBar: React.FC<BulkActionBarProps> = ({
   const rescheduleVisible = rescheduleOpenedAt !== null;
   const presets = useMemo(
     () => (rescheduleOpenedAt !== null ? getBulkReschedulePresets(rescheduleOpenedAt) : null),
-    [rescheduleOpenedAt]
+    [rescheduleOpenedAt],
   );
 
   if (!isActive) {
     return null;
   }
 
-  const resolvedBottom =
-    bottomOffset ?? FLOATING_TAB_BAR_HEIGHT + Math.max(insets.bottom, 12) + 12;
+  const resolvedBottom = bottomOffset ?? FLOATING_TAB_BAR_HEIGHT + Math.max(insets.bottom, 12) + 12;
 
   const triggerLightHaptic = () => {
     if (hapticsEnabled) {
@@ -136,7 +125,7 @@ export const BulkActionBar: React.FC<BulkActionBarProps> = ({
     todayStart.setHours(0, 0, 0, 0);
     setMinPickerDate(todayStart);
     setPickerDraft(new Date(defaultPickerValue(null)));
-    setPickerStep("date");
+    setPickerStep('date');
   };
 
   const handlePickedDate = (picked: Date) => {
@@ -145,7 +134,7 @@ export const BulkActionBar: React.FC<BulkActionBarProps> = ({
       draft = combineDateAndTime(picked, nextFullHour());
     }
     setPickerDraft(new Date(draft));
-    setPickerStep("time");
+    setPickerStep('time');
   };
 
   const handlePickedTime = (picked: Date) => {
@@ -154,7 +143,7 @@ export const BulkActionBar: React.FC<BulkActionBarProps> = ({
       if (hapticsEnabled) {
         void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});
       }
-      showError("Pick a time in the future");
+      showError('Pick a time in the future');
       setTimePickerKey((k) => k + 1);
       return;
     }
@@ -199,7 +188,7 @@ export const BulkActionBar: React.FC<BulkActionBarProps> = ({
               onComplete();
             }}
             accessibilityRole="button"
-            accessibilityLabel={`Complete ${selectedCount} selected ${selectedCount === 1 ? "task" : "tasks"}`}
+            accessibilityLabel={`Complete ${selectedCount} selected ${selectedCount === 1 ? 'task' : 'tasks'}`}
           >
             {isBusy ? (
               <ActivityIndicator size="small" color={theme.accent} />
@@ -221,7 +210,7 @@ export const BulkActionBar: React.FC<BulkActionBarProps> = ({
             disabled={isBusy}
             onPress={handleOpenReschedule}
             accessibilityRole="button"
-            accessibilityLabel={`Reschedule ${selectedCount} selected ${selectedCount === 1 ? "task" : "tasks"}`}
+            accessibilityLabel={`Reschedule ${selectedCount} selected ${selectedCount === 1 ? 'task' : 'tasks'}`}
           >
             <Calendar size={18} color={theme.accent} />
             <Text
@@ -235,20 +224,14 @@ export const BulkActionBar: React.FC<BulkActionBarProps> = ({
 
           <TouchableOpacity
             testID="bulk-action-move"
-            style={[
-              styles.actionBtn,
-              (isBusy || !hasMoveTargets) && styles.actionBtnDisabled,
-            ]}
+            style={[styles.actionBtn, (isBusy || !hasMoveTargets) && styles.actionBtnDisabled]}
             disabled={isBusy || !hasMoveTargets}
             onPress={handleOpenMove}
             accessibilityRole="button"
-            accessibilityLabel={`Move ${selectedCount} selected ${selectedCount === 1 ? "task" : "tasks"} to another list`}
+            accessibilityLabel={`Move ${selectedCount} selected ${selectedCount === 1 ? 'task' : 'tasks'} to another list`}
             accessibilityState={{ disabled: isBusy || !hasMoveTargets }}
           >
-            <FolderInput
-              size={18}
-              color={hasMoveTargets ? theme.accent : theme.textMuted}
-            />
+            <FolderInput size={18} color={hasMoveTargets ? theme.accent : theme.textMuted} />
             <Text
               style={[
                 styles.actionLabel,
@@ -270,7 +253,7 @@ export const BulkActionBar: React.FC<BulkActionBarProps> = ({
               onDelete();
             }}
             accessibilityRole="button"
-            accessibilityLabel={`Delete ${selectedCount} selected ${selectedCount === 1 ? "task" : "tasks"}`}
+            accessibilityLabel={`Delete ${selectedCount} selected ${selectedCount === 1 ? 'task' : 'tasks'}`}
           >
             <Trash2 size={18} color={theme.danger} />
             <Text
@@ -304,7 +287,7 @@ export const BulkActionBar: React.FC<BulkActionBarProps> = ({
       >
         <View style={styles.sheetHeader}>
           <Text style={[styles.sheetTitle, { color: theme.textPrimary }]}>
-            Reschedule {selectedCount} {selectedCount === 1 ? "task" : "tasks"}
+            Reschedule {selectedCount} {selectedCount === 1 ? 'task' : 'tasks'}
           </Text>
           <TouchableOpacity
             testID="bulk-reschedule-cancel"
@@ -419,7 +402,7 @@ export const BulkActionBar: React.FC<BulkActionBarProps> = ({
           </View>
         ) : null}
 
-        {pickerStep === "date" && (
+        {pickerStep === 'date' && (
           <DateTimePicker
             value={pickerDraft}
             mode="date"
@@ -429,7 +412,7 @@ export const BulkActionBar: React.FC<BulkActionBarProps> = ({
             onDismiss={() => setPickerStep(null)}
           />
         )}
-        {pickerStep === "time" && (
+        {pickerStep === 'time' && (
           <DateTimePicker
             key={timePickerKey}
             value={pickerDraft}
@@ -459,7 +442,7 @@ export const BulkActionBar: React.FC<BulkActionBarProps> = ({
       >
         <View style={styles.sheetHeader}>
           <Text style={[styles.sheetTitle, { color: theme.textPrimary }]}>
-            Move {selectedCount} {selectedCount === 1 ? "task" : "tasks"} to…
+            Move {selectedCount} {selectedCount === 1 ? 'task' : 'tasks'} to…
           </Text>
           <TouchableOpacity
             testID="bulk-move-cancel"
@@ -489,10 +472,7 @@ export const BulkActionBar: React.FC<BulkActionBarProps> = ({
               accessibilityRole="button"
               accessibilityLabel={`Move to ${list.name}`}
             >
-              <Text
-                style={[styles.optionLabel, { color: theme.textPrimary }]}
-                numberOfLines={1}
-              >
+              <Text style={[styles.optionLabel, { color: theme.textPrimary }]} numberOfLines={1}>
                 {list.name}
               </Text>
             </TouchableOpacity>
@@ -505,16 +485,16 @@ export const BulkActionBar: React.FC<BulkActionBarProps> = ({
 
 const styles = StyleSheet.create({
   barWrapper: {
-    position: "absolute",
+    position: 'absolute',
     zIndex: 25,
-    alignItems: "center",
+    alignItems: 'center',
   },
   bar: {
-    width: "100%",
+    width: '100%',
     maxWidth: 560,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     borderRadius: 18,
     borderWidth: 1,
     paddingHorizontal: 6,
@@ -527,8 +507,8 @@ const styles = StyleSheet.create({
   actionBtn: {
     flex: 1,
     minHeight: MIN_TOUCH_TARGET,
-    alignItems: "center",
-    justifyContent: "center",
+    alignItems: 'center',
+    justifyContent: 'center',
     gap: 3,
     paddingHorizontal: 4,
     paddingVertical: 6,
@@ -539,7 +519,7 @@ const styles = StyleSheet.create({
   },
   actionLabel: {
     fontSize: typography.xs,
-    fontWeight: "700",
+    fontWeight: '700',
   },
   sheet: {
     borderTopLeftRadius: 20,
@@ -547,29 +527,29 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     paddingHorizontal: spacing.md,
     paddingTop: spacing.md,
-    maxHeight: "75%",
+    maxHeight: '75%',
   },
   sheetHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     marginBottom: 4,
   },
   sheetTitle: {
     fontSize: typography.lg,
-    fontWeight: "800",
+    fontWeight: '800',
     flex: 1,
   },
   sheetSubtitle: {
     fontSize: typography.xs,
-    fontWeight: "500",
+    fontWeight: '500',
     marginBottom: spacing.sm,
   },
   closeIconBtn: {
     width: MIN_TOUCH_TARGET,
     height: MIN_TOUCH_TARGET,
-    alignItems: "center",
-    justifyContent: "center",
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   optionList: {
     gap: 8,
@@ -579,9 +559,9 @@ const styles = StyleSheet.create({
     maxHeight: 360,
   },
   optionRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     minHeight: MIN_TOUCH_TARGET,
     paddingHorizontal: spacing.md,
     paddingVertical: 12,
@@ -591,11 +571,11 @@ const styles = StyleSheet.create({
   },
   optionLabel: {
     fontSize: typography.md,
-    fontWeight: "600",
+    fontWeight: '600',
     flexShrink: 1,
   },
   optionMeta: {
     fontSize: typography.xs,
-    fontWeight: "500",
+    fontWeight: '500',
   },
 });

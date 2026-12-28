@@ -10,16 +10,16 @@ appId: io.christran.synx
 - extendedWaitUntil:
     visible: "Completed \\(2\\)"
     timeout: 25000
-- assertVisible: "Mark Widget Task Three complete"
-- assertNotVisible: "Mark Widget Task One complete"
+- assertVisible: 'Mark Widget Task Three complete'
+- assertNotVisible: 'Mark Widget Task One complete'
 
 - runFlow:
     when:
-      notVisible: "Mark Widget Task One incomplete"
+      notVisible: 'Mark Widget Task One incomplete'
     commands:
       - tapOn: "Completed \\(2\\)"
 
 - extendedWaitUntil:
-    visible: "Mark Widget Task One incomplete"
+    visible: 'Mark Widget Task One incomplete'
     timeout: 10000
-- assertVisible: "Widget Task One"
+- assertVisible: 'Widget Task One'

@@ -7,7 +7,7 @@
  * (`@sentry/react-native`) can all share the exact same privacy baseline.
  */
 
-const FILTERED = "[Filtered]";
+const FILTERED = '[Filtered]';
 const MAX_SCRUB_DEPTH = 6;
 
 /**
@@ -98,13 +98,13 @@ export interface ScrubbableEvent {
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== "object") return false;
+  if (typeof value !== 'object') return false;
   if (value === null) return false;
   return !Array.isArray(value);
 }
 
 function isUrlString(key: string, value: unknown): value is string {
-  if (typeof value !== "string") return false;
+  if (typeof value !== 'string') return false;
   return URL_DATA_KEYS.test(key);
 }
 
@@ -114,16 +114,13 @@ function clampCutIndex(current: number, candidate: number): number {
 }
 
 export function stripUrlQueryAndHash(raw: string): string {
-  const afterQuery = clampCutIndex(raw.length, raw.indexOf("?"));
-  const end = clampCutIndex(afterQuery, raw.indexOf("#"));
+  const afterQuery = clampCutIndex(raw.length, raw.indexOf('?'));
+  const end = clampCutIndex(afterQuery, raw.indexOf('#'));
   return raw.slice(0, end);
 }
 
 export function scrubString(value: string): string {
-  const withoutUrls = value.replace(
-    INLINE_URL_QUERY_OR_HASH_PATTERN,
-    stripUrlQueryAndHash,
-  );
+  const withoutUrls = value.replace(INLINE_URL_QUERY_OR_HASH_PATTERN, stripUrlQueryAndHash);
   return SENSITIVE_VALUE_PATTERNS.reduce(
     (out, pattern) => out.replace(pattern, FILTERED),
     withoutUrls,
@@ -145,8 +142,8 @@ function isSensitiveKey(key: string, extraSensitiveKeys?: RegExp): boolean {
 
 export function scrubValue(value: unknown, depth = 0): unknown {
   if (value == null) return value;
-  if (typeof value === "string") return scrubString(value);
-  if (typeof value !== "object") return value;
+  if (typeof value === 'string') return scrubString(value);
+  if (typeof value !== 'object') return value;
   if (depth > MAX_SCRUB_DEPTH) return FILTERED;
   if (Array.isArray(value)) return value.map((item) => scrubValue(item, depth + 1));
   return scrubRecord(value as Record<string, unknown>, depth + 1);
@@ -182,22 +179,16 @@ export function scrubRequest(request: ScrubbableRequest | undefined): void {
   delete request.query_string;
   delete request.headers;
   delete request.env;
-  if (typeof request.url === "string") {
+  if (typeof request.url === 'string') {
     request.url = scrubUrlField(request.url);
   }
 }
 
-export function scrubExceptionValues<T extends ScrubbableExceptionValue>(
-  values: T[],
-): T[] {
-  return values.map((ex) =>
-    ex.value ? { ...ex, value: scrubString(ex.value) } : ex,
-  );
+export function scrubExceptionValues<T extends ScrubbableExceptionValue>(values: T[]): T[] {
+  return values.map((ex) => (ex.value ? { ...ex, value: scrubString(ex.value) } : ex));
 }
 
-function scrubContextEntry(
-  entry: [string, unknown],
-): [string, unknown] | null {
+function scrubContextEntry(entry: [string, unknown]): [string, unknown] | null {
   const [key, value] = entry;
   if (SENSITIVE_KEY_PATTERN.test(key)) return null;
   const cleaned = isPlainObject(value) ? scrubRecord(value, 1) : scrubValue(value, 1);
@@ -225,18 +216,14 @@ function isSensitiveSpanKey(key: string): boolean {
   return SENSITIVE_KEY_PATTERN.test(key);
 }
 
-function scrubSpanEntry(
-  entry: [string, unknown],
-): [string, unknown] | null {
+function scrubSpanEntry(entry: [string, unknown]): [string, unknown] | null {
   const [key, value] = entry;
   if (isSensitiveSpanKey(key)) return null;
   const cleaned = isUrlString(key, value) ? scrubUrlField(value) : scrubValue(value);
   return [key, cleaned];
 }
 
-function scrubSpanAttributes(
-  attributes: Record<string, unknown>,
-): Record<string, unknown> {
+function scrubSpanAttributes(attributes: Record<string, unknown>): Record<string, unknown> {
   const entries = Object.entries(attributes)
     .map(scrubSpanEntry)
     .filter((entry): entry is [string, unknown] => entry !== null);
@@ -254,7 +241,7 @@ export function scrubSpan<T extends ScrubbableSpan>(span: T): T {
 function scrubEventCollections<T extends ScrubbableEvent>(event: T): void {
   event.extra = event.extra ? scrubRecord(event.extra) : event.extra;
   event.contexts = event.contexts ? scrubContexts(event.contexts) : event.contexts;
-  event.tags = event.tags ? (scrubRecord(event.tags) as T["tags"]) : event.tags;
+  event.tags = event.tags ? (scrubRecord(event.tags) as T['tags']) : event.tags;
   event.breadcrumbs = event.breadcrumbs?.map(scrubBreadcrumb);
 }
 

@@ -1,5 +1,5 @@
-import { describe, it, expect } from "vitest";
-import { getCachedListName } from "../mobile/src/services/listNames";
+import { describe, it, expect } from 'vitest';
+import { getCachedListName } from '../mobile/src/services/listNames';
 
 // Minimal stand-in for React Query's cache: exact-key reads plus prefix-matched query lists.
 class FakeQueryClient {
@@ -17,23 +17,23 @@ class FakeQueryClient {
   }
 }
 
-describe("getCachedListName", () => {
-  it("prefers the single-list query", () => {
+describe('getCachedListName', () => {
+  it('prefers the single-list query', () => {
     const qc = new FakeQueryClient() as any;
-    qc.setQueryData(["list_meta", "a"], { id: "a", name: "Groceries" });
-    qc.setQueryData(["lists", "all"], [{ id: "a", name: "Old name" }]);
-    expect(getCachedListName(qc, "a")).toBe("Groceries");
+    qc.setQueryData(['list_meta', 'a'], { id: 'a', name: 'Groceries' });
+    qc.setQueryData(['lists', 'all'], [{ id: 'a', name: 'Old name' }]);
+    expect(getCachedListName(qc, 'a')).toBe('Groceries');
   });
 
-  it("falls back to any cached lists query", () => {
+  it('falls back to any cached lists query', () => {
     const qc = new FakeQueryClient() as any;
-    qc.setQueryData(["lists", "shared"], [{ id: "b", name: "Family" }]);
-    expect(getCachedListName(qc, "b")).toBe("Family");
+    qc.setQueryData(['lists', 'shared'], [{ id: 'b', name: 'Family' }]);
+    expect(getCachedListName(qc, 'b')).toBe('Family');
   });
 
   it("returns null when the list isn't cached or has no id", () => {
     const qc = new FakeQueryClient() as any;
-    expect(getCachedListName(qc, "missing")).toBeNull();
+    expect(getCachedListName(qc, 'missing')).toBeNull();
     expect(getCachedListName(qc, undefined)).toBeNull();
   });
 });

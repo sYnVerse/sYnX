@@ -1,9 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Platform } from "react-native";
-import {
-  ExpoSpeechRecognitionModule,
-  useSpeechRecognitionEvent,
-} from "expo-speech-recognition";
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Platform } from 'react-native';
+import { ExpoSpeechRecognitionModule, useSpeechRecognitionEvent } from 'expo-speech-recognition';
 
 export interface UseVoiceQuickAddOptions {
   /** Called as partial or final speech transcripts arrive. */
@@ -22,21 +19,21 @@ export interface UseVoiceQuickAddState {
 
 function mapSpeechErrorMessage(error: string): string {
   switch (error) {
-    case "not-allowed":
-      return "Microphone permission is required for voice input.";
-    case "service-not-allowed":
-    case "language-not-supported":
-      return "Speech recognition is not available on this device.";
-    case "no-speech":
-    case "speech-timeout":
-      return "No speech detected. Tap the mic to try again.";
-    case "network":
-      return "Network error during voice recognition. Please try again.";
-    case "busy":
-    case "too-many-requests":
-      return "Speech recognizer is busy. Please try again in a moment.";
+    case 'not-allowed':
+      return 'Microphone permission is required for voice input.';
+    case 'service-not-allowed':
+    case 'language-not-supported':
+      return 'Speech recognition is not available on this device.';
+    case 'no-speech':
+    case 'speech-timeout':
+      return 'No speech detected. Tap the mic to try again.';
+    case 'network':
+      return 'Network error during voice recognition. Please try again.';
+    case 'busy':
+    case 'too-many-requests':
+      return 'Speech recognizer is busy. Please try again in a moment.';
     default:
-      return "Voice input could not start. Please try again.";
+      return 'Voice input could not start. Please try again.';
   }
 }
 
@@ -47,7 +44,7 @@ function mapSpeechErrorMessage(error: string): string {
  */
 export function useVoiceQuickAdd({
   onTranscript,
-  enabled = Platform.OS === "android",
+  enabled = Platform.OS === 'android',
 }: UseVoiceQuickAddOptions): UseVoiceQuickAddState {
   const [isListening, setIsListening] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -58,28 +55,28 @@ export function useVoiceQuickAdd({
     onTranscriptRef.current = onTranscript;
   }, [onTranscript]);
 
-  useSpeechRecognitionEvent("start", () => {
+  useSpeechRecognitionEvent('start', () => {
     isListeningRef.current = true;
     setIsListening(true);
     setErrorMessage(null);
   });
 
-  useSpeechRecognitionEvent("end", () => {
+  useSpeechRecognitionEvent('end', () => {
     isListeningRef.current = false;
     setIsListening(false);
   });
 
-  useSpeechRecognitionEvent("result", (event) => {
+  useSpeechRecognitionEvent('result', (event) => {
     const first = event.results?.[0];
     const transcript = first?.transcript?.trim();
     if (!transcript) return;
     onTranscriptRef.current(transcript, Boolean(event.isFinal));
   });
 
-  useSpeechRecognitionEvent("error", (event) => {
+  useSpeechRecognitionEvent('error', (event) => {
     isListeningRef.current = false;
     setIsListening(false);
-    if (event.error === "aborted") return;
+    if (event.error === 'aborted') return;
     setErrorMessage(mapSpeechErrorMessage(event.error));
   });
 
@@ -100,7 +97,7 @@ export function useVoiceQuickAdd({
 
   const toggleListening = useCallback(async () => {
     if (!enabled) {
-      setErrorMessage("Voice input is only available on Android.");
+      setErrorMessage('Voice input is only available on Android.');
       return;
     }
 
@@ -115,31 +112,31 @@ export function useVoiceQuickAdd({
     try {
       available = ExpoSpeechRecognitionModule.isRecognitionAvailable();
     } catch {
-      setErrorMessage("Speech recognition is not available on this device.");
+      setErrorMessage('Speech recognition is not available on this device.');
       return;
     }
 
     if (!available) {
-      setErrorMessage("Speech recognition is not available on this device.");
+      setErrorMessage('Speech recognition is not available on this device.');
       return;
     }
 
     try {
       const permission = await ExpoSpeechRecognitionModule.requestPermissionsAsync();
       if (!permission.granted) {
-        setErrorMessage("Microphone permission is required for voice input.");
+        setErrorMessage('Microphone permission is required for voice input.');
         return;
       }
 
       ExpoSpeechRecognitionModule.start({
-        lang: "en-US",
+        lang: 'en-US',
         interimResults: true,
         continuous: false,
       });
     } catch {
       isListeningRef.current = false;
       setIsListening(false);
-      setErrorMessage("Speech recognition is not available on this device.");
+      setErrorMessage('Speech recognition is not available on this device.');
     }
   }, [enabled, stopListening]);
 

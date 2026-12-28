@@ -1,4 +1,4 @@
-import type { MobileUpdateNotificationTap } from "../shared";
+import type { MobileUpdateNotificationTap } from '../shared';
 
 type UpdateNotificationListener = (tap: MobileUpdateNotificationTap) => void;
 
@@ -21,7 +21,7 @@ export function requestMobileUpdateNotificationAction(tap: MobileUpdateNotificat
 }
 
 export function subscribeToUpdateNotificationRequests(
-  listener: UpdateNotificationListener
+  listener: UpdateNotificationListener,
 ): () => void {
   listeners.add(listener);
   if (pendingTap) {

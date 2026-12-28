@@ -1,25 +1,17 @@
-import React from "react";
-import {
-  View,
-  Text,
-  TouchableOpacity,
-  StyleSheet,
-  Linking,
-  Platform,
-  Modal,
-} from "react-native";
-import { AlertTriangle, Download } from "lucide-react-native";
-import * as Haptics from "expo-haptics";
-import { useTheme } from "../context/ThemeContext";
+import React from 'react';
+import { View, Text, TouchableOpacity, StyleSheet, Linking, Platform, Modal } from 'react-native';
+import { AlertTriangle, Download } from 'lucide-react-native';
+import * as Haptics from 'expo-haptics';
+import { useTheme } from '../context/ThemeContext';
 import {
   getUpdateState,
   subscribeUpdateState,
   getNativeUpdateOpenAction,
   type UpdateState,
-} from "../services/updates";
-import { typography, spacing } from "../theme/theme";
-import { showAppAlert } from "../utils/appAlert";
-import { useActiveMobileModalHost } from "./MobileModal";
+} from '../services/updates';
+import { typography, spacing } from '../theme/theme';
+import { showAppAlert } from '../utils/appAlert';
+import { useActiveMobileModalHost } from './MobileModal';
 
 interface NativeUpdateGateProps {
   /** Optional override for update state (primarily for unit testing) */
@@ -47,7 +39,7 @@ export const NativeUpdateGate: React.FC<NativeUpdateGateProps> = ({ testUpdateSt
   });
 
   const handleOpenDownload = async () => {
-    if (hapticsEnabled && Platform.OS !== "web") {
+    if (hapticsEnabled && Platform.OS !== 'web') {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
     }
 
@@ -56,8 +48,8 @@ export const NativeUpdateGate: React.FC<NativeUpdateGateProps> = ({ testUpdateSt
       channel: updateState.channel,
     });
 
-    if (action.type === "message") {
-      showAppAlert("Update required", action.message);
+    if (action.type === 'message') {
+      showAppAlert('Update required', action.message);
       return;
     }
 
@@ -68,16 +60,16 @@ export const NativeUpdateGate: React.FC<NativeUpdateGateProps> = ({ testUpdateSt
         opened = true;
         break;
       } catch (err) {
-        console.warn("[updates] Could not open update URL:", url, err);
+        console.warn('[updates] Could not open update URL:', url, err);
       }
     }
 
     if (!opened) {
       showAppAlert(
-        "Update required",
-        Platform.OS === "ios"
-          ? "Could not open the App Store link. Please update sYnX from the App Store."
-          : "Could not open the update link. Please install the latest sYnX build from your maintainer."
+        'Update required',
+        Platform.OS === 'ios'
+          ? 'Could not open the App Store link. Please update sYnX from the App Store.'
+          : 'Could not open the update link. Please install the latest sYnX build from your maintainer.',
       );
     }
   };
@@ -86,8 +78,8 @@ export const NativeUpdateGate: React.FC<NativeUpdateGateProps> = ({ testUpdateSt
     return null;
   }
 
-  const warningColor = "#d97706";
-  const warningBg = "rgba(217, 119, 6, 0.12)";
+  const warningColor = '#d97706';
+  const warningBg = 'rgba(217, 119, 6, 0.12)';
 
   return (
     <Modal
@@ -109,7 +101,7 @@ export const NativeUpdateGate: React.FC<NativeUpdateGateProps> = ({ testUpdateSt
         <Text style={[styles.title, { color: theme.textPrimary }]}>Update required</Text>
         <Text style={[styles.message, { color: theme.textSecondary }]}>
           {native.message ||
-            "A newer native build of sYnX is required. Please install the latest app update to continue."}
+            'A newer native build of sYnX is required. Please install the latest app update to continue.'}
         </Text>
         <TouchableOpacity
           style={[styles.button, { backgroundColor: warningColor }]}
@@ -132,42 +124,42 @@ export const NativeUpdateGate: React.FC<NativeUpdateGateProps> = ({ testUpdateSt
 const styles = StyleSheet.create({
   gate: {
     flex: 1,
-    justifyContent: "center",
-    alignItems: "center",
+    justifyContent: 'center',
+    alignItems: 'center',
     paddingHorizontal: spacing.xl,
   },
   iconWrap: {
     width: 80,
     height: 80,
     borderRadius: 40,
-    justifyContent: "center",
-    alignItems: "center",
+    justifyContent: 'center',
+    alignItems: 'center',
     marginBottom: spacing.lg,
   },
   title: {
     fontSize: typography.xl,
-    fontWeight: "700",
-    textAlign: "center",
+    fontWeight: '700',
+    textAlign: 'center',
     marginBottom: spacing.sm,
   },
   message: {
     fontSize: typography.sm,
-    textAlign: "center",
+    textAlign: 'center',
     lineHeight: 22,
     marginBottom: spacing.xl,
     maxWidth: 360,
   },
   button: {
-    flexDirection: "row",
-    alignItems: "center",
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 8,
     paddingHorizontal: spacing.xl,
     paddingVertical: spacing.md,
     borderRadius: 12,
   },
   buttonText: {
-    color: "#FFFFFF",
+    color: '#FFFFFF',
     fontSize: typography.sm,
-    fontWeight: "700",
+    fontWeight: '700',
   },
 });

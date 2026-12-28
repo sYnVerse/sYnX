@@ -1,15 +1,15 @@
-import AsyncStorage from "@react-native-async-storage/async-storage";
-import { getCalendars } from "expo-localization";
-import { AppState } from "react-native";
-import type { TimeFormatPreference } from "../shared/reminder-time";
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { getCalendars } from 'expo-localization';
+import { AppState } from 'react-native';
+import type { TimeFormatPreference } from '../shared/reminder-time';
 
 /** App-wide time format preference, saved on this device only (defaults to "auto"). */
-export const STORAGE_KEY_TIME_FORMAT = "SYNX_TIME_FORMAT_PREFERENCE";
+export const STORAGE_KEY_TIME_FORMAT = 'SYNX_TIME_FORMAT_PREFERENCE';
 
 /** Device-local override to use the 24-hour clock in native time pickers while display is 12-hour. */
-export const STORAGE_KEY_USE_24H_PICKER = "SYNX_USE_24H_PICKER";
+export const STORAGE_KEY_USE_24H_PICKER = 'SYNX_USE_24H_PICKER';
 
-let currentPreference: TimeFormatPreference = "auto";
+let currentPreference: TimeFormatPreference = 'auto';
 let currentUse24HourPicker = false;
 let currentSystemUses24Hour: boolean | null = null;
 let systemUses24HourInitialized = false;
@@ -17,7 +17,7 @@ let loadPromise: Promise<void> | null = null;
 const listeners = new Set<() => void>();
 
 function isValidTimeFormatPreference(value: unknown): value is TimeFormatPreference {
-  return value === "auto" || value === "24h" || value === "12h";
+  return value === 'auto' || value === '24h' || value === '12h';
 }
 
 function notifyListeners() {
@@ -41,7 +41,7 @@ function emitUse24HourPicker(next: boolean) {
 export function readSystemUses24HourClock(): boolean | null {
   try {
     const uses24 = getCalendars()?.[0]?.uses24hourClock;
-    return typeof uses24 === "boolean" ? uses24 : null;
+    return typeof uses24 === 'boolean' ? uses24 : null;
   } catch {
     return null;
   }
@@ -74,11 +74,11 @@ export function refreshSystemUses24HourClock(): boolean | null {
  */
 export function startSystemTimeFormatListener(): () => void {
   refreshSystemUses24HourClock();
-  if (typeof AppState?.addEventListener !== "function") {
+  if (typeof AppState?.addEventListener !== 'function') {
     return () => {};
   }
-  const sub = AppState.addEventListener("change", (state) => {
-    if (state === "active") {
+  const sub = AppState.addEventListener('change', (state) => {
+    if (state === 'active') {
       refreshSystemUses24HourClock();
     }
   });
@@ -99,17 +99,16 @@ export function loadTimeFormatPreference(): Promise<void> {
         ]);
         const nextFormat: TimeFormatPreference = isValidTimeFormatPreference(savedFormat)
           ? savedFormat
-          : "auto";
-        const nextPicker = savedPicker === "true";
-        const changed =
-          nextFormat !== currentPreference || nextPicker !== currentUse24HourPicker;
+          : 'auto';
+        const nextPicker = savedPicker === 'true';
+        const changed = nextFormat !== currentPreference || nextPicker !== currentUse24HourPicker;
         currentPreference = nextFormat;
         currentUse24HourPicker = nextPicker;
         if (changed) {
           notifyListeners();
         }
       } catch (e) {
-        console.warn("[timeFormatPreferences] Failed to read time format setting:", e);
+        console.warn('[timeFormatPreferences] Failed to read time format setting:', e);
       }
     })();
   }
@@ -144,12 +143,12 @@ export function subscribeUse24HourPickerPreference(listener: () => void): () => 
  */
 export async function setTimeFormatPreference(pref: TimeFormatPreference): Promise<void> {
   await loadTimeFormatPreference();
-  const next: TimeFormatPreference = isValidTimeFormatPreference(pref) ? pref : "auto";
+  const next: TimeFormatPreference = isValidTimeFormatPreference(pref) ? pref : 'auto';
   emit(next);
   try {
     await AsyncStorage.setItem(STORAGE_KEY_TIME_FORMAT, next);
   } catch (e) {
-    console.warn("[timeFormatPreferences] Failed to save time format setting:", e);
+    console.warn('[timeFormatPreferences] Failed to save time format setting:', e);
   }
 }
 
@@ -162,16 +161,16 @@ export async function setUse24HourPickerPreference(enabled: boolean): Promise<vo
   const next = enabled === true;
   emitUse24HourPicker(next);
   try {
-    await AsyncStorage.setItem(STORAGE_KEY_USE_24H_PICKER, next ? "true" : "false");
+    await AsyncStorage.setItem(STORAGE_KEY_USE_24H_PICKER, next ? 'true' : 'false');
   } catch (e) {
-    console.warn("[timeFormatPreferences] Failed to save 24-hour picker setting:", e);
+    console.warn('[timeFormatPreferences] Failed to save 24-hour picker setting:', e);
   }
 }
 
 /** Resets cached state back to defaults (intended for unit tests). */
 export function resetTimeFormatPreferenceForTest(): void {
   loadPromise = null;
-  currentPreference = "auto";
+  currentPreference = 'auto';
   currentUse24HourPicker = false;
   currentSystemUses24Hour = null;
   systemUses24HourInitialized = false;

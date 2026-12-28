@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { AppState, Platform } from "react-native";
-import * as Linking from "expo-linking";
-import { showAppAlert } from "../utils/appAlert";
-import type { ToastOptions } from "../context/ToastContext";
-import { subscribeToUpdateNotificationRequests } from "../services/updateNotificationRequests";
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { AppState, Platform } from 'react-native';
+import * as Linking from 'expo-linking';
+import { showAppAlert } from '../utils/appAlert';
+import type { ToastOptions } from '../context/ToastContext';
+import { subscribeToUpdateNotificationRequests } from '../services/updateNotificationRequests';
 import {
   checkForUpdate,
   checkNativeAppUpdate,
@@ -15,14 +15,14 @@ import {
   skipPendingOtaUpdateToast,
   subscribeUpdateState,
   type UpdateState,
-} from "../services/updates";
+} from '../services/updates';
 import {
   APP_UPDATE_NOTIFICATION_KIND_OTA,
   isAllowedIosUpdateUrl,
   isAllowedUpdateDownloadUrl,
   shouldShowPendingOtaToast,
-} from "../shared";
-import type { TabRouteName } from "./navigationRoutes";
+} from '../shared';
+import type { TabRouteName } from './navigationRoutes';
 
 export interface SettingsDirtyActions {
   save: () => Promise<boolean>;
@@ -37,23 +37,19 @@ export interface UseUpdatePromptsOptions {
   settingsDirty: boolean;
   settingsActions: SettingsDirtyActions | null;
   onNavigateTab: (tab: TabRouteName) => void;
-  showToast: (
-    message: string,
-    tone?: "info" | "success" | "error",
-    options?: ToastOptions
-  ) => void;
+  showToast: (message: string, tone?: 'info' | 'success' | 'error', options?: ToastOptions) => void;
   showError: (message: string) => void;
   dismissToast: (id: string) => void;
 }
 
 async function tryOpenUrls(urls: readonly string[]): Promise<boolean> {
-  if (typeof Linking.openURL !== "function") return false;
+  if (typeof Linking.openURL !== 'function') return false;
   for (const url of urls) {
     try {
       await Linking.openURL(url);
       return true;
     } catch (err) {
-      console.warn("[updates] Could not open update URL:", url, err);
+      console.warn('[updates] Could not open update URL:', url, err);
     }
   }
   return false;
@@ -84,7 +80,7 @@ async function handleNativeNotificationTap(options: {
   const nativeResult = await checkNativeAppUpdate();
   const directUrl = options.downloadUrl?.trim();
   const isAllowedDirectUrl =
-    Platform.OS === "ios"
+    Platform.OS === 'ios'
       ? isAllowedIosUpdateUrl(directUrl)
       : isAllowedUpdateDownloadUrl(directUrl);
   if (directUrl && isAllowedDirectUrl) {
@@ -95,7 +91,7 @@ async function handleNativeNotificationTap(options: {
     platform: Platform.OS,
     channel: getUpdateState().channel,
   });
-  if (action.type === "open_urls" && (await tryOpenUrls(action.urls))) {
+  if (action.type === 'open_urls' && (await tryOpenUrls(action.urls))) {
     return;
   }
   options.onOpenSettings();
@@ -106,25 +102,25 @@ function showUnsavedSettingsRestartAlert(options: {
   runReload: () => Promise<void>;
 }): void {
   showAppAlert(
-    "Unsaved Settings",
-    "You have unsaved changes. Would you like to save or discard your changes before restarting?",
+    'Unsaved Settings',
+    'You have unsaved changes. Would you like to save or discard your changes before restarting?',
     [
-      { text: "Cancel", style: "cancel" },
+      { text: 'Cancel', style: 'cancel' },
       {
-        text: "Discard & Restart",
-        style: "destructive",
+        text: 'Discard & Restart',
+        style: 'destructive',
         onPress: () => {
           options.settingsActions.reset();
           void options.runReload();
         },
       },
       {
-        text: "Save & Restart",
+        text: 'Save & Restart',
         onPress: async () => {
           if (await options.settingsActions.save()) void options.runReload();
         },
       },
-    ]
+    ],
   );
 }
 
@@ -138,11 +134,11 @@ function useAppResumeSequence(): {
 
   useEffect(() => {
     appStateRef.current = AppState.currentState;
-    const sub = AppState.addEventListener("change", (nextState) => {
+    const sub = AppState.addEventListener('change', (nextState) => {
       const prev = appStateRef.current;
       appStateRef.current = nextState;
-      const resumed = prev === "background" || prev === "inactive";
-      if (resumed && nextState === "active") bumpOpenSeq();
+      const resumed = prev === 'background' || prev === 'inactive';
+      if (resumed && nextState === 'active') bumpOpenSeq();
     });
     return () => sub.remove();
   }, [bumpOpenSeq]);
@@ -162,7 +158,7 @@ function useUpdateNotificationListener(options: {
 
   useEffect(() => {
     return subscribeToUpdateNotificationRequests((tap) => {
-      const openSettings = () => navigateRef.current("settings");
+      const openSettings = () => navigateRef.current('settings');
       if (tap.kind === APP_UPDATE_NOTIFICATION_KIND_OTA) {
         void handleOtaNotificationTap({
           onBumpOpenSeq: options.onBumpOpenSeq,
@@ -198,23 +194,23 @@ function canPresentOtaToast(options: {
 
 function showPendingOtaToast(options: {
   updateState: UpdateState;
-  showToast: UseUpdatePromptsOptions["showToast"];
+  showToast: UseUpdatePromptsOptions['showToast'];
   onRestart: () => void;
   onSkip: (pendingId: string | null) => void;
 }): void {
   const { updateState, showToast, onRestart, onSkip } = options;
   const message = updateState.isRollBackToEmbedded
-    ? "Rollback update ready to apply"
-    : "Update downloaded — restart to apply";
-  showToast(message, "info", {
-    id: "ota-pending-update",
+    ? 'Rollback update ready to apply'
+    : 'Update downloaded — restart to apply';
+  showToast(message, 'info', {
+    id: 'ota-pending-update',
     durationMs: null,
     actions: [
-      { label: "Restart", testID: "ota-toast-restart", onPress: onRestart },
+      { label: 'Restart', testID: 'ota-toast-restart', onPress: onRestart },
       {
-        label: "Skip",
-        variant: "ghost",
-        testID: "ota-toast-skip",
+        label: 'Skip',
+        variant: 'ghost',
+        testID: 'ota-toast-skip',
         onPress: () => onSkip(updateState.pendingUpdateId),
       },
     ],
@@ -227,15 +223,25 @@ function usePendingOtaToast(options: {
   hookOptions: UseUpdatePromptsOptions;
 }): void {
   const { updateState, appOpenSeq, hookOptions } = options;
-  const { token, activeTab, activeListId, listLoading, settingsDirty, settingsActions, showToast, showError, dismissToast } = hookOptions;
+  const {
+    token,
+    activeTab,
+    activeListId,
+    listLoading,
+    settingsDirty,
+    settingsActions,
+    showToast,
+    showError,
+    dismissToast,
+  } = hookOptions;
   const promptedOpenKeyRef = useRef<string | null>(null);
   const otaToastShownRef = useRef(false);
 
   const executeRestart = useCallback(async () => {
     const runReload = async () => {
-      if (!(await reloadToApplyUpdate())) showError("Could not restart app.");
+      if (!(await reloadToApplyUpdate())) showError('Could not restart app.');
     };
-    if (activeTab === "settings" && settingsDirty && settingsActions) {
+    if (activeTab === 'settings' && settingsDirty && settingsActions) {
       showUnsavedSettingsRestartAlert({ settingsActions, runReload });
       return;
     }
@@ -252,11 +258,11 @@ function usePendingOtaToast(options: {
     if (!canPresentOtaToast({ token, listLoading, activeListId, updateState })) {
       if (otaToastShownRef.current) {
         otaToastShownRef.current = false;
-        dismissToast("ota-pending-update");
+        dismissToast('ota-pending-update');
       }
       return;
     }
-    const promptKey = `${appOpenSeq}:${updateState.pendingUpdateId ?? "__pending__"}`;
+    const promptKey = `${appOpenSeq}:${updateState.pendingUpdateId ?? '__pending__'}`;
     if (promptedOpenKeyRef.current === promptKey) return;
 
     promptedOpenKeyRef.current = promptKey;

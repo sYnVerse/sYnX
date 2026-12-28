@@ -7,49 +7,49 @@ appId: io.christran.synx
     stopApp: false
 
 - extendedWaitUntil:
-    visible: "Lists"
+    visible: 'Lists'
     timeout: 20000
-- tapOn: "Lists"
+- tapOn: 'Lists'
 
 - extendedWaitUntil:
-    visible: "Create list"
+    visible: 'Create list'
     timeout: 15000
-- tapOn: "Create list"
+- tapOn: 'Create list'
 
-- tapOn: "e.g. Supermarket, French HW, Big Movies..."
-- inputText: "Conflict Sync List"
+- tapOn: 'e.g. Supermarket, French HW, Big Movies...'
+- inputText: 'Conflict Sync List'
 - hideKeyboard
-- tapOn: "Create List"
+- tapOn: 'Create List'
 
 - scrollUntilVisible:
-    element: "Conflict Sync List"
+    element: 'Conflict Sync List'
     direction: DOWN
     speed: 70
     timeout: 15000
     centerElement: true
-- tapOn: "Conflict Sync List"
+- tapOn: 'Conflict Sync List'
 
 - extendedWaitUntil:
-    visible: "Add task"
+    visible: 'Add task'
     timeout: 15000
-- tapOn: "Add task"
-- tapOn: "What needs to be done.*"
-- inputText: "Conflict Sync Task"
+- tapOn: 'Add task'
+- tapOn: 'What needs to be done.*'
+- inputText: 'Conflict Sync Task'
 - hideKeyboard
-- tapOn: "Recurrence Daily"
-- tapOn: "Create task"
+- tapOn: 'Recurrence Daily'
+- tapOn: 'Create task'
 
 - extendedWaitUntil:
-    visible: "Conflict Sync Task"
+    visible: 'Conflict Sync Task'
     timeout: 15000
 
-- tapOn: "Conflict Sync Task"
+- tapOn: 'Conflict Sync Task'
 - extendedWaitUntil:
-    visible: "Edit Task"
+    visible: 'Edit Task'
     timeout: 10000
 - tapOn:
-    text: "Task description"
-    point: "95%,50%"
+    text: 'Task description'
+    point: '95%,50%'
 - eraseText: 25
-- inputText: "Conflict Sync Local Edit"
+- inputText: 'Conflict Sync Local Edit'
 - hideKeyboard

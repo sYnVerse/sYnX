@@ -5,9 +5,11 @@
  *
  * `percent` is a whole number from 0 to 100; an empty list is 0%.
  */
-export function countTaskProgress(
-  todos: readonly { completed: boolean }[] | null | undefined
-): { done: number; total: number; percent: number } {
+export function countTaskProgress(todos: readonly { completed: boolean }[] | null | undefined): {
+  done: number;
+  total: number;
+  percent: number;
+} {
   const list = todos ?? [];
   const total = list.length;
   const done = list.filter((t) => t.completed).length;

@@ -1,14 +1,14 @@
-import { useCallback, useState } from "react";
-import { useFetchers } from "react-router";
-import type { GuestActionPayload } from "~/guest-context";
-import type { CompletionSummary, Todo } from "@synx/backend/services/to-do-manager";
+import { useCallback, useState } from 'react';
+import { useFetchers } from 'react-router';
+import type { GuestActionPayload } from '~/guest-context';
+import type { CompletionSummary, Todo } from '@synx/backend/services/to-do-manager';
 import {
   applySetCompletedWithSubtasksLocal,
   getIncompleteSubtasks,
   shouldPromptSubtaskCompletion,
   type SubtaskCompletionAction,
-} from "@synx/shared";
-import { useOptimisticField } from "./useOptimisticField";
+} from '@synx/shared';
+import { useOptimisticField } from './useOptimisticField';
 
 export interface SubtaskPromptState {
   todo: Todo;
@@ -53,7 +53,7 @@ export function useSubtaskCompletionPrompt({
     }
   >({
     serverValue: todos,
-    fetcherKey: "todo-subtask-completion",
+    fetcherKey: 'todo-subtask-completion',
     onError: onNotify,
     onSuccess: (data) => {
       if (data.todo?.completed) {
@@ -72,9 +72,9 @@ export function useSubtaskCompletionPrompt({
     (todo: Todo, nextCompleted: boolean): boolean => {
       const deletingIds = new Set<string>();
       for (const f of fetchers) {
-        if (f.state !== "idle" && f.formData?.get("intent") === "delete") {
-          const id = f.formData.get("id");
-          if (typeof id === "string" && id) deletingIds.add(id);
+        if (f.state !== 'idle' && f.formData?.get('intent') === 'delete') {
+          const id = f.formData.get('id');
+          if (typeof id === 'string' && id) deletingIds.add(id);
         }
       }
       const candidates =
@@ -94,7 +94,7 @@ export function useSubtaskCompletionPrompt({
       });
       return true;
     },
-    [optimisticTodos, fetchers]
+    [optimisticTodos, fetchers],
   );
 
   const confirmSubtaskCompletion = useCallback(
@@ -108,7 +108,7 @@ export function useSubtaskCompletionPrompt({
         optimisticTodos;
 
       if (!isLoggedIn) {
-        handleGuestAction("setCompleted", {
+        handleGuestAction('setCompleted', {
           id: target.id,
           completed: true,
           subtaskAction,
@@ -116,13 +116,13 @@ export function useSubtaskCompletionPrompt({
       }
 
       void completionField.submit(nextTodos, {
-        intent: "setCompleted",
+        intent: 'setCompleted',
         id: target.id,
-        completed: "true",
+        completed: 'true',
         subtaskAction,
       });
     },
-    [promptState, optimisticTodos, isLoggedIn, handleGuestAction, completionField]
+    [promptState, optimisticTodos, isLoggedIn, handleGuestAction, completionField],
   );
 
   const cancelSubtaskCompletion = useCallback(() => {
@@ -132,9 +132,10 @@ export function useSubtaskCompletionPrompt({
   const promptForOpenSubtasks = useCallback(
     (todo: Todo, openSubtaskCount: number, pendingDeleteCount?: number) => {
       const resolvedPendingDeleteCount =
-        typeof pendingDeleteCount === "number"
+        typeof pendingDeleteCount === 'number'
           ? Math.max(0, pendingDeleteCount)
-          : getIncompleteSubtasks(todo, optimisticTodos).filter((item) => item.pendingDelete).length;
+          : getIncompleteSubtasks(todo, optimisticTodos).filter((item) => item.pendingDelete)
+              .length;
       setPromptState({
         todo,
         incompleteCount: Math.max(1, openSubtaskCount),
@@ -143,7 +144,7 @@ export function useSubtaskCompletionPrompt({
           : {}),
       });
     },
-    [optimisticTodos]
+    [optimisticTodos],
   );
 
   return {

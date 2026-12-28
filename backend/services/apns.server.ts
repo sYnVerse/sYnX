@@ -1,6 +1,6 @@
-import type { FCMMessagePayload } from "./fcm.server";
+import type { FCMMessagePayload } from './fcm.server';
 
-export type ApnsEnvironment = "production" | "sandbox";
+export type ApnsEnvironment = 'production' | 'sandbox';
 
 export interface ApnsEnv {
   APNS_KEY_ID?: string;
@@ -34,8 +34,8 @@ interface ApnsCredentials {
 }
 
 interface ApnsRequestDescriptor {
-  pushType: "alert" | "background";
-  priority: "10" | "5";
+  pushType: 'alert' | 'background';
+  priority: '10' | '5';
   body: Record<string, unknown>;
   collapseId?: string;
   logLabel: string;
@@ -53,9 +53,9 @@ interface ApnsAttemptInput {
   allowRetry: boolean;
 }
 
-export const DEFAULT_APNS_BUNDLE_ID = "io.christran.synx";
-export const APNS_PRODUCTION_HOST = "https://api.push.apple.com";
-export const APNS_SANDBOX_HOST = "https://api.sandbox.push.apple.com";
+export const DEFAULT_APNS_BUNDLE_ID = 'io.christran.synx';
+export const APNS_PRODUCTION_HOST = 'https://api.push.apple.com';
+export const APNS_SANDBOX_HOST = 'https://api.sandbox.push.apple.com';
 
 /**
  * Apple allows reusing a provider JWT for 20–60 minutes and throttles frequent
@@ -65,14 +65,14 @@ const APNS_JWT_CACHE_TTL_MS = 50 * 60 * 1000;
 const APNS_MAX_COLLAPSE_ID_BYTES = 64;
 
 const PERMANENT_INVALID_APNS_REASONS = new Set([
-  "BadDeviceToken",
-  "DeviceTokenNotForTopic",
-  "Unregistered",
+  'BadDeviceToken',
+  'DeviceTokenNotForTopic',
+  'Unregistered',
 ]);
 
 const CHANNEL_APNS_ENV: Record<string, ApnsEnvironment> = {
-  development: "sandbox",
-  production: "production",
+  development: 'sandbox',
+  production: 'production',
 };
 
 type CachedJwt = { cacheKey: string; token: string; issuedAtMs: number };
@@ -84,7 +84,7 @@ export function resetApnsJwtCache(): void {
 }
 
 function trimEnvValue(value: string | undefined | null): string | null {
-  if (typeof value !== "string") return null;
+  if (typeof value !== 'string') return null;
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : null;
 }
@@ -111,21 +111,21 @@ export function hasApnsConfig(env: ApnsEnv | null | undefined): boolean {
  * gateway unless `APNS_USE_SANDBOX=true` is explicitly configured as fallback.
  */
 export function resolveApnsEnvironment(
-  env: Pick<ApnsEnv, "APNS_USE_SANDBOX"> | null | undefined,
-  options?: Pick<ApnsDeliveryOptions, "channel" | "environment">
+  env: Pick<ApnsEnv, 'APNS_USE_SANDBOX'> | null | undefined,
+  options?: Pick<ApnsDeliveryOptions, 'channel' | 'environment'>,
 ): ApnsEnvironment {
   if (options?.environment) return options.environment;
-  const channel = (trimEnvValue(options?.channel) ?? "").toLowerCase();
+  const channel = (trimEnvValue(options?.channel) ?? '').toLowerCase();
   const mapped = CHANNEL_APNS_ENV[channel];
   if (mapped) return mapped;
-  return env?.APNS_USE_SANDBOX === "true" ? "sandbox" : "production";
+  return env?.APNS_USE_SANDBOX === 'true' ? 'sandbox' : 'production';
 }
 
 export function resolveApnsHost(
-  env: Pick<ApnsEnv, "APNS_USE_SANDBOX"> | null | undefined,
-  options?: Pick<ApnsDeliveryOptions, "channel" | "environment">
+  env: Pick<ApnsEnv, 'APNS_USE_SANDBOX'> | null | undefined,
+  options?: Pick<ApnsDeliveryOptions, 'channel' | 'environment'>,
 ): string {
-  return resolveApnsEnvironment(env, options) === "sandbox"
+  return resolveApnsEnvironment(env, options) === 'sandbox'
     ? APNS_SANDBOX_HOST
     : APNS_PRODUCTION_HOST;
 }
@@ -135,7 +135,7 @@ function copyCustomData(data?: Record<string, string>): Record<string, string> {
   const out: Record<string, string> = {};
   if (!data) return out;
   for (const [key, value] of Object.entries(data)) {
-    if (key === "aps") continue;
+    if (key === 'aps') continue;
     out[key] = value;
   }
   return out;
@@ -149,7 +149,7 @@ function sanitizeCollapseId(value: string | undefined): string | null {
   if (encoder.encode(trimmed).byteLength <= APNS_MAX_COLLAPSE_ID_BYTES) {
     return trimmed;
   }
-  let result = "";
+  let result = '';
   let bytes = 0;
   for (const ch of trimmed) {
     const size = encoder.encode(ch).byteLength;
@@ -161,11 +161,11 @@ function sanitizeCollapseId(value: string | undefined): string | null {
 }
 
 function bytesToBase64Url(bytes: Uint8Array): string {
-  let binary = "";
+  let binary = '';
   for (let i = 0; i < bytes.byteLength; i++) {
     binary += String.fromCharCode(bytes[i]);
   }
-  return btoa(binary).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
+  return btoa(binary).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
 }
 
 function base64UrlEncodeJson(obj: unknown): string {
@@ -173,14 +173,14 @@ function base64UrlEncodeJson(obj: unknown): string {
 }
 
 function normalizePrivateKeyPem(raw: string): string {
-  return raw.replace(/\\n/g, "\n").trim();
+  return raw.replace(/\\n/g, '\n').trim();
 }
 
 function pemToPkcs8Buffer(pem: string): ArrayBuffer {
   const body = normalizePrivateKeyPem(pem)
-    .replace("-----BEGIN PRIVATE KEY-----", "")
-    .replace("-----END PRIVATE KEY-----", "")
-    .replace(/\s+/g, "");
+    .replace('-----BEGIN PRIVATE KEY-----', '')
+    .replace('-----END PRIVATE KEY-----', '')
+    .replace(/\s+/g, '');
   const binary = atob(body);
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) {
@@ -191,25 +191,25 @@ function pemToPkcs8Buffer(pem: string): ArrayBuffer {
 
 async function signEs256(input: { unsignedToken: string; privateKeyPem: string }): Promise<string> {
   const key = await crypto.subtle.importKey(
-    "pkcs8",
+    'pkcs8',
     pemToPkcs8Buffer(input.privateKeyPem),
-    { name: "ECDSA", namedCurve: "P-256" },
+    { name: 'ECDSA', namedCurve: 'P-256' },
     false,
-    ["sign"]
+    ['sign'],
   );
   // WebCrypto returns raw IEEE P1363 (r || s, 64 bytes), matching JWS ES256 directly.
   const sigBuffer = await crypto.subtle.sign(
-    { name: "ECDSA", hash: "SHA-256" },
+    { name: 'ECDSA', hash: 'SHA-256' },
     key,
-    new TextEncoder().encode(input.unsignedToken)
+    new TextEncoder().encode(input.unsignedToken),
   );
   return bytesToBase64Url(new Uint8Array(sigBuffer));
 }
 
 async function buildJwtCacheKey(credentials: ApnsCredentials): Promise<string> {
   const digest = await crypto.subtle.digest(
-    "SHA-256",
-    new TextEncoder().encode(normalizePrivateKeyPem(credentials.privateKey))
+    'SHA-256',
+    new TextEncoder().encode(normalizePrivateKeyPem(credentials.privateKey)),
   );
   return `${credentials.teamId}:${credentials.keyId}:${bytesToBase64Url(new Uint8Array(digest))}`;
 }
@@ -226,7 +226,7 @@ function isCachedJwtValid(params: { cacheKey: string; nowMs: number }): boolean 
  */
 export async function getApnsProviderJwt(
   env: ApnsEnv,
-  nowMs: number = Date.now()
+  nowMs: number = Date.now(),
 ): Promise<string | null> {
   const credentials = extractApnsCredentials(env);
   if (!credentials) return null;
@@ -237,7 +237,7 @@ export async function getApnsProviderJwt(
       return cachedJwt.token;
     }
 
-    const header = base64UrlEncodeJson({ alg: "ES256", kid: credentials.keyId });
+    const header = base64UrlEncodeJson({ alg: 'ES256', kid: credentials.keyId });
     const claims = base64UrlEncodeJson({ iss: credentials.teamId, iat: Math.floor(nowMs / 1000) });
     const unsignedToken = `${header}.${claims}`;
     const signature = await signEs256({ unsignedToken, privateKeyPem: credentials.privateKey });
@@ -245,7 +245,7 @@ export async function getApnsProviderJwt(
     cachedJwt = { cacheKey, token, issuedAtMs: nowMs };
     return token;
   } catch (err) {
-    console.error("[APNs] Failed to sign ES256 provider JWT:", err);
+    console.error('[APNs] Failed to sign ES256 provider JWT:', err);
     return null;
   }
 }
@@ -253,7 +253,7 @@ export async function getApnsProviderJwt(
 function parseApnsErrorReason(body: string): string | null {
   try {
     const parsed = JSON.parse(body) as { reason?: unknown };
-    return typeof parsed?.reason === "string" ? parsed.reason : null;
+    return typeof parsed?.reason === 'string' ? parsed.reason : null;
   } catch {
     return null;
   }
@@ -274,12 +274,12 @@ export function isInvalidApnsTokenResponse(status: number, body: string): boolea
 
 async function removeInvalidApnsToken(db: D1Database, token: string): Promise<void> {
   try {
-    const result = await db.prepare("DELETE FROM device_tokens WHERE token = ?").bind(token).run();
+    const result = await db.prepare('DELETE FROM device_tokens WHERE token = ?').bind(token).run();
     console.warn(
-      `[APNs] Removed invalid device token ${token.substring(0, 10)}... (${result.meta?.changes ?? 0} row(s))`
+      `[APNs] Removed invalid device token ${token.substring(0, 10)}... (${result.meta?.changes ?? 0} row(s))`,
     );
   } catch (err) {
-    console.error("[APNs] Failed to remove invalid device token:", err);
+    console.error('[APNs] Failed to remove invalid device token:', err);
   }
 }
 
@@ -291,28 +291,28 @@ function buildApnsHeaders(params: {
 }): Record<string, string> {
   const headers: Record<string, string> = {
     authorization: `bearer ${params.jwt}`,
-    "apns-topic": params.topic,
-    "apns-push-type": params.descriptor.pushType,
-    "apns-priority": params.descriptor.priority,
-    "content-type": "application/json",
+    'apns-topic': params.topic,
+    'apns-push-type': params.descriptor.pushType,
+    'apns-priority': params.descriptor.priority,
+    'content-type': 'application/json',
   };
   if (params.collapseId) {
-    headers["apns-collapse-id"] = params.collapseId;
+    headers['apns-collapse-id'] = params.collapseId;
   }
   return headers;
 }
 
 function isExpiredProviderToken(params: { status: number; reason: string | null }): boolean {
-  return params.status === 403 && params.reason === "ExpiredProviderToken";
+  return params.status === 403 && params.reason === 'ExpiredProviderToken';
 }
 
-async function sendApnsAttempt(input: ApnsAttemptInput): Promise<"sent" | "retry" | "failed"> {
+async function sendApnsAttempt(input: ApnsAttemptInput): Promise<'sent' | 'retry' | 'failed'> {
   const jwt = await getApnsProviderJwt(input.env);
-  if (!jwt) return "failed";
+  if (!jwt) return 'failed';
 
   try {
     const response = await fetch(input.endpoint, {
-      method: "POST",
+      method: 'POST',
       headers: buildApnsHeaders({
         jwt,
         topic: input.topic,
@@ -324,28 +324,28 @@ async function sendApnsAttempt(input: ApnsAttemptInput): Promise<"sent" | "retry
 
     if (response.ok) {
       console.log(
-        `[APNs] Dispatched ${input.descriptor.logLabel} to ${input.token.substring(0, 10)}... (${input.host})`
+        `[APNs] Dispatched ${input.descriptor.logLabel} to ${input.token.substring(0, 10)}... (${input.host})`,
       );
-      return "sent";
+      return 'sent';
     }
 
     const errText = await response.text();
     const reason = parseApnsErrorReason(errText);
     if (input.allowRetry && isExpiredProviderToken({ status: response.status, reason })) {
       resetApnsJwtCache();
-      return "retry";
+      return 'retry';
     }
 
     console.error(
-      `[APNs] ${input.descriptor.logLabel} failed with status ${response.status}: ${errText}`
+      `[APNs] ${input.descriptor.logLabel} failed with status ${response.status}: ${errText}`,
     );
     if (isInvalidApnsTokenResponse(response.status, errText) && input.env.DB) {
       await removeInvalidApnsToken(input.env.DB, input.token);
     }
-    return "failed";
+    return 'failed';
   } catch (err) {
     console.error(`[APNs] Error in ${input.descriptor.logLabel}:`, err);
-    return "failed";
+    return 'failed';
   }
 }
 
@@ -356,7 +356,9 @@ async function dispatchApnsRequest(params: {
   options?: ApnsDeliveryOptions;
 }): Promise<boolean> {
   if (!hasApnsConfig(params.env)) {
-    console.warn("[APNs] APNs credentials are not configured in Worker environment. Skipping push.");
+    console.warn(
+      '[APNs] APNs credentials are not configured in Worker environment. Skipping push.',
+    );
     return false;
   }
 
@@ -368,7 +370,7 @@ async function dispatchApnsRequest(params: {
 
   const topic = trimEnvValue(params.env.APNS_BUNDLE_ID) ?? DEFAULT_APNS_BUNDLE_ID;
   const host = resolveApnsHost(params.env, params.options);
-  const baseAttempt: Omit<ApnsAttemptInput, "allowRetry"> = {
+  const baseAttempt: Omit<ApnsAttemptInput, 'allowRetry'> = {
     token: trimmedToken,
     endpoint: `${host}/3/device/${encodeURIComponent(trimmedToken)}`,
     host,
@@ -380,9 +382,9 @@ async function dispatchApnsRequest(params: {
   };
 
   const first = await sendApnsAttempt({ ...baseAttempt, allowRetry: true });
-  if (first === "sent") return true;
-  if (first === "failed") return false;
-  return (await sendApnsAttempt({ ...baseAttempt, allowRetry: false })) === "sent";
+  if (first === 'sent') return true;
+  if (first === 'failed') return false;
+  return (await sendApnsAttempt({ ...baseAttempt, allowRetry: false })) === 'sent';
 }
 
 /** Sends a visible APNs HTTP/2 alert notification to an iOS device token. */
@@ -390,33 +392,33 @@ export async function sendApnsPushNotification(
   token: string,
   payload: FCMMessagePayload,
   env: ApnsEnv,
-  options?: ApnsDeliveryOptions
+  options?: ApnsDeliveryOptions,
 ): Promise<boolean> {
   const aps: Record<string, unknown> = {
     alert: {
       title: payload.title,
       body: payload.body,
     },
-    sound: "default",
+    sound: 'default',
   };
   if (payload.categoryId) {
     aps.category = payload.categoryId;
   }
   if (options?.threadId) {
-    aps["thread-id"] = options.threadId;
+    aps['thread-id'] = options.threadId;
   }
 
   return dispatchApnsRequest({
     token,
     descriptor: {
-      pushType: "alert",
-      priority: "10",
+      pushType: 'alert',
+      priority: '10',
       body: {
         aps,
         ...copyCustomData(payload.data),
       },
       collapseId: options?.collapseId ?? payload.data?.tag,
-      logLabel: "push notification",
+      logLabel: 'push notification',
     },
     env,
     options,
@@ -431,21 +433,21 @@ export async function sendApnsSilentDataPush(
   token: string,
   payload: ApnsSilentDataPayload,
   env: ApnsEnv,
-  options?: ApnsDeliveryOptions
+  options?: ApnsDeliveryOptions,
 ): Promise<boolean> {
   return dispatchApnsRequest({
     token,
     descriptor: {
-      pushType: "background",
-      priority: "5",
+      pushType: 'background',
+      priority: '5',
       body: {
         aps: {
-          "content-available": 1,
+          'content-available': 1,
         },
         ...copyCustomData(payload.data),
       },
       collapseId: options?.collapseId ?? payload.collapseId,
-      logLabel: "silent sync push",
+      logLabel: 'silent sync push',
     },
     env,
     options,

@@ -1,4 +1,4 @@
-import type { TaskCompletionStats } from "./index";
+import type { TaskCompletionStats } from './index';
 
 function formatHoursAndMinutes(totalMinutes: number): string {
   const hours = Math.floor(totalMinutes / 60);
@@ -11,7 +11,7 @@ function formatHoursAndMinutes(totalMinutes: number): string {
  */
 export function formatElapsedTimerLabel(startedAt: number, now: number): string {
   const totalMinutes = Math.floor(Math.max(0, now - startedAt) / 60_000);
-  if (totalMinutes < 1) return "⏱ <1m";
+  if (totalMinutes < 1) return '⏱ <1m';
   if (totalMinutes < 60) return `⏱ ${totalMinutes}m`;
   return `⏱ ${formatHoursAndMinutes(totalMinutes)}`;
 }
@@ -19,21 +19,19 @@ export function formatElapsedTimerLabel(startedAt: number, now: number): string 
 /**
  * Formats a completion-entry duration for in-app history rows.
  */
-export function formatCompletionDurationLabel(
-  durationSeconds: number | null | undefined
-): string {
+export function formatCompletionDurationLabel(durationSeconds: number | null | undefined): string {
   if (durationSeconds == null || !Number.isFinite(durationSeconds)) {
-    return "No time logged";
+    return 'No time logged';
   }
   const totalSeconds = Math.max(0, Math.round(durationSeconds));
-  if (totalSeconds < 60) return "<1 min";
+  if (totalSeconds < 60) return '<1 min';
   const totalMinutes = Math.floor(totalSeconds / 60);
   if (totalMinutes < 60) return `${totalMinutes} min`;
   return formatHoursAndMinutes(totalMinutes);
 }
 
 function formatMinutesLabel(seconds: number): { value: number; label: string } {
-  if (seconds < 60) return { value: 0, label: "<1" };
+  if (seconds < 60) return { value: 0, label: '<1' };
   const minutes = Math.max(1, Math.round(seconds / 60));
   return { value: minutes, label: String(minutes) };
 }
@@ -43,7 +41,7 @@ function formatMinutesLabel(seconds: number): { value: number; label: string } {
  */
 export function formatTaskCompletionStatsLine(
   stats: TaskCompletionStats | null | undefined,
-  options: { isRecurring: boolean; estimatedMinutes?: number | null }
+  options: { isRecurring: boolean; estimatedMinutes?: number | null },
 ): string | null {
   if (!stats || stats.timedCount === 0) return null;
   const est = options.estimatedMinutes ?? stats.estimatedMinutes ?? null;
@@ -94,9 +92,9 @@ export interface CompletionExportRow {
 }
 
 const COMPLETIONS_CSV_HEADER =
-  "id,todo_id,list_id,list_name,task_text,started_at,completed_at,duration_seconds,estimated_minutes,time_zone,source";
-const FORMULA_PREFIX_CHARS = new Set(["=", "+", "-", "@", "\t", "\r"]);
-const TRIMMED_FORMULA_CHARS = new Set(["=", "+", "-", "@"]);
+  'id,todo_id,list_id,list_name,task_text,started_at,completed_at,duration_seconds,estimated_minutes,time_zone,source';
+const FORMULA_PREFIX_CHARS = new Set(['=', '+', '-', '@', '\t', '\r']);
+const TRIMMED_FORMULA_CHARS = new Set(['=', '+', '-', '@']);
 
 function neutralizeCsvFormula(value: string): string {
   if (value.length === 0) return value;
@@ -114,11 +112,11 @@ function escapeCsvCell(raw: string): string {
 }
 
 function formatCsvIso(ts: number | null | undefined): string {
-  return typeof ts === "number" && Number.isFinite(ts) ? new Date(ts).toISOString() : "";
+  return typeof ts === 'number' && Number.isFinite(ts) ? new Date(ts).toISOString() : '';
 }
 
 function formatCsvOptionalNumber(value: number | null | undefined): string {
-  return value != null && Number.isFinite(value) ? String(value) : "";
+  return value != null && Number.isFinite(value) ? String(value) : '';
 }
 
 function formatCompletionCsvRow(row: CompletionExportRow): string {
@@ -126,15 +124,15 @@ function formatCompletionCsvRow(row: CompletionExportRow): string {
     escapeCsvCell(row.id),
     escapeCsvCell(row.todoId),
     escapeCsvCell(row.listId),
-    escapeCsvCell(neutralizeCsvFormula(row.listName ?? "")),
+    escapeCsvCell(neutralizeCsvFormula(row.listName ?? '')),
     escapeCsvCell(neutralizeCsvFormula(row.taskText)),
     escapeCsvCell(formatCsvIso(row.startedAt)),
     escapeCsvCell(formatCsvIso(row.completedAt)),
     formatCsvOptionalNumber(row.durationSeconds),
     formatCsvOptionalNumber(row.estimatedMinutes),
-    escapeCsvCell(row.timeZone ?? ""),
+    escapeCsvCell(row.timeZone ?? ''),
     escapeCsvCell(row.source),
-  ].join(",");
+  ].join(',');
 }
 
 /**
@@ -142,5 +140,5 @@ function formatCompletionCsvRow(row: CompletionExportRow): string {
  */
 export function formatCompletionsCsv(rows: ReadonlyArray<CompletionExportRow>): string {
   const lines = [COMPLETIONS_CSV_HEADER, ...rows.map(formatCompletionCsvRow)];
-  return `${lines.join("\r\n")}\r\n`;
+  return `${lines.join('\r\n')}\r\n`;
 }

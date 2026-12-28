@@ -1,26 +1,33 @@
-import React from "react";
-import { View, Text, Switch, TouchableOpacity, Platform, Linking } from "react-native";
-import { Calendar as CalendarIcon, Check, ChevronRight, ExternalLink, Info } from "lucide-react-native";
-import { useTheme } from "../../context/ThemeContext";
+import React from 'react';
+import { View, Text, Switch, TouchableOpacity, Platform, Linking } from 'react-native';
 import {
-  openCalendarApp,
-  type CompletedEventBehavior,
-} from "../../services/calendar";
-import { CalendarPickerModal } from "../CalendarPickerModal";
-import { GoogleTasksSettingsCard } from "./GoogleTasksSettingsCard";
-import { useIntegrationsSettings } from "../../hooks/settings/useIntegrationsSettings";
-import { settingsStyles as styles } from "./settingsStyles";
+  Calendar as CalendarIcon,
+  Check,
+  ChevronRight,
+  ExternalLink,
+  Info,
+} from 'lucide-react-native';
+import { useTheme } from '../../context/ThemeContext';
+import { openCalendarApp, type CompletedEventBehavior } from '../../services/calendar';
+import { CalendarPickerModal } from '../CalendarPickerModal';
+import { GoogleTasksSettingsCard } from './GoogleTasksSettingsCard';
+import { useIntegrationsSettings } from '../../hooks/settings/useIntegrationsSettings';
+import { settingsStyles as styles } from './settingsStyles';
 
-const COMPLETED_BEHAVIOR_OPTIONS: { value: CompletedEventBehavior; label: string; description: string }[] = [
+const COMPLETED_BEHAVIOR_OPTIONS: {
+  value: CompletedEventBehavior;
+  label: string;
+  description: string;
+}[] = [
   {
-    value: "mark_done",
-    label: "Mark as done",
-    description: "Keep the event, add ✅ to its title and the completion date to its description",
+    value: 'mark_done',
+    label: 'Mark as done',
+    description: 'Keep the event, add ✅ to its title and the completion date to its description',
   },
   {
-    value: "delete",
-    label: "Delete event",
-    description: "Remove the event from your calendar",
+    value: 'delete',
+    label: 'Delete event',
+    description: 'Remove the event from your calendar',
   },
 ];
 
@@ -57,7 +64,9 @@ export const IntegrationsSettingsSection: React.FC<IntegrationsSettingsSectionPr
     <>
       <View style={styles.sectionHeader}>
         <CalendarIcon size={16} color={theme.accent} />
-        <Text style={[styles.sectionTitle, { color: theme.textPrimary }]}>Device Calendar Integration</Text>
+        <Text style={[styles.sectionTitle, { color: theme.textPrimary }]}>
+          Device Calendar Integration
+        </Text>
       </View>
 
       <View style={[styles.card, { backgroundColor: theme.cardBg, borderColor: theme.cardBorder }]}>
@@ -74,7 +83,12 @@ export const IntegrationsSettingsSection: React.FC<IntegrationsSettingsSectionPr
           />
         </View>
         {calendarWarningVisible && (
-          <View style={[styles.calendarWarningCard, { backgroundColor: theme.inputBg, borderColor: theme.inputBorder }]}>
+          <View
+            style={[
+              styles.calendarWarningCard,
+              { backgroundColor: theme.inputBg, borderColor: theme.inputBorder },
+            ]}
+          >
             <View style={styles.guidanceHeader}>
               <Info size={16} color={theme.accent} />
               <Text style={[styles.guidanceTitle, { color: theme.textPrimary }]}>
@@ -84,9 +98,12 @@ export const IntegrationsSettingsSection: React.FC<IntegrationsSettingsSectionPr
             <Text style={[styles.hint, { color: theme.textMuted, marginBottom: 12 }]}>
               Tasks cannot sync to your calendar while permission is off.
             </Text>
-            <View style={{ flexDirection: "row", gap: 8 }}>
+            <View style={{ flexDirection: 'row', gap: 8 }}>
               <TouchableOpacity
-                style={[styles.linkBtn, { flex: 1, borderColor: theme.inputBorder, backgroundColor: theme.cardBg }]}
+                style={[
+                  styles.linkBtn,
+                  { flex: 1, borderColor: theme.inputBorder, backgroundColor: theme.cardBg },
+                ]}
                 onPress={() => Linking.openSettings()}
                 accessibilityRole="button"
                 accessibilityLabel="Open system settings"
@@ -95,7 +112,10 @@ export const IntegrationsSettingsSection: React.FC<IntegrationsSettingsSectionPr
                 <Text style={[styles.linkBtnText, { color: theme.accent }]}>Open settings</Text>
               </TouchableOpacity>
               <TouchableOpacity
-                style={[styles.linkBtn, { flex: 1, borderColor: theme.inputBorder, backgroundColor: theme.cardBg }]}
+                style={[
+                  styles.linkBtn,
+                  { flex: 1, borderColor: theme.inputBorder, backgroundColor: theme.cardBg },
+                ]}
                 onPress={() => handleToggleCalendarSync(false)}
                 accessibilityRole="button"
                 accessibilityLabel="Turn sync off"
@@ -110,7 +130,11 @@ export const IntegrationsSettingsSection: React.FC<IntegrationsSettingsSectionPr
             <TouchableOpacity
               style={[
                 styles.calendarTargetRow,
-                { borderTopColor: theme.cardBorder, backgroundColor: theme.inputBg, borderColor: theme.inputBorder },
+                {
+                  borderTopColor: theme.cardBorder,
+                  backgroundColor: theme.inputBg,
+                  borderColor: theme.inputBorder,
+                },
               ]}
               onPress={handleOpenCalendarPicker}
               accessibilityRole="button"
@@ -118,9 +142,12 @@ export const IntegrationsSettingsSection: React.FC<IntegrationsSettingsSectionPr
             >
               <View style={{ flex: 1, paddingRight: 8 }}>
                 <Text style={[styles.subLabel, { color: theme.textMuted }]}>TARGET CALENDAR</Text>
-                <Text style={[styles.calendarTargetName, { color: theme.textPrimary }]} numberOfLines={1}>
-                  {targetCalendar?.title || "sYnX Tasks"}
-                  {targetCalendar?.sourceName ? ` (${targetCalendar.sourceName})` : ""}
+                <Text
+                  style={[styles.calendarTargetName, { color: theme.textPrimary }]}
+                  numberOfLines={1}
+                >
+                  {targetCalendar?.title || 'sYnX Tasks'}
+                  {targetCalendar?.sourceName ? ` (${targetCalendar.sourceName})` : ''}
                 </Text>
               </View>
               <View
@@ -134,8 +161,14 @@ export const IntegrationsSettingsSection: React.FC<IntegrationsSettingsSectionPr
               </View>
             </TouchableOpacity>
 
-            <Text style={[styles.subLabel, { color: theme.textMuted, marginTop: 16 }]}>WHEN A TASK IS DONE</Text>
-            <View style={styles.themeRow} accessibilityRole="radiogroup" accessibilityLabel="When a task is done">
+            <Text style={[styles.subLabel, { color: theme.textMuted, marginTop: 16 }]}>
+              WHEN A TASK IS DONE
+            </Text>
+            <View
+              style={styles.themeRow}
+              accessibilityRole="radiogroup"
+              accessibilityLabel="When a task is done"
+            >
               {COMPLETED_BEHAVIOR_OPTIONS.map((opt) => {
                 const selected = completedBehavior === opt.value;
                 return (
@@ -148,13 +181,21 @@ export const IntegrationsSettingsSection: React.FC<IntegrationsSettingsSectionPr
                     style={[
                       styles.themeOption,
                       { backgroundColor: theme.inputBg, borderColor: theme.inputBorder },
-                      selected && { backgroundColor: theme.accentLight, borderColor: theme.accent, borderWidth: 2 },
+                      selected && {
+                        backgroundColor: theme.accentLight,
+                        borderColor: theme.accent,
+                        borderWidth: 2,
+                      },
                     ]}
                     onPress={() => handleSelectCompletedBehavior(opt.value)}
                   >
                     <View style={{ flex: 1 }}>
-                      <Text style={[styles.themeOptionText, { color: theme.textPrimary }]}>{opt.label}</Text>
-                      <Text style={[styles.hint, { color: theme.textMuted }]}>{opt.description}</Text>
+                      <Text style={[styles.themeOptionText, { color: theme.textPrimary }]}>
+                        {opt.label}
+                      </Text>
+                      <Text style={[styles.hint, { color: theme.textMuted }]}>
+                        {opt.description}
+                      </Text>
                     </View>
                     {selected && <Check size={14} color={theme.accent} />}
                   </TouchableOpacity>
@@ -163,19 +204,20 @@ export const IntegrationsSettingsSection: React.FC<IntegrationsSettingsSectionPr
             </View>
 
             {/* Guidance banner for Android when syncing to a dedicated local calendar */}
-            {Platform.OS === "android" && (targetCalendar?.isDedicated || targetCalendar?.isLocal) ? (
+            {Platform.OS === 'android' &&
+            (targetCalendar?.isDedicated || targetCalendar?.isLocal) ? (
               <View
                 style={[
                   styles.calendarGuidanceCard,
                   {
-                    backgroundColor: "rgba(245, 158, 11, 0.08)",
-                    borderColor: "rgba(245, 158, 11, 0.3)",
+                    backgroundColor: 'rgba(245, 158, 11, 0.08)',
+                    borderColor: 'rgba(245, 158, 11, 0.3)',
                   },
                 ]}
               >
                 <View style={styles.guidanceHeader}>
                   <Info size={16} color="#D97706" />
-                  <Text style={[styles.guidanceTitle, { color: "#D97706" }]}>
+                  <Text style={[styles.guidanceTitle, { color: '#D97706' }]}>
                     Google Calendar Setup Required
                   </Text>
                 </View>
@@ -187,11 +229,18 @@ export const IntegrationsSettingsSection: React.FC<IntegrationsSettingsSectionPr
                     1. Open the Google Calendar app
                   </Text>
                   <Text style={[styles.guidanceStep, { color: theme.textMuted }]}>
-                    2. Tap <Text style={{ fontWeight: "700", color: theme.textPrimary }}>☰ Menu → Settings → Manage accounts</Text>
+                    2. Tap{' '}
+                    <Text style={{ fontWeight: '700', color: theme.textPrimary }}>
+                      ☰ Menu → Settings → Manage accounts
+                    </Text>
                   </Text>
                   <Text style={[styles.guidanceStep, { color: theme.textMuted }]}>
-                    3. Under <Text style={{ fontWeight: "700", color: theme.textPrimary }}>Non-Google accounts</Text>, toggle on{" "}
-                    <Text style={{ fontWeight: "700", color: theme.textPrimary }}>sYnX</Text>
+                    3. Under{' '}
+                    <Text style={{ fontWeight: '700', color: theme.textPrimary }}>
+                      Non-Google accounts
+                    </Text>
+                    , toggle on{' '}
+                    <Text style={{ fontWeight: '700', color: theme.textPrimary }}>sYnX</Text>
                   </Text>
                 </View>
                 <TouchableOpacity
@@ -208,7 +257,7 @@ export const IntegrationsSettingsSection: React.FC<IntegrationsSettingsSectionPr
               <Text style={[styles.hint, { color: theme.textMuted, marginTop: 8 }]}>
                 {targetCalendar?.title
                   ? `Tasks with reminders automatically sync to "${targetCalendar.title}".`
-                  : "Tasks with reminders will automatically sync to your selected calendar."}
+                  : 'Tasks with reminders will automatically sync to your selected calendar.'}
               </Text>
             )}
           </>

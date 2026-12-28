@@ -1,6 +1,6 @@
-import { href, isRouteErrorResponse } from "react-router";
+import { href, isRouteErrorResponse } from 'react-router';
 
-export type RouteErrorPreset = "list" | "index" | "auth" | "mobileCallback" | "root";
+export type RouteErrorPreset = 'list' | 'index' | 'auth' | 'mobileCallback' | 'root';
 
 export interface DescribedRouteError {
   statusLabel: string;
@@ -20,44 +20,42 @@ const PRESET_COPY: Record<
   list: {
     title: "Couldn't load this list",
     message:
-      "We ran into a problem loading or saving this list. Try reloading, or return to your primary list.",
-    homeHref: href("/"),
-    homeLabel: "Go to my list",
+      'We ran into a problem loading or saving this list. Try reloading, or return to your primary list.',
+    homeHref: href('/'),
+    homeLabel: 'Go to my list',
   },
   index: {
     title: "Couldn't open your tasks",
-    message:
-      "We ran into a problem loading the workspace. Please try again in a moment.",
-    homeHref: href("/"),
-    homeLabel: "Reload home",
+    message: 'We ran into a problem loading the workspace. Please try again in a moment.',
+    homeHref: href('/'),
+    homeLabel: 'Reload home',
   },
   auth: {
-    title: "Sign-in hit a snag",
+    title: 'Sign-in hit a snag',
     message:
       "We couldn't complete that authentication request. Please return and try signing in again.",
-    homeHref: href("/"),
-    homeLabel: "Go to home",
+    homeHref: href('/'),
+    homeLabel: 'Go to home',
   },
   mobileCallback: {
-    title: "Mobile sign-in handoff failed",
-    message:
-      "Return to the sYnX app and start sign-in again if the handoff did not complete.",
-    homeHref: href("/"),
-    homeLabel: "Open sYnX web",
+    title: 'Mobile sign-in handoff failed',
+    message: 'Return to the sYnX app and start sign-in again if the handoff did not complete.',
+    homeHref: href('/'),
+    homeLabel: 'Open sYnX web',
   },
   root: {
-    title: "Something went wrong",
-    message: "An unexpected error occurred while rendering this page.",
-    homeHref: href("/"),
-    homeLabel: "Go to home",
+    title: 'Something went wrong',
+    message: 'An unexpected error occurred while rendering this page.',
+    homeHref: href('/'),
+    homeLabel: 'Go to home',
   },
 };
 
 function isFrameworkDebugString(value: string): boolean {
   return (
     /^(?:[A-Z][A-Za-z]*Error|Error):/.test(value) ||
-    value.startsWith("No route matches URL ") ||
-    (value.startsWith("You made a ") && value.includes('for route "'))
+    value.startsWith('No route matches URL ') ||
+    (value.startsWith('You made a ') && value.includes('for route "'))
   );
 }
 
@@ -65,17 +63,17 @@ function extractResponseDetail(data: unknown): string | null {
   if (data instanceof Error) {
     return null;
   }
-  if (typeof data === "string") {
+  if (typeof data === 'string') {
     const trimmed = data.trim();
     if (!trimmed || isFrameworkDebugString(trimmed)) {
       return null;
     }
     return trimmed;
   }
-  if (data && typeof data === "object") {
+  if (data && typeof data === 'object') {
     const record = data as Record<string, unknown>;
-    for (const key of ["error", "message"] as const) {
-      if (typeof record[key] === "string" && record[key].trim()) {
+    for (const key of ['error', 'message'] as const) {
+      if (typeof record[key] === 'string' && record[key].trim()) {
         const trimmed = record[key].trim();
         return isFrameworkDebugString(trimmed) ? null : trimmed;
       }
@@ -86,7 +84,7 @@ function extractResponseDetail(data: unknown): string | null {
 
 export function describeRouteError(
   error: unknown,
-  preset: RouteErrorPreset = "root"
+  preset: RouteErrorPreset = 'root',
 ): DescribedRouteError {
   const defaults = PRESET_COPY[preset];
 
@@ -96,25 +94,23 @@ export function describeRouteError(
     const detail = isInternal ? null : extractResponseDetail(error.data);
     if (status === 404) {
       return {
-        statusLabel: "404 Not Found",
-        title: preset === "list" ? "List not found" : "Page not found",
-        message:
-          detail ?? "This list or page doesn't exist or is no longer available.",
+        statusLabel: '404 Not Found',
+        title: preset === 'list' ? 'List not found' : 'Page not found',
+        message: detail ?? "This list or page doesn't exist or is no longer available.",
       };
     }
     if (status === 401) {
       return {
-        statusLabel: "401 Unauthorized",
-        title: "Sign-in required",
-        message: detail ?? "Please sign in and try again.",
+        statusLabel: '401 Unauthorized',
+        title: 'Sign-in required',
+        message: detail ?? 'Please sign in and try again.',
       };
     }
     if (status === 403) {
       return {
-        statusLabel: "403 Forbidden",
-        title: "Access denied",
-        message:
-          detail ?? "You don't have permission to access this resource.",
+        statusLabel: '403 Forbidden',
+        title: 'Access denied',
+        message: detail ?? "You don't have permission to access this resource.",
       };
     }
     const statusText = error.statusText?.trim();
@@ -127,7 +123,7 @@ export function describeRouteError(
 
   // Avoid surfacing raw internal Error messages (e.g. D1 SQL details) to users.
   return {
-    statusLabel: "Error",
+    statusLabel: 'Error',
     title: defaults.title,
     message: defaults.message,
   };
@@ -139,11 +135,7 @@ export interface RouteErrorBoundaryProps {
   preset?: RouteErrorPreset;
 }
 
-export function RouteErrorBoundary({
-  error,
-  routeId,
-  preset = "root",
-}: RouteErrorBoundaryProps) {
+export function RouteErrorBoundary({ error, routeId, preset = 'root' }: RouteErrorBoundaryProps) {
   const copy = PRESET_COPY[preset];
   const described = describeRouteError(error, preset);
 
@@ -159,15 +151,10 @@ export function RouteErrorBoundary({
         <div className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold bg-rose-500/15 text-rose-300 border border-rose-500/30">
           {described.statusLabel}
         </div>
-        <h1
-          id="route-error-heading"
-          className="text-xl font-bold tracking-tight text-white"
-        >
+        <h1 id="route-error-heading" className="text-xl font-bold tracking-tight text-white">
           {described.title}
         </h1>
-        <p className="text-sm text-slate-300 leading-relaxed">
-          {described.message}
-        </p>
+        <p className="text-sm text-slate-300 leading-relaxed">{described.message}</p>
         <div className="pt-2 flex flex-wrap gap-3">
           <button
             type="button"

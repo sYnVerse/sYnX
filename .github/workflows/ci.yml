@@ -5,7 +5,8 @@ name: CI
 #
 # Three jobs run in parallel, each only when its files change:
 #   Backend - backend typecheck, local D1 migrations check, Worker build, and wrangler dry-run.
-#   Web     - root lint, React Compiler transform check, root tests, and workspace typechecks.
+#   Web     - root oxlint, oxfmt format check, React Compiler transform check,
+#             root tests, and workspace typechecks.
 #   Mobile  - shared/ copy and version sync check, mobile typecheck, mobile
 #             lint, Expo doctor (warning only), mobile unit tests, and mobile
 #             test typecheck.
@@ -53,7 +54,9 @@ jobs:
               - '.nvmrc'
               - 'tsconfig.json'
               - 'vitest.config.ts'
-              - 'eslint.config.js'
+              - 'oxlint.config.ts'
+              - 'oxfmt.config.ts'
+              - '.editorconfig'
               - '.github/workflows/ci.yml'
             web:
               - 'web/**'
@@ -67,7 +70,9 @@ jobs:
               - '.nvmrc'
               - 'tsconfig*.json'
               - 'vitest.config.ts'
-              - 'eslint.config.js'
+              - 'oxlint.config.ts'
+              - 'oxfmt.config.ts'
+              - '.editorconfig'
               - '.github/scripts/mobile-fingerprint-*.mjs'
               - '.github/workflows/ci.yml'
             mobile:
@@ -80,6 +85,9 @@ jobs:
               - 'test/tsconfig.mobile.json'
               - 'package.json'
               - 'package-lock.json'
+              - 'oxlint.config.ts'
+              - 'oxfmt.config.ts'
+              - '.editorconfig'
               - '.github/scripts/mobile-fingerprint-*.mjs'
               - '.github/workflows/ci.yml'
 
@@ -122,6 +130,8 @@ jobs:
       - run: npm ci
       - name: Lint
         run: npm run lint
+      - name: Format check
+        run: npm run fmt:check
       - name: Verify React Compiler transform
         run: node scripts/verify-react-compiler-bundle.mjs --transform-only
       - name: Tests
@@ -151,13 +161,12 @@ jobs:
           git diff --exit-code
       - name: Mobile typecheck
         run: npm --workspace=mobile run typecheck
-      # Expo's ESLint setup (mobile/eslint.config.js). The lint script uses
-      # --max-warnings 0, so any error or warning fails the job.
+      # Shared oxlint configuration (oxlint.config.ts, type-aware).
       - name: Mobile lint
         run: npm --workspace=mobile run lint
       # expo-doctor still runs so package drift is visible, but a failure only
       # writes a warning and a job-summary note. It does not fail the Mobile
-      # check. Mobile lint above stays a blocking --max-warnings 0 gate.
+      # check. Mobile lint above stays a blocking error gate.
       - name: Expo doctor
         working-directory: mobile
         run: |

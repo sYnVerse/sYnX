@@ -1,5 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
-import { collectText, findAll, findFirst, flattenStyle, type El } from "./helpers/jsxTree";
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { collectText, findAll, findFirst, flattenStyle, type El } from './helpers/jsxTree';
 
 const mocks = vi.hoisted(() => {
   let hookStates: unknown[] = [];
@@ -55,11 +55,19 @@ const mocks = vi.hoisted(() => {
   ]);
 
   const react = {
-    Fragment: Symbol.for("react.fragment"),
-    createElement: (type: unknown, props: Record<string, unknown> | null, ...children: unknown[]) => {
-      const flatChildren = children.length === 1 ? children[0] : children.length === 0 ? undefined : children;
-      const mergedProps = flatChildren !== undefined ? { ...(props ?? {}), children: flatChildren } : { ...(props ?? {}) };
-      if (typeof type === "function" && !primitives.has(type)) {
+    Fragment: Symbol.for('react.fragment'),
+    createElement: (
+      type: unknown,
+      props: Record<string, unknown> | null,
+      ...children: unknown[]
+    ) => {
+      const flatChildren =
+        children.length === 1 ? children[0] : children.length === 0 ? undefined : children;
+      const mergedProps =
+        flatChildren !== undefined
+          ? { ...(props ?? {}), children: flatChildren }
+          : { ...(props ?? {}) };
+      if (typeof type === 'function' && !primitives.has(type)) {
         return (type as (p: Record<string, unknown>) => unknown)(mergedProps);
       }
       return { type, props: mergedProps };
@@ -67,10 +75,11 @@ const mocks = vi.hoisted(() => {
     useState: <T>(initial: T | (() => T)): [T, (next: T | ((prev: T) => T)) => void] => {
       const idx = hookIndex++;
       if (!(idx in hookStates)) {
-        hookStates[idx] = typeof initial === "function" ? (initial as () => T)() : initial;
+        hookStates[idx] = typeof initial === 'function' ? (initial as () => T)() : initial;
       }
       const setState = (next: T | ((prev: T) => T)) => {
-        hookStates[idx] = typeof next === "function" ? (next as (prev: T) => T)(hookStates[idx] as T) : next;
+        hookStates[idx] =
+          typeof next === 'function' ? (next as (prev: T) => T)(hookStates[idx] as T) : next;
       };
       return [hookStates[idx] as T, setState];
     },
@@ -90,13 +99,13 @@ const mocks = vi.hoisted(() => {
     },
     useEffect: (effect: () => void | (() => void)) => {
       const cleanup = effect();
-      if (typeof cleanup === "function") {
+      if (typeof cleanup === 'function') {
         effectCleanups.push(cleanup);
       }
     },
-    useSyncExternalStore: <T,>(
+    useSyncExternalStore: <T>(
       _subscribe: (onStoreChange: () => void) => () => void,
-      getSnapshot: () => T
+      getSnapshot: () => T,
     ): T => getSnapshot(),
   };
 
@@ -114,7 +123,7 @@ const mocks = vi.hoisted(() => {
     ScrollView,
     TouchableOpacity,
     KeyboardAvoidingView,
-    Platform: { OS: "android" as const },
+    Platform: { OS: 'android' as const },
     useWindowDimensions: () => ({
       width: viewport.windowWidth,
       height: viewport.windowHeight,
@@ -123,7 +132,7 @@ const mocks = vi.hoisted(() => {
     }),
     StyleSheet: {
       create: <T>(styles: T) => styles,
-      absoluteFill: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0 },
+      absoluteFill: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 },
     },
   };
 
@@ -132,28 +141,28 @@ const mocks = vi.hoisted(() => {
   };
 
   const theme = {
-    bg: "#0F172A",
-    surface: "#1E293B",
-    cardBg: "#1E293B",
-    cardActiveBg: "#1E2540",
-    cardBorder: "rgba(255, 255, 255, 0.08)",
-    textPrimary: "#F8FAFC",
-    textSecondary: "#CBD5E1",
-    textMuted: "#94A3B8",
-    accent: "#6366F1",
-    accentLight: "rgba(99, 102, 241, 0.15)",
-    onAccent: "#FFFFFF",
-    tabBarBg: "rgba(15, 23, 42, 0.85)",
-    tabBarBorder: "rgba(255, 255, 255, 0.12)",
-    inputBg: "#1E293B",
-    inputBorder: "rgba(255, 255, 255, 0.1)",
-    inputPlaceholder: "#94A3B8",
-    danger: "#F43F5E",
-    success: "#34D399",
-    shadowColor: "#000000",
-    badgeSuccessBg: "rgba(16, 185, 129, 0.2)",
-    badgeSuccessFg: "#6EE7B7",
-    badgeSuccessBorder: "rgba(52, 211, 153, 0.45)",
+    bg: '#0F172A',
+    surface: '#1E293B',
+    cardBg: '#1E293B',
+    cardActiveBg: '#1E2540',
+    cardBorder: 'rgba(255, 255, 255, 0.08)',
+    textPrimary: '#F8FAFC',
+    textSecondary: '#CBD5E1',
+    textMuted: '#94A3B8',
+    accent: '#6366F1',
+    accentLight: 'rgba(99, 102, 241, 0.15)',
+    onAccent: '#FFFFFF',
+    tabBarBg: 'rgba(15, 23, 42, 0.85)',
+    tabBarBorder: 'rgba(255, 255, 255, 0.12)',
+    inputBg: '#1E293B',
+    inputBorder: 'rgba(255, 255, 255, 0.1)',
+    inputPlaceholder: '#94A3B8',
+    danger: '#F43F5E',
+    success: '#34D399',
+    shadowColor: '#000000',
+    badgeSuccessBg: 'rgba(16, 185, 129, 0.2)',
+    badgeSuccessFg: '#6EE7B7',
+    badgeSuccessBorder: 'rgba(52, 211, 153, 0.45)',
   };
 
   return {
@@ -173,18 +182,18 @@ const mocks = vi.hoisted(() => {
   };
 });
 
-vi.mock("react", () => mocks.react);
-vi.mock("../node_modules/react", () => mocks.react);
-vi.mock("../node_modules/react/index.js", () => mocks.react);
-vi.mock("react/jsx-runtime", () => mocks.jsxRuntime);
-vi.mock("../node_modules/react/jsx-runtime.js", () => mocks.jsxRuntime);
-vi.mock("react/jsx-dev-runtime", () => mocks.jsxRuntime);
-vi.mock("../node_modules/react/jsx-dev-runtime.js", () => mocks.jsxRuntime);
-vi.mock("react-native", () => mocks.reactNative);
-vi.mock("../node_modules/react-native", () => mocks.reactNative);
-vi.mock("react-native-safe-area-context", () => mocks.safeAreaContext);
-vi.mock("../node_modules/react-native-safe-area-context", () => mocks.safeAreaContext);
-vi.mock("../mobile/src/context/ThemeContext", () => ({
+vi.mock('react', () => mocks.react);
+vi.mock('../node_modules/react', () => mocks.react);
+vi.mock('../node_modules/react/index.js', () => mocks.react);
+vi.mock('react/jsx-runtime', () => mocks.jsxRuntime);
+vi.mock('../node_modules/react/jsx-runtime.js', () => mocks.jsxRuntime);
+vi.mock('react/jsx-dev-runtime', () => mocks.jsxRuntime);
+vi.mock('../node_modules/react/jsx-dev-runtime.js', () => mocks.jsxRuntime);
+vi.mock('react-native', () => mocks.reactNative);
+vi.mock('../node_modules/react-native', () => mocks.reactNative);
+vi.mock('react-native-safe-area-context', () => mocks.safeAreaContext);
+vi.mock('../node_modules/react-native-safe-area-context', () => mocks.safeAreaContext);
+vi.mock('../mobile/src/context/ThemeContext', () => ({
   useTheme: () => ({ theme: mocks.theme, hapticsEnabled: false }),
 }));
 
@@ -195,13 +204,13 @@ import {
   selectAppAlertButton,
   showAppAlert,
   subscribeAppAlert,
-} from "../mobile/src/utils/appAlert";
-import { AppAlertModal } from "../mobile/src/components/AppAlertModal";
+} from '../mobile/src/utils/appAlert';
+import { AppAlertModal } from '../mobile/src/components/AppAlertModal';
 import {
   MobileModal,
   getTopActiveMobileModalId,
   resetActiveMobileModalsForTest,
-} from "../mobile/src/components/MobileModal";
+} from '../mobile/src/components/MobileModal';
 
 function renderModal(): El {
   mocks.resetHookState();
@@ -209,7 +218,7 @@ function renderModal(): El {
   return AppAlertModal({}) as unknown as El;
 }
 
-describe("appAlert store", () => {
+describe('appAlert store', () => {
   beforeEach(() => {
     mocks.viewport.windowHeight = 840;
     mocks.viewport.windowWidth = 390;
@@ -217,36 +226,36 @@ describe("appAlert store", () => {
     resetAppAlertsForTest();
   });
 
-  it("defaults to a single OK button and cancelable=true when omitted, and respects cancelable: false", () => {
-    showAppAlert("Notice", "Something happened");
+  it('defaults to a single OK button and cancelable=true when omitted, and respects cancelable: false', () => {
+    showAppAlert('Notice', 'Something happened');
     const current = getCurrentAppAlert();
     expect(current).not.toBeNull();
-    expect(current?.title).toBe("Notice");
-    expect(current?.message).toBe("Something happened");
-    expect(current?.buttons).toEqual([{ text: "OK", style: "default" }]);
+    expect(current?.title).toBe('Notice');
+    expect(current?.message).toBe('Something happened');
+    expect(current?.buttons).toEqual([{ text: 'OK', style: 'default' }]);
     expect(current?.cancelable).toBe(true);
 
-    showAppAlert("Required", "Must tap a button", undefined, { cancelable: false });
+    showAppAlert('Required', 'Must tap a button', undefined, { cancelable: false });
     expect(getCurrentAppAlert()?.cancelable).toBe(false);
   });
 
-  it("closes current alert without onDismiss before invoking onPress so follow-up alerts appear on top", () => {
+  it('closes current alert without onDismiss before invoking onPress so follow-up alerts appear on top', () => {
     const observedDuringPress: (string | null)[] = [];
     const onFirstDismiss = vi.fn();
 
     showAppAlert(
-      "First",
-      "Confirm?",
+      'First',
+      'Confirm?',
       [
         {
-          text: "Proceed",
+          text: 'Proceed',
           onPress: () => {
             observedDuringPress.push(getCurrentAppAlert()?.title ?? null);
-            showAppAlert("Follow-up Error", "Connection failed");
+            showAppAlert('Follow-up Error', 'Connection failed');
           },
         },
       ],
-      { onDismiss: onFirstDismiss }
+      { onDismiss: onFirstDismiss },
     );
 
     const firstBtn = getCurrentAppAlert()!.buttons[0];
@@ -254,8 +263,8 @@ describe("appAlert store", () => {
 
     expect(onFirstDismiss).not.toHaveBeenCalled();
     expect(observedDuringPress).toEqual([null]);
-    expect(getCurrentAppAlert()?.title).toBe("Follow-up Error");
-    expect(getCurrentAppAlert()?.message).toBe("Connection failed");
+    expect(getCurrentAppAlert()?.title).toBe('Follow-up Error');
+    expect(getCurrentAppAlert()?.message).toBe('Connection failed');
   });
 
   it("replaces an existing alert instead of queuing and invokes the replaced alert's onDismiss", () => {
@@ -266,28 +275,28 @@ describe("appAlert store", () => {
       events.push(alert?.title ?? null);
     });
 
-    showAppAlert("Alert 1", undefined, undefined, { onDismiss: onDismiss1 });
-    expect(getCurrentAppAlert()?.title).toBe("Alert 1");
+    showAppAlert('Alert 1', undefined, undefined, { onDismiss: onDismiss1 });
+    expect(getCurrentAppAlert()?.title).toBe('Alert 1');
     expect(onDismiss1).not.toHaveBeenCalled();
 
-    showAppAlert("Alert 2", undefined, undefined, { onDismiss: onDismiss2 });
+    showAppAlert('Alert 2', undefined, undefined, { onDismiss: onDismiss2 });
     expect(onDismiss1).toHaveBeenCalledTimes(1);
     expect(onDismiss2).not.toHaveBeenCalled();
-    expect(getCurrentAppAlert()?.title).toBe("Alert 2");
+    expect(getCurrentAppAlert()?.title).toBe('Alert 2');
 
-    showAppAlert("Alert 3");
+    showAppAlert('Alert 3');
     expect(onDismiss2).toHaveBeenCalledTimes(1);
-    expect(getCurrentAppAlert()?.title).toBe("Alert 3");
+    expect(getCurrentAppAlert()?.title).toBe('Alert 3');
 
     dismissCurrentAppAlert();
     expect(getCurrentAppAlert()).toBeNull();
-    expect(events).toEqual(["Alert 1", "Alert 2", "Alert 3", null]);
+    expect(events).toEqual(['Alert 1', 'Alert 2', 'Alert 3', null]);
     unsub();
   });
 
-  it("invokes onDismiss only when dismissCurrentAppAlert(true) is called", () => {
+  it('invokes onDismiss only when dismissCurrentAppAlert(true) is called', () => {
     const onDismiss = vi.fn();
-    showAppAlert("Dismissible", "Tap outside", undefined, {
+    showAppAlert('Dismissible', 'Tap outside', undefined, {
       cancelable: true,
       onDismiss,
     });
@@ -296,7 +305,7 @@ describe("appAlert store", () => {
     dismissCurrentAppAlert(false);
     expect(onDismiss).not.toHaveBeenCalled();
 
-    showAppAlert("Dismissible 2", "Tap outside", undefined, {
+    showAppAlert('Dismissible 2', 'Tap outside', undefined, {
       cancelable: true,
       onDismiss,
     });
@@ -305,7 +314,7 @@ describe("appAlert store", () => {
   });
 });
 
-describe("AppAlertModal component", () => {
+describe('AppAlertModal component', () => {
   beforeEach(() => {
     mocks.viewport.windowHeight = 840;
     mocks.viewport.windowWidth = 390;
@@ -314,49 +323,49 @@ describe("AppAlertModal component", () => {
     resetAppAlertsForTest();
   });
 
-  it("renders title, message, and 3-button subtask prompt in a vertical stack", () => {
+  it('renders title, message, and 3-button subtask prompt in a vertical stack', () => {
     const onCancel = vi.fn();
     const onPromote = vi.fn();
     const onComplete = vi.fn();
 
     showAppAlert(
-      "Complete subtasks too?",
-      "This task has 2 open subtasks.",
+      'Complete subtasks too?',
+      'This task has 2 open subtasks.',
       [
-        { text: "Cancel", style: "cancel", onPress: onCancel },
-        { text: "No, keep open", onPress: onPromote },
-        { text: "Yes, complete all", onPress: onComplete },
+        { text: 'Cancel', style: 'cancel', onPress: onCancel },
+        { text: 'No, keep open', onPress: onPromote },
+        { text: 'Yes, complete all', onPress: onComplete },
       ],
-      { cancelable: true, onDismiss: onCancel }
+      { cancelable: true, onDismiss: onCancel },
     );
 
     const tree = renderModal();
     const modal = findFirst(tree, (el) => el.type === mocks.Modal);
     expect(modal?.props.visible).toBe(true);
 
-    const card = findFirst(tree, (el) => el.props.testID === "app-alert-modal");
+    const card = findFirst(tree, (el) => el.props.testID === 'app-alert-modal');
     expect(card).not.toBeNull();
-    expect(collectText(findFirst(tree, (el) => el.props.testID === "app-alert-title"))).toBe(
-      "Complete subtasks too?"
+    expect(collectText(findFirst(tree, (el) => el.props.testID === 'app-alert-title'))).toBe(
+      'Complete subtasks too?',
     );
-    expect(collectText(findFirst(tree, (el) => el.props.testID === "app-alert-message"))).toBe(
-      "This task has 2 open subtasks."
+    expect(collectText(findFirst(tree, (el) => el.props.testID === 'app-alert-message'))).toBe(
+      'This task has 2 open subtasks.',
     );
 
     const buttons = findAll(
       card,
-      (el) => el.type === mocks.TouchableOpacity && el.props.accessibilityRole === "button"
+      (el) => el.type === mocks.TouchableOpacity && el.props.accessibilityRole === 'button',
     );
     expect(buttons.map((b) => collectText(b))).toEqual([
-      "Cancel",
-      "No, keep open",
-      "Yes, complete all",
+      'Cancel',
+      'No, keep open',
+      'Yes, complete all',
     ]);
 
     // 3+ buttons render in a vertical stack (column) so none truncate on Android.
     const actionsRow = findFirst(
       card,
-      (el) => flattenStyle(el.props.style).flexDirection === "column"
+      (el) => flattenStyle(el.props.style).flexDirection === 'column',
     );
     expect(actionsRow).not.toBeNull();
 
@@ -365,25 +374,25 @@ describe("AppAlertModal component", () => {
     expect(getCurrentAppAlert()).toBeNull();
   });
 
-  it("styles destructive button with danger color and fires onPress", () => {
+  it('styles destructive button with danger color and fires onPress', () => {
     const onDelete = vi.fn();
-    showAppAlert("Delete Task", 'Are you sure you want to delete "Buy milk"?', [
-      { text: "Cancel", style: "cancel" },
-      { text: "Delete", style: "destructive", onPress: onDelete },
+    showAppAlert('Delete Task', 'Are you sure you want to delete "Buy milk"?', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Delete', style: 'destructive', onPress: onDelete },
     ]);
 
     const tree = renderModal();
-    const card = findFirst(tree, (el) => el.props.testID === "app-alert-modal");
+    const card = findFirst(tree, (el) => el.props.testID === 'app-alert-modal');
     const buttons = findAll(
       card,
-      (el) => el.type === mocks.TouchableOpacity && el.props.accessibilityRole === "button"
+      (el) => el.type === mocks.TouchableOpacity && el.props.accessibilityRole === 'button',
     );
-    const deleteBtn = buttons.find((b) => collectText(b) === "Delete")!;
+    const deleteBtn = buttons.find((b) => collectText(b) === 'Delete')!;
     expect(deleteBtn).toBeDefined();
 
     const deleteText = findFirst(
       deleteBtn,
-      (el) => el.type === mocks.Text && collectText(el) === "Delete"
+      (el) => el.type === mocks.Text && collectText(el) === 'Delete',
     );
     expect(flattenStyle(deleteText?.props.style).color).toBe(mocks.theme.danger);
 
@@ -395,27 +404,27 @@ describe("AppAlertModal component", () => {
   it("renders a follow-up alert opened from a button's onPress on top", () => {
     const onFirstDismiss = vi.fn();
     showAppAlert(
-      "Display name",
-      "Use this name?",
+      'Display name',
+      'Use this name?',
       [
-        { text: "No thanks", style: "cancel" },
+        { text: 'No thanks', style: 'cancel' },
         {
-          text: "Use this name",
+          text: 'Use this name',
           onPress: () => {
-            showAppAlert("Couldn't save display name", "Check your connection.");
+            showAppAlert("Couldn't save display name", 'Check your connection.');
           },
         },
       ],
-      { onDismiss: onFirstDismiss }
+      { onDismiss: onFirstDismiss },
     );
 
     const firstTree = renderModal();
-    const firstCard = findFirst(firstTree, (el) => el.props.testID === "app-alert-modal");
+    const firstCard = findFirst(firstTree, (el) => el.props.testID === 'app-alert-modal');
     const buttons = findAll(
       firstCard,
-      (el) => el.type === mocks.TouchableOpacity && el.props.accessibilityRole === "button"
+      (el) => el.type === mocks.TouchableOpacity && el.props.accessibilityRole === 'button',
     );
-    const confirmBtn = buttons.find((b) => collectText(b) === "Use this name")!;
+    const confirmBtn = buttons.find((b) => collectText(b) === 'Use this name')!;
     (confirmBtn.props.onPress as () => void)();
 
     expect(onFirstDismiss).not.toHaveBeenCalled();
@@ -423,25 +432,28 @@ describe("AppAlertModal component", () => {
     const followUpTree = renderModal();
     const modal = findFirst(followUpTree, (el) => el.type === mocks.Modal);
     expect(modal?.props.visible).toBe(true);
-    expect(collectText(findFirst(followUpTree, (el) => el.props.testID === "app-alert-title"))).toBe(
-      "Couldn't save display name"
-    );
-    expect(collectText(findFirst(followUpTree, (el) => el.props.testID === "app-alert-message"))).toBe(
-      "Check your connection."
-    );
+    expect(
+      collectText(findFirst(followUpTree, (el) => el.props.testID === 'app-alert-title')),
+    ).toBe("Couldn't save display name");
+    expect(
+      collectText(findFirst(followUpTree, (el) => el.props.testID === 'app-alert-message')),
+    ).toBe('Check your connection.');
   });
 
-  it("handles onRequestClose according to cancelable default and never presses the Cancel button", () => {
+  it('handles onRequestClose according to cancelable default and never presses the Cancel button', () => {
     const onCancel = vi.fn();
     const onDismiss = vi.fn();
 
     // Default (cancelable: true) with a Cancel button and NO onDismiss just closes without pressing Cancel
-    showAppAlert("Confirm", "Discard changes?", [
-      { text: "Cancel", style: "cancel", onPress: onCancel },
-      { text: "Discard", style: "destructive" },
+    showAppAlert('Confirm', 'Discard changes?', [
+      { text: 'Cancel', style: 'cancel', onPress: onCancel },
+      { text: 'Discard', style: 'destructive' },
     ]);
     let tree = renderModal();
-    let backdrop = findAll(tree, (el) => el.type === mocks.TouchableOpacity && el.props.accessibilityLabel === "Dismiss");
+    let backdrop = findAll(
+      tree,
+      (el) => el.type === mocks.TouchableOpacity && el.props.accessibilityLabel === 'Dismiss',
+    );
     expect(backdrop).toHaveLength(1);
     let modal = findFirst(tree, (el) => el.type === mocks.Modal)!;
     (modal.props.onRequestClose as () => void)();
@@ -450,13 +462,13 @@ describe("AppAlertModal component", () => {
 
     // Default (cancelable: true) with both a Cancel button and onDismiss invokes onDismiss only
     showAppAlert(
-      "Cancelable",
+      'Cancelable',
       undefined,
       [
-        { text: "No thanks", style: "cancel", onPress: onCancel },
-        { text: "Use", onPress: vi.fn() },
+        { text: 'No thanks', style: 'cancel', onPress: onCancel },
+        { text: 'Use', onPress: vi.fn() },
       ],
-      { onDismiss }
+      { onDismiss },
     );
     tree = renderModal();
     modal = findFirst(tree, (el) => el.type === mocks.Modal)!;
@@ -468,16 +480,16 @@ describe("AppAlertModal component", () => {
     // cancelable: false blocks both outside tap and onRequestClose
     onDismiss.mockClear();
     showAppAlert(
-      "Locked",
-      "Stay open",
-      [
-        { text: "Cancel", style: "cancel", onPress: onCancel },
-        { text: "OK" },
-      ],
-      { cancelable: false, onDismiss }
+      'Locked',
+      'Stay open',
+      [{ text: 'Cancel', style: 'cancel', onPress: onCancel }, { text: 'OK' }],
+      { cancelable: false, onDismiss },
     );
     tree = renderModal();
-    backdrop = findAll(tree, (el) => el.type === mocks.TouchableOpacity && el.props.accessibilityLabel === "Dismiss");
+    backdrop = findAll(
+      tree,
+      (el) => el.type === mocks.TouchableOpacity && el.props.accessibilityLabel === 'Dismiss',
+    );
     expect(backdrop).toHaveLength(0);
     modal = findFirst(tree, (el) => el.type === mocks.Modal)!;
     (modal.props.onRequestClose as () => void)();
@@ -486,23 +498,23 @@ describe("AppAlertModal component", () => {
     expect(onCancel).not.toHaveBeenCalled();
   });
 
-  it("sizes to content with minHeight, 80% usable-height cap, and scrollable body above pinned buttons", () => {
+  it('sizes to content with minHeight, 80% usable-height cap, and scrollable body above pinned buttons', () => {
     mocks.viewport.windowHeight = 840;
     mocks.viewport.insets = { top: 36, bottom: 24, left: 0, right: 0 };
 
-    showAppAlert("Short Notice", "Message body");
+    showAppAlert('Short Notice', 'Message body');
     const tree = renderModal();
     const modal = findFirst(tree, (el) => el.type === mocks.Modal)!;
     expect(modal.props.statusBarTranslucent).toBe(true);
 
     // MobileModal wraps children in centerContent; verify card & ScrollView layout
-    const card = findFirst(tree, (el) => el.props.testID === "app-alert-modal")!;
+    const card = findFirst(tree, (el) => el.props.testID === 'app-alert-modal')!;
     const cardStyle = flattenStyle(card.props.style);
     // Usable height: 840 - 36 - 24 = 780 -> 80% = 624
     expect(cardStyle.maxHeight).toBe(624);
     expect(cardStyle.minHeight).toBe(156);
     expect(cardStyle.height).toBeUndefined();
-    expect(cardStyle.width).toBe("100%");
+    expect(cardStyle.width).toBe('100%');
     expect(cardStyle.flexShrink).toBe(1);
 
     const cardChildren = (card.props.children as El[]).filter(Boolean);
@@ -522,27 +534,27 @@ describe("AppAlertModal component", () => {
     mocks.viewport.windowHeight = 200;
     mocks.viewport.insets = { top: 40, bottom: 40, left: 0, right: 0 };
     const tinyTree = renderModal();
-    const tinyCard = findFirst(tinyTree, (el) => el.props.testID === "app-alert-modal")!;
+    const tinyCard = findFirst(tinyTree, (el) => el.props.testID === 'app-alert-modal')!;
     const tinyStyle = flattenStyle(tinyCard.props.style);
     // Usable height = 120 -> 80% = 96
     expect(tinyStyle.maxHeight).toBe(96);
     expect(tinyStyle.minHeight).toBe(96);
   });
 
-  it("renders in the root Modal when no other MobileModal is open", () => {
+  it('renders in the root Modal when no other MobileModal is open', () => {
     expect(getTopActiveMobileModalId()).toBeNull();
-    showAppAlert("Root Notice", "Rendered at root");
+    showAppAlert('Root Notice', 'Rendered at root');
 
     const tree = renderModal();
     const rootModal = findFirst(tree, (el) => el.type === mocks.Modal)!;
     expect(rootModal.props.visible).toBe(true);
-    expect(findFirst(tree, (el) => el.props.testID === "app-alert-modal")).not.toBeNull();
-    expect(findFirst(tree, (el) => el.props.testID === "app-alert-overlay")).toBeNull();
+    expect(findFirst(tree, (el) => el.props.testID === 'app-alert-modal')).not.toBeNull();
+    expect(findFirst(tree, (el) => el.props.testID === 'app-alert-overlay')).toBeNull();
     // Root host must never register itself into the active modal stack.
     expect(getTopActiveMobileModalId()).toBeNull();
   });
 
-  it("renders inside the topmost open MobileModal overlay and keeps root Modal hidden when another modal is open", () => {
+  it('renders inside the topmost open MobileModal overlay and keeps root Modal hidden when another modal is open', () => {
     mocks.resetHookState();
     const onSheetClose = vi.fn();
     const onDismiss = vi.fn();
@@ -559,13 +571,13 @@ describe("AppAlertModal component", () => {
 
     // Trigger an alert while the sheet modal is open.
     showAppAlert(
-      "Discard draft?",
-      "You have unsaved edits.",
+      'Discard draft?',
+      'You have unsaved edits.',
       [
-        { text: "Keep editing", style: "cancel" },
-        { text: "Discard", style: "destructive", onPress: onConfirm },
+        { text: 'Keep editing', style: 'cancel' },
+        { text: 'Discard', style: 'destructive', onPress: onConfirm },
       ],
-      { cancelable: true, onDismiss }
+      { cancelable: true, onDismiss },
     );
 
     // Re-render the sheet modal; it should host the alert overlay inline.
@@ -576,22 +588,22 @@ describe("AppAlertModal component", () => {
       children: null,
     }) as unknown as El;
     expect(sheetTree.props.visible).toBe(true);
-    const overlay = findFirst(sheetTree, (el) => el.props.testID === "app-alert-overlay");
+    const overlay = findFirst(sheetTree, (el) => el.props.testID === 'app-alert-overlay');
     expect(overlay).not.toBeNull();
-    expect(collectText(findFirst(overlay, (el) => el.props.testID === "app-alert-title"))).toBe(
-      "Discard draft?"
+    expect(collectText(findFirst(overlay, (el) => el.props.testID === 'app-alert-title'))).toBe(
+      'Discard draft?',
     );
 
     // Root AppAlertModal must NOT open a second competing native <Modal>.
     const rootTree = AppAlertModal({}) as unknown as El;
     const rootModal = findFirst(rootTree, (el) => el.type === mocks.Modal)!;
     expect(rootModal.props.visible).toBe(false);
-    expect(findFirst(rootTree, (el) => el.props.testID === "app-alert-modal")).toBeNull();
+    expect(findFirst(rootTree, (el) => el.props.testID === 'app-alert-modal')).toBeNull();
 
     // Overlay backdrop dismissal works when cancelable.
     const overlayBackdrop = findFirst(
       overlay,
-      (el) => el.type === mocks.TouchableOpacity && el.props.accessibilityLabel === "Dismiss"
+      (el) => el.type === mocks.TouchableOpacity && el.props.accessibilityLabel === 'Dismiss',
     )!;
     expect(overlayBackdrop).not.toBeNull();
     (overlayBackdrop.props.onPress as () => void)();
@@ -599,28 +611,28 @@ describe("AppAlertModal component", () => {
     expect(getCurrentAppAlert()).toBeNull();
 
     // Non-cancelable alert inside overlay omits backdrop dismiss; button press fires normally.
-    showAppAlert(
-      "Confirm Action",
-      "Required choice.",
-      [{ text: "Confirm", onPress: onConfirm }],
-      { cancelable: false }
-    );
+    showAppAlert('Confirm Action', 'Required choice.', [{ text: 'Confirm', onPress: onConfirm }], {
+      cancelable: false,
+    });
     mocks.beginRender();
     const lockedSheetTree = MobileModal({
       visible: true,
       onRequestClose: onSheetClose,
       children: null,
     }) as unknown as El;
-    const lockedOverlay = findFirst(lockedSheetTree, (el) => el.props.testID === "app-alert-overlay")!;
+    const lockedOverlay = findFirst(
+      lockedSheetTree,
+      (el) => el.props.testID === 'app-alert-overlay',
+    )!;
     expect(
       findAll(
         lockedOverlay,
-        (el) => el.type === mocks.TouchableOpacity && el.props.accessibilityLabel === "Dismiss"
-      )
+        (el) => el.type === mocks.TouchableOpacity && el.props.accessibilityLabel === 'Dismiss',
+      ),
     ).toHaveLength(0);
     const confirmBtn = findFirst(
       lockedOverlay,
-      (el) => el.type === mocks.TouchableOpacity && el.props.accessibilityRole === "button"
+      (el) => el.type === mocks.TouchableOpacity && el.props.accessibilityRole === 'button',
     )!;
     (confirmBtn.props.onPress as () => void)();
     expect(onConfirm).toHaveBeenCalledTimes(1);
@@ -631,7 +643,7 @@ describe("AppAlertModal component", () => {
     expect(getTopActiveMobileModalId()).toBeNull();
   });
 
-  it("intercepts Android back (onRequestClose) on the topmost MobileModal while an alert overlay is active", () => {
+  it('intercepts Android back (onRequestClose) on the topmost MobileModal while an alert overlay is active', () => {
     mocks.resetHookState();
     const onSheetClose = vi.fn();
     const onAlertDismiss = vi.fn();
@@ -657,7 +669,7 @@ describe("AppAlertModal component", () => {
 
     // Cancelable alert active: onRequestClose dismisses alert and does NOT close parent modal.
     onSheetClose.mockClear();
-    showAppAlert("Unsaved changes", "Discard edits?", undefined, {
+    showAppAlert('Unsaved changes', 'Discard edits?', undefined, {
       cancelable: true,
       onDismiss: onAlertDismiss,
     });
@@ -674,7 +686,7 @@ describe("AppAlertModal component", () => {
 
     // Non-cancelable alert active: onRequestClose keeps both alert and parent modal open.
     onAlertDismiss.mockClear();
-    showAppAlert("Required choice", "Pick an option.", undefined, {
+    showAppAlert('Required choice', 'Pick an option.', undefined, {
       cancelable: false,
       onDismiss: onAlertDismiss,
     });
@@ -695,11 +707,11 @@ describe("AppAlertModal component", () => {
   });
 });
 
-describe("mobile/src Alert.alert guardrail", () => {
-  it("contains zero Alert.alert( calls in mobile/src/", () => {
-    const mobileSources = import.meta.glob("../mobile/src/**/*.{ts,tsx}", {
-      query: "?raw",
-      import: "default",
+describe('mobile/src Alert.alert guardrail', () => {
+  it('contains zero Alert.alert( calls in mobile/src/', () => {
+    const mobileSources = import.meta.glob('../mobile/src/**/*.{ts,tsx}', {
+      query: '?raw',
+      import: 'default',
       eager: true,
     }) as Record<string, string>;
 

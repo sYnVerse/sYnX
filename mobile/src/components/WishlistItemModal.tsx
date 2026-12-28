@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState } from 'react';
 import {
   View,
   Text,
@@ -8,8 +8,8 @@ import {
   Image,
   ActivityIndicator,
   StyleSheet,
-} from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   API_ENDPOINTS,
   extractTitleFromProductUrl,
@@ -20,19 +20,19 @@ import {
   stripWishlistTrackingParams,
   type TodoItem,
   type UnfurlWishlistResult,
-} from "../shared";
+} from '../shared';
 import {
   MAX_TASK_TEXT_LENGTH,
   MAX_WISHLIST_NOTES_LENGTH,
   MAX_WISHLIST_PRICE_LENGTH,
   MAX_WISHLIST_URL_LENGTH,
-} from "../shared/write-limits";
-import { callMobileApi } from "../api/callMobileApi";
-import { unfurlWishlistUrlClient } from "../services/wishlistClientUnfurl";
-import { readFromClipboard } from "../utils/clipboard";
-import { useTheme } from "../context/ThemeContext";
-import { typography, spacing, MIN_TOUCH_TARGET, getSheetBottomPadding } from "../theme/theme";
-import { MobileModal } from "./MobileModal";
+} from '../shared/write-limits';
+import { callMobileApi } from '../api/callMobileApi';
+import { unfurlWishlistUrlClient } from '../services/wishlistClientUnfurl';
+import { readFromClipboard } from '../utils/clipboard';
+import { useTheme } from '../context/ThemeContext';
+import { typography, spacing, MIN_TOUCH_TARGET, getSheetBottomPadding } from '../theme/theme';
+import { MobileModal } from './MobileModal';
 
 export interface WishlistItemDraft {
   id?: string;
@@ -50,7 +50,7 @@ export interface WishlistItemModalProps {
   onSave: (draft: WishlistItemDraft) => void;
 }
 
-const WishlistItemModalContent: React.FC<Omit<WishlistItemModalProps, "visible">> = ({
+const WishlistItemModalContent: React.FC<Omit<WishlistItemModalProps, 'visible'>> = ({
   editingItem,
   onClose,
   onSave,
@@ -58,11 +58,11 @@ const WishlistItemModalContent: React.FC<Omit<WishlistItemModalProps, "visible">
   const { theme } = useTheme();
   const insets = useSafeAreaInsets();
 
-  const [title, setTitle] = useState(editingItem?.text ?? "");
-  const [itemUrl, setItemUrl] = useState(editingItem?.itemUrl ?? "");
-  const [itemPrice, setItemPrice] = useState(editingItem?.itemPrice ?? "");
-  const [itemImageUrl, setItemImageUrl] = useState(editingItem?.itemImageUrl ?? "");
-  const [itemNotes, setItemNotes] = useState(editingItem?.itemNotes ?? "");
+  const [title, setTitle] = useState(editingItem?.text ?? '');
+  const [itemUrl, setItemUrl] = useState(editingItem?.itemUrl ?? '');
+  const [itemPrice, setItemPrice] = useState(editingItem?.itemPrice ?? '');
+  const [itemImageUrl, setItemImageUrl] = useState(editingItem?.itemImageUrl ?? '');
+  const [itemNotes, setItemNotes] = useState(editingItem?.itemNotes ?? '');
   const [isUnfurling, setIsUnfurling] = useState(false);
   const [unfurlHint, setUnfurlHint] = useState<string | null>(null);
   const [validationError, setValidationError] = useState<string | null>(null);
@@ -71,7 +71,7 @@ const WishlistItemModalContent: React.FC<Omit<WishlistItemModalProps, "visible">
   const runUnfurl = async (rawInput: string) => {
     const split = splitWishlistShareText(rawInput);
     if (!split.url) {
-      setUnfurlHint("Paste a valid http:// or https:// link to auto-fill details.");
+      setUnfurlHint('Paste a valid http:// or https:// link to auto-fill details.');
       return;
     }
 
@@ -86,11 +86,11 @@ const WishlistItemModalContent: React.FC<Omit<WishlistItemModalProps, "visible">
 
     setIsUnfurling(true);
     setUnfurlHint(null);
-    let nextTitle = title.trim() || split.title || "";
+    let nextTitle = title.trim() || split.title || '';
     let nextPrice = itemPrice.trim();
     let nextImageUrl = itemImageUrl.trim();
     let nextNotes = itemNotes.trim();
-    let hintDomain = domain || "this site";
+    let hintDomain = domain || 'this site';
     let workerData: UnfurlWishlistResult | null = null;
     let workerThrew = false;
 
@@ -146,8 +146,7 @@ const WishlistItemModalContent: React.FC<Omit<WishlistItemModalProps, "visible">
         applyResult(clientData);
       }
 
-      const hasCompleteMergedData =
-        Boolean(nextTitle) && Boolean(nextImageUrl || nextPrice);
+      const hasCompleteMergedData = Boolean(nextTitle) && Boolean(nextImageUrl || nextPrice);
       const stillPartial = needsClientFallback
         ? !clientData?.ok || Boolean(clientData.partial)
         : Boolean(workerData?.partial);
@@ -157,9 +156,7 @@ const WishlistItemModalContent: React.FC<Omit<WishlistItemModalProps, "visible">
           setTitle(slugFallback);
           nextTitle = slugFallback;
         }
-        setUnfurlHint(
-          `Couldn't auto-fetch full details from ${hintDomain} — fill in manually.`
-        );
+        setUnfurlHint(`Couldn't auto-fetch full details from ${hintDomain} — fill in manually.`);
       }
     } finally {
       setIsUnfurling(false);
@@ -178,17 +175,17 @@ const WishlistItemModalContent: React.FC<Omit<WishlistItemModalProps, "visible">
   const handleSave = () => {
     const trimmedTitle = title.trim();
     if (!trimmedTitle) {
-      setValidationError("Gift title is required.");
+      setValidationError('Gift title is required.');
       return;
     }
     const trimmedUrl = itemUrl.trim();
     if (trimmedUrl && !parseSafeHttpUrl(trimmedUrl)) {
-      setValidationError("Product URL must start with http:// or https://.");
+      setValidationError('Product URL must start with http:// or https://.');
       return;
     }
     const trimmedImage = itemImageUrl.trim();
     if (trimmedImage && !parseSafeHttpsUrl(trimmedImage)) {
-      setValidationError("Image URL must start with https://.");
+      setValidationError('Image URL must start with https://.');
       return;
     }
     setValidationError(null);
@@ -203,8 +200,7 @@ const WishlistItemModalContent: React.FC<Omit<WishlistItemModalProps, "visible">
     onClose();
   };
 
-  const previewUrl =
-    !previewFailed && parseSafeHttpsUrl(itemImageUrl) ? itemImageUrl.trim() : null;
+  const previewUrl = !previewFailed && parseSafeHttpsUrl(itemImageUrl) ? itemImageUrl.trim() : null;
 
   return (
     <MobileModal
@@ -221,7 +217,7 @@ const WishlistItemModalContent: React.FC<Omit<WishlistItemModalProps, "visible">
     >
       <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
         <Text style={[styles.modalTitle, { color: theme.textPrimary }]}>
-          {editingItem ? "Edit Gift" : "Add Gift"}
+          {editingItem ? 'Edit Gift' : 'Add Gift'}
         </Text>
 
         <Text style={[styles.label, { color: theme.textMuted }]}>Product URL</Text>
@@ -273,7 +269,7 @@ const WishlistItemModalContent: React.FC<Omit<WishlistItemModalProps, "visible">
           </TouchableOpacity>
         </View>
         {unfurlHint ? (
-          <Text style={[styles.hintText, { color: "#d97706" }]}>{unfurlHint}</Text>
+          <Text style={[styles.hintText, { color: '#d97706' }]}>{unfurlHint}</Text>
         ) : null}
 
         <Text style={[styles.label, { color: theme.textMuted }]}>Title *</Text>
@@ -310,7 +306,9 @@ const WishlistItemModalContent: React.FC<Omit<WishlistItemModalProps, "visible">
           maxLength={MAX_WISHLIST_PRICE_LENGTH}
         />
 
-        <Text style={[styles.label, { color: theme.textMuted }]}>Image URL (https://, optional)</Text>
+        <Text style={[styles.label, { color: theme.textMuted }]}>
+          Image URL (https://, optional)
+        </Text>
         <TextInput
           style={[
             styles.input,
@@ -345,9 +343,7 @@ const WishlistItemModalContent: React.FC<Omit<WishlistItemModalProps, "visible">
               resizeMode="cover"
               onError={() => setPreviewFailed(true)}
             />
-            <Text style={[styles.previewLabel, { color: theme.textMuted }]}>
-              Thumbnail preview
-            </Text>
+            <Text style={[styles.previewLabel, { color: theme.textMuted }]}>Thumbnail preview</Text>
           </View>
         ) : null}
 
@@ -386,7 +382,7 @@ const WishlistItemModalContent: React.FC<Omit<WishlistItemModalProps, "visible">
             disabled={!title.trim()}
             onPress={handleSave}
           >
-            <Text style={styles.saveText}>{editingItem ? "Save Gift" : "Add Gift"}</Text>
+            <Text style={styles.saveText}>{editingItem ? 'Save Gift' : 'Add Gift'}</Text>
           </TouchableOpacity>
         </View>
       </ScrollView>
@@ -403,7 +399,7 @@ export const WishlistItemModal: React.FC<WishlistItemModalProps> = ({
   if (!visible) return null;
   return (
     <WishlistItemModalContent
-      key={editingItem?.id ?? "new"}
+      key={editingItem?.id ?? 'new'}
       editingItem={editingItem}
       onClose={onClose}
       onSave={onSave}
@@ -417,23 +413,23 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 28,
     padding: spacing.lg,
     borderWidth: 1,
-    maxHeight: "90%",
+    maxHeight: '90%',
     elevation: 10,
   },
   modalTitle: {
     fontSize: typography.lg,
-    fontWeight: "700",
+    fontWeight: '700',
     marginBottom: 14,
   },
   label: {
     fontSize: typography.xs,
-    fontWeight: "700",
-    textTransform: "uppercase",
+    fontWeight: '700',
+    textTransform: 'uppercase',
     marginBottom: 6,
   },
   urlRow: {
-    flexDirection: "row",
-    alignItems: "center",
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 8,
     marginBottom: 12,
   },
@@ -446,12 +442,12 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     paddingHorizontal: 12,
     minHeight: MIN_TOUCH_TARGET,
-    alignItems: "center",
-    justifyContent: "center",
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   autofillText: {
     fontSize: typography.xs,
-    fontWeight: "700",
+    fontWeight: '700',
   },
   input: {
     padding: 12,
@@ -463,11 +459,11 @@ const styles = StyleSheet.create({
   },
   notesInput: {
     minHeight: 72,
-    textAlignVertical: "top",
+    textAlignVertical: 'top',
   },
   previewRow: {
-    flexDirection: "row",
-    alignItems: "center",
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 10,
     padding: 8,
     borderRadius: 12,
@@ -489,13 +485,13 @@ const styles = StyleSheet.create({
   },
   errorText: {
     fontSize: typography.xs,
-    fontWeight: "600",
+    fontWeight: '600',
     marginBottom: 10,
   },
   actions: {
-    flexDirection: "row",
-    justifyContent: "flex-end",
-    alignItems: "center",
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    alignItems: 'center',
     gap: 10,
     marginTop: 6,
   },
@@ -503,10 +499,10 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     paddingHorizontal: 14,
     minHeight: MIN_TOUCH_TARGET,
-    justifyContent: "center",
+    justifyContent: 'center',
   },
   cancelText: {
-    fontWeight: "600",
+    fontWeight: '600',
   },
   saveBtn: {
     paddingVertical: 12,
@@ -514,11 +510,11 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     minHeight: MIN_TOUCH_TARGET,
     minWidth: 120,
-    alignItems: "center",
-    justifyContent: "center",
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   saveText: {
-    color: "#FFFFFF",
-    fontWeight: "700",
+    color: '#FFFFFF',
+    fontWeight: '700',
   },
 });

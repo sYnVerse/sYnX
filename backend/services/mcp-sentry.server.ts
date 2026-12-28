@@ -1,12 +1,7 @@
-import * as Sentry from "@sentry/cloudflare";
-import { sanitizeMcpClientId } from "./auth.server";
+import * as Sentry from '@sentry/cloudflare';
+import { sanitizeMcpClientId } from './auth.server';
 
-const TRACKED_MCP_METHODS = new Set([
-  "initialize",
-  "ping",
-  "tools/list",
-  "tools/call",
-]);
+const TRACKED_MCP_METHODS = new Set(['initialize', 'ping', 'tools/list', 'tools/call']);
 
 const MCP_PROTOCOL_VERSION_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const SPAN_STATUS_ERROR = 2;
@@ -35,39 +30,39 @@ export function isTrackedMcpMethod(method: string): boolean {
  * `Mcp-Protocol-Version` headers can never inject arbitrary text into spans.
  */
 export function sanitizeMcpProtocolVersion(raw: unknown): string | null {
-  if (typeof raw !== "string") return null;
+  if (typeof raw !== 'string') return null;
   const trimmed = raw.trim();
   return MCP_PROTOCOL_VERSION_PATTERN.test(trimmed) ? trimmed : null;
 }
 
 export function buildMcpSpanName(method: string, toolName?: string): string {
-  if (method === "tools/call" && toolName) {
+  if (method === 'tools/call' && toolName) {
     return `tools/call ${toolName}`;
   }
   return method;
 }
 
 export function buildMcpSpanAttributes(
-  options: Omit<McpSpanOptions, "run">
+  options: Omit<McpSpanOptions, 'run'>,
 ): Record<string, string> {
   const attributes: Record<string, string> = {
-    "mcp.method.name": options.method,
-    "mcp.transport": "http",
-    "network.transport": "tcp",
+    'mcp.method.name': options.method,
+    'mcp.transport': 'http',
+    'network.transport': 'tcp',
   };
 
-  if (options.method === "tools/call" && options.toolName) {
-    attributes["mcp.tool.name"] = options.toolName;
+  if (options.method === 'tools/call' && options.toolName) {
+    attributes['mcp.tool.name'] = options.toolName;
   }
 
   const safeClientId = sanitizeMcpClientId(options.clientId);
   if (safeClientId) {
-    attributes["mcp.client.id"] = safeClientId;
+    attributes['mcp.client.id'] = safeClientId;
   }
 
   const safeProtocolVersion = sanitizeMcpProtocolVersion(options.protocolVersion);
   if (safeProtocolVersion) {
-    attributes["mcp.protocol.version"] = safeProtocolVersion;
+    attributes['mcp.protocol.version'] = safeProtocolVersion;
   }
 
   return attributes;
@@ -75,9 +70,9 @@ export function buildMcpSpanAttributes(
 
 function recordMcpSpanError(
   span: { setStatus: (status: { code: 2; message: string }) => unknown } | undefined,
-  err: unknown
+  err: unknown,
 ): void {
-  span?.setStatus({ code: SPAN_STATUS_ERROR, message: "internal_error" });
+  span?.setStatus({ code: SPAN_STATUS_ERROR, message: 'internal_error' });
   Sentry.captureException(err);
 }
 
@@ -90,7 +85,7 @@ export async function runWithMcpSpan(options: McpSpanOptions): Promise<Response>
   const name = buildMcpSpanName(options.method, options.toolName);
   const attributes = buildMcpSpanAttributes(options);
 
-  return Sentry.startSpan({ op: "mcp.server", name, attributes }, async (span) => {
+  return Sentry.startSpan({ op: 'mcp.server', name, attributes }, async (span) => {
     let reported = false;
     const reportError: McpErrorReporter = (err: unknown): void => {
       reported = true;

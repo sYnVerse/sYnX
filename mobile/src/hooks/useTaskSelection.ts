@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from 'react';
 
 export interface UseTaskSelectionReturn {
   isSelectionMode: boolean;
@@ -18,7 +18,7 @@ export interface UseTaskSelectionReturn {
  */
 export function pruneSelectedIds(
   rawSelectedIds: ReadonlySet<string>,
-  visibleIdSet: ReadonlySet<string>
+  visibleIdSet: ReadonlySet<string>,
 ): Set<string> {
   if (rawSelectedIds.size === 0 || visibleIdSet.size === 0) {
     return new Set();
@@ -36,16 +36,11 @@ export function pruneSelectedIds(
  * Manages Selection Mode state and automatic pruning against currently visible
  * selectable task IDs.
  */
-export function useTaskSelection(
-  selectableVisibleIds: readonly string[]
-): UseTaskSelectionReturn {
+export function useTaskSelection(selectableVisibleIds: readonly string[]): UseTaskSelectionReturn {
   const [isSelectionMode, setIsSelectionMode] = useState(false);
   const [rawSelectedIds, setRawSelectedIds] = useState<Set<string>>(() => new Set());
 
-  const visibleIdSet = useMemo(
-    () => new Set(selectableVisibleIds),
-    [selectableVisibleIds]
-  );
+  const visibleIdSet = useMemo(() => new Set(selectableVisibleIds), [selectableVisibleIds]);
 
   const selectedIds = useMemo(() => {
     if (!isSelectionMode || rawSelectedIds.size === 0) return new Set<string>();
@@ -61,7 +56,7 @@ export function useTaskSelection(
         setRawSelectedIds(new Set());
       }
     },
-    [visibleIdSet]
+    [visibleIdSet],
   );
 
   const exitSelectionMode = useCallback(() => {
@@ -83,7 +78,7 @@ export function useTaskSelection(
         return next;
       });
     },
-    [visibleIdSet]
+    [visibleIdSet],
   );
 
   const selectAll = useCallback(() => {
@@ -98,8 +93,7 @@ export function useTaskSelection(
   const selectedIdList = useMemo(() => Array.from(selectedIds), [selectedIds]);
   const selectedCount = selectedIds.size;
   const isAllSelected =
-    selectableVisibleIds.length > 0 &&
-    selectableVisibleIds.every((id) => selectedIds.has(id));
+    selectableVisibleIds.length > 0 && selectableVisibleIds.every((id) => selectedIds.has(id));
 
   return {
     isSelectionMode,

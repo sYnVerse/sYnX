@@ -12,10 +12,10 @@ export type ProfileLabel = {
 
 function initialsFromName(name: string): string {
   const words = name.split(/\s+/).filter(Boolean);
-  if (words.length === 0) return "";
-  if (words.length === 1) return Array.from(words[0]).slice(0, 2).join("").toUpperCase();
-  const first = Array.from(words[0])[0] ?? "";
-  const last = Array.from(words[words.length - 1])[0] ?? "";
+  if (words.length === 0) return '';
+  if (words.length === 1) return Array.from(words[0]).slice(0, 2).join('').toUpperCase();
+  const first = Array.from(words[0])[0] ?? '';
+  const last = Array.from(words[words.length - 1])[0] ?? '';
   return (first + last).toUpperCase();
 }
 
@@ -24,9 +24,9 @@ export function getProfileLabel(input: {
   displayName?: string | null;
   displayNameSet?: boolean;
 }): ProfileLabel {
-  const email = input.email || "";
-  const emailInitials = email.split("@")[0].substring(0, 2).toUpperCase();
-  const name = input.displayNameSet ? (input.displayName || "").trim() : "";
+  const email = input.email || '';
+  const emailInitials = email.split('@')[0].substring(0, 2).toUpperCase();
+  const name = input.displayNameSet ? (input.displayName || '').trim() : '';
 
   if (name) {
     return {
@@ -36,5 +36,5 @@ export function getProfileLabel(input: {
     };
   }
 
-  return { primary: email, secondary: "Synced Profile", initials: emailInitials };
+  return { primary: email, secondary: 'Synced Profile', initials: emailInitials };
 }

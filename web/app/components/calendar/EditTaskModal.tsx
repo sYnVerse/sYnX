@@ -1,21 +1,21 @@
-import { useContext, useEffect, useRef, useState } from "react";
-import { useFetcher } from "react-router";
-import { GUEST_REMINDER_HINT, GuestContext } from "~/guest-context";
-import { canEditReminderText } from "@synx/shared/reminder-ownership";
-import { MAX_TASK_TEXT_LENGTH } from "@synx/shared/write-limits";
-import { API_ENDPOINTS } from "@synx/shared";
-import { callWebApi } from "~/lib/api-client";
-import type { Todo } from "@synx/backend/services/to-do-manager";
-import { formatActivityWhen, priorityConfig } from "~/features/list/format";
+import { useContext, useEffect, useRef, useState } from 'react';
+import { useFetcher } from 'react-router';
+import { GUEST_REMINDER_HINT, GuestContext } from '~/guest-context';
+import { canEditReminderText } from '@synx/shared/reminder-ownership';
+import { MAX_TASK_TEXT_LENGTH } from '@synx/shared/write-limits';
+import { API_ENDPOINTS } from '@synx/shared';
+import { callWebApi } from '~/lib/api-client';
+import type { Todo } from '@synx/backend/services/to-do-manager';
+import { formatActivityWhen, priorityConfig } from '~/features/list/format';
 import {
   QUICK_REMINDER_PRESETS,
   getTaskDeleteConfirmMessage,
   getTaskDeleteLabel,
-} from "~/features/list/task-row-badges";
-import { TASK_DURATION_PRESETS } from "~/features/list/components/pickers";
-import { useOptimisticField } from "~/features/list/hooks/useOptimisticField";
-import { EDIT_TASK_FETCHER_KEYS } from "~/features/list/hooks/useFetcherToast";
-import type { EditTaskBatchSaveInput } from "~/features/list/hooks/useEditTaskBatchSave";
+} from '~/features/list/task-row-badges';
+import { TASK_DURATION_PRESETS } from '~/features/list/components/pickers';
+import { useOptimisticField } from '~/features/list/hooks/useOptimisticField';
+import { EDIT_TASK_FETCHER_KEYS } from '~/features/list/hooks/useFetcherToast';
+import type { EditTaskBatchSaveInput } from '~/features/list/hooks/useEditTaskBatchSave';
 import {
   CUSTOM_RECURRENCE_LIMITS,
   CUSTOM_RECURRENCE_UNITS,
@@ -46,11 +46,11 @@ import {
   type TaskCompletionEntry,
   type TaskCompletionStats,
   type TaskDraftValues,
-} from "@synx/shared";
-import { WebModal } from "~/components/WebModal";
-import { UnsavedChangesModal } from "~/components/UnsavedChangesModal";
-import { useRegisterUnsavedChanges } from "~/hooks/useUnsavedChangesGuard";
-import { useTaskDraftAutoSave } from "~/features/list/draft-recovery-storage";
+} from '@synx/shared';
+import { WebModal } from '~/components/WebModal';
+import { UnsavedChangesModal } from '~/components/UnsavedChangesModal';
+import { useRegisterUnsavedChanges } from '~/hooks/useUnsavedChangesGuard';
+import { useTaskDraftAutoSave } from '~/features/list/draft-recovery-storage';
 
 export interface EditTaskModalProps {
   todo: Todo;
@@ -104,7 +104,7 @@ function TaskCompletionHistoryPanel({
     let cancelled = false;
 
     void callWebApi(API_ENDPOINTS.todos.completions(todoId, 20), {
-      credentials: "same-origin",
+      credentials: 'same-origin',
     })
       .then(async (res) => {
         if (!res.ok) {
@@ -160,7 +160,7 @@ function TaskCompletionHistoryPanel({
                 {formatCompletionDurationLabel(entry.durationSeconds)}
                 {entry.estimatedMinutes != null && entry.estimatedMinutes > 0
                   ? ` • est ${entry.estimatedMinutes}m`
-                  : ""}
+                  : ''}
               </span>
             </li>
           ))}
@@ -201,7 +201,7 @@ export function EditTaskModal({
   });
   const { value: optimisticStartedAt, submit: submitStartField } = startField;
   const isSubtask = Boolean(todo.parentId);
-  const isRecurring = Boolean(todo.recurrence && todo.recurrence !== "none");
+  const isRecurring = Boolean(todo.recurrence && todo.recurrence !== 'none');
   const statsLine = formatTaskCompletionStatsLine(completionStats, {
     isRecurring,
     estimatedMinutes: todo.durationMinutes ?? null,
@@ -212,19 +212,19 @@ export function EditTaskModal({
     onTimerTick?.(nowMs);
     if (optimisticStartedAt != null) {
       if (!isLoggedIn) {
-        onGuestAction("cancelStart", { id: todo.id });
+        onGuestAction('cancelStart', { id: todo.id });
       }
       void submitStartField(null, {
-        intent: "cancelStart",
+        intent: 'cancelStart',
         id: todo.id,
         ...(todo.startedAt != null ? { baseStartedAt: String(todo.startedAt) } : {}),
       });
     } else {
       if (!isLoggedIn) {
-        onGuestAction("start", { id: todo.id, startedAt: nowMs });
+        onGuestAction('start', { id: todo.id, startedAt: nowMs });
       }
       void submitStartField(nowMs, {
-        intent: "start",
+        intent: 'start',
         id: todo.id,
         startedAt: String(nowMs),
       });
@@ -240,26 +240,24 @@ export function EditTaskModal({
 
   // Format local string for input datetime-local
   const getDatetimeInputValue = (timestamp?: number) => {
-    if (!timestamp) return "";
+    if (!timestamp) return '';
     const date = new Date(timestamp);
     const y = date.getFullYear();
-    const m = String(date.getMonth() + 1).padStart(2, "0");
-    const d = String(date.getDate()).padStart(2, "0");
-    const hh = String(date.getHours()).padStart(2, "0");
-    const mm = String(date.getMinutes()).padStart(2, "0");
+    const m = String(date.getMonth() + 1).padStart(2, '0');
+    const d = String(date.getDate()).padStart(2, '0');
+    const hh = String(date.getHours()).padStart(2, '0');
+    const mm = String(date.getMinutes()).padStart(2, '0');
     return `${y}-${m}-${d}T${hh}:${mm}`;
   };
 
   const activeDraft =
-    recoveredDraft &&
-    recoveredDraft.kind !== "inlineText" &&
-    recoveredDraft.todoId === todo.id
+    recoveredDraft && recoveredDraft.kind !== 'inlineText' && recoveredDraft.todoId === todo.id
       ? recoveredDraft
       : null;
   const conflictFields: EditableTodoField[] =
     isLoggedIn && activeDraft?.isConflict
       ? activeDraft.conflictingFields.filter((f) =>
-          isSubtask ? f === "text" || f === "priority" || f === "durationMinutes" : true
+          isSubtask ? f === 'text' || f === 'priority' || f === 'durationMinutes' : true,
         )
       : [];
   const hasConflictUI = conflictFields.length > 0;
@@ -268,25 +266,19 @@ export function EditTaskModal({
   const computeOpenSnapshot = () => {
     const serverBase = {
       text: todo.text,
-      priority: (todo.priority || "none") as PriorityLevel,
+      priority: (todo.priority || 'none') as PriorityLevel,
       reminderAt: todo.reminderAt ?? null,
       reminderInputVal: getDatetimeInputValue(todo.reminderAt),
-      recurrence: (todo.recurrence || "none") as RecurrencePattern,
+      recurrence: (todo.recurrence || 'none') as RecurrencePattern,
       durationMinutes: todo.durationMinutes ?? null,
     };
-    const saveBase = resolveModalSaveBaseValues(
-      serverBase,
-      activeDraft,
-      conflictFields
-    );
+    const saveBase = resolveModalSaveBaseValues(serverBase, activeDraft, conflictFields);
     const initialValues = activeDraft
       ? applyRecoveredDraftToValues(serverBase, activeDraft)
       : serverBase;
-    const effRecurrence = (initialValues.recurrence || "none") as RecurrencePattern;
+    const effRecurrence = (initialValues.recurrence || 'none') as RecurrencePattern;
     const effParts = extractCustomRecurrenceParts(effRecurrence);
-    const hasDraftReminder = Boolean(
-      activeDraft && activeDraft.dirtyFields.includes("reminderAt")
-    );
+    const hasDraftReminder = Boolean(activeDraft && activeDraft.dirtyFields.includes('reminderAt'));
     const effDateTime = hasDraftReminder
       ? getDatetimeInputValue(initialValues.reminderAt ?? undefined)
       : serverBase.reminderInputVal;
@@ -302,7 +294,7 @@ export function EditTaskModal({
       fromDraftSavedAt: activeDraft?.savedAt,
       draftReminderSnapshot,
       text: initialValues.text ?? serverBase.text,
-      priority: (initialValues.priority || "none") as PriorityLevel,
+      priority: (initialValues.priority || 'none') as PriorityLevel,
       recurrence: effRecurrence,
       showCustomRecurrence: isCustomRecurrence(effRecurrence),
       customRecurrenceInterval: String(effParts.interval),
@@ -317,25 +309,23 @@ export function EditTaskModal({
   const [openBaseValues, setOpenBaseValues] = useState(initialSnapshot.serverBase);
   const [openSaveBaseValues, setOpenSaveBaseValues] = useState(initialSnapshot.saveBase);
   const [openDraftSavedAt, setOpenDraftSavedAt] = useState<number | undefined>(
-    initialSnapshot.fromDraftSavedAt
+    initialSnapshot.fromDraftSavedAt,
   );
-  const [openDraftReminder, setOpenDraftReminder] = useState(
-    initialSnapshot.draftReminderSnapshot
-  );
+  const [openDraftReminder, setOpenDraftReminder] = useState(initialSnapshot.draftReminderSnapshot);
   const [text, setText] = useState(initialSnapshot.text);
   const [priority, setPriority] = useState<PriorityLevel>(initialSnapshot.priority);
   const [recurrence, setRecurrence] = useState<RecurrencePattern>(initialSnapshot.recurrence);
   const [showCustomRecurrence, setShowCustomRecurrence] = useState(
-    initialSnapshot.showCustomRecurrence
+    initialSnapshot.showCustomRecurrence,
   );
   const [customRecurrenceInterval, setCustomRecurrenceInterval] = useState(
-    initialSnapshot.customRecurrenceInterval
+    initialSnapshot.customRecurrenceInterval,
   );
   const [customRecurrenceUnit, setCustomRecurrenceUnit] = useState<CustomRecurrenceUnit>(
-    initialSnapshot.customRecurrenceUnit
+    initialSnapshot.customRecurrenceUnit,
   );
   const [durationMinutes, setDurationMinutes] = useState<number | null>(
-    initialSnapshot.durationMinutes
+    initialSnapshot.durationMinutes,
   );
   const calibrationSuggestion = isRecurring
     ? getEstimateCalibrationSuggestion({
@@ -346,7 +336,7 @@ export function EditTaskModal({
     : null;
   const [dateTime, setDateTime] = useState(initialSnapshot.dateTime);
   const [updateRecurrenceAnchor, setUpdateRecurrenceAnchor] = useState(
-    initialSnapshot.updateRecurrenceAnchor
+    initialSnapshot.updateRecurrenceAnchor,
   );
   const updateScheduleRadioRef = useRef<HTMLButtonElement | null>(null);
   const thisOccurrenceRadioRef = useRef<HTMLButtonElement | null>(null);
@@ -403,8 +393,8 @@ export function EditTaskModal({
     !isSubtask &&
     canEdit &&
     canSetReminders &&
-    openBaseValues.recurrence !== "none" &&
-    recurrence !== "none" &&
+    openBaseValues.recurrence !== 'none' &&
+    recurrence !== 'none' &&
     resolvedReminderAt != null &&
     resolvedReminderAt !== openBaseValues.reminderAt;
   const isDirty =
@@ -420,10 +410,10 @@ export function EditTaskModal({
 
   const buildActiveDraft = (): RecoveredTaskDraft | null => {
     const allowedFields: EditableTodoField[] = [];
-    if (canEditText) allowedFields.push("text");
-    allowedFields.push("priority", "durationMinutes");
+    if (canEditText) allowedFields.push('text');
+    allowedFields.push('priority', 'durationMinutes');
     if (!isSubtask && canSetReminders) {
-      allowedFields.push("reminderAt", "recurrence");
+      allowedFields.push('reminderAt', 'recurrence');
     }
 
     const currentValues: TaskDraftValues = {
@@ -437,28 +427,28 @@ export function EditTaskModal({
     const { dirtyFields, baseFields } = computeDirtyTodoFields(
       currentValues,
       openSaveBaseValues,
-      allowedFields
+      allowedFields,
     );
     if (dirtyFields.length === 0) return null;
 
     const draftValues: TaskDraftValues = {};
     for (const field of dirtyFields) {
-      if (field === "text") draftValues.text = text;
-      else if (field === "priority") draftValues.priority = priority;
-      else if (field === "durationMinutes") draftValues.durationMinutes = durationMinutes;
-      else if (field === "reminderAt") {
+      if (field === 'text') draftValues.text = text;
+      else if (field === 'priority') draftValues.priority = priority;
+      else if (field === 'durationMinutes') draftValues.durationMinutes = durationMinutes;
+      else if (field === 'reminderAt') {
         draftValues.reminderAt = resolvedReminderAt;
         if (showAnchorScope) {
           draftValues.updateRecurrenceAnchor = updateRecurrenceAnchor;
         }
-      } else if (field === "recurrence") {
+      } else if (field === 'recurrence') {
         draftValues.recurrence = recurrence;
       }
     }
 
     return {
       version: 1,
-      kind: isSubtask ? "subtaskModal" : "modal",
+      kind: isSubtask ? 'subtaskModal' : 'modal',
       todoId: todo.id,
       listId: todo.listId,
       userId: isLoggedIn ? currentUserId : undefined,
@@ -493,7 +483,7 @@ export function EditTaskModal({
     onSaveDraft: onAutoSaveDraft,
     onClearDraft: onDiscardDraft ? () => onDiscardDraft() : undefined,
     fallbackStorageKey: getRecoveredDraftStorageKey(
-      getRecoveredDraftScope({ isGuest: !isLoggedIn, userId: currentUserId })
+      getRecoveredDraftScope({ isGuest: !isLoggedIn, userId: currentUserId }),
     ),
     preserveExistingDraft: hasRestoredDraftOnOpen || Boolean(activeDraft?.isConflict),
   });
@@ -502,11 +492,11 @@ export function EditTaskModal({
   const saveDisabled = !text.trim() || customRecurrenceInvalid || !allConflictsResolved;
 
   const historyRefreshKey = [
-    todo.completed ? "1" : "0",
+    todo.completed ? '1' : '0',
     String(completionStats?.timedCount ?? 0),
-    String(completionStats?.lastDurationSeconds ?? ""),
+    String(completionStats?.lastDurationSeconds ?? ''),
     String(completionStats?.count ?? 0),
-  ].join(":");
+  ].join(':');
 
   // Outside click, Escape, the close buttons and switching to another task all
   // ask first when there are unsaved edits (repeat and duration included).
@@ -563,42 +553,34 @@ export function EditTaskModal({
     setConflictChoices({});
   };
 
-  const formatConflictFieldValue = (
-    field: EditableTodoField,
-    values: TaskDraftValues
-  ): string => {
-    if (field === "text") {
-      return values.text ? `"${values.text}"` : "(empty)";
+  const formatConflictFieldValue = (field: EditableTodoField, values: TaskDraftValues): string => {
+    if (field === 'text') {
+      return values.text ? `"${values.text}"` : '(empty)';
     }
-    if (field === "priority") {
-      return priorityConfig[values.priority || "none"].label;
+    if (field === 'priority') {
+      return priorityConfig[values.priority || 'none'].label;
     }
-    if (field === "durationMinutes") {
-      return values.durationMinutes != null ? `${values.durationMinutes}m` : "None";
+    if (field === 'durationMinutes') {
+      return values.durationMinutes != null ? `${values.durationMinutes}m` : 'None';
     }
-    if (field === "reminderAt") {
-      return values.reminderAt != null
-        ? new Date(values.reminderAt).toLocaleString()
-        : "None";
+    if (field === 'reminderAt') {
+      return values.reminderAt != null ? new Date(values.reminderAt).toLocaleString() : 'None';
     }
-    return formatRecurrenceLabel(values.recurrence || "none");
+    return formatRecurrenceLabel(values.recurrence || 'none');
   };
 
-  const chooseConflictResolution = (
-    field: EditableTodoField,
-    choice: ConflictResolutionChoice
-  ) => {
+  const chooseConflictResolution = (field: EditableTodoField, choice: ConflictResolutionChoice) => {
     setConflictChoices((prev) => ({ ...prev, [field]: choice }));
-    if (choice === "mine" && activeDraft) {
-      if (field === "text" && activeDraft.draftValues.text !== undefined) {
+    if (choice === 'mine' && activeDraft) {
+      if (field === 'text' && activeDraft.draftValues.text !== undefined) {
         setText(activeDraft.draftValues.text);
-      } else if (field === "priority" && activeDraft.draftValues.priority !== undefined) {
+      } else if (field === 'priority' && activeDraft.draftValues.priority !== undefined) {
         setPriority(activeDraft.draftValues.priority);
-      } else if (field === "durationMinutes") {
+      } else if (field === 'durationMinutes') {
         setDurationMinutes(activeDraft.draftValues.durationMinutes ?? null);
-      } else if (field === "reminderAt") {
+      } else if (field === 'reminderAt') {
         setDateTime(getDatetimeInputValue(activeDraft.draftValues.reminderAt ?? undefined));
-      } else if (field === "recurrence" && activeDraft.draftValues.recurrence !== undefined) {
+      } else if (field === 'recurrence' && activeDraft.draftValues.recurrence !== undefined) {
         const nextRec = activeDraft.draftValues.recurrence;
         setRecurrence(nextRec);
         const parts = extractCustomRecurrenceParts(nextRec);
@@ -606,16 +588,16 @@ export function EditTaskModal({
         setCustomRecurrenceInterval(String(parts.interval));
         setCustomRecurrenceUnit(parts.unit);
       }
-    } else if (choice === "latest") {
-      if (field === "text") {
+    } else if (choice === 'latest') {
+      if (field === 'text') {
         setText(openBaseValues.text);
-      } else if (field === "priority") {
+      } else if (field === 'priority') {
         setPriority(openBaseValues.priority);
-      } else if (field === "durationMinutes") {
+      } else if (field === 'durationMinutes') {
         setDurationMinutes(openBaseValues.durationMinutes);
-      } else if (field === "reminderAt") {
+      } else if (field === 'reminderAt') {
         setDateTime(openBaseValues.reminderInputVal);
-      } else if (field === "recurrence") {
+      } else if (field === 'recurrence') {
         setRecurrence(openBaseValues.recurrence);
         const parts = extractCustomRecurrenceParts(openBaseValues.recurrence);
         setShowCustomRecurrence(isCustomRecurrence(openBaseValues.recurrence));
@@ -637,12 +619,8 @@ export function EditTaskModal({
         className="mt-1.5 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-amber-500/10 border border-amber-400/30 px-2.5 py-2 text-[11px]"
       >
         <div className="flex flex-col gap-0.5 min-w-0">
-          <span className="text-amber-200 font-medium truncate">
-            Mine: {draftLabel}
-          </span>
-          <span className="text-slate-300 truncate">
-            Latest: {latestLabel}
-          </span>
+          <span className="text-amber-200 font-medium truncate">Mine: {draftLabel}</span>
+          <span className="text-slate-300 truncate">Latest: {latestLabel}</span>
         </div>
         <div
           role="group"
@@ -653,12 +631,12 @@ export function EditTaskModal({
             type="button"
             data-testid={`conflict-keep-mine-${field}`}
             aria-label={`${KEEP_MINE_LABEL} for ${fieldLabel}`}
-            aria-pressed={choice === "mine"}
-            onClick={() => chooseConflictResolution(field, "mine")}
+            aria-pressed={choice === 'mine'}
+            onClick={() => chooseConflictResolution(field, 'mine')}
             className={`px-2.5 py-1 rounded-md font-semibold border transition cursor-pointer ${
-              choice === "mine"
-                ? "bg-amber-400 text-slate-950 border-amber-300"
-                : "bg-white/[0.04] text-amber-200 border-amber-400/40 hover:bg-amber-400/20"
+              choice === 'mine'
+                ? 'bg-amber-400 text-slate-950 border-amber-300'
+                : 'bg-white/[0.04] text-amber-200 border-amber-400/40 hover:bg-amber-400/20'
             }`}
           >
             {KEEP_MINE_LABEL}
@@ -667,12 +645,12 @@ export function EditTaskModal({
             type="button"
             data-testid={`conflict-use-latest-${field}`}
             aria-label={`${USE_LATEST_LABEL} for ${fieldLabel}`}
-            aria-pressed={choice === "latest"}
-            onClick={() => chooseConflictResolution(field, "latest")}
+            aria-pressed={choice === 'latest'}
+            onClick={() => chooseConflictResolution(field, 'latest')}
             className={`px-2.5 py-1 rounded-md font-semibold border transition cursor-pointer ${
-              choice === "latest"
-                ? "bg-themeAccentFrom text-white border-themeAccentRing"
-                : "bg-white/[0.04] text-slate-200 border-white/15 hover:bg-white/[0.08]"
+              choice === 'latest'
+                ? 'bg-themeAccentFrom text-white border-themeAccentRing'
+                : 'bg-white/[0.04] text-slate-200 border-white/15 hover:bg-white/[0.08]'
             }`}
           >
             {USE_LATEST_LABEL}
@@ -687,10 +665,10 @@ export function EditTaskModal({
     if (!canEdit || saveDisabled) return;
 
     const allowedFields: EditableTodoField[] = [];
-    if (canEditText) allowedFields.push("text");
-    allowedFields.push("priority", "durationMinutes");
+    if (canEditText) allowedFields.push('text');
+    allowedFields.push('priority', 'durationMinutes');
     if (!isSubtask && canSetReminders) {
-      allowedFields.push("reminderAt", "recurrence");
+      allowedFields.push('reminderAt', 'recurrence');
     }
 
     const currentValues: TaskDraftValues = {
@@ -704,7 +682,7 @@ export function EditTaskModal({
     const { dirtyFields, changes, baseFields } = computeDirtyTodoFields(
       currentValues,
       openSaveBaseValues,
-      allowedFields
+      allowedFields,
     );
 
     markSavedOrDiscarded();
@@ -719,7 +697,7 @@ export function EditTaskModal({
         fromDraftSavedAt: openDraftSavedAt,
       });
     } else if ((dirtyFields.length > 0 || listChanged) && !isLoggedIn) {
-      onGuestAction("updateTodo", {
+      onGuestAction('updateTodo', {
         id: todo.id,
         listId: todo.listId,
         ...(listChanged ? { targetListId } : {}),
@@ -739,10 +717,10 @@ export function EditTaskModal({
       deleteNeedsApproval,
     });
     if (confirm(message)) {
-      if (!isLoggedIn) onGuestAction("delete", { id: todo.id });
-      deleteFetcher.submit({ intent: "delete", id: todo.id }, { method: "post" });
+      if (!isLoggedIn) onGuestAction('delete', { id: todo.id });
+      deleteFetcher.submit({ intent: 'delete', id: todo.id }, { method: 'post' });
       if (deleteNeedsApproval) {
-        onNotify?.("Delete request sent to list owner for approval");
+        onNotify?.('Delete request sent to list owner for approval');
       }
       onClose();
     }
@@ -750,11 +728,11 @@ export function EditTaskModal({
 
   const title = canEdit
     ? isSubtask
-      ? "Edit Subtask Details"
-      : "Edit Task Details"
+      ? 'Edit Subtask Details'
+      : 'Edit Task Details'
     : isSubtask
-      ? "Subtask Details"
-      : "Task Details";
+      ? 'Subtask Details'
+      : 'Task Details';
 
   const activeSubtasks = subtasks.filter((s) => !s.completed);
   const completedSubtasks = subtasks.filter((s) => s.completed);
@@ -796,7 +774,8 @@ export function EditTaskModal({
               data-testid="edit-modal-conflict-banner"
               className="rounded-xl bg-amber-500/10 border border-amber-400/35 px-3.5 py-2.5 text-[11px] text-amber-200"
             >
-              Changed on another device. Pick Keep mine or Use latest for each highlighted field before saving.
+              Changed on another device. Pick Keep mine or Use latest for each highlighted field
+              before saving.
             </div>
           )}
 
@@ -819,18 +798,18 @@ export function EditTaskModal({
           )}
 
           <div
-            data-testid={conflictFields.includes("text") ? "conflict-field-text" : undefined}
+            data-testid={conflictFields.includes('text') ? 'conflict-field-text' : undefined}
             className={`flex flex-col gap-1.5 ${
-              conflictFields.includes("text")
-                ? "rounded-xl border border-amber-400/50 bg-amber-500/[0.06] p-2.5"
-                : ""
+              conflictFields.includes('text')
+                ? 'rounded-xl border border-amber-400/50 bg-amber-500/[0.06] p-2.5'
+                : ''
             }`}
           >
             <label
               htmlFor="edit-task-text"
               className="text-[10px] font-bold text-slate-500 uppercase tracking-wider"
             >
-              {isSubtask ? "Subtask" : "Task"} Description
+              {isSubtask ? 'Subtask' : 'Task'} Description
             </label>
             <input
               id="edit-task-text"
@@ -843,33 +822,35 @@ export function EditTaskModal({
                 canEditText
                   ? undefined
                   : canEdit
-                    ? "Sign in to edit tasks that have reminders"
+                    ? 'Sign in to edit tasks that have reminders'
                     : "View only — you can't edit this list"
               }
               onChange={(e) => {
                 setText(e.target.value);
-                if (conflictChoices.text === "latest") {
-                  setConflictChoices((prev) => ({ ...prev, text: "mine" }));
+                if (conflictChoices.text === 'latest') {
+                  setConflictChoices((prev) => ({ ...prev, text: 'mine' }));
                 }
               }}
               className="w-full rounded-xl bg-white/[0.04] border border-white/[0.06] text-slate-200 px-4 py-2.5 text-xs disabled:opacity-60 disabled:cursor-not-allowed focus:outline-none focus:ring-1 focus:ring-themeAccentRing/50 transition duration-200"
             />
-            {renderConflictControls("text")}
+            {renderConflictControls('text')}
           </div>
 
           <div
-            data-testid={conflictFields.includes("priority") ? "conflict-field-priority" : undefined}
+            data-testid={
+              conflictFields.includes('priority') ? 'conflict-field-priority' : undefined
+            }
             className={`flex flex-col gap-1.5 ${
-              conflictFields.includes("priority")
-                ? "rounded-xl border border-amber-400/50 bg-amber-500/[0.06] p-2.5"
-                : ""
+              conflictFields.includes('priority')
+                ? 'rounded-xl border border-amber-400/50 bg-amber-500/[0.06] p-2.5'
+                : ''
             }`}
           >
             <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
               Priority Level
             </span>
             <div className="grid grid-cols-4 gap-2">
-              {(["none", "low", "medium", "high"] as const).map((p) => {
+              {(['none', 'low', 'medium', 'high'] as const).map((p) => {
                 const isSelected = priority === p;
                 const cfg = priorityConfig[p];
                 return (
@@ -879,16 +860,16 @@ export function EditTaskModal({
                     disabled={!canEdit}
                     onClick={() => {
                       setPriority(p);
-                      if (conflictChoices.priority === "latest") {
-                        setConflictChoices((prev) => ({ ...prev, priority: "mine" }));
+                      if (conflictChoices.priority === 'latest') {
+                        setConflictChoices((prev) => ({ ...prev, priority: 'mine' }));
                       }
                     }}
                     className={`text-[10px] font-semibold py-2 rounded-lg border transition duration-200 flex items-center justify-center gap-1.5
-                      ${canEdit ? "cursor-pointer" : "cursor-not-allowed opacity-70"}
+                      ${canEdit ? 'cursor-pointer' : 'cursor-not-allowed opacity-70'}
                       ${
                         isSelected
                           ? `bg-themeAccentBg border-themeAccentRing text-themeAccentText font-bold`
-                          : "bg-white/[0.02] border-white/[0.04] text-slate-400 hover:bg-white/[0.04] hover:text-slate-300"
+                          : 'bg-white/[0.02] border-white/[0.04] text-slate-400 hover:bg-white/[0.04] hover:text-slate-300'
                       }`}
                   >
                     <span className={`w-2 h-2 rounded-full ${cfg.dot}`} />
@@ -897,7 +878,7 @@ export function EditTaskModal({
                 );
               })}
             </div>
-            {renderConflictControls("priority")}
+            {renderConflictControls('priority')}
           </div>
 
           {!isSubtask && canEdit && availableLists && availableLists.length > 1 && (
@@ -916,11 +897,7 @@ export function EditTaskModal({
                 className="rounded-lg bg-slate-950 border border-white/[0.08] text-slate-200 text-xs px-3 py-2 focus:outline-none focus:ring-1 focus:ring-themeAccentRing/50 cursor-pointer"
               >
                 {availableLists.map((list) => (
-                  <option
-                    key={list.id}
-                    value={list.id}
-                    className="bg-slate-900 text-slate-100"
-                  >
+                  <option key={list.id} value={list.id} className="bg-slate-900 text-slate-100">
                     {list.name}
                   </option>
                 ))}
@@ -930,14 +907,14 @@ export function EditTaskModal({
 
           <div
             data-testid={
-              conflictFields.includes("durationMinutes")
-                ? "conflict-field-durationMinutes"
+              conflictFields.includes('durationMinutes')
+                ? 'conflict-field-durationMinutes'
                 : undefined
             }
             className={`flex flex-col gap-1.5 ${
-              conflictFields.includes("durationMinutes")
-                ? "rounded-xl border border-amber-400/50 bg-amber-500/[0.06] p-2.5"
-                : ""
+              conflictFields.includes('durationMinutes')
+                ? 'rounded-xl border border-amber-400/50 bg-amber-500/[0.06] p-2.5'
+                : ''
             }`}
           >
             <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
@@ -953,19 +930,19 @@ export function EditTaskModal({
                     disabled={!canEdit}
                     onClick={() => {
                       setDurationMinutes(mins);
-                      if (conflictChoices.durationMinutes === "latest") {
+                      if (conflictChoices.durationMinutes === 'latest') {
                         setConflictChoices((prev) => ({
                           ...prev,
-                          durationMinutes: "mine",
+                          durationMinutes: 'mine',
                         }));
                       }
                     }}
                     className={`text-xs px-2.5 py-1.5 rounded-lg border font-medium transition
-                      ${canEdit ? "cursor-pointer" : "cursor-not-allowed opacity-70"}
+                      ${canEdit ? 'cursor-pointer' : 'cursor-not-allowed opacity-70'}
                       ${
                         isSelected
-                          ? "bg-themeAccentBg border-themeAccentRing text-themeAccentText font-semibold"
-                          : "bg-white/[0.02] border-white/[0.06] text-slate-300 hover:bg-white/[0.04]"
+                          ? 'bg-themeAccentBg border-themeAccentRing text-themeAccentText font-semibold'
+                          : 'bg-white/[0.02] border-white/[0.06] text-slate-300 hover:bg-white/[0.04]'
                       }`}
                   >
                     {mins}m
@@ -977,10 +954,10 @@ export function EditTaskModal({
                   type="button"
                   onClick={() => {
                     setDurationMinutes(null);
-                    if (conflictChoices.durationMinutes === "latest") {
+                    if (conflictChoices.durationMinutes === 'latest') {
                       setConflictChoices((prev) => ({
                         ...prev,
-                        durationMinutes: "mine",
+                        durationMinutes: 'mine',
                       }));
                     }
                   }}
@@ -990,21 +967,19 @@ export function EditTaskModal({
                 </button>
               )}
             </div>
-            {renderConflictControls("durationMinutes")}
+            {renderConflictControls('durationMinutes')}
           </div>
 
           {!isSubtask && (
             <>
               <div
                 data-testid={
-                  conflictFields.includes("reminderAt")
-                    ? "conflict-field-reminderAt"
-                    : undefined
+                  conflictFields.includes('reminderAt') ? 'conflict-field-reminderAt' : undefined
                 }
                 className={`flex flex-col gap-1.5 ${
-                  conflictFields.includes("reminderAt")
-                    ? "rounded-xl border border-amber-400/50 bg-amber-500/[0.06] p-2.5"
-                    : ""
+                  conflictFields.includes('reminderAt')
+                    ? 'rounded-xl border border-amber-400/50 bg-amber-500/[0.06] p-2.5'
+                    : ''
                 }`}
               >
                 <label
@@ -1021,8 +996,8 @@ export function EditTaskModal({
                     disabled={!canEdit || !canSetReminders}
                     onChange={(e) => {
                       setDateTime(e.target.value);
-                      if (conflictChoices.reminderAt === "latest") {
-                        setConflictChoices((prev) => ({ ...prev, reminderAt: "mine" }));
+                      if (conflictChoices.reminderAt === 'latest') {
+                        setConflictChoices((prev) => ({ ...prev, reminderAt: 'mine' }));
                       }
                     }}
                     className="flex-1 rounded-xl bg-white/[0.04] border border-white/[0.06] text-slate-200 px-4 py-2 text-xs focus:outline-none focus:ring-1 focus:ring-themeAccentRing/50 transition duration-200 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
@@ -1031,9 +1006,9 @@ export function EditTaskModal({
                     <button
                       type="button"
                       onClick={() => {
-                        setDateTime("");
-                        if (conflictChoices.reminderAt === "latest") {
-                          setConflictChoices((prev) => ({ ...prev, reminderAt: "mine" }));
+                        setDateTime('');
+                        if (conflictChoices.reminderAt === 'latest') {
+                          setConflictChoices((prev) => ({ ...prev, reminderAt: 'mine' }));
                         }
                       }}
                       className="px-3 py-2 rounded-xl border border-white/[0.06] bg-rose-500/10 hover:bg-rose-500/20 text-rose-450 hover:text-rose-400 text-xs font-semibold transition cursor-pointer"
@@ -1044,15 +1019,19 @@ export function EditTaskModal({
                   )}
                 </div>
                 {canEdit && canSetReminders && (
-                  <div className="flex flex-wrap gap-1.5 pt-1" role="group" aria-label="Quick reminder presets">
+                  <div
+                    className="flex flex-wrap gap-1.5 pt-1"
+                    role="group"
+                    aria-label="Quick reminder presets"
+                  >
                     {QUICK_REMINDER_PRESETS.map((preset) => (
                       <button
                         key={preset.minutes}
                         type="button"
                         onClick={() => {
                           setDateTime(getDatetimeInputValue(Date.now() + preset.minutes * 60_000));
-                          if (conflictChoices.reminderAt === "latest") {
-                            setConflictChoices((prev) => ({ ...prev, reminderAt: "mine" }));
+                          if (conflictChoices.reminderAt === 'latest') {
+                            setConflictChoices((prev) => ({ ...prev, reminderAt: 'mine' }));
                           }
                         }}
                         aria-label={preset.ariaLabel}
@@ -1068,19 +1047,17 @@ export function EditTaskModal({
                     {GUEST_REMINDER_HINT} on shared lists.
                   </p>
                 )}
-                {renderConflictControls("reminderAt")}
+                {renderConflictControls('reminderAt')}
               </div>
 
               <div
                 data-testid={
-                  conflictFields.includes("recurrence")
-                    ? "conflict-field-recurrence"
-                    : undefined
+                  conflictFields.includes('recurrence') ? 'conflict-field-recurrence' : undefined
                 }
                 className={`flex flex-col gap-1.5 ${
-                  conflictFields.includes("recurrence")
-                    ? "rounded-xl border border-amber-400/50 bg-amber-500/[0.06] p-2.5"
-                    : ""
+                  conflictFields.includes('recurrence')
+                    ? 'rounded-xl border border-amber-400/50 bg-amber-500/[0.06] p-2.5'
+                    : ''
                 }`}
               >
                 <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
@@ -1097,16 +1074,16 @@ export function EditTaskModal({
                         onClick={() => {
                           setShowCustomRecurrence(false);
                           setRecurrence(r);
-                          if (conflictChoices.recurrence === "latest") {
-                            setConflictChoices((prev) => ({ ...prev, recurrence: "mine" }));
+                          if (conflictChoices.recurrence === 'latest') {
+                            setConflictChoices((prev) => ({ ...prev, recurrence: 'mine' }));
                           }
                         }}
                         className={`text-[10px] font-semibold py-2 rounded-lg border transition
-                          ${canEdit && canSetReminders ? "cursor-pointer" : "cursor-not-allowed opacity-70"}
+                          ${canEdit && canSetReminders ? 'cursor-pointer' : 'cursor-not-allowed opacity-70'}
                           ${
                             isSelected
-                              ? "bg-themeAccentBg border-themeAccentRing text-themeAccentText font-bold"
-                              : "bg-white/[0.02] border-white/[0.04] text-slate-400 hover:bg-white/[0.04]"
+                              ? 'bg-themeAccentBg border-themeAccentRing text-themeAccentText font-bold'
+                              : 'bg-white/[0.02] border-white/[0.04] text-slate-400 hover:bg-white/[0.04]'
                           }`}
                       >
                         {formatRecurrenceLabel(r)}
@@ -1123,84 +1100,93 @@ export function EditTaskModal({
                       setShowCustomRecurrence(true);
                       const next = normalizeCustomRecurrence(parts.interval, parts.unit);
                       if (next) setRecurrence(next);
-                      if (conflictChoices.recurrence === "latest") {
-                        setConflictChoices((prev) => ({ ...prev, recurrence: "mine" }));
+                      if (conflictChoices.recurrence === 'latest') {
+                        setConflictChoices((prev) => ({ ...prev, recurrence: 'mine' }));
                       }
                     }}
                     className={`text-[10px] font-semibold py-2 rounded-lg border transition
-                      ${canEdit && canSetReminders ? "cursor-pointer" : "cursor-not-allowed opacity-70"}
+                      ${canEdit && canSetReminders ? 'cursor-pointer' : 'cursor-not-allowed opacity-70'}
                       ${
                         showCustomRecurrence || isCustomRecurrence(recurrence)
-                          ? "bg-themeAccentBg border-themeAccentRing text-themeAccentText font-bold"
-                          : "bg-white/[0.02] border-white/[0.04] text-slate-400 hover:bg-white/[0.04]"
+                          ? 'bg-themeAccentBg border-themeAccentRing text-themeAccentText font-bold'
+                          : 'bg-white/[0.02] border-white/[0.04] text-slate-400 hover:bg-white/[0.04]'
                       }`}
                   >
                     Custom
                   </button>
                 </div>
-                {(showCustomRecurrence || isCustomRecurrence(recurrence)) && (() => {
-                  const limits = CUSTOM_RECURRENCE_LIMITS[customRecurrenceUnit];
-                  const parsedNum = /^\d+$/.test(customRecurrenceInterval.trim())
-                    ? Number(customRecurrenceInterval.trim())
-                    : NaN;
-                  const customInvalid = !normalizeCustomRecurrence(parsedNum, customRecurrenceUnit);
-                  return (
-                    <div className="flex flex-col gap-1 pt-1">
-                      <div className="flex items-center gap-2">
-                        <span className="text-[11px] text-slate-400">Every</span>
-                        <input
-                          type="number"
-                          min={limits.min}
-                          max={limits.max}
-                          aria-label="Custom recurrence interval"
-                          disabled={!canEdit || !canSetReminders}
-                          value={customRecurrenceInterval}
-                          onChange={(e) => {
-                            const nextText = e.target.value;
-                            setCustomRecurrenceInterval(nextText);
-                            const n = /^\d+$/.test(nextText.trim()) ? Number(nextText.trim()) : NaN;
-                            const nextPattern = normalizeCustomRecurrence(n, customRecurrenceUnit);
-                            if (nextPattern) setRecurrence(nextPattern);
-                            if (conflictChoices.recurrence === "latest") {
-                              setConflictChoices((prev) => ({ ...prev, recurrence: "mine" }));
-                            }
-                          }}
-                          className="w-16 rounded-lg bg-white/[0.04] border border-white/[0.08] px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:ring-1 focus:ring-themeAccentRing/50"
-                        />
-                        <select
-                          aria-label="Custom recurrence unit"
-                          disabled={!canEdit || !canSetReminders}
-                          value={customRecurrenceUnit}
-                          onChange={(e) => {
-                            const nextUnit = e.target.value as CustomRecurrenceUnit;
-                            setCustomRecurrenceUnit(nextUnit);
-                            const n = /^\d+$/.test(customRecurrenceInterval.trim())
-                              ? Number(customRecurrenceInterval.trim())
-                              : NaN;
-                            const nextPattern = normalizeCustomRecurrence(n, nextUnit);
-                            if (nextPattern) setRecurrence(nextPattern);
-                            if (conflictChoices.recurrence === "latest") {
-                              setConflictChoices((prev) => ({ ...prev, recurrence: "mine" }));
-                            }
-                          }}
-                          className="rounded-lg bg-slate-900 border border-white/[0.08] px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:ring-1 focus:ring-themeAccentRing/50"
-                        >
-                          {CUSTOM_RECURRENCE_UNITS.map((u) => (
-                            <option key={u} value={u}>
-                              {u}
-                            </option>
-                          ))}
-                        </select>
+                {(showCustomRecurrence || isCustomRecurrence(recurrence)) &&
+                  (() => {
+                    const limits = CUSTOM_RECURRENCE_LIMITS[customRecurrenceUnit];
+                    const parsedNum = /^\d+$/.test(customRecurrenceInterval.trim())
+                      ? Number(customRecurrenceInterval.trim())
+                      : NaN;
+                    const customInvalid = !normalizeCustomRecurrence(
+                      parsedNum,
+                      customRecurrenceUnit,
+                    );
+                    return (
+                      <div className="flex flex-col gap-1 pt-1">
+                        <div className="flex items-center gap-2">
+                          <span className="text-[11px] text-slate-400">Every</span>
+                          <input
+                            type="number"
+                            min={limits.min}
+                            max={limits.max}
+                            aria-label="Custom recurrence interval"
+                            disabled={!canEdit || !canSetReminders}
+                            value={customRecurrenceInterval}
+                            onChange={(e) => {
+                              const nextText = e.target.value;
+                              setCustomRecurrenceInterval(nextText);
+                              const n = /^\d+$/.test(nextText.trim())
+                                ? Number(nextText.trim())
+                                : NaN;
+                              const nextPattern = normalizeCustomRecurrence(
+                                n,
+                                customRecurrenceUnit,
+                              );
+                              if (nextPattern) setRecurrence(nextPattern);
+                              if (conflictChoices.recurrence === 'latest') {
+                                setConflictChoices((prev) => ({ ...prev, recurrence: 'mine' }));
+                              }
+                            }}
+                            className="w-16 rounded-lg bg-white/[0.04] border border-white/[0.08] px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:ring-1 focus:ring-themeAccentRing/50"
+                          />
+                          <select
+                            aria-label="Custom recurrence unit"
+                            disabled={!canEdit || !canSetReminders}
+                            value={customRecurrenceUnit}
+                            onChange={(e) => {
+                              const nextUnit = e.target.value as CustomRecurrenceUnit;
+                              setCustomRecurrenceUnit(nextUnit);
+                              const n = /^\d+$/.test(customRecurrenceInterval.trim())
+                                ? Number(customRecurrenceInterval.trim())
+                                : NaN;
+                              const nextPattern = normalizeCustomRecurrence(n, nextUnit);
+                              if (nextPattern) setRecurrence(nextPattern);
+                              if (conflictChoices.recurrence === 'latest') {
+                                setConflictChoices((prev) => ({ ...prev, recurrence: 'mine' }));
+                              }
+                            }}
+                            className="rounded-lg bg-slate-900 border border-white/[0.08] px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:ring-1 focus:ring-themeAccentRing/50"
+                          >
+                            {CUSTOM_RECURRENCE_UNITS.map((u) => (
+                              <option key={u} value={u}>
+                                {u}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        {customInvalid && (
+                          <span className="text-[10px] text-rose-400">
+                            Enter {limits.min}–{limits.max} {limits.label}.
+                          </span>
+                        )}
                       </div>
-                      {customInvalid && (
-                        <span className="text-[10px] text-rose-400">
-                          Enter {limits.min}–{limits.max} {limits.label}.
-                        </span>
-                      )}
-                    </div>
-                  );
-                })()}
-                {renderConflictControls("recurrence")}
+                    );
+                  })()}
+                {renderConflictControls('recurrence')}
               </div>
               {showAnchorScope && (
                 <div className="flex flex-col gap-1.5" data-testid="recurrence-anchor-scope">
@@ -1209,13 +1195,13 @@ export function EditTaskModal({
                   </span>
                   {(() => {
                     const handleAnchorScopeKeyDown = (
-                      e: React.KeyboardEvent<HTMLButtonElement>
+                      e: React.KeyboardEvent<HTMLButtonElement>,
                     ) => {
                       if (
-                        e.key !== "ArrowLeft" &&
-                        e.key !== "ArrowRight" &&
-                        e.key !== "ArrowUp" &&
-                        e.key !== "ArrowDown"
+                        e.key !== 'ArrowLeft' &&
+                        e.key !== 'ArrowRight' &&
+                        e.key !== 'ArrowUp' &&
+                        e.key !== 'ArrowDown'
                       ) {
                         return;
                       }
@@ -1243,8 +1229,8 @@ export function EditTaskModal({
                           onKeyDown={handleAnchorScopeKeyDown}
                           className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition-all cursor-pointer ${
                             updateRecurrenceAnchor
-                              ? "bg-themeAccent/25 text-themeAccentText border border-themeAccent/40"
-                              : "text-slate-400 hover:text-slate-200 border border-transparent"
+                              ? 'bg-themeAccent/25 text-themeAccentText border border-themeAccent/40'
+                              : 'text-slate-400 hover:text-slate-200 border border-transparent'
                           }`}
                         >
                           Update recurring schedule
@@ -1259,8 +1245,8 @@ export function EditTaskModal({
                           onKeyDown={handleAnchorScopeKeyDown}
                           className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition-all cursor-pointer ${
                             !updateRecurrenceAnchor
-                              ? "bg-themeAccent/25 text-themeAccentText border border-themeAccent/40"
-                              : "text-slate-400 hover:text-slate-200 border border-transparent"
+                              ? 'bg-themeAccent/25 text-themeAccentText border border-themeAccent/40'
+                              : 'text-slate-400 hover:text-slate-200 border border-transparent'
                           }`}
                         >
                           This occurrence only
@@ -1290,7 +1276,7 @@ export function EditTaskModal({
                       <span>
                         {formatElapsedTimerLabel(
                           optimisticStartedAt,
-                          timerNow || optimisticStartedAt
+                          timerNow || optimisticStartedAt,
                         )}
                       </span>
                       <span className="text-[10px] opacity-80">• Stop</span>
@@ -1356,7 +1342,7 @@ export function EditTaskModal({
             <div className="flex flex-col gap-2" data-testid="edit-modal-subtasks">
               <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
                 Subtasks ({activeSubtasks.length} open
-                {completedSubtasks.length > 0 ? `, ${completedSubtasks.length} done` : ""})
+                {completedSubtasks.length > 0 ? `, ${completedSubtasks.length} done` : ''})
               </span>
               <ul className="flex flex-col gap-1 max-h-36 overflow-y-auto pr-1 scrollbar-thin">
                 {subtasks.map((sub) => (
@@ -1366,14 +1352,14 @@ export function EditTaskModal({
                       onClick={() => requestOpenTodo(sub.id)}
                       disabled={!onOpenTodo}
                       className={`w-full text-left text-xs px-3 py-2 rounded-lg border border-white/[0.05] bg-white/[0.02] flex items-center gap-2 transition
-                        ${onOpenTodo ? "hover:bg-white/[0.04] cursor-pointer" : "cursor-default"}
-                        ${sub.completed ? "text-slate-500 line-through italic" : "text-slate-200"}`}
+                        ${onOpenTodo ? 'hover:bg-white/[0.04] cursor-pointer' : 'cursor-default'}
+                        ${sub.completed ? 'text-slate-500 line-through italic' : 'text-slate-200'}`}
                     >
                       <span
                         className={`w-3.5 h-3.5 rounded border flex-shrink-0 flex items-center justify-center ${
                           sub.completed
-                            ? "bg-themeAccentBg border-themeAccentRing text-themeAccentText"
-                            : "border-slate-600"
+                            ? 'bg-themeAccentBg border-themeAccentRing text-themeAccentText'
+                            : 'border-slate-600'
                         }`}
                         aria-hidden="true"
                       >
@@ -1385,11 +1371,7 @@ export function EditTaskModal({
                             stroke="currentColor"
                             strokeWidth="4"
                           >
-                            <path
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                              d="M5 13l4 4L19 7"
-                            />
+                            <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
                           </svg>
                         )}
                       </span>
@@ -1435,7 +1417,7 @@ export function EditTaskModal({
                       d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
                     />
                   </svg>
-                  {deleteNeedsApproval ? getTaskDeleteLabel(true) : "Delete"}
+                  {deleteNeedsApproval ? getTaskDeleteLabel(true) : 'Delete'}
                 </button>
               )
             ) : (

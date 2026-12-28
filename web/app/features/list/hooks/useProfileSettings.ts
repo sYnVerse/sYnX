@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
-import type { FetcherWithComponents } from "react-router";
-import { useStoredValue } from "~/client-storage";
-import { useRegisterUnsavedChanges } from "~/hooks/useUnsavedChangesGuard";
-import { getLocalTimeZone, isValidTimeZone, listTimeZones } from "@synx/shared";
+import { useEffect, useMemo, useState } from 'react';
+import type { FetcherWithComponents } from 'react-router';
+import { useStoredValue } from '~/client-storage';
+import { useRegisterUnsavedChanges } from '~/hooks/useUnsavedChangesGuard';
+import { getLocalTimeZone, isValidTimeZone, listTimeZones } from '@synx/shared';
 
 interface SettingsData {
   emailEnabled?: boolean;
@@ -20,7 +20,10 @@ interface SettingsData {
 
 interface UseProfileSettingsOptions {
   settings?: SettingsData;
-  providerProfile?: Promise<{ avatarUrl: string | null; suggestedDisplayName: string | null } | null>;
+  providerProfile?: Promise<{
+    avatarUrl: string | null;
+    suggestedDisplayName: string | null;
+  } | null>;
   hydrated: boolean;
   isProfileOpen: boolean;
   setIsProfileOpen: (open: boolean) => void;
@@ -32,9 +35,9 @@ interface UseProfileSettingsOptions {
 
 // Strips "+1" prefix if present to display only 10 digits in input
 export const getDisplayPhone = (phone?: string) => {
-  if (!phone) return "";
-  const cleaned = phone.trim().replace(/\D/g, "");
-  if (cleaned.length === 11 && cleaned.startsWith("1")) {
+  if (!phone) return '';
+  const cleaned = phone.trim().replace(/\D/g, '');
+  if (cleaned.length === 11 && cleaned.startsWith('1')) {
     return cleaned.substring(1);
   }
   return cleaned;
@@ -54,11 +57,11 @@ export function useProfileSettings({
   const initialEmailEnabled = settings?.emailEnabled ?? false;
   const initialSmsEnabled = settings?.smsEnabled ?? false;
   const initialPhoneInput = getDisplayPhone(settings?.phoneNumber);
-  const initialPhoneCarrier = settings?.phoneCarrier ?? "";
+  const initialPhoneCarrier = settings?.phoneCarrier ?? '';
   const initialDiscordEnabled = !!settings?.discordWebhookUrl;
-  const initialDiscordInput = settings?.discordWebhookUrl ?? "";
-  const initialDisplayNameInput = settings?.displayNameSet ? (settings?.displayName ?? "") : "";
-  const initialHomeTimeZone = settings?.timeZone ?? "";
+  const initialDiscordInput = settings?.discordWebhookUrl ?? '';
+  const initialDisplayNameInput = settings?.displayNameSet ? (settings?.displayName ?? '') : '';
+  const initialHomeTimeZone = settings?.timeZone ?? '';
 
   const [emailEnabled, setEmailEnabled] = useState(initialEmailEnabled);
   const [smsEnabled, setSmsEnabled] = useState(initialSmsEnabled);
@@ -70,18 +73,18 @@ export function useProfileSettings({
   const [homeTimeZoneInput, setHomeTimeZoneInput] = useState(initialHomeTimeZone);
 
   const [deferredSuggestion, setDeferredSuggestion] = useState<string | null>(null);
-  const [savedSmartQuickAdd, setSavedSmartQuickAdd] = useStoredValue("synx_smart_quick_add");
-  const smartQuickAddEnabled = savedSmartQuickAdd !== "false";
+  const [savedSmartQuickAdd, setSavedSmartQuickAdd] = useStoredValue('synx_smart_quick_add');
+  const smartQuickAddEnabled = savedSmartQuickAdd !== 'false';
   const setSmartQuickAddEnabled = (enabled: boolean) => {
-    setSavedSmartQuickAdd(enabled ? "true" : "false");
+    setSavedSmartQuickAdd(enabled ? 'true' : 'false');
   };
 
   const initialArchiveSuggestionsEnabled = settings?.archiveSuggestionsEnabled !== false;
   const [archiveSuggestionsEnabled, setArchiveSuggestionsState] = useState(
-    initialArchiveSuggestionsEnabled
+    initialArchiveSuggestionsEnabled,
   );
   const [syncedArchiveSuggestions, setSyncedArchiveSuggestions] = useState(
-    initialArchiveSuggestionsEnabled
+    initialArchiveSuggestionsEnabled,
   );
   if (syncedArchiveSuggestions !== initialArchiveSuggestionsEnabled) {
     setSyncedArchiveSuggestions(initialArchiveSuggestionsEnabled);
@@ -90,8 +93,8 @@ export function useProfileSettings({
   const setArchiveSuggestionsEnabled = (enabled: boolean) => {
     setArchiveSuggestionsState(enabled);
     suggestionFetcher.submit(
-      { intent: "setArchiveSuggestions", enabled: enabled ? "true" : "false" },
-      { method: "post" }
+      { intent: 'setArchiveSuggestions', enabled: enabled ? 'true' : 'false' },
+      { method: 'post' },
     );
   };
 
@@ -116,14 +119,14 @@ export function useProfileSettings({
     !nameSuggestionHandled && !settings?.displayNameSet ? activeSuggestion : null;
 
   const acceptNameSuggestion = (name: string) => {
-    suggestionFetcher.submit({ intent: "acceptSuggestedDisplayName" }, { method: "post" });
+    suggestionFetcher.submit({ intent: 'acceptSuggestedDisplayName' }, { method: 'post' });
     setDisplayNameInput(name);
     setNameSuggestionHandled(true);
-    showToast("✓ Display name saved");
+    showToast('✓ Display name saved');
   };
 
   const dismissNameSuggestion = () => {
-    suggestionFetcher.submit({ intent: "dismissSuggestedDisplayName" }, { method: "post" });
+    suggestionFetcher.submit({ intent: 'dismissSuggestedDisplayName' }, { method: 'post' });
     setNameSuggestionHandled(true);
   };
 
@@ -157,30 +160,33 @@ export function useProfileSettings({
     const zone = homeTimeZoneInput.trim();
     if (zone === initialHomeTimeZone) return true;
     if (!isValidTimeZone(zone)) {
-      showToast("⚠️ Pick a home time zone from the list");
+      showToast('⚠️ Pick a home time zone from the list');
       return false;
     }
-    timeZoneFetcher.submit({ intent: "setTimeZone", timeZone: zone }, { method: "post" });
+    timeZoneFetcher.submit({ intent: 'setTimeZone', timeZone: zone }, { method: 'post' });
     return true;
   };
 
   const handleSaveSettings = () => {
-    const cleanPhone = phoneInput.replace(/\D/g, "");
+    const cleanPhone = phoneInput.replace(/\D/g, '');
     if (smsEnabled && cleanPhone.length !== 10) {
-      showToast("⚠️ Phone number must be exactly 10 digits!");
+      showToast('⚠️ Phone number must be exactly 10 digits!');
       return false;
     }
     if (!saveHomeTimeZone()) return false;
-    settingsFetcher.submit({
-      intent: "updateSettings",
-      emailEnabled: emailEnabled ? "true" : "false",
-      smsEnabled: smsEnabled ? "true" : "false",
-      phoneNumber: smsEnabled ? `+1${cleanPhone}` : "",
-      phoneCarrier: smsEnabled ? phoneCarrier : "",
-      discordWebhookUrl: discordEnabled ? discordInput : "",
-      displayName: displayNameInput.trim(),
-    }, { method: "post" });
-    showToast("✓ Saved Preferences!");
+    settingsFetcher.submit(
+      {
+        intent: 'updateSettings',
+        emailEnabled: emailEnabled ? 'true' : 'false',
+        smsEnabled: smsEnabled ? 'true' : 'false',
+        phoneNumber: smsEnabled ? `+1${cleanPhone}` : '',
+        phoneCarrier: smsEnabled ? phoneCarrier : '',
+        discordWebhookUrl: discordEnabled ? discordInput : '',
+        displayName: displayNameInput.trim(),
+      },
+      { method: 'post' },
+    );
+    showToast('✓ Saved Preferences!');
     return true;
   };
 
@@ -192,7 +198,7 @@ export function useProfileSettings({
     }
   };
 
-  useRegisterUnsavedChanges("profile-settings", isProfileOpen && isSettingsDirty);
+  useRegisterUnsavedChanges('profile-settings', isProfileOpen && isSettingsDirty);
 
   // Reset the form when the saved settings change. Compared by value: the
   // loader returns a new settings object on every revalidation, which used to

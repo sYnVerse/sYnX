@@ -43,7 +43,8 @@ const PATCH_SPECS = [
       {
         name: 'WidgetObject.getSnapshot()',
         check: 'fun getSnapshot()',
-        target: '  fun updateSnapshot(props: Map<String, Any?>) {\n    WidgetsStorage.set(context, "__expo_widgets_${name}_props", props)\n    reload()\n  }',
+        target:
+          '  fun updateSnapshot(props: Map<String, Any?>) {\n    WidgetsStorage.set(context, "__expo_widgets_${name}_props", props)\n    reload()\n  }',
         replacement: `  fun updateSnapshot(props: Map<String, Any?>) {
     WidgetsStorage.set(context, "__expo_widgets_\${name}_props", props)
     reload()
@@ -62,7 +63,8 @@ const PATCH_SPECS = [
       {
         name: 'WidgetsModule expose getSnapshot',
         check: 'Function("getSnapshot")',
-        target: '      Function("updateSnapshot") { widget: WidgetObject, props: Map<String, Any?> ->\n        widget.updateSnapshot(props)\n      }',
+        target:
+          '      Function("updateSnapshot") { widget: WidgetObject, props: Map<String, Any?> ->\n        widget.updateSnapshot(props)\n      }',
         replacement: `      Function("updateSnapshot") { widget: WidgetObject, props: Map<String, Any?> ->
         widget.updateSnapshot(props)
       }
@@ -80,7 +82,8 @@ const PATCH_SPECS = [
       {
         name: 'ExpoWidgetsPeekWidget size injection',
         check: '"width" to size.width',
-        target: '    val environment = getWidgetEnvironment(appContext)\n    val node = evaluateLayout(appContext, layout, props, environment)',
+        target:
+          '    val environment = getWidgetEnvironment(appContext)\n    val node = evaluateLayout(appContext, layout, props, environment)',
         replacement: `    val environment = getWidgetEnvironment(appContext) + mapOf(
       "width" to size.width.value.toDouble(),
       "height" to size.height.value.toDouble()
@@ -127,7 +130,7 @@ const PATCH_SPECS = [
       } catch (e: kotlinx.coroutines.CancellationException) {
         throw e
       } catch (e: Exception) {
-        android.util.Log.w("ExpoWidgets", "Failed to refresh widget \$name (appWidgetId=\$appWidgetId)", e)
+        android.util.Log.w("ExpoWidgets", "Failed to refresh widget $name (appWidgetId=$appWidgetId)", e)
       }
     }`,
       },
@@ -182,7 +185,7 @@ if (require.main === module) {
     expoWidgetsDir = path.dirname(
       require.resolve('expo-widgets/package.json', {
         paths: [path.resolve(__dirname, '..'), path.resolve(__dirname, '..', '..')],
-      })
+      }),
     );
   } catch {
     // Handled inside patchExpoWidgets

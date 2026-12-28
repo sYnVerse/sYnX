@@ -18,13 +18,13 @@ export function remapGuestTodoIds(
 ): Array<{ id: string; parentId: string | null }> {
   const idMap = new Map<string, string>();
   for (const todo of todos) {
-    if (typeof todo.id === "string" && todo.id) {
+    if (typeof todo.id === 'string' && todo.id) {
       idMap.set(todo.id, newId());
     }
   }
   return todos.map((todo) => ({
-    id: (typeof todo.id === "string" && idMap.get(todo.id)) || newId(),
-    parentId: typeof todo.parentId === "string" ? (idMap.get(todo.parentId) ?? null) : null,
+    id: (typeof todo.id === 'string' && idMap.get(todo.id)) || newId(),
+    parentId: typeof todo.parentId === 'string' ? (idMap.get(todo.parentId) ?? null) : null,
   }));
 }
 
@@ -33,9 +33,7 @@ export function remapGuestTodoIds(
  * grandchildren (depth > 1 or cycle), promotes open subtasks whose parent is completed
  * to top-level, and sorts top-level parents before subtasks so FK constraints succeed.
  */
-export function prepareGuestMigrationTodos<
-  T extends GuestTodoIds & { completed?: unknown },
->(
+export function prepareGuestMigrationTodos<T extends GuestTodoIds & { completed?: unknown }>(
   todos: readonly T[],
   newId: () => string = () => crypto.randomUUID(),
 ): Array<{ todo: T; id: string; parentId: string | null }> {
@@ -79,7 +77,7 @@ export function resolveImportedListTitle(
   existingTitles: Iterable<string>,
   maxLength = 80,
 ): string {
-  const base = (rawTitle.trim() || "My Tasks").slice(0, maxLength).trim() || "My Tasks";
+  const base = (rawTitle.trim() || 'My Tasks').slice(0, maxLength).trim() || 'My Tasks';
   const taken = new Set<string>();
   for (const title of existingTitles) {
     const clean = title.trim().toLowerCase();
@@ -91,7 +89,7 @@ export function resolveImportedListTitle(
   }
 
   for (let suffixIndex = 1; ; suffixIndex++) {
-    const suffix = suffixIndex === 1 ? " (Guest)" : ` (Guest ${suffixIndex})`;
+    const suffix = suffixIndex === 1 ? ' (Guest)' : ` (Guest ${suffixIndex})`;
     const allowedBaseLen = Math.max(1, maxLength - suffix.length);
     const trimmedBase = base.slice(0, allowedBaseLen).trimEnd() || base.slice(0, 1);
     const candidate = `${trimmedBase}${suffix}`.slice(0, maxLength);

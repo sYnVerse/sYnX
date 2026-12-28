@@ -1,8 +1,8 @@
-const fs = require("fs");
-const path = require("path");
+const fs = require('fs');
+const path = require('path');
 
-const rootSharedDir = path.resolve(__dirname, "../../shared");
-const mobileSharedDir = path.resolve(__dirname, "../src/shared");
+const rootSharedDir = path.resolve(__dirname, '../../shared');
+const mobileSharedDir = path.resolve(__dirname, '../src/shared');
 
 if (fs.existsSync(rootSharedDir)) {
   if (!fs.existsSync(mobileSharedDir)) {
@@ -10,14 +10,14 @@ if (fs.existsSync(rootSharedDir)) {
   }
   const files = fs.readdirSync(rootSharedDir);
   for (const file of files) {
-    if (!file.endsWith(".ts")) continue;
+    if (!file.endsWith('.ts')) continue;
     const src = path.join(rootSharedDir, file);
     const dest = path.join(mobileSharedDir, file);
     if (fs.statSync(src).isFile()) {
       fs.copyFileSync(src, dest);
     }
   }
-  console.log("[sync-shared] Successfully synced shared directory to mobile/src/shared");
+  console.log('[sync-shared] Successfully synced shared directory to mobile/src/shared');
 } else {
-  console.warn("[sync-shared] Root shared directory not found, skipping sync.");
+  console.warn('[sync-shared] Root shared directory not found, skipping sync.');
 }

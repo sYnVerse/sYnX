@@ -1,18 +1,18 @@
-import { Linking, Platform } from "react-native";
-import * as Calendar from "expo-calendar";
-import AsyncStorage from "@react-native-async-storage/async-storage";
-import { evaluateCalendarSoftAskPolicy, parseRecurrence, type TodoItem } from "../shared";
+import { Linking, Platform } from 'react-native';
+import * as Calendar from 'expo-calendar';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { evaluateCalendarSoftAskPolicy, parseRecurrence, type TodoItem } from '../shared';
 
-const CALENDAR_SYNC_ENABLED_KEY = "@synx_calendar_sync_enabled";
-const SYNX_CALENDAR_ID_KEY = "@synx_calendar_id";
-const EVENT_MAPPINGS_KEY = "@synx_calendar_event_mappings";
-const EVENT_STATE_KEY = "@synx_calendar_event_state";
-const COMPLETED_BEHAVIOR_KEY = "@synx_calendar_completed_behavior";
-export const CALENDAR_SOFT_ASK_DECLINED_AT_KEY = "@synx_calendar_soft_ask_declined_at";
+const CALENDAR_SYNC_ENABLED_KEY = '@synx_calendar_sync_enabled';
+const SYNX_CALENDAR_ID_KEY = '@synx_calendar_id';
+const EVENT_MAPPINGS_KEY = '@synx_calendar_event_mappings';
+const EVENT_STATE_KEY = '@synx_calendar_event_state';
+const COMPLETED_BEHAVIOR_KEY = '@synx_calendar_completed_behavior';
+export const CALENDAR_SOFT_ASK_DECLINED_AT_KEY = '@synx_calendar_soft_ask_declined_at';
 
 /** What happens to a task's calendar event when the task is done. */
-export type CompletedEventBehavior = "mark_done" | "delete";
-export const DEFAULT_COMPLETED_EVENT_BEHAVIOR: CompletedEventBehavior = "mark_done";
+export type CompletedEventBehavior = 'mark_done' | 'delete';
+export const DEFAULT_COMPLETED_EVENT_BEHAVIOR: CompletedEventBehavior = 'mark_done';
 
 /**
  * What sYnX last wrote to the calendar for a task, so changes made outside the app
@@ -34,9 +34,9 @@ export interface TaskEventState {
 export async function isCalendarSyncEnabled(): Promise<boolean> {
   try {
     const val = await AsyncStorage.getItem(CALENDAR_SYNC_ENABLED_KEY);
-    return val === "true";
+    return val === 'true';
   } catch (error) {
-    console.warn("Failed to read calendar sync setting:", error);
+    console.warn('Failed to read calendar sync setting:', error);
     return false;
   }
 }
@@ -48,7 +48,7 @@ function notifyCalendarSyncEnabledListeners(enabled: boolean): void {
     try {
       fn(enabled);
     } catch (e) {
-      console.warn("Failed to notify calendar sync listener", e);
+      console.warn('Failed to notify calendar sync listener', e);
     }
   });
 }
@@ -66,12 +66,12 @@ export function subscribeCalendarSyncEnabled(fn: (enabled: boolean) => void): ()
  */
 export async function setCalendarSyncEnabled(enabled: boolean): Promise<boolean> {
   try {
-    await AsyncStorage.setItem(CALENDAR_SYNC_ENABLED_KEY, enabled ? "true" : "false");
+    await AsyncStorage.setItem(CALENDAR_SYNC_ENABLED_KEY, enabled ? 'true' : 'false');
     await clearCalendarSoftAskDeclined();
     notifyCalendarSyncEnabledListeners(enabled);
     return true;
   } catch (error) {
-    console.error("Failed to save calendar sync setting:", error);
+    console.error('Failed to save calendar sync setting:', error);
     return false;
   }
 }
@@ -80,7 +80,7 @@ export async function markCalendarSoftAskDeclined(now: number = Date.now()): Pro
   try {
     await AsyncStorage.setItem(CALENDAR_SOFT_ASK_DECLINED_AT_KEY, String(now));
   } catch (e) {
-    console.warn("Failed to mark calendar soft ask declined", e);
+    console.warn('Failed to mark calendar soft ask declined', e);
   }
 }
 
@@ -88,18 +88,18 @@ export async function clearCalendarSoftAskDeclined(): Promise<void> {
   try {
     await AsyncStorage.removeItem(CALENDAR_SOFT_ASK_DECLINED_AT_KEY);
   } catch (e) {
-    console.warn("Failed to clear calendar soft ask declined", e);
+    console.warn('Failed to clear calendar soft ask declined', e);
   }
 }
 
 export async function shouldShowCalendarSoftAsk(now: number = Date.now()): Promise<boolean> {
-  if (Platform.OS === "web") return false;
+  if (Platform.OS === 'web') return false;
 
   const syncEnabled = await isCalendarSyncEnabled();
   if (!syncEnabled) return false;
 
   const permission = await checkCalendarPermissions();
-  if (permission.status === "unavailable") return false;
+  if (permission.status === 'unavailable') return false;
 
   let declinedAt: number | null = null;
   try {
@@ -127,7 +127,7 @@ export interface EnableCalendarAccessResult {
 }
 
 export async function enableCalendarAccessFromPrompt(): Promise<EnableCalendarAccessResult> {
-  if (Platform.OS === "web") {
+  if (Platform.OS === 'web') {
     return { granted: false, openedSettings: false };
   }
 
@@ -150,7 +150,7 @@ export async function enableCalendarAccessFromPrompt(): Promise<EnableCalendarAc
     await Linking.openSettings();
     return { granted: false, openedSettings: true };
   } catch (e) {
-    console.warn("Failed to open system settings for calendar permission", e);
+    console.warn('Failed to open system settings for calendar permission', e);
     return { granted: false, openedSettings: false };
   }
 }
@@ -163,7 +163,7 @@ async function getEventMappings(): Promise<Record<string, string>> {
     const json = await AsyncStorage.getItem(EVENT_MAPPINGS_KEY);
     return json ? JSON.parse(json) : {};
   } catch (error) {
-    console.warn("Failed to read calendar event mappings:", error);
+    console.warn('Failed to read calendar event mappings:', error);
     return {};
   }
 }
@@ -175,7 +175,7 @@ async function saveEventMappings(mappings: Record<string, string>): Promise<void
   try {
     await AsyncStorage.setItem(EVENT_MAPPINGS_KEY, JSON.stringify(mappings));
   } catch (e) {
-    console.error("Failed to save calendar event mappings", e);
+    console.error('Failed to save calendar event mappings', e);
   }
 }
 
@@ -184,7 +184,7 @@ async function getEventStates(): Promise<Record<string, TaskEventState>> {
     const json = await AsyncStorage.getItem(EVENT_STATE_KEY);
     return json ? JSON.parse(json) : {};
   } catch (error) {
-    console.warn("Failed to read calendar event state:", error);
+    console.warn('Failed to read calendar event state:', error);
     return {};
   }
 }
@@ -201,7 +201,7 @@ async function setEventState(taskId: string, state: TaskEventState | null): Prom
     }
     await AsyncStorage.setItem(EVENT_STATE_KEY, JSON.stringify(states));
   } catch (e) {
-    console.error("Failed to save calendar event state", e);
+    console.error('Failed to save calendar event state', e);
   }
 }
 
@@ -211,9 +211,9 @@ async function setEventState(taskId: string, state: TaskEventState | null): Prom
 export async function getCompletedEventBehavior(): Promise<CompletedEventBehavior> {
   try {
     const val = await AsyncStorage.getItem(COMPLETED_BEHAVIOR_KEY);
-    return val === "delete" || val === "mark_done" ? val : DEFAULT_COMPLETED_EVENT_BEHAVIOR;
+    return val === 'delete' || val === 'mark_done' ? val : DEFAULT_COMPLETED_EVENT_BEHAVIOR;
   } catch (error) {
-    console.warn("Failed to read completed event setting:", error);
+    console.warn('Failed to read completed event setting:', error);
     return DEFAULT_COMPLETED_EVENT_BEHAVIOR;
   }
 }
@@ -221,17 +221,19 @@ export async function getCompletedEventBehavior(): Promise<CompletedEventBehavio
 /**
  * Save the "When a task is done" setting.
  */
-export async function setCompletedEventBehavior(behavior: CompletedEventBehavior): Promise<boolean> {
+export async function setCompletedEventBehavior(
+  behavior: CompletedEventBehavior,
+): Promise<boolean> {
   try {
     await AsyncStorage.setItem(COMPLETED_BEHAVIOR_KEY, behavior);
     return true;
   } catch (error) {
-    console.error("Failed to save completed event setting:", error);
+    console.error('Failed to save completed event setting:', error);
     return false;
   }
 }
 
-export type CalendarPermissionStatus = "granted" | "denied" | "undetermined" | "unavailable";
+export type CalendarPermissionStatus = 'granted' | 'denied' | 'undetermined' | 'unavailable';
 
 /**
  * Result of checking or requesting calendar access. `canAskAgain` is false once the OS
@@ -245,17 +247,17 @@ export interface CalendarPermissionResult {
 
 const UNAVAILABLE_PERMISSION: CalendarPermissionResult = {
   granted: false,
-  status: "unavailable",
+  status: 'unavailable',
   canAskAgain: false,
 };
 
 function toPermissionResult(res: Calendar.PermissionResponse): CalendarPermissionResult {
-  const granted = res.granted === true || res.status === "granted";
+  const granted = res.granted === true || res.status === 'granted';
   const status: CalendarPermissionStatus = granted
-    ? "granted"
-    : res.status === "denied"
-      ? "denied"
-      : "undetermined";
+    ? 'granted'
+    : res.status === 'denied'
+      ? 'denied'
+      : 'undetermined';
   return { granted, status, canAskAgain: res.canAskAgain !== false };
 }
 
@@ -263,20 +265,20 @@ function toPermissionResult(res: Calendar.PermissionResponse): CalendarPermissio
  * Short label for the Settings screen ("Granted", "Not Granted", or "Denied").
  */
 export function describeCalendarPermission(result: CalendarPermissionResult): string {
-  if (result.granted) return "Granted";
-  if (result.status === "denied" && !result.canAskAgain) return "Denied";
-  return "Not Granted";
+  if (result.granted) return 'Granted';
+  if (result.status === 'denied' && !result.canAskAgain) return 'Denied';
+  return 'Not Granted';
 }
 
 /**
  * Check calendar permission status without asking the user.
  */
 export async function checkCalendarPermissions(): Promise<CalendarPermissionResult> {
-  if (Platform.OS === "web") return UNAVAILABLE_PERMISSION;
+  if (Platform.OS === 'web') return UNAVAILABLE_PERMISSION;
   try {
     return toPermissionResult(await Calendar.getCalendarPermissions());
   } catch (error) {
-    console.warn("Failed to read calendar permission:", error);
+    console.warn('Failed to read calendar permission:', error);
     return UNAVAILABLE_PERMISSION;
   }
 }
@@ -287,7 +289,7 @@ export async function checkCalendarPermissions(): Promise<CalendarPermissionResu
  * can send the user to system settings.
  */
 export async function requestCalendarPermissions(): Promise<CalendarPermissionResult> {
-  if (Platform.OS === "web") return UNAVAILABLE_PERMISSION;
+  if (Platform.OS === 'web') return UNAVAILABLE_PERMISSION;
   try {
     const existing = toPermissionResult(await Calendar.getCalendarPermissions());
     if (existing.granted || !existing.canAskAgain) {
@@ -295,13 +297,13 @@ export async function requestCalendarPermissions(): Promise<CalendarPermissionRe
     }
     return toPermissionResult(await Calendar.requestCalendarPermissions());
   } catch (error) {
-    console.warn("Failed to request calendar permission:", error);
+    console.warn('Failed to request calendar permission:', error);
     return UNAVAILABLE_PERMISSION;
   }
 }
 
-export const SYNX_CALENDAR_TITLE = "sYnX Tasks";
-export const SYNX_CALENDAR_COLOR = "#6366F1";
+export const SYNX_CALENDAR_TITLE = 'sYnX Tasks';
+export const SYNX_CALENDAR_COLOR = '#6366F1';
 
 export interface AvailableCalendar {
   id: string;
@@ -317,7 +319,7 @@ export interface AvailableCalendar {
  * Query writable calendars available on the device for syncing tasks.
  */
 export async function getAvailableCalendars(): Promise<AvailableCalendar[]> {
-  if (Platform.OS === "web") return [];
+  if (Platform.OS === 'web') return [];
 
   try {
     const permission = await checkCalendarPermissions();
@@ -341,14 +343,12 @@ export async function getAvailableCalendars(): Promise<AvailableCalendar[]> {
     return writable.map((c) => {
       const isDedicated = c.title === SYNX_CALENDAR_TITLE || c.name === SYNX_CALENDAR_TITLE;
       const isLocal =
-        c.source?.isLocalAccount === true ||
-        c.source?.type?.toLowerCase() === "local";
-      const sourceName =
-        c.source?.name || c.ownerAccount || (isLocal ? "Local Device" : undefined);
+        c.source?.isLocalAccount === true || c.source?.type?.toLowerCase() === 'local';
+      const sourceName = c.source?.name || c.ownerAccount || (isLocal ? 'Local Device' : undefined);
 
       return {
         id: c.id,
-        title: c.title || c.name || "Untitled Calendar",
+        title: c.title || c.name || 'Untitled Calendar',
         sourceName,
         isPrimary: Boolean(c.isPrimary),
         isLocal,
@@ -357,7 +357,7 @@ export async function getAvailableCalendars(): Promise<AvailableCalendar[]> {
       };
     });
   } catch (error) {
-    console.warn("Failed to get available calendars:", error);
+    console.warn('Failed to get available calendars:', error);
     return [];
   }
 }
@@ -369,7 +369,7 @@ export async function getSelectedCalendarId(): Promise<string | null> {
   try {
     return await AsyncStorage.getItem(SYNX_CALENDAR_ID_KEY);
   } catch (e) {
-    console.warn("Failed to read selected calendar id:", e);
+    console.warn('Failed to read selected calendar id:', e);
     return null;
   }
 }
@@ -388,7 +388,7 @@ export async function setSelectedCalendarId(calendarId: string): Promise<boolean
     }
     return true;
   } catch (e) {
-    console.error("Failed to save selected calendar id:", e);
+    console.error('Failed to save selected calendar id:', e);
     return false;
   }
 }
@@ -407,7 +407,7 @@ async function moveSyncedEventsToCalendar(calendarId: string): Promise<void> {
   try {
     target = await Calendar.ExpoCalendar.get(calendarId);
   } catch (error) {
-    console.warn("Could not open the new target calendar to move events:", error);
+    console.warn('Could not open the new target calendar to move events:', error);
   }
 
   const next: Record<string, string> = {};
@@ -450,14 +450,14 @@ function pickIosSource(calendars: Calendar.ExpoCalendar[]): Calendar.Source | un
   try {
     sources = Calendar.getSourcesSync();
   } catch (error) {
-    console.warn("Failed to read calendar sources, falling back to existing calendars:", error);
+    console.warn('Failed to read calendar sources, falling back to existing calendars:', error);
   }
   if (sources.length === 0) {
     sources = calendars.map((c) => c.source).filter((s): s is Calendar.Source => Boolean(s));
   }
   return (
     sources.find((s) => s.type === Calendar.SourceType.LOCAL) ||
-    sources.find((s) => s.name === "Default" || s.name === "iCloud") ||
+    sources.find((s) => s.name === 'Default' || s.name === 'iCloud') ||
     sources[0]
   );
 }
@@ -466,7 +466,7 @@ function pickIosSource(calendars: Calendar.ExpoCalendar[]): Calendar.Source | un
  * Get existing "sYnX Tasks" dedicated calendar or create a new one.
  */
 export async function getOrCreateSynxCalendar(): Promise<string | null> {
-  if (Platform.OS === "web") return null;
+  if (Platform.OS === 'web') return null;
 
   try {
     const permission = await requestCalendarPermissions();
@@ -484,7 +484,7 @@ export async function getOrCreateSynxCalendar(): Promise<string | null> {
     }
 
     const existingSynxCalendar = calendars.find(
-      (c) => c.title === SYNX_CALENDAR_TITLE || c.name === SYNX_CALENDAR_TITLE
+      (c) => c.title === SYNX_CALENDAR_TITLE || c.name === SYNX_CALENDAR_TITLE,
     );
     if (existingSynxCalendar) {
       await AsyncStorage.setItem(SYNX_CALENDAR_ID_KEY, existingSynxCalendar.id);
@@ -493,10 +493,10 @@ export async function getOrCreateSynxCalendar(): Promise<string | null> {
 
     // Create a new "sYnX Tasks" calendar
     let created: Calendar.ExpoCalendar | null = null;
-    if (Platform.OS === "ios") {
+    if (Platform.OS === 'ios') {
       const defaultSource = pickIosSource(calendars);
       if (!defaultSource) {
-        console.warn("No calendar source available to create the sYnX Tasks calendar");
+        console.warn('No calendar source available to create the sYnX Tasks calendar');
         return null;
       }
 
@@ -507,21 +507,21 @@ export async function getOrCreateSynxCalendar(): Promise<string | null> {
         sourceId: defaultSource.id,
         source: defaultSource,
         name: SYNX_CALENDAR_TITLE,
-        ownerAccount: "personal",
+        ownerAccount: 'personal',
         accessLevel: Calendar.CalendarAccessLevel.OWNER,
       });
-    } else if (Platform.OS === "android") {
+    } else if (Platform.OS === 'android') {
       // Android has no sources API; create a local calendar owned by the app.
       created = await Calendar.createCalendar({
         title: SYNX_CALENDAR_TITLE,
         color: SYNX_CALENDAR_COLOR,
         entityType: Calendar.EntityTypes.EVENT,
         name: SYNX_CALENDAR_TITLE,
-        ownerAccount: "sYnX",
+        ownerAccount: 'sYnX',
         accessLevel: Calendar.CalendarAccessLevel.OWNER,
         source: {
           isLocalAccount: true,
-          name: "sYnX",
+          name: 'sYnX',
           type: Calendar.SourceType.LOCAL,
         },
       });
@@ -531,7 +531,7 @@ export async function getOrCreateSynxCalendar(): Promise<string | null> {
     await AsyncStorage.setItem(SYNX_CALENDAR_ID_KEY, created.id);
     return created.id;
   } catch (error) {
-    console.error("Error creating or fetching sYnX native calendar:", error);
+    console.error('Error creating or fetching sYnX native calendar:', error);
     return null;
   }
 }
@@ -544,7 +544,7 @@ export async function getOrCreateSynxCalendar(): Promise<string | null> {
  * 4. Fallback: creates or fetches the dedicated "sYnX Tasks" calendar
  */
 export async function resolveTargetCalendar(): Promise<string | null> {
-  if (Platform.OS === "web") return null;
+  if (Platform.OS === 'web') return null;
 
   try {
     const permission = await requestCalendarPermissions();
@@ -565,7 +565,7 @@ export async function resolveTargetCalendar(): Promise<string | null> {
 
     // 2. Check if a dedicated "sYnX Tasks" calendar already exists on the device
     const existingSynxCalendar = calendars.find(
-      (c) => c.title === SYNX_CALENDAR_TITLE || c.name === SYNX_CALENDAR_TITLE
+      (c) => c.title === SYNX_CALENDAR_TITLE || c.name === SYNX_CALENDAR_TITLE,
     );
     if (existingSynxCalendar) {
       await AsyncStorage.setItem(SYNX_CALENDAR_ID_KEY, existingSynxCalendar.id);
@@ -574,12 +574,10 @@ export async function resolveTargetCalendar(): Promise<string | null> {
 
     // 3. On Android: default to the primary writable calendar (e.g. Google Calendar)
     // to avoid the unmanaged "Non-Google accounts" issue out of the box
-    if (Platform.OS === "android") {
+    if (Platform.OS === 'android') {
       const primaryWritable =
         calendars.find((c) => c.isPrimary && c.allowsModifications !== false) ||
-        calendars.find(
-          (c) => c.source?.type === "com.google" && c.allowsModifications !== false
-        );
+        calendars.find((c) => c.source?.type === 'com.google' && c.allowsModifications !== false);
 
       if (primaryWritable) {
         await AsyncStorage.setItem(SYNX_CALENDAR_ID_KEY, primaryWritable.id);
@@ -590,7 +588,7 @@ export async function resolveTargetCalendar(): Promise<string | null> {
     // 4. Fall back to creating or returning the dedicated calendar
     return await getOrCreateSynxCalendar();
   } catch (error) {
-    console.error("Error resolving target calendar:", error);
+    console.error('Error resolving target calendar:', error);
     return null;
   }
 }
@@ -599,7 +597,7 @@ export async function resolveTargetCalendar(): Promise<string | null> {
  * Get details of the current target calendar.
  */
 export async function getTargetCalendar(): Promise<AvailableCalendar | null> {
-  if (Platform.OS === "web") return null;
+  if (Platform.OS === 'web') return null;
 
   try {
     const calendarId = await resolveTargetCalendar();
@@ -611,14 +609,13 @@ export async function getTargetCalendar(): Promise<AvailableCalendar | null> {
 
     const isDedicated = target.title === SYNX_CALENDAR_TITLE || target.name === SYNX_CALENDAR_TITLE;
     const isLocal =
-      target.source?.isLocalAccount === true ||
-      target.source?.type?.toLowerCase() === "local";
+      target.source?.isLocalAccount === true || target.source?.type?.toLowerCase() === 'local';
     const sourceName =
-      target.source?.name || target.ownerAccount || (isLocal ? "Local Device" : undefined);
+      target.source?.name || target.ownerAccount || (isLocal ? 'Local Device' : undefined);
 
     return {
       id: target.id,
-      title: target.title || target.name || "Untitled Calendar",
+      title: target.title || target.name || 'Untitled Calendar',
       sourceName,
       isPrimary: Boolean(target.isPrimary),
       isLocal,
@@ -626,7 +623,7 @@ export async function getTargetCalendar(): Promise<AvailableCalendar | null> {
       color: target.color,
     };
   } catch (error) {
-    console.warn("Failed to get target calendar details:", error);
+    console.warn('Failed to get target calendar details:', error);
     return null;
   }
 }
@@ -637,30 +634,30 @@ export async function getTargetCalendar(): Promise<AvailableCalendar | null> {
  * On iOS, attempts to open Apple Calendar.
  */
 export async function openCalendarApp(): Promise<boolean> {
-  if (Platform.OS === "android") {
+  if (Platform.OS === 'android') {
     try {
       const url = `content://com.android.calendar/time/${Date.now()}`;
       await Linking.openURL(url);
       return true;
     } catch {
       try {
-        await Linking.openURL("https://calendar.google.com/calendar/r");
+        await Linking.openURL('https://calendar.google.com/calendar/r');
         return true;
       } catch (err) {
-        console.warn("Failed to open calendar app on Android:", err);
+        console.warn('Failed to open calendar app on Android:', err);
         return false;
       }
     }
-  } else if (Platform.OS === "ios") {
+  } else if (Platform.OS === 'ios') {
     try {
-      await Linking.openURL("calshow:");
+      await Linking.openURL('calshow:');
       return true;
     } catch {
       try {
-        await Linking.openURL("https://calendar.google.com/calendar/r");
+        await Linking.openURL('https://calendar.google.com/calendar/r');
         return true;
       } catch (err) {
-        console.warn("Failed to open calendar app on iOS:", err);
+        console.warn('Failed to open calendar app on iOS:', err);
         return false;
       }
     }
@@ -669,9 +666,9 @@ export async function openCalendarApp(): Promise<boolean> {
 }
 
 const PRIORITY_MARKERS: Record<string, string> = {
-  low: "🟢",
-  medium: "🟡",
-  high: "🔴",
+  low: '🟢',
+  medium: '🟡',
+  high: '🔴',
 };
 
 /**
@@ -680,42 +677,42 @@ const PRIORITY_MARKERS: Record<string, string> = {
  * list name isn't known, and tasks without a priority get no marker.
  */
 export function buildTaskEventNotes(
-  task: Pick<TodoItem, "priority">,
-  listName?: string | null
+  task: Pick<TodoItem, 'priority'>,
+  listName?: string | null,
 ): string {
-  const priority = task.priority || "none";
+  const priority = task.priority || 'none';
   const marker = PRIORITY_MARKERS[priority];
-  const source = listName?.trim() ? `sYnX Task · ${listName.trim()}` : "sYnX Task";
-  return `${source} | Priority: ${marker ? `${marker} ` : ""}${priority.toUpperCase()}`;
+  const source = listName?.trim() ? `sYnX Task · ${listName.trim()}` : 'sYnX Task';
+  return `${source} | Priority: ${marker ? `${marker} ` : ''}${priority.toUpperCase()}`;
 }
 
 /** Prefix added to the event title of a task marked done. */
-export const COMPLETED_TITLE_PREFIX = "✅ ";
+export const COMPLETED_TITLE_PREFIX = '✅ ';
 
 /**
  * Event title for a completed task: the task text with a ✅ in front. Never adds a
  * second ✅ when the title already has one.
  */
 export function buildCompletedEventTitle(text: string): string {
-  return text.startsWith("✅") ? text : `${COMPLETED_TITLE_PREFIX}${text}`;
+  return text.startsWith('✅') ? text : `${COMPLETED_TITLE_PREFIX}${text}`;
 }
 
 /** "Completed Oct 26, 2026" in the device's locale. */
 export function formatCompletedLine(completedAt: number): string {
   const date = new Date(completedAt).toLocaleDateString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
   });
   return `Completed ${date}`;
 }
 
 /** Removes a "Completed <date>" line that sYnX added to an event description. */
 export function stripCompletedLine(notes: string | null | undefined): string {
-  return (notes ?? "")
-    .split("\n")
+  return (notes ?? '')
+    .split('\n')
     .filter((line) => !/^Completed\b/.test(line.trim()))
-    .join("\n")
+    .join('\n')
     .trimEnd();
 }
 
@@ -756,9 +753,9 @@ function withCalendarLock<T>(work: () => Promise<T>): Promise<T> {
  */
 export function syncTaskToNativeCalendar(
   task: TodoItem,
-  options: SyncTaskOptions = {}
+  options: SyncTaskOptions = {},
 ): Promise<string | null> {
-  if (Platform.OS === "web") return Promise.resolve(null);
+  if (Platform.OS === 'web') return Promise.resolve(null);
   return withCalendarLock(() => syncTaskUnlocked(task, options));
 }
 
@@ -785,19 +782,21 @@ async function syncTaskUnlocked(task: TodoItem, options: SyncTaskOptions): Promi
     const startDate = new Date(task.reminderAt);
     // No duration set means a zero-length event (9:00 to 9:00), not a made-up default.
     const durationMinutes =
-      typeof task.durationMinutes === "number" && task.durationMinutes > 0 ? task.durationMinutes : 0;
+      typeof task.durationMinutes === 'number' && task.durationMinutes > 0
+        ? task.durationMinutes
+        : 0;
     const endDate = new Date(task.reminderAt + durationMinutes * 60 * 1000);
 
     // Build recurrence rule if set
     let recurrenceRule: Calendar.RecurrenceRule | undefined;
     const parsedRecurrence = parseRecurrence(task.recurrence);
-    if (parsedRecurrence && parsedRecurrence.kind === "interval") {
+    if (parsedRecurrence && parsedRecurrence.kind === 'interval') {
       const frequency =
-        parsedRecurrence.unit === "weeks"
+        parsedRecurrence.unit === 'weeks'
           ? Calendar.Frequency.WEEKLY
-          : parsedRecurrence.unit === "months"
+          : parsedRecurrence.unit === 'months'
             ? Calendar.Frequency.MONTHLY
-            : parsedRecurrence.unit === "years"
+            : parsedRecurrence.unit === 'years'
               ? Calendar.Frequency.YEARLY
               : Calendar.Frequency.DAILY;
       recurrenceRule =
@@ -851,7 +850,7 @@ async function syncTaskUnlocked(task: TodoItem, options: SyncTaskOptions): Promi
  */
 async function applyCompletedTreatment(
   task: TodoItem,
-  options: SyncTaskOptions
+  options: SyncTaskOptions,
 ): Promise<string | null> {
   const mappings = await getEventMappings();
   const eventId = mappings[task.id];
@@ -861,7 +860,7 @@ async function applyCompletedTreatment(
   const completedAt = states[task.id]?.completedAt ?? options.completedAt ?? Date.now();
   const behavior = await getCompletedEventBehavior();
 
-  if (behavior === "delete") {
+  if (behavior === 'delete') {
     await removeTaskUnlocked(task.id);
     // Remember the deletion so un-completing the task brings the event back.
     await setEventState(task.id, {
@@ -903,7 +902,7 @@ async function applyCompletedTreatment(
  * Remove a task's synced event from native device calendar.
  */
 export function removeTaskFromNativeCalendar(taskId: string): Promise<void> {
-  if (Platform.OS === "web") return Promise.resolve();
+  if (Platform.OS === 'web') return Promise.resolve();
   return withCalendarLock(() => removeTaskUnlocked(taskId));
 }
 
@@ -934,9 +933,9 @@ async function removeTaskUnlocked(taskId: string): Promise<void> {
  */
 export async function syncAllTasksToNativeCalendar(
   tasks: TodoItem[],
-  getListName?: (listId: string) => string | null
+  getListName?: (listId: string) => string | null,
 ): Promise<void> {
-  if (Platform.OS === "web") return;
+  if (Platform.OS === 'web') return;
 
   try {
     const calendarId = await resolveTargetCalendar();
@@ -948,7 +947,7 @@ export async function syncAllTasksToNativeCalendar(
       }
     });
   } catch (error) {
-    console.error("Failed bulk sync of tasks to native calendar:", error);
+    console.error('Failed bulk sync of tasks to native calendar:', error);
   }
 }
 
@@ -969,7 +968,7 @@ function flattenTasks(tasks: TodoItem[]): TodoItem[] {
 export function taskNeedsCalendarReconcile(
   task: TodoItem,
   hasEvent: boolean,
-  state: TaskEventState | undefined
+  state: TaskEventState | undefined,
 ): boolean {
   if (hasEvent) {
     if (!task.reminderAt) return true;
@@ -992,9 +991,9 @@ export function taskNeedsCalendarReconcile(
  */
 export async function reconcileTasksWithNativeCalendar(
   tasks: TodoItem[],
-  getListName?: (listId: string) => string | null
+  getListName?: (listId: string) => string | null,
 ): Promise<number> {
-  if (Platform.OS === "web" || tasks.length === 0) return 0;
+  if (Platform.OS === 'web' || tasks.length === 0) return 0;
 
   try {
     if (!(await isCalendarSyncEnabled())) return 0;
@@ -1005,14 +1004,15 @@ export async function reconcileTasksWithNativeCalendar(
       const [mappings, states] = await Promise.all([getEventMappings(), getEventStates()]);
       let changed = 0;
       for (const task of flattenTasks(tasks)) {
-        if (!taskNeedsCalendarReconcile(task, Boolean(mappings[task.id]), states[task.id])) continue;
+        if (!taskNeedsCalendarReconcile(task, Boolean(mappings[task.id]), states[task.id]))
+          continue;
         await syncTaskUnlocked(task, { listName: getListName?.(task.listId) ?? null });
         changed++;
       }
       return changed;
     });
   } catch (error) {
-    console.error("Failed to reconcile tasks with native calendar:", error);
+    console.error('Failed to reconcile tasks with native calendar:', error);
     return 0;
   }
 }
@@ -1039,9 +1039,9 @@ export async function getListIdsWithSyncedEvents(): Promise<string[]> {
 export async function purgeDeletedListTasksFromNativeCalendar(
   listId: string,
   liveTaskIds: ReadonlySet<string> | null,
-  knownListTaskIds?: ReadonlySet<string>
+  knownListTaskIds?: ReadonlySet<string>,
 ): Promise<number> {
-  if (Platform.OS === "web" || !listId) return 0;
+  if (Platform.OS === 'web' || !listId) return 0;
 
   return withCalendarLock(async () => {
     const [mappings, states] = await Promise.all([getEventMappings(), getEventStates()]);

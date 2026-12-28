@@ -9,35 +9,35 @@ import {
   type BatchTodoSkippedItem,
   type CompletionSource,
   type SubtaskCompletionAction,
-} from "@synx/shared";
-import { callWebApi, type CallWebApiOptions } from "~/lib/api-client";
+} from '@synx/shared';
+import { callWebApi, type CallWebApiOptions } from '~/lib/api-client';
 
 export type BatchActionPayload =
   | {
-      action: "complete";
+      action: 'complete';
       ids: string[];
       completed?: boolean;
       subtaskAction?: SubtaskCompletionAction;
       source?: CompletionSource;
     }
   | {
-      action: "reschedule";
+      action: 'reschedule';
       ids: string[];
       reminderAt: number | null;
       updateRecurrenceAnchor?: boolean;
     }
   | {
-      action: "move";
+      action: 'move';
       ids: string[];
       targetListId: string;
     }
   | {
-      action: "delete";
+      action: 'delete';
       ids: string[];
     };
 
 export interface AggregatedBatchResult {
-  action: "complete" | "reschedule" | "move" | "delete";
+  action: 'complete' | 'reschedule' | 'move' | 'delete';
   totalRequested: number;
   processedCount: number;
   remainingCount: number;
@@ -57,7 +57,7 @@ export interface AggregatedBatchResult {
 
 export type BatchApiFetcher = (
   endpoint: ApiEndpoint,
-  options?: CallWebApiOptions
+  options?: CallWebApiOptions,
 ) => Promise<Response>;
 
 /**
@@ -66,13 +66,13 @@ export type BatchApiFetcher = (
  */
 export function chunkBatchIds(
   ids: readonly string[],
-  chunkSize: number = BATCH_TODO_MAX_IDS
+  chunkSize: number = BATCH_TODO_MAX_IDS,
 ): string[][] {
   const safeSize = Math.max(1, Math.floor(chunkSize));
   const seen = new Set<string>();
   const unique: string[] = [];
   for (const raw of ids) {
-    if (typeof raw !== "string" || raw.length === 0 || seen.has(raw)) continue;
+    if (typeof raw !== 'string' || raw.length === 0 || seen.has(raw)) continue;
     seen.add(raw);
     unique.push(raw);
   }
@@ -83,48 +83,43 @@ export function chunkBatchIds(
   return chunks;
 }
 
-function buildChunkBody(
-  payload: BatchActionPayload,
-  chunkIds: string[]
-): BatchTodoActionInput {
+function buildChunkBody(payload: BatchActionPayload, chunkIds: string[]): BatchTodoActionInput {
   switch (payload.action) {
-    case "complete":
+    case 'complete':
       return {
-        action: "complete",
+        action: 'complete',
         ids: chunkIds,
         ...(payload.completed !== undefined ? { completed: payload.completed } : {}),
-        ...(payload.subtaskAction !== undefined
-          ? { subtaskAction: payload.subtaskAction }
-          : {}),
+        ...(payload.subtaskAction !== undefined ? { subtaskAction: payload.subtaskAction } : {}),
         ...(payload.source !== undefined ? { source: payload.source } : {}),
       };
-    case "reschedule":
+    case 'reschedule':
       return {
-        action: "reschedule",
+        action: 'reschedule',
         ids: chunkIds,
         reminderAt: payload.reminderAt,
         ...(payload.updateRecurrenceAnchor !== undefined
           ? { updateRecurrenceAnchor: payload.updateRecurrenceAnchor }
           : {}),
       };
-    case "move":
+    case 'move':
       return {
-        action: "move",
+        action: 'move',
         ids: chunkIds,
         targetListId: payload.targetListId,
       };
-    case "delete":
+    case 'delete':
       return {
-        action: "delete",
+        action: 'delete',
         ids: chunkIds,
       };
   }
 }
 
 export function createEmptyAggregatedBatchResult(
-  action: BatchActionPayload["action"],
+  action: BatchActionPayload['action'],
   totalRequested: number,
-  clearedReminder?: boolean
+  clearedReminder?: boolean,
 ): AggregatedBatchResult {
   return {
     action,
@@ -156,17 +151,12 @@ export async function executeBatchTodoAction(
     keepalive?: boolean;
     fetcher?: BatchApiFetcher;
     chunkSize?: number;
-  }
+  },
 ): Promise<AggregatedBatchResult> {
   const chunks = chunkBatchIds(payload.ids, options?.chunkSize ?? BATCH_TODO_MAX_IDS);
   const totalRequested = chunks.reduce((sum, c) => sum + c.length, 0);
-  const clearedReminder =
-    payload.action === "reschedule" ? payload.reminderAt === null : undefined;
-  const result = createEmptyAggregatedBatchResult(
-    payload.action,
-    totalRequested,
-    clearedReminder
-  );
+  const clearedReminder = payload.action === 'reschedule' ? payload.reminderAt === null : undefined;
+  const result = createEmptyAggregatedBatchResult(payload.action, totalRequested, clearedReminder);
 
   if (chunks.length === 0) {
     result.remainingCount = 0;
@@ -186,8 +176,7 @@ export async function executeBatchTodoAction(
         keepalive: options?.keepalive,
       });
     } catch (err: unknown) {
-      result.failedError =
-        err instanceof Error && err.message ? err.message : "Network error";
+      result.failedError = err instanceof Error && err.message ? err.message : 'Network error';
       break;
     }
 
@@ -207,7 +196,7 @@ export async function executeBatchTodoAction(
     try {
       data = (await res.json()) as BatchTodoResponse;
     } catch {
-      result.failedError = "Invalid server response";
+      result.failedError = 'Invalid server response';
       break;
     }
 
@@ -239,7 +228,7 @@ export async function executeBatchTodoAction(
 }
 
 function pluralTask(count: number): string {
-  return count === 1 ? "task" : "tasks";
+  return count === 1 ? 'task' : 'tasks';
 }
 
 function formatSkippedDetails(skipped: readonly BatchTodoSkippedItem[]): string[] {
@@ -249,27 +238,27 @@ function formatSkippedDetails(skipped: readonly BatchTodoSkippedItem[]): string[
     counts.set(item.reason, (counts.get(item.reason) ?? 0) + 1);
   }
   const parts: string[] = [];
-  const subtaskResched = counts.get("subtask_cannot_be_rescheduled") ?? 0;
+  const subtaskResched = counts.get('subtask_cannot_be_rescheduled') ?? 0;
   if (subtaskResched > 0) {
-    parts.push(`${subtaskResched} ${subtaskResched === 1 ? "subtask" : "subtasks"} skipped`);
+    parts.push(`${subtaskResched} ${subtaskResched === 1 ? 'subtask' : 'subtasks'} skipped`);
   }
-  const subtaskMove = counts.get("subtask_cannot_move_independently") ?? 0;
+  const subtaskMove = counts.get('subtask_cannot_move_independently') ?? 0;
   if (subtaskMove > 0) {
-    parts.push(`${subtaskMove} ${subtaskMove === 1 ? "subtask" : "subtasks"} cannot move alone`);
+    parts.push(`${subtaskMove} ${subtaskMove === 1 ? 'subtask' : 'subtasks'} cannot move alone`);
   }
-  const destFull = counts.get("destination_list_full") ?? 0;
+  const destFull = counts.get('destination_list_full') ?? 0;
   if (destFull > 0) {
     parts.push(`${destFull} skipped (destination list full)`);
   }
-  const alreadyInList = counts.get("already_in_list") ?? 0;
+  const alreadyInList = counts.get('already_in_list') ?? 0;
   if (alreadyInList > 0) {
     parts.push(`${alreadyInList} already in list`);
   }
   const other =
-    (counts.get("forbidden") ?? 0) +
-    (counts.get("list_archived") ?? 0) +
-    (counts.get("not_found") ?? 0) +
-    (counts.get("bad_request") ?? 0);
+    (counts.get('forbidden') ?? 0) +
+    (counts.get('list_archived') ?? 0) +
+    (counts.get('not_found') ?? 0) +
+    (counts.get('bad_request') ?? 0);
   if (other > 0) {
     parts.push(`${other} skipped`);
   }
@@ -287,11 +276,11 @@ export function formatBatchResultToast(result: AggregatedBatchResult): string {
       result.movedIds.length +
       result.deletedIds.length +
       result.requestedIds.length;
-    const verbMap: Record<AggregatedBatchResult["action"], string> = {
-      complete: "Completed",
-      reschedule: result.clearedReminder ? "Cleared reminders on" : "Rescheduled",
-      move: "Moved",
-      delete: "Processed",
+    const verbMap: Record<AggregatedBatchResult['action'], string> = {
+      complete: 'Completed',
+      reschedule: result.clearedReminder ? 'Cleared reminders on' : 'Rescheduled',
+      move: 'Moved',
+      delete: 'Processed',
     };
     if (succeededCount > 0 && result.remainingCount > 0) {
       return `${verbMap[result.action]} ${succeededCount} ${pluralTask(succeededCount)}; failed to process remaining ${result.remainingCount}`;
@@ -305,7 +294,7 @@ export function formatBatchResultToast(result: AggregatedBatchResult): string {
   const skipParts = formatSkippedDetails(result.skipped);
 
   switch (result.action) {
-    case "complete": {
+    case 'complete': {
       const completedCount = result.completedIds.length;
       const rescheduledCount = result.rescheduledIds.length;
       const parts: string[] = [];
@@ -316,40 +305,40 @@ export function formatBatchResultToast(result: AggregatedBatchResult): string {
         parts.push(
           completedCount > 0
             ? `rescheduled ${rescheduledCount} recurring`
-            : `↻ Rescheduled ${rescheduledCount} recurring ${pluralTask(rescheduledCount)}`
+            : `↻ Rescheduled ${rescheduledCount} recurring ${pluralTask(rescheduledCount)}`,
         );
       }
       if (parts.length === 0 && result.alreadyCompletedIds.length > 0) {
         parts.push(
-          `${result.alreadyCompletedIds.length} ${pluralTask(result.alreadyCompletedIds.length)} already completed`
+          `${result.alreadyCompletedIds.length} ${pluralTask(result.alreadyCompletedIds.length)} already completed`,
         );
       }
       parts.push(...skipParts);
-      return parts.length > 0 ? parts.join("; ") : "No tasks updated";
+      return parts.length > 0 ? parts.join('; ') : 'No tasks updated';
     }
-    case "reschedule": {
+    case 'reschedule': {
       const count = result.rescheduledIds.length;
       const parts: string[] = [];
       if (count > 0) {
         parts.push(
           result.clearedReminder
             ? `⏰ Cleared reminders on ${count} ${pluralTask(count)}`
-            : `⏰ Rescheduled ${count} ${pluralTask(count)}`
+            : `⏰ Rescheduled ${count} ${pluralTask(count)}`,
         );
       }
       parts.push(...skipParts);
-      return parts.length > 0 ? parts.join("; ") : "No reminders changed";
+      return parts.length > 0 ? parts.join('; ') : 'No reminders changed';
     }
-    case "move": {
+    case 'move': {
       const count = result.movedIds.length;
       const parts: string[] = [];
       if (count > 0) {
         parts.push(`📁 Moved ${count} ${pluralTask(count)}`);
       }
       parts.push(...skipParts);
-      return parts.length > 0 ? parts.join("; ") : "No tasks moved";
+      return parts.length > 0 ? parts.join('; ') : 'No tasks moved';
     }
-    case "delete": {
+    case 'delete': {
       const deletedCount = result.deletedIds.length;
       const requestedCount = result.requestedIds.length;
       const alreadyReqCount = result.alreadyRequestedIds.length;
@@ -360,17 +349,17 @@ export function formatBatchResultToast(result: AggregatedBatchResult): string {
       if (requestedCount > 0) {
         parts.push(
           deletedCount > 0
-            ? `sent ${requestedCount} delete ${requestedCount === 1 ? "request" : "requests"}`
-            : `📩 Sent ${requestedCount} delete ${requestedCount === 1 ? "request" : "requests"}`
+            ? `sent ${requestedCount} delete ${requestedCount === 1 ? 'request' : 'requests'}`
+            : `📩 Sent ${requestedCount} delete ${requestedCount === 1 ? 'request' : 'requests'}`,
         );
       }
       if (alreadyReqCount > 0 && deletedCount === 0 && requestedCount === 0) {
         parts.push(
-          `${alreadyReqCount} delete ${alreadyReqCount === 1 ? "request" : "requests"} already pending`
+          `${alreadyReqCount} delete ${alreadyReqCount === 1 ? 'request' : 'requests'} already pending`,
         );
       }
       parts.push(...skipParts);
-      return parts.length > 0 ? parts.join("; ") : "No tasks deleted";
+      return parts.length > 0 ? parts.join('; ') : 'No tasks deleted';
     }
   }
 }
@@ -389,12 +378,12 @@ export interface BulkReschedulePresets {
  */
 export function getBulkReschedulePresets(
   nowMs: number = Date.now(),
-  timeZone?: string
+  timeZone?: string,
 ): BulkReschedulePresets {
   return {
-    today: computeQuickScheduleReminderAt("today", nowMs, timeZone),
-    tomorrow: computeQuickScheduleReminderAt("tomorrow", nowMs, timeZone),
-    nextWeek: computeQuickScheduleReminderAt("next_week", nowMs, timeZone),
+    today: computeQuickScheduleReminderAt('today', nowMs, timeZone),
+    tomorrow: computeQuickScheduleReminderAt('tomorrow', nowMs, timeZone),
+    nextWeek: computeQuickScheduleReminderAt('next_week', nowMs, timeZone),
   };
 }
 

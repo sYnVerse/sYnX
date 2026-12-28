@@ -21,26 +21,28 @@
  *   - GITHUB_OUTPUT / EAS_OUTPUT: output file path
  */
 
-const fs = require("node:fs");
+const fs = require('node:fs');
 
-const EXPO_GRAPHQL = "https://api.expo.dev/graphql";
-const DEFAULT_PROJECT_ID = "cf164c52-5a77-472a-9120-768ab5499a2d";
-const DEFAULT_CHANNEL = "preview";
-const DEFAULT_BUILD_PROFILE = "preview";
-const DEFAULT_PLATFORM = "android";
+const EXPO_GRAPHQL = 'https://api.expo.dev/graphql';
+const DEFAULT_PROJECT_ID = 'cf164c52-5a77-472a-9120-768ab5499a2d';
+const DEFAULT_CHANNEL = 'preview';
+const DEFAULT_BUILD_PROFILE = 'preview';
+const DEFAULT_PLATFORM = 'android';
 
 const OTA_CONTEXT_RE = /Publish OTA preview update/i;
 const APK_CONTEXT_RE = /Build Android preview APK/i;
 
 function normalizePlatform(platform) {
-  const value = String(platform || DEFAULT_PLATFORM).trim().toLowerCase();
-  if (value === "ios") return { lower: "ios", graphql: "IOS" };
-  return { lower: "android", graphql: "ANDROID" };
+  const value = String(platform || DEFAULT_PLATFORM)
+    .trim()
+    .toLowerCase();
+  if (value === 'ios') return { lower: 'ios', graphql: 'IOS' };
+  return { lower: 'android', graphql: 'ANDROID' };
 }
 
 function commitHashesMatch(a, b) {
-  const left = typeof a === "string" ? a.trim().toLowerCase() : "";
-  const right = typeof b === "string" ? b.trim().toLowerCase() : "";
+  const left = typeof a === 'string' ? a.trim().toLowerCase() : '';
+  const right = typeof b === 'string' ? b.trim().toLowerCase() : '';
   if (!left || !right) return false;
   if (left === right) return true;
   const shorter = left.length < right.length ? left : right;
@@ -49,35 +51,44 @@ function commitHashesMatch(a, b) {
 }
 
 function inferReleaseMode(env = process.env) {
-  const explicit = String(env.RELEASE_MODE || "auto").trim().toLowerCase();
-  if (explicit === "ota" || explicit === "apk") return explicit;
+  const explicit = String(env.RELEASE_MODE || 'auto')
+    .trim()
+    .toLowerCase();
+  if (explicit === 'ota' || explicit === 'apk') return explicit;
 
-  const updateId = String(env.UPDATE_ID || "").trim();
-  const buildId = String(env.BUILD_ID || "").trim();
-  if (updateId && !buildId) return "ota";
-  if (buildId && !updateId) return "apk";
+  const updateId = String(env.UPDATE_ID || '').trim();
+  const buildId = String(env.BUILD_ID || '').trim();
+  if (updateId && !buildId) return 'ota';
+  if (buildId && !updateId) return 'apk';
 
-  const context = String(env.STATUS_CONTEXT || "").trim();
-  if (OTA_CONTEXT_RE.test(context)) return "ota";
-  if (APK_CONTEXT_RE.test(context)) return "apk";
+  const context = String(env.STATUS_CONTEXT || '').trim();
+  if (OTA_CONTEXT_RE.test(context)) return 'ota';
+  if (APK_CONTEXT_RE.test(context)) return 'apk';
 
-  return "auto";
+  return 'auto';
 }
 
 function getExpoToken(env = process.env) {
-  return String(env.EXPO_TOKEN || env.EXPO_ACCESS_TOKEN || "").trim();
+  return String(env.EXPO_TOKEN || env.EXPO_ACCESS_TOKEN || '').trim();
 }
 
-async function expoGraphqlRequest(query, variables, env = process.env, fetchImpl = globalThis.fetch) {
+async function expoGraphqlRequest(
+  query,
+  variables,
+  env = process.env,
+  fetchImpl = globalThis.fetch,
+) {
   const token = getExpoToken(env);
   if (!token) {
-    throw new Error("EXPO_TOKEN (or EXPO_ACCESS_TOKEN) is required to resolve EAS release metadata");
+    throw new Error(
+      'EXPO_TOKEN (or EXPO_ACCESS_TOKEN) is required to resolve EAS release metadata',
+    );
   }
 
   const res = await fetchImpl(EXPO_GRAPHQL, {
-    method: "POST",
+    method: 'POST',
     headers: {
-      "Content-Type": "application/json",
+      'Content-Type': 'application/json',
       Authorization: `Bearer ${token}`,
     },
     body: JSON.stringify({ query, variables }),
@@ -97,7 +108,7 @@ async function expoGraphqlRequest(query, variables, env = process.env, fetchImpl
 async function fetchBranchUpdates(
   { projectId, channel, platform },
   env = process.env,
-  fetchImpl = globalThis.fetch
+  fetchImpl = globalThis.fetch,
 ) {
   const query = `
     query ResolveBranchUpdates($appId: String!, $branch: String!, $platform: AppPlatform!) {
@@ -127,7 +138,7 @@ async function fetchBranchUpdates(
       platform: normalizePlatform(platform).graphql,
     },
     env,
-    fetchImpl
+    fetchImpl,
   );
 
   const updates = data?.app?.byId?.updateBranchByName?.updates;
@@ -137,7 +148,7 @@ async function fetchBranchUpdates(
 async function fetchProjectBuilds(
   { projectId, platform, buildProfile },
   env = process.env,
-  fetchImpl = globalThis.fetch
+  fetchImpl = globalThis.fetch,
 ) {
   const query = `
     query ResolveProjectBuilds($appId: String!, $platform: AppPlatform!, $buildProfile: String!) {
@@ -172,7 +183,7 @@ async function fetchProjectBuilds(
       buildProfile,
     },
     env,
-    fetchImpl
+    fetchImpl,
   );
 
   const builds = data?.app?.byId?.builds;
@@ -205,66 +216,68 @@ async function fetchBuildById(buildId, env = process.env, fetchImpl = globalThis
 
 function emptyOutputs() {
   return {
-    mode: "",
-    commit_sha: "",
-    update_id: "",
-    updates_json: "",
-    update_status: "",
-    build_id: "",
-    build_status: "",
-    app_version: "",
-    app_build_version: "",
-    runtime_version: "",
-    matched_build_id: "",
-    matched_app_version: "",
-    matched_runtime_version: "",
-    fingerprint_hash: "",
+    mode: '',
+    commit_sha: '',
+    update_id: '',
+    updates_json: '',
+    update_status: '',
+    build_id: '',
+    build_status: '',
+    app_version: '',
+    app_build_version: '',
+    runtime_version: '',
+    matched_build_id: '',
+    matched_app_version: '',
+    matched_runtime_version: '',
+    fingerprint_hash: '',
   };
 }
 
 function normalizeOtaOutputs(update, matchedBuild, commitSha, platform) {
-  const runtimeVersion = String(update.runtimeVersion || "").trim();
-  const groupId = String(update.group || update.id || "").trim();
-  const resolvedPlatform = String(update.platform || platform).trim().toLowerCase();
+  const runtimeVersion = String(update.runtimeVersion || '').trim();
+  const groupId = String(update.group || update.id || '').trim();
+  const resolvedPlatform = String(update.platform || platform)
+    .trim()
+    .toLowerCase();
 
   return {
     ...emptyOutputs(),
-    mode: "ota",
-    commit_sha: commitSha || String(update.gitCommitHash || "").trim(),
+    mode: 'ota',
+    commit_sha: commitSha || String(update.gitCommitHash || '').trim(),
     update_id: groupId,
     updates_json: JSON.stringify([
       {
-        id: String(update.id || "").trim(),
+        id: String(update.id || '').trim(),
         group: groupId,
         runtimeVersion,
         platform: resolvedPlatform,
       },
     ]),
-    update_status: "success",
-    app_version: matchedBuild ? String(matchedBuild.appVersion || "").trim() : "",
+    update_status: 'success',
+    app_version: matchedBuild ? String(matchedBuild.appVersion || '').trim() : '',
     app_build_version:
       matchedBuild && matchedBuild.appBuildVersion != null
         ? String(matchedBuild.appBuildVersion).trim()
-        : "",
+        : '',
     runtime_version: runtimeVersion,
-    matched_build_id: matchedBuild ? String(matchedBuild.id || "").trim() : "",
-    matched_app_version: matchedBuild ? String(matchedBuild.appVersion || "").trim() : "",
-    matched_runtime_version: matchedBuild ? String(matchedBuild.runtimeVersion || "").trim() : "",
+    matched_build_id: matchedBuild ? String(matchedBuild.id || '').trim() : '',
+    matched_app_version: matchedBuild ? String(matchedBuild.appVersion || '').trim() : '',
+    matched_runtime_version: matchedBuild ? String(matchedBuild.runtimeVersion || '').trim() : '',
     fingerprint_hash: runtimeVersion,
   };
 }
 
 function normalizeApkOutputs(build, commitSha) {
-  const runtimeVersion = String(build.runtimeVersion || "").trim();
+  const runtimeVersion = String(build.runtimeVersion || '').trim();
 
   return {
     ...emptyOutputs(),
-    mode: "apk",
-    commit_sha: commitSha || String(build.gitCommitHash || "").trim(),
-    build_id: String(build.id || "").trim(),
-    build_status: "success",
-    app_version: String(build.appVersion || "").trim(),
-    app_build_version: build.appBuildVersion != null ? String(build.appBuildVersion).trim() : "",
+    mode: 'apk',
+    commit_sha: commitSha || String(build.gitCommitHash || '').trim(),
+    build_id: String(build.id || '').trim(),
+    build_status: 'success',
+    app_version: String(build.appVersion || '').trim(),
+    app_build_version: build.appBuildVersion != null ? String(build.appBuildVersion).trim() : '',
     runtime_version: runtimeVersion,
     fingerprint_hash: runtimeVersion,
   };
@@ -273,7 +286,7 @@ function normalizeApkOutputs(build, commitSha) {
 async function resolveOtaRelease(
   { projectId, channel, platform, buildProfile, commitSha, updateId },
   env = process.env,
-  fetchImpl = globalThis.fetch
+  fetchImpl = globalThis.fetch,
 ) {
   const updates = await fetchBranchUpdates({ projectId, channel, platform }, env, fetchImpl);
   const matchedUpdate = updateId
@@ -283,19 +296,24 @@ async function resolveOtaRelease(
   if (!matchedUpdate) {
     const target = updateId ? `update ID ${updateId}` : `commit ${commitSha}`;
     throw new Error(
-      `No ${normalizePlatform(platform).lower} EAS Update found on branch "${channel}" for ${target}`
+      `No ${normalizePlatform(platform).lower} EAS Update found on branch "${channel}" for ${target}`,
     );
   }
 
   let matchedBuild = null;
-  const runtimeVersion = String(matchedUpdate.runtimeVersion || "").trim();
+  const runtimeVersion = String(matchedUpdate.runtimeVersion || '').trim();
   if (runtimeVersion) {
     try {
-      const builds = await fetchProjectBuilds({ projectId, platform, buildProfile }, env, fetchImpl);
-      matchedBuild = builds.find((b) => String(b.runtimeVersion || "").trim() === runtimeVersion) || null;
+      const builds = await fetchProjectBuilds(
+        { projectId, platform, buildProfile },
+        env,
+        fetchImpl,
+      );
+      matchedBuild =
+        builds.find((b) => String(b.runtimeVersion || '').trim() === runtimeVersion) || null;
     } catch (err) {
       console.warn(
-        `Warning: could not look up matching base preview build for runtime ${runtimeVersion}: ${err?.message || err}`
+        `Warning: could not look up matching base preview build for runtime ${runtimeVersion}: ${err?.message || err}`,
       );
     }
   }
@@ -306,7 +324,7 @@ async function resolveOtaRelease(
 async function resolveApkRelease(
   { projectId, platform, buildProfile, commitSha, buildId },
   env = process.env,
-  fetchImpl = globalThis.fetch
+  fetchImpl = globalThis.fetch,
 ) {
   let matchedBuild = null;
   if (buildId) {
@@ -314,7 +332,7 @@ async function resolveApkRelease(
     if (!matchedBuild) {
       throw new Error(`No EAS Build found for build ID ${buildId}`);
     }
-    if (matchedBuild.status && matchedBuild.status !== "FINISHED") {
+    if (matchedBuild.status && matchedBuild.status !== 'FINISHED') {
       throw new Error(`EAS Build ${buildId} has status ${matchedBuild.status} (expected FINISHED)`);
     }
   } else {
@@ -322,7 +340,7 @@ async function resolveApkRelease(
     matchedBuild = builds.find((b) => commitHashesMatch(b.gitCommitHash, commitSha)) || null;
     if (!matchedBuild) {
       throw new Error(
-        `No finished ${normalizePlatform(platform).lower} EAS Build (profile "${buildProfile}") found for commit ${commitSha}`
+        `No finished ${normalizePlatform(platform).lower} EAS Build (profile "${buildProfile}") found for commit ${commitSha}`,
       );
     }
   }
@@ -333,54 +351,59 @@ async function resolveApkRelease(
 function formatGithubOutput(outputs) {
   const lines = [];
   for (const [key, rawValue] of Object.entries(outputs)) {
-    const value = rawValue == null ? "" : String(rawValue);
-    if (value.includes("\n") || value.includes("\r")) {
-      const delimiter = "__SYNX_EOF__";
+    const value = rawValue == null ? '' : String(rawValue);
+    if (value.includes('\n') || value.includes('\r')) {
+      const delimiter = '__SYNX_EOF__';
       lines.push(`${key}<<${delimiter}`, value, delimiter);
     } else {
       lines.push(`${key}=${value}`);
     }
   }
-  return `${lines.join("\n")}\n`;
+  return `${lines.join('\n')}\n`;
 }
 
 function writeOutputs(outputs, env = process.env) {
-  const outputPath = String(env.GITHUB_OUTPUT || env.EAS_OUTPUT || "").trim();
+  const outputPath = String(env.GITHUB_OUTPUT || env.EAS_OUTPUT || '').trim();
   if (!outputPath) return;
-  fs.appendFileSync(outputPath, formatGithubOutput(outputs), "utf8");
+  fs.appendFileSync(outputPath, formatGithubOutput(outputs), 'utf8');
 }
 
 async function main(env = process.env, fetchImpl = globalThis.fetch) {
   const token = getExpoToken(env);
   if (!token) {
-    throw new Error("EXPO_TOKEN (or EXPO_ACCESS_TOKEN) is required to resolve EAS release metadata");
+    throw new Error(
+      'EXPO_TOKEN (or EXPO_ACCESS_TOKEN) is required to resolve EAS release metadata',
+    );
   }
 
   const projectId = String(env.EXPO_PROJECT_ID || DEFAULT_PROJECT_ID).trim() || DEFAULT_PROJECT_ID;
   const channel = String(env.UPDATE_CHANNEL || DEFAULT_CHANNEL).trim() || DEFAULT_CHANNEL;
-  const buildProfile = String(env.BUILD_PROFILE || DEFAULT_BUILD_PROFILE).trim() || DEFAULT_BUILD_PROFILE;
+  const buildProfile =
+    String(env.BUILD_PROFILE || DEFAULT_BUILD_PROFILE).trim() || DEFAULT_BUILD_PROFILE;
   const platform = String(env.PLATFORM || DEFAULT_PLATFORM).trim() || DEFAULT_PLATFORM;
-  const commitSha = String(env.COMMIT_SHA || env.GITHUB_SHA || "").trim();
-  const updateId = String(env.UPDATE_ID || "").trim();
-  const buildId = String(env.BUILD_ID || "").trim();
+  const commitSha = String(env.COMMIT_SHA || env.GITHUB_SHA || '').trim();
+  const updateId = String(env.UPDATE_ID || '').trim();
+  const buildId = String(env.BUILD_ID || '').trim();
   const mode = inferReleaseMode(env);
 
   if (!commitSha && !updateId && !buildId) {
-    throw new Error("One of COMMIT_SHA, UPDATE_ID, or BUILD_ID is required to resolve EAS release metadata");
+    throw new Error(
+      'One of COMMIT_SHA, UPDATE_ID, or BUILD_ID is required to resolve EAS release metadata',
+    );
   }
 
   let outputs;
-  if (mode === "ota") {
+  if (mode === 'ota') {
     outputs = await resolveOtaRelease(
       { projectId, channel, platform, buildProfile, commitSha, updateId },
       env,
-      fetchImpl
+      fetchImpl,
     );
-  } else if (mode === "apk") {
+  } else if (mode === 'apk') {
     outputs = await resolveApkRelease(
       { projectId, platform, buildProfile, commitSha, buildId },
       env,
-      fetchImpl
+      fetchImpl,
     );
   } else {
     // Auto mode: prefer matching OTA update for commit, fall back to APK build.
@@ -388,18 +411,18 @@ async function main(env = process.env, fetchImpl = globalThis.fetch) {
       outputs = await resolveOtaRelease(
         { projectId, channel, platform, buildProfile, commitSha, updateId },
         env,
-        fetchImpl
+        fetchImpl,
       );
     } catch (otaErr) {
       try {
         outputs = await resolveApkRelease(
           { projectId, platform, buildProfile, commitSha, buildId },
           env,
-          fetchImpl
+          fetchImpl,
         );
       } catch (apkErr) {
         throw new Error(
-          `Could not resolve EAS release in auto mode for commit ${commitSha}: OTA (${otaErr?.message || otaErr}); APK (${apkErr?.message || apkErr})`
+          `Could not resolve EAS release in auto mode for commit ${commitSha}: OTA (${otaErr?.message || otaErr}); APK (${apkErr?.message || apkErr})`,
         );
       }
     }
@@ -407,8 +430,8 @@ async function main(env = process.env, fetchImpl = globalThis.fetch) {
 
   writeOutputs(outputs, env);
   console.log(
-    `Resolved EAS ${outputs.mode.toUpperCase()} release for commit ${outputs.commit_sha.slice(0, 7) || "unknown"} ` +
-      `(update_id=${outputs.update_id || "-"}, build_id=${outputs.build_id || "-"}, runtime=${outputs.runtime_version || "-"})`
+    `Resolved EAS ${outputs.mode.toUpperCase()} release for commit ${outputs.commit_sha.slice(0, 7) || 'unknown'} ` +
+      `(update_id=${outputs.update_id || '-'}, build_id=${outputs.build_id || '-'}, runtime=${outputs.runtime_version || '-'})`,
   );
   return outputs;
 }

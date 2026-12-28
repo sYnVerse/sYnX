@@ -13,15 +13,15 @@ const formatterCache = new Map<string, Intl.DateTimeFormat>();
 function getFormatter(timeZone: string): Intl.DateTimeFormat {
   let fmt = formatterCache.get(timeZone);
   if (!fmt) {
-    fmt = new Intl.DateTimeFormat("en-US", {
+    fmt = new Intl.DateTimeFormat('en-US', {
       timeZone,
-      hourCycle: "h23",
-      year: "numeric",
-      month: "numeric",
-      day: "numeric",
-      hour: "numeric",
-      minute: "numeric",
-      second: "numeric",
+      hourCycle: 'h23',
+      year: 'numeric',
+      month: 'numeric',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: 'numeric',
+      second: 'numeric',
     });
     formatterCache.set(timeZone, fmt);
   }
@@ -30,7 +30,7 @@ function getFormatter(timeZone: string): Intl.DateTimeFormat {
 
 /** True when the value is an IANA time zone name this runtime understands. */
 export function isValidTimeZone(value: unknown): value is string {
-  if (typeof value !== "string") return false;
+  if (typeof value !== 'string') return false;
   const trimmed = value.trim();
   if (!trimmed || trimmed.length > TIME_ZONE_MAX_LENGTH || trimmed !== value) return false;
   try {
@@ -66,12 +66,12 @@ export function toWallClock(epochMs: number, timeZone: string): WallClock {
   const get = (type: Intl.DateTimeFormatPartTypes) =>
     Number(parts.find((p) => p.type === type)?.value ?? 0);
   return {
-    year: get("year"),
-    month: get("month"),
-    day: get("day"),
-    hour: get("hour") % 24, // some engines print midnight as 24
-    minute: get("minute"),
-    second: get("second"),
+    year: get('year'),
+    month: get('month'),
+    day: get('day'),
+    hour: get('hour') % 24, // some engines print midnight as 24
+    minute: get('minute'),
+    second: get('second'),
     millisecond: ((epochMs % 1000) + 1000) % 1000,
   };
 }
@@ -96,7 +96,7 @@ export function fromWallClock(w: WallClock, timeZone: string): number {
   const before = zoneOffset(local - day, timeZone);
   const after = zoneOffset(local + day, timeZone);
   const candidates = [local - before, local - after].filter(
-    (t) => wallClockAsUtc(toWallClock(t, timeZone)) === local
+    (t) => wallClockAsUtc(toWallClock(t, timeZone)) === local,
   );
   if (candidates.length) return Math.min(...candidates);
   return local - before;
@@ -112,12 +112,12 @@ function daysInMonth(year: number, month: number): number {
  */
 export function addCalendarInterval(
   epochMs: number,
-  unit: "day" | "month",
+  unit: 'day' | 'month',
   amount: number,
-  timeZone: string
+  timeZone: string,
 ): number {
   const w = toWallClock(epochMs, timeZone);
-  if (unit === "day") {
+  if (unit === 'day') {
     const shifted = new Date(Date.UTC(w.year, w.month - 1, w.day + amount));
     w.year = shifted.getUTCFullYear();
     w.month = shifted.getUTCMonth() + 1;
@@ -135,9 +135,9 @@ export function addCalendarInterval(
 export function listTimeZones(): string[] {
   try {
     const supportedValuesOf = (
-      Intl as unknown as { supportedValuesOf?: (key: "timeZone") => string[] }
+      Intl as unknown as { supportedValuesOf?: (key: 'timeZone') => string[] }
     ).supportedValuesOf;
-    return supportedValuesOf ? [...supportedValuesOf("timeZone")].sort() : [];
+    return supportedValuesOf ? [...supportedValuesOf('timeZone')].sort() : [];
   } catch {
     return [];
   }
@@ -150,13 +150,13 @@ export function listTimeZones(): string[] {
  */
 export function describeTimeZone(timeZone: string): string {
   try {
-    const name = new Intl.DateTimeFormat("en-US", { timeZone, timeZoneName: "longGeneric" })
+    const name = new Intl.DateTimeFormat('en-US', { timeZone, timeZoneName: 'longGeneric' })
       .formatToParts(new Date())
-      .find((p) => p.type === "timeZoneName")?.value;
+      .find((p) => p.type === 'timeZoneName')?.value;
     if (name && !/^(GMT|UTC)[+-−]/.test(name)) return name;
   } catch {
     // fall through
   }
-  const city = timeZone.split("/").pop()?.replace(/_/g, " ");
+  const city = timeZone.split('/').pop()?.replace(/_/g, ' ');
   return city ? `${city} time` : timeZone;
 }

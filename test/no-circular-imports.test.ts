@@ -1,14 +1,14 @@
-import fs from "node:fs";
-import path from "node:path";
-import ts from "typescript";
-import { describe, expect, it } from "vitest";
+import fs from 'node:fs';
+import path from 'node:path';
+import ts from 'typescript';
+import { describe, expect, it } from 'vitest';
 
-const REPO_ROOT = path.resolve(import.meta.dirname, "..");
-const SOURCE_ROOTS = ["shared", "backend", "web/app", "mobile/src"] as const;
-const IGNORED_DIRS = new Set(["node_modules", "build", "dist", ".react-router"]);
-const MOBILE_SHARED_DIR = path.join(REPO_ROOT, "mobile", "src", "shared");
+const REPO_ROOT = path.resolve(import.meta.dirname, '..');
+const SOURCE_ROOTS = ['shared', 'backend', 'web/app', 'mobile/src'] as const;
+const IGNORED_DIRS = new Set(['node_modules', 'build', 'dist', '.react-router']);
+const MOBILE_SHARED_DIR = path.join(REPO_ROOT, 'mobile', 'src', 'shared');
 const MOBILE_SHARED_PREFIX = `${MOBILE_SHARED_DIR}${path.sep}`;
-const ROOT_SHARED_DIR = path.join(REPO_ROOT, "shared");
+const ROOT_SHARED_DIR = path.join(REPO_ROOT, 'shared');
 
 type VisitColor = 0 | 1 | 2;
 
@@ -55,8 +55,8 @@ interface VisitTargetInput {
 
 function isEligibleSourceFile(entryPath: { fullPath: string }): boolean {
   const { fullPath } = entryPath;
-  if (fullPath.endsWith(".d.ts")) return false;
-  if (!fullPath.endsWith(".ts") && !fullPath.endsWith(".tsx")) return false;
+  if (fullPath.endsWith('.d.ts')) return false;
+  if (!fullPath.endsWith('.ts') && !fullPath.endsWith('.tsx')) return false;
   return !fullPath.startsWith(MOBILE_SHARED_PREFIX);
 }
 
@@ -127,13 +127,13 @@ function readRuntimeSpecifier(node: ts.Node): string | null {
 }
 
 function extractRuntimeImportSpecifiers(input: SourceFileInput): string[] {
-  const scriptKind = input.filePath.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
+  const scriptKind = input.filePath.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
   const sourceFile = ts.createSourceFile(
     input.filePath,
     input.sourceText,
     ts.ScriptTarget.Latest,
     true,
-    scriptKind
+    scriptKind,
   );
   const specifiers: string[] = [];
   for (const statement of sourceFile.statements) {
@@ -147,23 +147,23 @@ const configParseHost: ts.ParseConfigHost = {
   useCaseSensitiveFileNames: true,
   readDirectory: () => [],
   fileExists: (filePath) => fs.existsSync(filePath),
-  readFile: (filePath) => (fs.existsSync(filePath) ? fs.readFileSync(filePath, "utf8") : undefined),
+  readFile: (filePath) => (fs.existsSync(filePath) ? fs.readFileSync(filePath, 'utf8') : undefined),
 };
 
 const moduleResolutionHost: ts.ModuleResolutionHost = {
   fileExists: (filePath) => fs.existsSync(filePath),
-  readFile: (filePath) => (fs.existsSync(filePath) ? fs.readFileSync(filePath, "utf8") : undefined),
+  readFile: (filePath) => (fs.existsSync(filePath) ? fs.readFileSync(filePath, 'utf8') : undefined),
 };
 
 function loadCompilerOptions(spec: ConfigLoadSpec): ts.CompilerOptions {
-  const loaded = ts.readConfigFile(spec.configPath, (p) => fs.readFileSync(p, "utf8"));
+  const loaded = ts.readConfigFile(spec.configPath, (p) => fs.readFileSync(p, 'utf8'));
   if (loaded.error || !loaded.config) {
     throw new Error(`Failed to read tsconfig: ${spec.configPath}`);
   }
   const parsed = ts.parseJsonConfigFileContent(
     loaded.config,
     configParseHost,
-    path.dirname(spec.configPath)
+    path.dirname(spec.configPath),
   );
   return {
     ...parsed.options,
@@ -173,15 +173,19 @@ function loadCompilerOptions(spec: ConfigLoadSpec): ts.CompilerOptions {
 
 function loadWorkspaceCompilerOptions(config: { repoRoot: string }): WorkspaceCompilerOptions {
   return {
-    root: loadCompilerOptions({ configPath: path.join(config.repoRoot, "tsconfig.json") }),
-    web: loadCompilerOptions({ configPath: path.join(config.repoRoot, "web", "tsconfig.json") }),
-    backend: loadCompilerOptions({ configPath: path.join(config.repoRoot, "backend", "tsconfig.json") }),
-    mobile: loadCompilerOptions({ configPath: path.join(config.repoRoot, "mobile", "tsconfig.json") }),
+    root: loadCompilerOptions({ configPath: path.join(config.repoRoot, 'tsconfig.json') }),
+    web: loadCompilerOptions({ configPath: path.join(config.repoRoot, 'web', 'tsconfig.json') }),
+    backend: loadCompilerOptions({
+      configPath: path.join(config.repoRoot, 'backend', 'tsconfig.json'),
+    }),
+    mobile: loadCompilerOptions({
+      configPath: path.join(config.repoRoot, 'mobile', 'tsconfig.json'),
+    }),
   };
 }
 
 function toRepoRelative(target: { filePath: string }): string {
-  return path.relative(REPO_ROOT, target.filePath).replaceAll(path.sep, "/");
+  return path.relative(REPO_ROOT, target.filePath).replaceAll(path.sep, '/');
 }
 
 function selectCompilerOptions(spec: {
@@ -189,9 +193,9 @@ function selectCompilerOptions(spec: {
   workspaceOptions: WorkspaceCompilerOptions;
 }): ts.CompilerOptions {
   const rel = toRepoRelative({ filePath: spec.fromFile });
-  if (rel.startsWith("mobile/")) return spec.workspaceOptions.mobile;
-  if (rel.startsWith("web/")) return spec.workspaceOptions.web;
-  if (rel.startsWith("backend/")) return spec.workspaceOptions.backend;
+  if (rel.startsWith('mobile/')) return spec.workspaceOptions.mobile;
+  if (rel.startsWith('web/')) return spec.workspaceOptions.web;
+  if (rel.startsWith('backend/')) return spec.workspaceOptions.backend;
   return spec.workspaceOptions.root;
 }
 
@@ -206,7 +210,12 @@ function resolveRuntimeTarget(spec: ModuleResolveSpec): string | null {
     fromFile: spec.fromFile,
     workspaceOptions: spec.workspaceOptions,
   });
-  const resolved = ts.resolveModuleName(spec.specifier, spec.fromFile, options, moduleResolutionHost);
+  const resolved = ts.resolveModuleName(
+    spec.specifier,
+    spec.fromFile,
+    options,
+    moduleResolutionHost,
+  );
   const resolvedFile = resolved.resolvedModule?.resolvedFileName;
   if (!resolvedFile) return null;
   const canonical = canonicalizeResolvedTarget({ resolvedPath: resolvedFile });
@@ -218,7 +227,7 @@ function collectFileDependencies(spec: {
   workspaceOptions: WorkspaceCompilerOptions;
   sourceSet: ReadonlySet<string>;
 }): string[] {
-  const sourceText = fs.readFileSync(spec.filePath, "utf8");
+  const sourceText = fs.readFileSync(spec.filePath, 'utf8');
   const specifiers = extractRuntimeImportSpecifiers({ filePath: spec.filePath, sourceText });
   const deps = new Set<string>();
   for (const specifier of specifiers) {
@@ -241,7 +250,7 @@ function buildDependencyGraph(config: { repoRoot: string }): Map<string, string[
   for (const filePath of files) {
     graph.set(
       toRepoRelative({ filePath }),
-      collectFileDependencies({ filePath, workspaceOptions, sourceSet })
+      collectFileDependencies({ filePath, workspaceOptions, sourceSet }),
     );
   }
   return graph;
@@ -253,7 +262,7 @@ function formatNormalizedCycle(rawCycle: readonly string[]): string {
     if (rawCycle[i] < rawCycle[minIndex]) minIndex = i;
   }
   const rotated = [...rawCycle.slice(minIndex), ...rawCycle.slice(0, minIndex)];
-  return [...rotated, rotated[0]].join(" -> ");
+  return [...rotated, rotated[0]].join(' -> ');
 }
 
 function visitEdge(input: VisitTargetInput): void {
@@ -302,7 +311,7 @@ function buildGraphFromSources(sources: Readonly<Record<string, string>>): Map<s
   const graph = new Map<string, string[]>();
   for (const [filePath, sourceText] of Object.entries(sources)) {
     const deps = extractRuntimeImportSpecifiers({ filePath, sourceText })
-      .map((spec) => `${spec.replace(/^\.\//, "")}.ts`)
+      .map((spec) => `${spec.replace(/^\.\//, '')}.ts`)
       .filter((target) => knownFiles.has(target));
     graph.set(filePath, deps);
   }
@@ -311,64 +320,64 @@ function buildGraphFromSources(sources: Readonly<Record<string, string>>): Map<s
 
 function formatCycleFailure(cycles: readonly string[]): string | undefined {
   if (cycles.length === 0) return undefined;
-  return `Found ${cycles.length} runtime circular import(s):\n${cycles.map((c) => `  - ${c}`).join("\n")}`;
+  return `Found ${cycles.length} runtime circular import(s):\n${cycles.map((c) => `  - ${c}`).join('\n')}`;
 }
 
-describe("no-circular-imports helper self-tests", () => {
-  it("detects a 2-node runtime import cycle", () => {
+describe('no-circular-imports helper self-tests', () => {
+  it('detects a 2-node runtime import cycle', () => {
     const graph = buildGraphFromSources({
-      "a.ts": 'import { b } from "./b"; export const a = b;',
-      "b.ts": 'import { a } from "./a"; export const b = a;',
+      'a.ts': 'import { b } from "./b"; export const a = b;',
+      'b.ts': 'import { a } from "./a"; export const b = a;',
     });
-    expect(findCircularDependencies(graph)).toEqual(["a.ts -> b.ts -> a.ts"]);
+    expect(findCircularDependencies(graph)).toEqual(['a.ts -> b.ts -> a.ts']);
   });
 
-  it("detects a 3-node runtime import cycle", () => {
+  it('detects a 3-node runtime import cycle', () => {
     const graph = buildGraphFromSources({
-      "a.ts": 'import "./b";',
-      "b.ts": 'import c from "./c"; export default c;',
-      "c.ts": 'import * as a from "./a"; export default a;',
+      'a.ts': 'import "./b";',
+      'b.ts': 'import c from "./c"; export default c;',
+      'c.ts': 'import * as a from "./a"; export default a;',
     });
-    expect(findCircularDependencies(graph)).toEqual(["a.ts -> b.ts -> c.ts -> a.ts"]);
+    expect(findCircularDependencies(graph)).toEqual(['a.ts -> b.ts -> c.ts -> a.ts']);
   });
 
-  it("detects an export re-export cycle", () => {
+  it('detects an export re-export cycle', () => {
     const graph = buildGraphFromSources({
-      "a.ts": 'export { fn } from "./b";',
-      "b.ts": 'export { fn } from "./a";',
+      'a.ts': 'export { fn } from "./b";',
+      'b.ts': 'export { fn } from "./a";',
     });
-    expect(findCircularDependencies(graph)).toEqual(["a.ts -> b.ts -> a.ts"]);
+    expect(findCircularDependencies(graph)).toEqual(['a.ts -> b.ts -> a.ts']);
   });
 
-  it("detects a mixed type and runtime import cycle", () => {
+  it('detects a mixed type and runtime import cycle', () => {
     const graph = buildGraphFromSources({
-      "a.ts": 'import { type Foo, bar } from "./b"; export const a = bar; export type T = Foo;',
-      "b.ts": 'import { a } from "./a"; export type Foo = string; export const bar = a;',
+      'a.ts': 'import { type Foo, bar } from "./b"; export const a = bar; export type T = Foo;',
+      'b.ts': 'import { a } from "./a"; export type Foo = string; export const bar = a;',
     });
-    expect(findCircularDependencies(graph)).toEqual(["a.ts -> b.ts -> a.ts"]);
+    expect(findCircularDependencies(graph)).toEqual(['a.ts -> b.ts -> a.ts']);
   });
 
-  it("ignores type-only import and export cycles", () => {
+  it('ignores type-only import and export cycles', () => {
     const graph = buildGraphFromSources({
-      "a.ts": 'import type { B } from "./b"; export type { B } from "./b"; export type A = B;',
-      "b.ts": 'import { type A } from "./a"; export type B = A;',
+      'a.ts': 'import type { B } from "./b"; export type { B } from "./b"; export type A = B;',
+      'b.ts': 'import { type A } from "./a"; export type B = A;',
     });
     expect(findCircularDependencies(graph)).toEqual([]);
   });
 
-  it("allows an acyclic diamond dependency graph", () => {
+  it('allows an acyclic diamond dependency graph', () => {
     const graph = buildGraphFromSources({
-      "a.ts": 'import { b } from "./b"; import { c } from "./c"; export const a = [b, c];',
-      "b.ts": 'import { d } from "./d"; export const b = d;',
-      "c.ts": 'import { d } from "./d"; export const c = d;',
-      "d.ts": "export const d = 1;",
+      'a.ts': 'import { b } from "./b"; import { c } from "./c"; export const a = [b, c];',
+      'b.ts': 'import { d } from "./d"; export const b = d;',
+      'c.ts': 'import { d } from "./d"; export const c = d;',
+      'd.ts': 'export const d = 1;',
     });
     expect(findCircularDependencies(graph)).toEqual([]);
   });
 });
 
-describe("repository runtime dependency graph", () => {
-  it("has no circular runtime imports across shared, backend, web/app, and mobile/src", () => {
+describe('repository runtime dependency graph', () => {
+  it('has no circular runtime imports across shared, backend, web/app, and mobile/src', () => {
     const graph = buildDependencyGraph({ repoRoot: REPO_ROOT });
     expect(graph.size).toBeGreaterThan(100);
     const cycles = findCircularDependencies(graph);

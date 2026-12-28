@@ -1,21 +1,21 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { env } from "cloudflare:test";
-import { formatCompletionsCsv, type CompletionExportRow } from "../shared";
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { env } from 'cloudflare:test';
+import { formatCompletionsCsv, type CompletionExportRow } from '../shared';
 import {
   TodoManager,
   getListCompletionStats,
   getTodoCompletions,
   resolveRestoredReminderSent,
   setCompletionDuration,
-} from "../backend/services/to-do-manager";
-import { getDueReminderRecipients } from "../backend/services/due-reminders.server";
-import { action as listAction } from "../web/app/features/list/action.server";
-import { action as undoRepeatApiAction } from "../backend/api/v1/todos.$id.undo-repeat";
-import { action as durationApiAction } from "../backend/api/v1/completions.$id.duration";
-import { loader as completionsExportLoader } from "../backend/api/v1/completions.export";
+} from '../backend/services/to-do-manager';
+import { getDueReminderRecipients } from '../backend/services/due-reminders.server';
+import { action as listAction } from '../web/app/features/list/action.server';
+import { action as undoRepeatApiAction } from '../backend/api/v1/todos.$id.undo-repeat';
+import { action as durationApiAction } from '../backend/api/v1/completions.$id.duration';
+import { loader as completionsExportLoader } from '../backend/api/v1/completions.export';
 
-const USER_A = { userId: "user-104-a", email: "a104@example.com" };
-const USER_B = { userId: "user-104-b", email: "b104@example.com" };
+const USER_A = { userId: 'user-104-a', email: 'a104@example.com' };
+const USER_B = { userId: 'user-104-b', email: 'b104@example.com' };
 
 let currentWebAuth = {
   userId: USER_A.userId,
@@ -23,16 +23,16 @@ let currentWebAuth = {
   isLoggedIn: true,
   guestId: null as string | null,
   isNewGuest: false,
-  accessToken: "test-token-a" as string | null,
+  accessToken: 'test-token-a' as string | null,
 };
 
 let currentApiUser: { userId: string; email: string; token: string } | null = {
   userId: USER_A.userId,
   email: USER_A.email,
-  token: "test-token-a",
+  token: 'test-token-a',
 };
 
-vi.mock("../backend/services/auth-context.server", () => ({
+vi.mock('../backend/services/auth-context.server', () => ({
   getRequestWebAuth: vi.fn(async () => currentWebAuth),
   getRequestApiAuth: vi.fn(async () => currentApiUser),
 }));
@@ -45,8 +45,9 @@ function makeExecutionContext() {
 }
 
 async function seedListRow(listId: string, name: string, shareMode: string, createdAt: number) {
-  await env.DB
-    .prepare("INSERT INTO lists (id, name, owner_id, created_at, share_mode) VALUES (?, ?, ?, ?, ?)")
+  await env.DB.prepare(
+    'INSERT INTO lists (id, name, owner_id, created_at, share_mode) VALUES (?, ?, ?, ?, ?)',
+  )
     .bind(listId, name, USER_A.userId, createdAt, shareMode)
     .run();
 }
@@ -54,8 +55,8 @@ async function seedListRow(listId: string, name: string, shareMode: string, crea
 function postUndoRepeat(todoId: string, completionId: string) {
   return undoRepeatApiAction({
     request: new Request(`http://localhost/api/v1/todos/${todoId}/undo-repeat`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: "Bearer test-token-a" },
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer test-token-a' },
       body: JSON.stringify({ completionId }),
     }),
     params: { id: todoId },
@@ -66,8 +67,8 @@ function postUndoRepeat(todoId: string, completionId: string) {
 function postCompletionDuration(completionId: string, durationMinutes: number) {
   return durationApiAction({
     request: new Request(`http://localhost/api/v1/completions/${completionId}/duration`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: "Bearer test-token-a" },
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer test-token-a' },
       body: JSON.stringify({ durationMinutes }),
     }),
     params: { id: completionId },
@@ -81,7 +82,7 @@ function postWebListIntent(listId: string, fields: Record<string, string>) {
     form.set(key, value);
   }
   return listAction({
-    request: new Request(`https://synx.christran.io/${listId}`, { method: "POST", body: form }),
+    request: new Request(`https://synx.christran.io/${listId}`, { method: 'POST', body: form }),
     params: { id: listId },
     context: { cloudflare: { env, ctx: makeExecutionContext() } },
   } as unknown as Parameters<typeof listAction>[0]);
@@ -89,7 +90,7 @@ function postWebListIntent(listId: string, fields: Record<string, string>) {
 
 function fetchCompletionsExport() {
   return completionsExportLoader({
-    request: new Request("http://localhost/api/v1/completions/export"),
+    request: new Request('http://localhost/api/v1/completions/export'),
     params: {},
     context: { cloudflare: { env } },
   } as unknown as Parameters<typeof completionsExportLoader>[0]);
@@ -103,16 +104,23 @@ async function insertLegacyCompletion(opts: {
   completedAt: number;
   reminderAt: number;
 }) {
-  await env.DB
-    .prepare(
-      `INSERT INTO task_completions (id, todo_id, list_id, task_text, user_id, completed_at, reminder_at, previous_reminder_sent, source)
-       VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 'web')`
+  await env.DB.prepare(
+    `INSERT INTO task_completions (id, todo_id, list_id, task_text, user_id, completed_at, reminder_at, previous_reminder_sent, source)
+       VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 'web')`,
+  )
+    .bind(
+      opts.id,
+      opts.todoId,
+      opts.listId,
+      opts.taskText,
+      USER_A.userId,
+      opts.completedAt,
+      opts.reminderAt,
     )
-    .bind(opts.id, opts.todoId, opts.listId, opts.taskText, USER_A.userId, opts.completedAt, opts.reminderAt)
     .run();
 }
 
-describe("Issue #104 Should items — repeat undo, quick-pick duration, and CSV export", () => {
+describe('Issue #104 Should items — repeat undo, quick-pick duration, and CSV export', () => {
   beforeEach(() => {
     currentWebAuth = {
       userId: USER_A.userId,
@@ -120,66 +128,66 @@ describe("Issue #104 Should items — repeat undo, quick-pick duration, and CSV 
       isLoggedIn: true,
       guestId: null,
       isNewGuest: false,
-      accessToken: "test-token-a",
+      accessToken: 'test-token-a',
     };
     currentApiUser = {
       userId: USER_A.userId,
       email: USER_A.email,
-      token: "test-token-a",
+      token: 'test-token-a',
     };
   });
 
   afterEach(async () => {
-    await env.DB.exec("DELETE FROM list_activity");
-    await env.DB.exec("DELETE FROM pending_delete_requests");
-    await env.DB.exec("DELETE FROM task_completions");
-    await env.DB.exec("DELETE FROM todos");
-    await env.DB.exec("DELETE FROM lists");
-    await env.DB.exec("DELETE FROM user_settings");
+    await env.DB.exec('DELETE FROM list_activity');
+    await env.DB.exec('DELETE FROM pending_delete_requests');
+    await env.DB.exec('DELETE FROM task_completions');
+    await env.DB.exec('DELETE FROM todos');
+    await env.DB.exec('DELETE FROM lists');
+    await env.DB.exec('DELETE FROM user_settings');
   });
 
-  it("formats RFC-4180 CSV with formula-injection neutralization and ISO dates", () => {
+  it('formats RFC-4180 CSV with formula-injection neutralization and ISO dates', () => {
     const sample: CompletionExportRow[] = [
       {
-        id: "comp-1",
-        todoId: "todo-1",
-        listId: "list-1",
+        id: 'comp-1',
+        todoId: 'todo-1',
+        listId: 'list-1',
         listName: 'Work, "Urgent"',
         taskText: '=HYPERLINK("http://evil.example","Click")',
         startedAt: Date.UTC(2026, 10, 20, 12, 0, 0),
         completedAt: Date.UTC(2026, 10, 20, 12, 30, 0),
         durationSeconds: 1800,
         estimatedMinutes: 25,
-        timeZone: "America/Los_Angeles",
-        source: "web",
+        timeZone: 'America/Los_Angeles',
+        source: 'web',
       },
       {
-        id: "comp-2",
-        todoId: "todo-2",
-        listId: "list-1",
-        listName: "+PlusList",
-        taskText: "-1 + 1\nnext line",
+        id: 'comp-2',
+        todoId: 'todo-2',
+        listId: 'list-1',
+        listName: '+PlusList',
+        taskText: '-1 + 1\nnext line',
         startedAt: null,
         completedAt: Date.UTC(2026, 10, 20, 14, 0, 0),
         durationSeconds: null,
         estimatedMinutes: null,
         timeZone: null,
-        source: "app",
+        source: 'app',
       },
     ];
 
     const csv = formatCompletionsCsv(sample);
-    const lines = csv.trimEnd().split("\r\n");
+    const lines = csv.trimEnd().split('\r\n');
     expect(lines[0]).toBe(
-      "id,todo_id,list_id,list_name,task_text,started_at,completed_at,duration_seconds,estimated_minutes,time_zone,source"
+      'id,todo_id,list_id,list_name,task_text,started_at,completed_at,duration_seconds,estimated_minutes,time_zone,source',
     );
     expect(lines[1]).toBe(
-      'comp-1,todo-1,list-1,"Work, ""Urgent""","\'=HYPERLINK(""http://evil.example"",""Click"")",2026-11-20T12:00:00.000Z,2026-11-20T12:30:00.000Z,1800,25,America/Los_Angeles,web'
+      'comp-1,todo-1,list-1,"Work, ""Urgent""","\'=HYPERLINK(""http://evil.example"",""Click"")",2026-11-20T12:00:00.000Z,2026-11-20T12:30:00.000Z,1800,25,America/Los_Angeles,web',
     );
-    expect(csv).toContain("'+PlusList,\"'-1 + 1\nnext line\",,2026-11-20T14:00:00.000Z,,,,app\r\n");
+    expect(csv).toContain('\'+PlusList,"\'-1 + 1\nnext line",,2026-11-20T14:00:00.000Z,,,,app\r\n');
   });
 
-  it("resolves restored reminder_sent using previous_reminder_sent or elapsed fallback", () => {
+  it('resolves restored reminder_sent using previous_reminder_sent or elapsed fallback', () => {
     const now = 1_700_000_000_000;
     expect(resolveRestoredReminderSent(now - 60_000, 0, now)).toBe(0);
     expect(resolveRestoredReminderSent(now + 60_000, 1, now)).toBe(1);
@@ -189,24 +197,38 @@ describe("Issue #104 Should items — repeat undo, quick-pick duration, and CSV 
     expect(resolveRestoredReminderSent(null, null, now)).toBe(0);
   });
 
-  it("undoes repeat completions cleanly without re-firing already-sent reminders", async () => {
+  it('undoes repeat completions cleanly without re-firing already-sent reminders', async () => {
     const now = Date.now();
     const listId = `list-repeat-undo-${crypto.randomUUID()}`;
     const originalReminder = now - 5 * 60_000;
-    await seedListRow(listId, "Daily Chores", "private", now - 3600_000);
-    await env.DB
-      .prepare("INSERT INTO user_settings (user_id, email, email_enabled, time_zone) VALUES (?, ?, 1, 'UTC')")
+    await seedListRow(listId, 'Daily Chores', 'private', now - 3600_000);
+    await env.DB.prepare(
+      "INSERT INTO user_settings (user_id, email, email_enabled, time_zone) VALUES (?, ?, 1, 'UTC')",
+    )
       .bind(USER_A.userId, USER_A.email)
       .run();
 
     const manager = new TodoManager(env.DB, listId);
-    const created = await manager.create("Take vitamins", "high", originalReminder, undefined, "daily", 15, USER_A.userId, USER_A.userId);
+    const created = await manager.create(
+      'Take vitamins',
+      'high',
+      originalReminder,
+      undefined,
+      'daily',
+      15,
+      USER_A.userId,
+      USER_A.userId,
+    );
     // Simulate cron already sent the reminder before user checked it off
     await manager.markReminderSent(created.id);
     const startedAt = now - 10 * 60_000;
     await manager.startTodo(created.id, USER_A.userId, startedAt);
 
-    const completed = await manager.setCompleted(created.id, true, { timeZone: "UTC", userId: USER_A.userId, source: "app" });
+    const completed = await manager.setCompleted(created.id, true, {
+      timeZone: 'UTC',
+      userId: USER_A.userId,
+      source: 'app',
+    });
     expect(completed.rescheduled).toBe(true);
     expect(completed.todo.reminderAt).toBeGreaterThan(originalReminder);
     expect(completed.todo.reminderSent).toBe(false);
@@ -230,97 +252,196 @@ describe("Issue #104 Should items — repeat undo, quick-pick duration, and CSV 
     expect(dueAfterUndo.some((r) => r.id === created.id)).toBe(false);
 
     // Double undo with same completionId is a safe idempotent no-op
-    const secondJson = (await (await postUndoRepeat(created.id, completed.completion!.id)).json()) as { undone: boolean };
+    const secondJson = (await (
+      await postUndoRepeat(created.id, completed.completion!.id)
+    ).json()) as { undone: boolean };
     expect(secondJson.undone).toBe(false);
 
     // Legacy log row missing previous_reminder_sent: past reminder -> 1, future reminder -> 0
     const futureReminder = now + 2 * 3600_000;
-    const futureTask = await manager.create("Evening walk", "none", futureReminder, undefined, "daily", undefined, USER_A.userId, USER_A.userId);
-    await env.DB.prepare("UPDATE todos SET reminder_at = ? WHERE id = ?").bind(now + 26 * 3600_000, futureTask.id).run();
-    await insertLegacyCompletion({ id: "c-legacy-past", todoId: created.id, listId, taskText: created.text, completedAt: now - 1000, reminderAt: originalReminder });
-    const pastFallback = await manager.undoRepeatCompletion(created.id, { completionId: "c-legacy-past", userId: USER_A.userId, now });
+    const futureTask = await manager.create(
+      'Evening walk',
+      'none',
+      futureReminder,
+      undefined,
+      'daily',
+      undefined,
+      USER_A.userId,
+      USER_A.userId,
+    );
+    await env.DB.prepare('UPDATE todos SET reminder_at = ? WHERE id = ?')
+      .bind(now + 26 * 3600_000, futureTask.id)
+      .run();
+    await insertLegacyCompletion({
+      id: 'c-legacy-past',
+      todoId: created.id,
+      listId,
+      taskText: created.text,
+      completedAt: now - 1000,
+      reminderAt: originalReminder,
+    });
+    const pastFallback = await manager.undoRepeatCompletion(created.id, {
+      completionId: 'c-legacy-past',
+      userId: USER_A.userId,
+      now,
+    });
     expect(pastFallback.todo.reminderSent).toBe(true);
     expect(await getDueReminderRecipients(env.DB, now + 60_000)).toEqual([]);
 
-    await insertLegacyCompletion({ id: "c-legacy-future", todoId: futureTask.id, listId, taskText: futureTask.text, completedAt: now - 1000, reminderAt: futureReminder });
-    const futureFallback = await manager.undoRepeatCompletion(futureTask.id, { completionId: "c-legacy-future", userId: USER_A.userId, now });
+    await insertLegacyCompletion({
+      id: 'c-legacy-future',
+      todoId: futureTask.id,
+      listId,
+      taskText: futureTask.text,
+      completedAt: now - 1000,
+      reminderAt: futureReminder,
+    });
+    const futureFallback = await manager.undoRepeatCompletion(futureTask.id, {
+      completionId: 'c-legacy-future',
+      userId: USER_A.userId,
+      now,
+    });
     expect(futureFallback.todo.reminderAt).toBe(futureReminder);
     expect(futureFallback.todo.reminderSent).toBe(false);
 
     // Web action intent=undoRepeat works as well
-    await manager.setCompleted(futureTask.id, true, { userId: USER_A.userId, source: "web" });
-    const webUndo = (await postWebListIntent(listId, { intent: "undoRepeat", id: futureTask.id })) as { success: boolean; undone: boolean };
+    await manager.setCompleted(futureTask.id, true, { userId: USER_A.userId, source: 'web' });
+    const webUndo = (await postWebListIntent(listId, {
+      intent: 'undoRepeat',
+      id: futureTask.id,
+    })) as { success: boolean; undone: boolean };
     expect(webUndo.success).toBe(true);
     expect(webUndo.undone).toBe(true);
   });
 
-  it("logs quick-pick duration for untimed completions and exports user-scoped CSV", async () => {
+  it('logs quick-pick duration for untimed completions and exports user-scoped CSV', async () => {
     const now = Date.now();
     const listId = `list-quick-csv-${crypto.randomUUID()}`;
-    await seedListRow(listId, "Shared Project", "public_edit", now - 10_000);
+    await seedListRow(listId, 'Shared Project', 'public_edit', now - 10_000);
 
     const manager = new TodoManager(env.DB, listId);
-    const tUntimed = await manager.create("Untimed task", "medium", undefined, undefined, "none", 20, USER_A.userId, USER_A.userId);
-    const tFormula = await manager.create("=CMD('calc')", "none", undefined, undefined, "none", null, USER_A.userId, USER_A.userId);
-    const tOtherUser = await manager.create("Collaborator task", "none", undefined, undefined, "none", null, USER_B.userId, USER_B.userId);
+    const tUntimed = await manager.create(
+      'Untimed task',
+      'medium',
+      undefined,
+      undefined,
+      'none',
+      20,
+      USER_A.userId,
+      USER_A.userId,
+    );
+    const tFormula = await manager.create(
+      "=CMD('calc')",
+      'none',
+      undefined,
+      undefined,
+      'none',
+      null,
+      USER_A.userId,
+      USER_A.userId,
+    );
+    const tOtherUser = await manager.create(
+      'Collaborator task',
+      'none',
+      undefined,
+      undefined,
+      'none',
+      null,
+      USER_B.userId,
+      USER_B.userId,
+    );
 
-    const cUntimed = await manager.setCompleted(tUntimed.id, true, { userId: USER_A.userId, source: "web" });
+    const cUntimed = await manager.setCompleted(tUntimed.id, true, {
+      userId: USER_A.userId,
+      source: 'web',
+    });
     expect(cUntimed.completion?.durationSeconds).toBeNull();
 
     // Quick pick via API route POST /api/v1/completions/:id/duration (30m)
     const durRes = await postCompletionDuration(cUntimed.completion!.id, 30);
     expect(durRes.status).toBe(200);
-    const durJson = (await durRes.json()) as { success: boolean; completion: { durationSeconds: number } };
+    const durJson = (await durRes.json()) as {
+      success: boolean;
+      completion: { durationSeconds: number };
+    };
     expect(durJson.completion.durationSeconds).toBe(1800);
 
     // Already timed -> second quick-pick is rejected (404)
     expect((await postCompletionDuration(cUntimed.completion!.id, 15)).status).toBe(404);
 
     // Stats & completion query immediately reflect 30m
-    expect((await getListCompletionStats(env.DB, listId, USER_A.userId))[tUntimed.id].lastDurationSeconds).toBe(1800);
-    expect((await getTodoCompletions(env.DB, tUntimed.id, listId, USER_A.userId)).entries[0]?.durationSeconds).toBe(1800);
+    expect(
+      (await getListCompletionStats(env.DB, listId, USER_A.userId))[tUntimed.id]
+        .lastDurationSeconds,
+    ).toBe(1800);
+    expect(
+      (await getTodoCompletions(env.DB, tUntimed.id, listId, USER_A.userId)).entries[0]
+        ?.durationSeconds,
+    ).toBe(1800);
 
     // Formula task quick pick via web ACCOUNT_INTENTS
-    const cFormula = await manager.setCompleted(tFormula.id, true, { userId: USER_A.userId, source: "web" });
+    const cFormula = await manager.setCompleted(tFormula.id, true, {
+      userId: USER_A.userId,
+      source: 'web',
+    });
     const webDurRes = await postWebListIntent(listId, {
-      intent: "setCompletionDuration",
+      intent: 'setCompletionDuration',
       completionId: cFormula.completion!.id,
-      durationMinutes: "15",
+      durationMinutes: '15',
     });
     const webDurJson =
       webDurRes instanceof Response
-        ? ((await webDurRes.json()) as { success: boolean; completion: { durationSeconds: number } })
+        ? ((await webDurRes.json()) as {
+            success: boolean;
+            completion: { durationSeconds: number };
+          })
         : (webDurRes as { success: boolean; completion: { durationSeconds: number } });
     expect(webDurJson.success).toBe(true);
     expect(webDurJson.completion.durationSeconds).toBe(900);
 
     // Voided task completion rejected
-    await manager.setCompleted(tFormula.id, false, { userId: USER_A.userId, source: "web" });
-    expect(await setCompletionDuration(env.DB, cFormula.completion!.id, USER_A.userId, 15)).toBeNull();
+    await manager.setCompleted(tFormula.id, false, { userId: USER_A.userId, source: 'web' });
+    expect(
+      await setCompletionDuration(env.DB, cFormula.completion!.id, USER_A.userId, 15),
+    ).toBeNull();
 
     // Another user (USER_B) completes a task on the same shared list -> must not leak into USER_A export
-    const cOther = await manager.setCompleted(tOtherUser.id, true, { userId: USER_B.userId, source: "app" });
-    expect(await setCompletionDuration(env.DB, cOther.completion!.id, USER_A.userId, 60)).toBeNull();
+    const cOther = await manager.setCompleted(tOtherUser.id, true, {
+      userId: USER_B.userId,
+      source: 'app',
+    });
+    expect(
+      await setCompletionDuration(env.DB, cOther.completion!.id, USER_A.userId, 60),
+    ).toBeNull();
 
     // Add a non-voided formula task for USER_A to verify CSV formula neutralization
-    const tFormulaKept = await manager.create("=2+2", "none", undefined, undefined, "none", null, USER_A.userId, USER_A.userId);
-    await manager.setCompleted(tFormulaKept.id, true, { userId: USER_A.userId, source: "web" });
+    const tFormulaKept = await manager.create(
+      '=2+2',
+      'none',
+      undefined,
+      undefined,
+      'none',
+      null,
+      USER_A.userId,
+      USER_A.userId,
+    );
+    await manager.setCompleted(tFormulaKept.id, true, { userId: USER_A.userId, source: 'web' });
 
     // Unauthenticated export returns 401
     currentApiUser = null;
     expect((await fetchCompletionsExport()).status).toBe(401);
 
     // Authenticated USER_A export returns only USER_A non-voided entries
-    currentApiUser = { userId: USER_A.userId, email: USER_A.email, token: "test-token-a" };
+    currentApiUser = { userId: USER_A.userId, email: USER_A.email, token: 'test-token-a' };
     const exportRes = await fetchCompletionsExport();
     expect(exportRes.status).toBe(200);
-    expect(exportRes.headers.get("Content-Type")).toContain("text/csv");
-    expect(exportRes.headers.get("Content-Disposition")).toContain("attachment");
+    expect(exportRes.headers.get('Content-Type')).toContain('text/csv');
+    expect(exportRes.headers.get('Content-Disposition')).toContain('attachment');
     const csvText = await exportRes.text();
-    expect(csvText).toContain("Untimed task");
-    expect(csvText).toContain("1800");
+    expect(csvText).toContain('Untimed task');
+    expect(csvText).toContain('1800');
     expect(csvText).toContain("'=2+2");
-    expect(csvText).not.toContain("=CMD"); // voided when unchecked
-    expect(csvText).not.toContain("Collaborator task"); // belongs strictly to USER_B
+    expect(csvText).not.toContain('=CMD'); // voided when unchecked
+    expect(csvText).not.toContain('Collaborator task'); // belongs strictly to USER_B
   });
 });

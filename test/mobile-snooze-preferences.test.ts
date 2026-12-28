@@ -1,9 +1,9 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
-import useNotificationsSettingsSource from "../mobile/src/hooks/settings/useNotificationsSettings.ts?raw";
-import authContextSource from "../mobile/src/context/AuthContext.tsx?raw";
-import notificationsSource from "../mobile/src/services/notifications.ts?raw";
-import { findFirst } from "./helpers/jsxTree";
-import { REMINDER_SNOOZE_PRESET_MINUTES } from "../shared";
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import useNotificationsSettingsSource from '../mobile/src/hooks/settings/useNotificationsSettings.ts?raw';
+import authContextSource from '../mobile/src/context/AuthContext.tsx?raw';
+import notificationsSource from '../mobile/src/services/notifications.ts?raw';
+import { findFirst } from './helpers/jsxTree';
+import { REMINDER_SNOOZE_PRESET_MINUTES } from '../shared';
 
 const mocks = vi.hoisted(() => {
   const jsx = (type: unknown, props: Record<string, unknown> | null, key?: unknown) => ({
@@ -11,11 +11,11 @@ const mocks = vi.hoisted(() => {
     props: props ?? {},
     key: key ?? null,
   });
-  const jsxRuntime = { jsx, jsxs: jsx, jsxDEV: jsx, Fragment: Symbol.for("react.fragment") };
+  const jsxRuntime = { jsx, jsxs: jsx, jsxDEV: jsx, Fragment: Symbol.for('react.fragment') };
   const react: Record<string, unknown> = {
     ...jsxRuntime,
     useState: <T>(initial: T | (() => T)) => [
-      typeof initial === "function" ? (initial as () => T)() : initial,
+      typeof initial === 'function' ? (initial as () => T)() : initial,
       vi.fn(),
     ],
     useRef: <T>(initial: T) => ({ current: initial }),
@@ -29,16 +29,16 @@ const mocks = vi.hoisted(() => {
     const fn = function Primitive() {
       return null;
     };
-    Object.defineProperty(fn, "name", { value: name });
+    Object.defineProperty(fn, 'name', { value: name });
     return fn;
   };
 
-  const View = makePrimitive("View");
-  const Text = makePrimitive("Text");
-  const Switch = makePrimitive("Switch");
-  const TextInput = makePrimitive("TextInput");
-  const TouchableOpacity = makePrimitive("TouchableOpacity");
-  const ActivityIndicator = makePrimitive("ActivityIndicator");
+  const View = makePrimitive('View');
+  const Text = makePrimitive('Text');
+  const Switch = makePrimitive('Switch');
+  const TextInput = makePrimitive('TextInput');
+  const TouchableOpacity = makePrimitive('TouchableOpacity');
+  const ActivityIndicator = makePrimitive('ActivityIndicator');
 
   const reactNative = {
     View,
@@ -53,21 +53,21 @@ const mocks = vi.hoisted(() => {
   };
 
   const theme = {
-    bg: "#0F172A",
-    surface: "#1E293B",
-    cardBg: "#1E293B",
-    cardBorder: "#334155",
-    inputBg: "#0F172A",
-    inputBorder: "#334155",
-    inputPlaceholder: "#64748B",
-    textPrimary: "#F8FAFC",
-    textSecondary: "#CBD5E1",
-    textMuted: "#94A3B8",
-    accent: "#6366F1",
-    accentLight: "rgba(99, 102, 241, 0.15)",
-    onAccent: "#FFFFFF",
-    danger: "#EF4444",
-    success: "#22C55E",
+    bg: '#0F172A',
+    surface: '#1E293B',
+    cardBg: '#1E293B',
+    cardBorder: '#334155',
+    inputBg: '#0F172A',
+    inputBorder: '#334155',
+    inputPlaceholder: '#64748B',
+    textPrimary: '#F8FAFC',
+    textSecondary: '#CBD5E1',
+    textMuted: '#94A3B8',
+    accent: '#6366F1',
+    accentLight: 'rgba(99, 102, 241, 0.15)',
+    onAccent: '#FFFFFF',
+    danger: '#EF4444',
+    success: '#22C55E',
   };
 
   const handleSelectSnoozePreset = vi.fn();
@@ -75,8 +75,8 @@ const mocks = vi.hoisted(() => {
   const handleApplyCustomSnooze = vi.fn();
   const snoozeState = {
     snoozeMinutes: 10,
-    customSnoozeInput: "10",
-    customSnoozeError: "Enter 1–1,440 minutes" as string | null,
+    customSnoozeInput: '10',
+    customSnoozeError: 'Enter 1–1,440 minutes' as string | null,
   };
 
   const storage = new Map<string, string>();
@@ -114,43 +114,43 @@ const mocks = vi.hoisted(() => {
   };
 });
 
-vi.mock("react", () => mocks.react);
-vi.mock("../node_modules/react", () => mocks.react);
-vi.mock("../node_modules/react/index.js", () => mocks.react);
-vi.mock("react/jsx-runtime", () => mocks.jsxRuntime);
-vi.mock("../node_modules/react/jsx-runtime", () => mocks.jsxRuntime);
-vi.mock("../node_modules/react/jsx-runtime.js", () => mocks.jsxRuntime);
-vi.mock("react/jsx-dev-runtime", () => mocks.jsxRuntime);
-vi.mock("../node_modules/react/jsx-dev-runtime", () => mocks.jsxRuntime);
-vi.mock("../node_modules/react/jsx-dev-runtime.js", () => mocks.jsxRuntime);
-vi.mock("react-native", () => mocks.reactNative);
-vi.mock("../node_modules/react-native", () => mocks.reactNative);
-vi.mock("../node_modules/react-native/index.js", () => mocks.reactNative);
+vi.mock('react', () => mocks.react);
+vi.mock('../node_modules/react', () => mocks.react);
+vi.mock('../node_modules/react/index.js', () => mocks.react);
+vi.mock('react/jsx-runtime', () => mocks.jsxRuntime);
+vi.mock('../node_modules/react/jsx-runtime', () => mocks.jsxRuntime);
+vi.mock('../node_modules/react/jsx-runtime.js', () => mocks.jsxRuntime);
+vi.mock('react/jsx-dev-runtime', () => mocks.jsxRuntime);
+vi.mock('../node_modules/react/jsx-dev-runtime', () => mocks.jsxRuntime);
+vi.mock('../node_modules/react/jsx-dev-runtime.js', () => mocks.jsxRuntime);
+vi.mock('react-native', () => mocks.reactNative);
+vi.mock('../node_modules/react-native', () => mocks.reactNative);
+vi.mock('../node_modules/react-native/index.js', () => mocks.reactNative);
 
-vi.mock("lucide-react-native", () => ({
+vi.mock('lucide-react-native', () => ({
   Bell: mocks.View,
   ChevronRight: mocks.View,
   ExternalLink: mocks.View,
   Smartphone: mocks.View,
 }));
 
-vi.mock("../mobile/src/context/ThemeContext", () => ({
+vi.mock('../mobile/src/context/ThemeContext', () => ({
   useTheme: () => ({ theme: mocks.theme }),
 }));
 
-vi.mock("../mobile/src/components/PhoneCarrierPickerModal", () => ({
+vi.mock('../mobile/src/components/PhoneCarrierPickerModal', () => ({
   PhoneCarrierPickerModal: () => null,
 }));
 
-vi.mock("../mobile/src/services/notifications", () => ({
+vi.mock('../mobile/src/services/notifications', () => ({
   openAppSystemSettings: vi.fn(),
 }));
 
-vi.mock("../mobile/src/hooks/settings/useNotificationsSettings", () => ({
+vi.mock('../mobile/src/hooks/settings/useNotificationsSettings', () => ({
   useNotificationsSettings: () => ({
     pushEnabled: true,
-    pushStatus: "granted",
-    pushStatusLabel: "Enabled",
+    pushStatus: 'granted',
+    pushStatusLabel: 'Enabled',
     pushBusy: false,
     handlePushToggle: vi.fn(),
     snoozeMinutes: mocks.snoozeState.snoozeMinutes,
@@ -164,22 +164,22 @@ vi.mock("../mobile/src/hooks/settings/useNotificationsSettings", () => ({
     setEmailEnabled: vi.fn(),
     smsEnabled: false,
     setSmsEnabled: vi.fn(),
-    phoneNumber: "",
+    phoneNumber: '',
     setPhoneNumber: vi.fn(),
-    phoneCarrier: "",
+    phoneCarrier: '',
     setPhoneCarrier: vi.fn(),
-    carrierLabel: "None (Twilio)",
+    carrierLabel: 'None (Twilio)',
     showCarrierPicker: false,
     setShowCarrierPicker: vi.fn(),
-    discordWebhookUrl: "",
+    discordWebhookUrl: '',
     setDiscordWebhookUrl: vi.fn(),
     savingRemote: false,
   }),
 }));
 
-vi.mock("@react-native-async-storage/async-storage", () => mocks.asyncStorage);
-vi.mock("../node_modules/@react-native-async-storage/async-storage", () => mocks.asyncStorage);
-vi.mock("../mobile/src/api/client", () => ({ apiClient: mocks.apiClient }));
+vi.mock('@react-native-async-storage/async-storage', () => mocks.asyncStorage);
+vi.mock('../node_modules/@react-native-async-storage/async-storage', () => mocks.asyncStorage);
+vi.mock('../mobile/src/api/client', () => ({ apiClient: mocks.apiClient }));
 
 import {
   STORAGE_KEY_SNOOZE_MINUTES,
@@ -192,52 +192,52 @@ import {
   subscribeSnoozePreferences,
   syncSnoozeMinutesFromServer,
   updateSnoozeMinutesPreference,
-} from "../mobile/src/services/snoozePreferences";
-import { NotificationsSettingsSection } from "../mobile/src/components/settings/NotificationsSettingsSection";
+} from '../mobile/src/services/snoozePreferences';
+import { NotificationsSettingsSection } from '../mobile/src/components/settings/NotificationsSettingsSection';
 
-describe("mobile snoozePreferences service & wiring (#211)", () => {
+describe('mobile snoozePreferences service & wiring (#211)', () => {
   beforeEach(() => {
     mocks.storage.clear();
     resetSnoozePreferencesForTest();
     vi.clearAllMocks();
   });
 
-  it("loads stored duration or falls back to 10 minutes for missing/corrupt values", async () => {
+  it('loads stored duration or falls back to 10 minutes for missing/corrupt values', async () => {
     expect(await loadSnoozePreferences()).toBe(10);
 
     resetSnoozePreferencesForTest();
-    mocks.storage.set(STORAGE_KEY_SNOOZE_MINUTES, "45");
+    mocks.storage.set(STORAGE_KEY_SNOOZE_MINUTES, '45');
     expect(await loadSnoozePreferences()).toBe(45);
     expect(getCachedSnoozeMinutes()).toBe(45);
 
     resetSnoozePreferencesForTest();
-    mocks.storage.set(STORAGE_KEY_SNOOZE_MINUTES, "1441");
+    mocks.storage.set(STORAGE_KEY_SNOOZE_MINUTES, '1441');
     expect(await loadSnoozePreferences()).toBe(10);
 
     resetSnoozePreferencesForTest();
-    mocks.storage.set(STORAGE_KEY_SNOOZE_MINUTES, "not-a-number");
+    mocks.storage.set(STORAGE_KEY_SNOOZE_MINUTES, 'not-a-number');
     expect(await loadSnoozePreferences()).toBe(10);
   });
 
-  it("readSnoozeMinutesForNotification reads directly from AsyncStorage for headless execution", async () => {
-    mocks.storage.set(STORAGE_KEY_SNOOZE_MINUTES, "30");
+  it('readSnoozeMinutesForNotification reads directly from AsyncStorage for headless execution', async () => {
+    mocks.storage.set(STORAGE_KEY_SNOOZE_MINUTES, '30');
     expect(await readSnoozeMinutesForNotification()).toBe(30);
 
     // Even if another execution context updates AsyncStorage directly, notification reader sees it
-    mocks.storage.set(STORAGE_KEY_SNOOZE_MINUTES, "60");
+    mocks.storage.set(STORAGE_KEY_SNOOZE_MINUTES, '60');
     expect(await readSnoozeMinutesForNotification()).toBe(60);
 
-    mocks.storage.set(STORAGE_KEY_SNOOZE_MINUTES, "0");
+    mocks.storage.set(STORAGE_KEY_SNOOZE_MINUTES, '0');
     expect(await readSnoozeMinutesForNotification()).toBe(10);
   });
 
-  it("syncSnoozeMinutesFromServer and updateSnoozeMinutesPreference persist optimistically and roll back on error", async () => {
+  it('syncSnoozeMinutesFromServer and updateSnoozeMinutesPreference persist optimistically and roll back on error', async () => {
     const listener = vi.fn();
     const unsub = subscribeSnoozePreferences(listener);
 
     mocks.apiClient.get.mockResolvedValueOnce({ data: { settings: { snoozeMinutes: 15 } } });
     expect(await syncSnoozeMinutesFromServer()).toBe(15);
-    expect(mocks.storage.get(STORAGE_KEY_SNOOZE_MINUTES)).toBe("15");
+    expect(mocks.storage.get(STORAGE_KEY_SNOOZE_MINUTES)).toBe('15');
 
     // Client-side validation rejects invalid minutes without hitting server
     await expect(updateSnoozeMinutesPreference(0)).rejects.toThrow(/between 1 and 1,440/);
@@ -246,26 +246,26 @@ describe("mobile snoozePreferences service & wiring (#211)", () => {
     expect(mocks.apiClient.put).not.toHaveBeenCalled();
 
     // API failure rolls back cache and AsyncStorage
-    mocks.apiClient.put.mockRejectedValueOnce(new Error("Network error"));
-    await expect(updateSnoozeMinutesPreference(30)).rejects.toThrow("Network error");
+    mocks.apiClient.put.mockRejectedValueOnce(new Error('Network error'));
+    await expect(updateSnoozeMinutesPreference(30)).rejects.toThrow('Network error');
     expect(getCachedSnoozeMinutes()).toBe(15);
-    expect(mocks.storage.get(STORAGE_KEY_SNOOZE_MINUTES)).toBe("15");
+    expect(mocks.storage.get(STORAGE_KEY_SNOOZE_MINUTES)).toBe('15');
 
     // Successful update writes server value locally
     mocks.apiClient.put.mockResolvedValueOnce({ data: { settings: { snoozeMinutes: 120 } } });
     expect(await updateSnoozeMinutesPreference(120)).toBe(120);
     expect(getCachedSnoozeMinutes()).toBe(120);
-    expect(mocks.storage.get(STORAGE_KEY_SNOOZE_MINUTES)).toBe("120");
+    expect(mocks.storage.get(STORAGE_KEY_SNOOZE_MINUTES)).toBe('120');
     expect(listener).toHaveBeenCalled();
     unsub();
   });
 
-  it("setSnoozeMinutesLocal(null) resets to 10 and clearSnoozePreferences cleans storage without API calls", async () => {
+  it('setSnoozeMinutesLocal(null) resets to 10 and clearSnoozePreferences cleans storage without API calls', async () => {
     await setSnoozeMinutesLocal(60);
-    expect(mocks.storage.get(STORAGE_KEY_SNOOZE_MINUTES)).toBe("60");
+    expect(mocks.storage.get(STORAGE_KEY_SNOOZE_MINUTES)).toBe('60');
 
     await setSnoozeMinutesLocal(null);
-    expect(mocks.storage.get(STORAGE_KEY_SNOOZE_MINUTES)).toBe("10");
+    expect(mocks.storage.get(STORAGE_KEY_SNOOZE_MINUTES)).toBe('10');
 
     await clearSnoozePreferences();
     expect(mocks.storage.has(STORAGE_KEY_SNOOZE_MINUTES)).toBe(false);
@@ -273,18 +273,18 @@ describe("mobile snoozePreferences service & wiring (#211)", () => {
     expect(mocks.apiClient.put).not.toHaveBeenCalled();
   });
 
-  it("renders NotificationsSettingsSection snooze presets and custom controls and wires AuthContext/notification handler", () => {
-    expect(useNotificationsSettingsSource).toContain("useSnoozePreferences");
-    expect(authContextSource).toContain("setSnoozeMinutesLocal");
-    expect(notificationsSource).toContain("readSnoozeMinutesForNotification");
+  it('renders NotificationsSettingsSection snooze presets and custom controls and wires AuthContext/notification handler', () => {
+    expect(useNotificationsSettingsSource).toContain('useSnoozePreferences');
+    expect(authContextSource).toContain('setSnoozeMinutesLocal');
+    expect(notificationsSource).toContain('readSnoozeMinutesForNotification');
 
     const tree = NotificationsSettingsSection({
       initialChannels: {
         emailEnabled: false,
         smsEnabled: false,
-        phoneNumber: "",
-        phoneCarrier: "",
-        discordWebhookUrl: "",
+        phoneNumber: '',
+        phoneCarrier: '',
+        discordWebhookUrl: '',
       },
       channelsLoaded: true,
       onSaveChannels: vi.fn(async () => true),
@@ -296,31 +296,30 @@ describe("mobile snoozePreferences service & wiring (#211)", () => {
         tree,
         (el) =>
           el.type === mocks.TouchableOpacity &&
-          el.props.testID === `settings-snooze-preset-${mins}`
+          el.props.testID === `settings-snooze-preset-${mins}`,
       );
       expect(chip, `preset ${mins}m chip renders`).not.toBeNull();
     }
 
     const thirtyMinChip = findFirst(
       tree,
-      (el) =>
-        el.type === mocks.TouchableOpacity && el.props.testID === "settings-snooze-preset-30"
+      (el) => el.type === mocks.TouchableOpacity && el.props.testID === 'settings-snooze-preset-30',
     );
     (thirtyMinChip!.props.onPress as () => void)();
     expect(mocks.handleSelectSnoozePreset).toHaveBeenCalledWith(30);
 
     const customInput = findFirst(
       tree,
-      (el) => el.type === mocks.TextInput && el.props.testID === "settings-snooze-custom-input"
+      (el) => el.type === mocks.TextInput && el.props.testID === 'settings-snooze-custom-input',
     );
     expect(customInput).not.toBeNull();
-    (customInput!.props.onChangeText as (val: string) => void)("45");
-    expect(mocks.handleChangeCustomSnoozeInput).toHaveBeenCalledWith("45");
+    (customInput!.props.onChangeText as (val: string) => void)('45');
+    expect(mocks.handleChangeCustomSnoozeInput).toHaveBeenCalledWith('45');
 
     const applyBtn = findFirst(
       tree,
       (el) =>
-        el.type === mocks.TouchableOpacity && el.props.testID === "settings-snooze-custom-apply"
+        el.type === mocks.TouchableOpacity && el.props.testID === 'settings-snooze-custom-apply',
     );
     expect(applyBtn).not.toBeNull();
     (applyBtn!.props.onPress as () => void)();
@@ -328,7 +327,7 @@ describe("mobile snoozePreferences service & wiring (#211)", () => {
 
     const errorEl = findFirst(
       tree,
-      (el) => el.type === mocks.Text && el.props.testID === "settings-snooze-error"
+      (el) => el.type === mocks.Text && el.props.testID === 'settings-snooze-error',
     );
     expect(errorEl).not.toBeNull();
   });

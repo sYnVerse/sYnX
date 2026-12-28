@@ -1,18 +1,12 @@
-import React, { useState } from "react";
-import {
-  ActivityIndicator,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-} from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
-import { WelcomeTutorialModal } from "../components/WelcomeTutorialModal";
-import { DEV_TEST_AUTH_ENABLED } from "../api/devTestAuth";
-import { useTheme } from "../context/ThemeContext";
-import { confirmSignOutWithDraftWarning } from "../services/signOutConfirmation";
-import { MAX_MOBILE_ACCOUNTS } from "../shared/mobile-session";
-import { typography } from "../theme/theme";
+import React, { useState } from 'react';
+import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { WelcomeTutorialModal } from '../components/WelcomeTutorialModal';
+import { DEV_TEST_AUTH_ENABLED } from '../api/devTestAuth';
+import { useTheme } from '../context/ThemeContext';
+import { confirmSignOutWithDraftWarning } from '../services/signOutConfirmation';
+import { MAX_MOBILE_ACCOUNTS } from '../shared/mobile-session';
+import { typography } from '../theme/theme';
 
 export interface AccountSummary {
   userId: string;
@@ -20,16 +14,12 @@ export interface AccountSummary {
   displayName?: string | null;
 }
 
-export const LoadingGate: React.FC<{ label?: string }> = ({
-  label = "Loading sYnX...",
-}) => {
+export const LoadingGate: React.FC<{ label?: string }> = ({ label = 'Loading sYnX...' }) => {
   const { theme } = useTheme();
   return (
     <View style={[styles.centered, { backgroundColor: theme.bg }]}>
       <ActivityIndicator color={theme.accent} size="large" />
-      <Text style={[styles.loadingText, { color: theme.textMuted, marginTop: 12 }]}>
-        {label}
-      </Text>
+      <Text style={[styles.loadingText, { color: theme.textMuted, marginTop: 12 }]}>{label}</Text>
     </View>
   );
 };
@@ -39,10 +29,7 @@ export interface ListErrorGateProps {
   onRetry: () => void;
 }
 
-export const ListErrorGate: React.FC<ListErrorGateProps> = ({
-  message,
-  onRetry,
-}) => {
+export const ListErrorGate: React.FC<ListErrorGateProps> = ({ message, onRetry }) => {
   const { theme } = useTheme();
   return (
     <View style={[styles.centered, { backgroundColor: theme.bg }]}>
@@ -73,12 +60,7 @@ interface AccountCardProps {
   onPress: () => void;
 }
 
-const AccountCard: React.FC<AccountCardProps> = ({
-  account,
-  isSwitching,
-  disabled,
-  onPress,
-}) => {
+const AccountCard: React.FC<AccountCardProps> = ({ account, isSwitching, disabled, onPress }) => {
   const { theme } = useTheme();
   return (
     <TouchableOpacity
@@ -92,25 +74,17 @@ const AccountCard: React.FC<AccountCardProps> = ({
       accessibilityRole="button"
     >
       <View style={styles.accountSelectInfo}>
-        <Text
-          style={[styles.accountSelectName, { color: theme.textPrimary }]}
-          numberOfLines={1}
-        >
+        <Text style={[styles.accountSelectName, { color: theme.textPrimary }]} numberOfLines={1}>
           {account.displayName?.trim() || account.email}
         </Text>
-        <Text
-          style={[styles.accountSelectEmail, { color: theme.textMuted }]}
-          numberOfLines={1}
-        >
+        <Text style={[styles.accountSelectEmail, { color: theme.textMuted }]} numberOfLines={1}>
           {account.email}
         </Text>
       </View>
       {isSwitching ? (
         <ActivityIndicator size="small" color={theme.accent} />
       ) : (
-        <Text style={[styles.accountSelectAction, { color: theme.accent }]}>
-          Continue
-        </Text>
+        <Text style={[styles.accountSelectAction, { color: theme.accent }]}>Continue</Text>
       )}
     </TouchableOpacity>
   );
@@ -181,7 +155,7 @@ const SignOutAllButton: React.FC<{ onLogoutAll: () => void }> = ({ onLogoutAll }
       style={[
         styles.testLoginBtn,
         styles.fullWidthBtn,
-        { borderColor: theme.danger, backgroundColor: "transparent", marginTop: 16 },
+        { borderColor: theme.danger, backgroundColor: 'transparent', marginTop: 16 },
       ]}
       onPress={handlePress}
       accessibilityRole="button"
@@ -194,7 +168,7 @@ const SignOutAllButton: React.FC<{ onLogoutAll: () => void }> = ({ onLogoutAll }
 };
 
 function formatAccountSwitchError(err: unknown): string {
-  return err instanceof Error && err.message ? err.message : "Failed to switch accounts.";
+  return err instanceof Error && err.message ? err.message : 'Failed to switch accounts.';
 }
 
 export const AccountSelectionGate: React.FC<AccountSelectionGateProps> = ({
@@ -279,14 +253,10 @@ const DevTestLoginSection: React.FC<{
         accessibilityRole="button"
         accessibilityLabel="Test Sign In"
       >
-        <Text style={[styles.testLoginBtnText, { color: theme.textPrimary }]}>
-          Test Sign In
-        </Text>
+        <Text style={[styles.testLoginBtnText, { color: theme.textPrimary }]}>Test Sign In</Text>
       </TouchableOpacity>
       {testLoginError ? (
-        <Text style={[styles.testLoginError, { color: theme.danger }]}>
-          {testLoginError}
-        </Text>
+        <Text style={[styles.testLoginError, { color: theme.danger }]}>{testLoginError}</Text>
       ) : null}
     </>
   );
@@ -306,8 +276,8 @@ export const SignedOutGate: React.FC<SignedOutGateProps> = ({
       <Text style={[styles.title, { color: theme.textPrimary }]}>sYnX</Text>
       <Text style={[styles.subtitle, { color: theme.textMuted }]} maxFontSizeMultiplier={1.4}>
         {hasPendingSharedLink
-          ? "Sign in to open this shared list."
-          : "Sync your tasks. Execute your day."}
+          ? 'Sign in to open this shared list.'
+          : 'Sync your tasks. Execute your day.'}
       </Text>
       <TouchableOpacity
         style={[styles.loginBtn, { backgroundColor: theme.accent }]}
@@ -324,19 +294,19 @@ export const SignedOutGate: React.FC<SignedOutGateProps> = ({
 const styles = StyleSheet.create({
   centered: {
     flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
+    alignItems: 'center',
+    justifyContent: 'center',
     padding: 24,
   },
   title: {
     fontSize: typography.display,
-    fontWeight: "800",
+    fontWeight: '800',
     marginBottom: 8,
     letterSpacing: -0.5,
   },
   subtitle: {
     fontSize: typography.md,
-    textAlign: "center",
+    textAlign: 'center',
     marginBottom: 24,
   },
   loginBtn: {
@@ -349,9 +319,9 @@ const styles = StyleSheet.create({
     shadowRadius: 8,
   },
   loginBtnText: {
-    color: "#ffffff",
+    color: '#ffffff',
     fontSize: 16,
-    fontWeight: "700",
+    fontWeight: '700',
   },
   testLoginBtn: {
     marginTop: 12,
@@ -360,36 +330,36 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     borderWidth: 1,
     minHeight: 44,
-    justifyContent: "center",
-    alignItems: "center",
+    justifyContent: 'center',
+    alignItems: 'center',
   },
   fullWidthBtn: {
-    width: "100%",
+    width: '100%',
     maxWidth: 360,
   },
   testLoginBtnText: {
     fontSize: 15,
-    fontWeight: "600",
+    fontWeight: '600',
   },
   testLoginError: {
     marginTop: 10,
     fontSize: 13,
-    textAlign: "center",
+    textAlign: 'center',
   },
   loadingText: {
     fontSize: 15,
-    fontWeight: "500",
+    fontWeight: '500',
   },
   accountSelectList: {
-    width: "100%",
+    width: '100%',
     maxWidth: 360,
     gap: 10,
     marginBottom: 8,
   },
   accountSelectCard: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     paddingVertical: 14,
     paddingHorizontal: 16,
     borderRadius: 16,
@@ -401,7 +371,7 @@ const styles = StyleSheet.create({
   },
   accountSelectName: {
     fontSize: 15,
-    fontWeight: "700",
+    fontWeight: '700',
   },
   accountSelectEmail: {
     fontSize: 12,
@@ -409,6 +379,6 @@ const styles = StyleSheet.create({
   },
   accountSelectAction: {
     fontSize: 13,
-    fontWeight: "700",
+    fontWeight: '700',
   },
 });

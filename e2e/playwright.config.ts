@@ -1,6 +1,6 @@
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-import { defineConfig, devices } from "@playwright/test";
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { defineConfig, devices } from '@playwright/test';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -15,25 +15,25 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
   workers: 1,
-  reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : "list",
-  globalSetup: path.resolve(__dirname, "global-setup.ts"),
+  reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
+  globalSetup: path.resolve(__dirname, 'global-setup.ts'),
   use: {
-    baseURL: "http://127.0.0.1:8787",
-    trace: "on-first-retry",
-    screenshot: "only-on-failure",
-    permissions: ["notifications"],
+    baseURL: 'http://127.0.0.1:8787',
+    trace: 'on-first-retry',
+    screenshot: 'only-on-failure',
+    permissions: ['notifications'],
   },
   projects: [
     {
-      name: "chromium",
-      use: { ...devices["Desktop Chrome"] },
+      name: 'chromium',
+      use: { ...devices['Desktop Chrome'] },
     },
   ],
   webServer: {
-    cwd: path.resolve(__dirname, ".."),
+    cwd: path.resolve(__dirname, '..'),
     command:
-      "npx wrangler dev --config web/build/server/wrangler.json --persist-to backend/.wrangler/state --ip 127.0.0.1 --port 8787 --var ALLOW_DEV_TEST_AUTH:true",
-    url: "http://127.0.0.1:8787",
+      'npx wrangler dev --config web/build/server/wrangler.json --persist-to backend/.wrangler/state --ip 127.0.0.1 --port 8787 --var ALLOW_DEV_TEST_AUTH:true',
+    url: 'http://127.0.0.1:8787',
     reuseExistingServer: !process.env.CI,
     timeout: 120 * 1000,
   },

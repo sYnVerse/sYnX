@@ -1,11 +1,11 @@
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import {
   createSessionRefreshController,
   formatSessionExpiredMessage,
   shouldSignOutAfterRefreshFailure,
   type SessionTokenStore,
   type RefreshResult,
-} from "../shared/mobile-session";
+} from '../shared/mobile-session';
 
 function memoryStore(initial?: {
   accessToken?: string | null;
@@ -43,40 +43,40 @@ function memoryStore(initial?: {
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { "Content-Type": "application/json" },
+    headers: { 'Content-Type': 'application/json' },
   });
 }
 
-describe("shouldSignOutAfterRefreshFailure", () => {
-  it("signs out only for missing or rejected refresh tokens", () => {
-    expect(shouldSignOutAfterRefreshFailure("no_refresh_token")).toBe(true);
-    expect(shouldSignOutAfterRefreshFailure("invalid_grant")).toBe(true);
-    expect(shouldSignOutAfterRefreshFailure("network")).toBe(false);
-    expect(shouldSignOutAfterRefreshFailure("http_error")).toBe(false);
-    expect(shouldSignOutAfterRefreshFailure("malformed_response")).toBe(false);
+describe('shouldSignOutAfterRefreshFailure', () => {
+  it('signs out only for missing or rejected refresh tokens', () => {
+    expect(shouldSignOutAfterRefreshFailure('no_refresh_token')).toBe(true);
+    expect(shouldSignOutAfterRefreshFailure('invalid_grant')).toBe(true);
+    expect(shouldSignOutAfterRefreshFailure('network')).toBe(false);
+    expect(shouldSignOutAfterRefreshFailure('http_error')).toBe(false);
+    expect(shouldSignOutAfterRefreshFailure('malformed_response')).toBe(false);
   });
 });
 
-describe("createSessionRefreshController", () => {
-  const tokenEndpoint = "https://auth.example/token";
-  const clientId = "synx";
+describe('createSessionRefreshController', () => {
+  const tokenEndpoint = 'https://auth.example/token';
+  const clientId = 'synx';
 
   beforeEach(() => {
     vi.restoreAllMocks();
   });
 
-  it("single-flights concurrent refresh calls into one token request", async () => {
+  it('single-flights concurrent refresh calls into one token request', async () => {
     const store = memoryStore({
-      accessToken: "old-access",
-      refreshToken: "refresh-1",
+      accessToken: 'old-access',
+      refreshToken: 'refresh-1',
     });
     let calls = 0;
     const fetchImpl = vi.fn(async () => {
       calls += 1;
       await new Promise((r) => setTimeout(r, 40));
       return jsonResponse({
-        access_token: "new-access",
-        refresh_token: "refresh-2",
+        access_token: 'new-access',
+        refresh_token: 'refresh-2',
       });
     });
 
@@ -99,15 +99,15 @@ describe("createSessionRefreshController", () => {
     expect(b).toEqual(c);
     expect(a.ok).toBe(true);
     if (a.ok) {
-      expect(a.tokens.accessToken).toBe("new-access");
-      expect(a.tokens.refreshToken).toBe("refresh-2");
+      expect(a.tokens.accessToken).toBe('new-access');
+      expect(a.tokens.refreshToken).toBe('refresh-2');
     }
   });
 
-  it("always replaces the stored refresh token when the issuer rotates it", async () => {
+  it('always replaces the stored refresh token when the issuer rotates it', async () => {
     const store = memoryStore({
-      accessToken: "a1",
-      refreshToken: "r1",
+      accessToken: 'a1',
+      refreshToken: 'r1',
     });
     const controller = createSessionRefreshController({
       store,
@@ -115,8 +115,8 @@ describe("createSessionRefreshController", () => {
       clientId,
       fetchImpl: async () =>
         jsonResponse({
-          access_token: "a2",
-          refresh_token: "r2-rotated",
+          access_token: 'a2',
+          refresh_token: 'r2-rotated',
         }),
     });
 
@@ -124,81 +124,81 @@ describe("createSessionRefreshController", () => {
     expect(result.ok).toBe(true);
     if (result.ok) {
       expect(result.rotatedRefreshToken).toBe(true);
-      expect(result.tokens.refreshToken).toBe("r2-rotated");
+      expect(result.tokens.refreshToken).toBe('r2-rotated');
     }
-    expect(store.refreshToken).toBe("r2-rotated");
-    expect(store.accessToken).toBe("a2");
+    expect(store.refreshToken).toBe('r2-rotated');
+    expect(store.accessToken).toBe('a2');
   });
 
-  it("keeps the existing refresh token when the response omits a new one", async () => {
+  it('keeps the existing refresh token when the response omits a new one', async () => {
     const store = memoryStore({
-      accessToken: "a1",
-      refreshToken: "r-keep",
+      accessToken: 'a1',
+      refreshToken: 'r-keep',
     });
     const controller = createSessionRefreshController({
       store,
       tokenEndpoint,
       clientId,
-      fetchImpl: async () => jsonResponse({ access_token: "a2" }),
+      fetchImpl: async () => jsonResponse({ access_token: 'a2' }),
     });
 
     const result = await controller.refresh();
     expect(result.ok).toBe(true);
     if (result.ok) {
       expect(result.rotatedRefreshToken).toBe(false);
-      expect(result.tokens.refreshToken).toBe("r-keep");
+      expect(result.tokens.refreshToken).toBe('r-keep');
     }
-    expect(store.refreshToken).toBe("r-keep");
+    expect(store.refreshToken).toBe('r-keep');
   });
 
-  it("treats invalid_grant as a sign-out failure", async () => {
+  it('treats invalid_grant as a sign-out failure', async () => {
     const store = memoryStore({
-      accessToken: "a1",
-      refreshToken: "dead-refresh",
+      accessToken: 'a1',
+      refreshToken: 'dead-refresh',
     });
     const controller = createSessionRefreshController({
       store,
       tokenEndpoint,
       clientId,
       fetchImpl: async () =>
-        jsonResponse({ error: "invalid_grant", error_description: "reused" }, 400),
+        jsonResponse({ error: 'invalid_grant', error_description: 'reused' }, 400),
     });
 
     const result = await controller.refresh();
     expect(result).toEqual<RefreshResult>({
       ok: false,
-      reason: "invalid_grant",
+      reason: 'invalid_grant',
       status: 400,
     });
-    expect(shouldSignOutAfterRefreshFailure(result.ok ? "network" : result.reason)).toBe(true);
+    expect(shouldSignOutAfterRefreshFailure(result.ok ? 'network' : result.reason)).toBe(true);
     // Failed refresh must not wipe tokens by itself — caller decides logout.
-    expect(store.refreshToken).toBe("dead-refresh");
-    expect(store.accessToken).toBe("a1");
+    expect(store.refreshToken).toBe('dead-refresh');
+    expect(store.accessToken).toBe('a1');
   });
 
-  it("does not sign out on network failure", async () => {
+  it('does not sign out on network failure', async () => {
     const store = memoryStore({
-      accessToken: "a1",
-      refreshToken: "r1",
+      accessToken: 'a1',
+      refreshToken: 'r1',
     });
     const controller = createSessionRefreshController({
       store,
       tokenEndpoint,
       clientId,
       fetchImpl: async () => {
-        throw new TypeError("Network request failed");
+        throw new TypeError('Network request failed');
       },
     });
 
     const result = await controller.refresh();
-    expect(result).toEqual({ ok: false, reason: "network" });
-    expect(shouldSignOutAfterRefreshFailure(result.ok ? "network" : result.reason)).toBe(false);
-    expect(store.accessToken).toBe("a1");
-    expect(store.refreshToken).toBe("r1");
+    expect(result).toEqual({ ok: false, reason: 'network' });
+    expect(shouldSignOutAfterRefreshFailure(result.ok ? 'network' : result.reason)).toBe(false);
+    expect(store.accessToken).toBe('a1');
+    expect(store.refreshToken).toBe('r1');
   });
 
-  it("returns no_refresh_token without calling the token endpoint", async () => {
-    const store = memoryStore({ accessToken: "legacy-access-only", refreshToken: null });
+  it('returns no_refresh_token without calling the token endpoint', async () => {
+    const store = memoryStore({ accessToken: 'legacy-access-only', refreshToken: null });
     const fetchImpl = vi.fn();
     const controller = createSessionRefreshController({
       store,
@@ -208,21 +208,21 @@ describe("createSessionRefreshController", () => {
     });
 
     const result = await controller.refresh();
-    expect(result).toEqual({ ok: false, reason: "no_refresh_token" });
+    expect(result).toEqual({ ok: false, reason: 'no_refresh_token' });
     expect(fetchImpl).not.toHaveBeenCalled();
-    expect(shouldSignOutAfterRefreshFailure("no_refresh_token")).toBe(true);
+    expect(shouldSignOutAfterRefreshFailure('no_refresh_token')).toBe(true);
   });
 
-  it("posts refresh_token grant with client_id", async () => {
-    const store = memoryStore({ accessToken: "a1", refreshToken: "r1" });
+  it('posts refresh_token grant with client_id', async () => {
+    const store = memoryStore({ accessToken: 'a1', refreshToken: 'r1' });
     const fetchImpl = vi.fn(async (_url: string, init?: RequestInit) => {
       expect(_url).toBe(tokenEndpoint);
-      expect(init?.method).toBe("POST");
+      expect(init?.method).toBe('POST');
       const body = String(init?.body);
-      expect(body).toContain("grant_type=refresh_token");
-      expect(body).toContain("client_id=synx");
-      expect(body).toContain("refresh_token=r1");
-      return jsonResponse({ access_token: "a2", refresh_token: "r2" });
+      expect(body).toContain('grant_type=refresh_token');
+      expect(body).toContain('client_id=synx');
+      expect(body).toContain('refresh_token=r1');
+      return jsonResponse({ access_token: 'a2', refresh_token: 'r2' });
     });
 
     const controller = createSessionRefreshController({
@@ -240,17 +240,17 @@ describe("createSessionRefreshController", () => {
 /**
  * Simulates the Axios 401 path: refresh once (shared), then retry the original request.
  */
-describe("401 refresh-then-retry flow", () => {
-  it("retries the original request after a successful shared refresh", async () => {
-    const store = memoryStore({ accessToken: "expired", refreshToken: "r1" });
+describe('401 refresh-then-retry flow', () => {
+  it('retries the original request after a successful shared refresh', async () => {
+    const store = memoryStore({ accessToken: 'expired', refreshToken: 'r1' });
     let tokenCalls = 0;
     const controller = createSessionRefreshController({
       store,
-      tokenEndpoint: "https://auth.example/token",
-      clientId: "synx",
+      tokenEndpoint: 'https://auth.example/token',
+      clientId: 'synx',
       fetchImpl: async () => {
         tokenCalls += 1;
-        return jsonResponse({ access_token: "fresh", refresh_token: "r2" });
+        return jsonResponse({ access_token: 'fresh', refresh_token: 'r2' });
       },
     });
 
@@ -258,7 +258,7 @@ describe("401 refresh-then-retry flow", () => {
     async function apiRequest(label: string): Promise<{ status: number; auth: string | null }> {
       const auth = await store.getAccessToken();
       apiCalls.push(`${label}:${auth}`);
-      if (auth === "expired") {
+      if (auth === 'expired') {
         const refreshed = await controller.refresh();
         if (!refreshed.ok) {
           if (shouldSignOutAfterRefreshFailure(refreshed.reason)) {
@@ -273,21 +273,21 @@ describe("401 refresh-then-retry flow", () => {
       return { status: 200, auth };
     }
 
-    const [r1, r2] = await Promise.all([apiRequest("a"), apiRequest("b")]);
+    const [r1, r2] = await Promise.all([apiRequest('a'), apiRequest('b')]);
     expect(tokenCalls).toBe(1);
-    expect(r1).toEqual({ status: 200, auth: "fresh" });
-    expect(r2).toEqual({ status: 200, auth: "fresh" });
-    expect(store.refreshToken).toBe("r2");
-    expect(apiCalls.filter((c) => c.endsWith("-retry:fresh"))).toHaveLength(2);
+    expect(r1).toEqual({ status: 200, auth: 'fresh' });
+    expect(r2).toEqual({ status: 200, auth: 'fresh' });
+    expect(store.refreshToken).toBe('r2');
+    expect(apiCalls.filter((c) => c.endsWith('-retry:fresh'))).toHaveLength(2);
   });
 
-  it("clears the session when refresh fails with invalid_grant", async () => {
-    const store = memoryStore({ accessToken: "expired", refreshToken: "r-dead" });
+  it('clears the session when refresh fails with invalid_grant', async () => {
+    const store = memoryStore({ accessToken: 'expired', refreshToken: 'r-dead' });
     const controller = createSessionRefreshController({
       store,
-      tokenEndpoint: "https://auth.example/token",
-      clientId: "synx",
-      fetchImpl: async () => jsonResponse({ error: "invalid_grant" }, 400),
+      tokenEndpoint: 'https://auth.example/token',
+      clientId: 'synx',
+      fetchImpl: async () => jsonResponse({ error: 'invalid_grant' }, 400),
     });
 
     const refreshed = await controller.refresh();
@@ -300,28 +300,22 @@ describe("401 refresh-then-retry flow", () => {
   });
 });
 
-describe("formatSessionExpiredMessage (#457)", () => {
-  it("includes the account email when available", () => {
-    expect(formatSessionExpiredMessage("user@example.com")).toBe(
-      "Session expired for user@example.com. Please sign in again.",
+describe('formatSessionExpiredMessage (#457)', () => {
+  it('includes the account email when available', () => {
+    expect(formatSessionExpiredMessage('user@example.com')).toBe(
+      'Session expired for user@example.com. Please sign in again.',
     );
-    expect(formatSessionExpiredMessage("  alice@example.com  ")).toBe(
-      "Session expired for alice@example.com. Please sign in again.",
+    expect(formatSessionExpiredMessage('  alice@example.com  ')).toBe(
+      'Session expired for alice@example.com. Please sign in again.',
     );
   });
 
-  it("falls back to a generic notice when email is missing or blank", () => {
+  it('falls back to a generic notice when email is missing or blank', () => {
     expect(formatSessionExpiredMessage(undefined)).toBe(
-      "Your session expired. Please sign in again.",
+      'Your session expired. Please sign in again.',
     );
-    expect(formatSessionExpiredMessage(null)).toBe(
-      "Your session expired. Please sign in again.",
-    );
-    expect(formatSessionExpiredMessage("")).toBe(
-      "Your session expired. Please sign in again.",
-    );
-    expect(formatSessionExpiredMessage("   ")).toBe(
-      "Your session expired. Please sign in again.",
-    );
+    expect(formatSessionExpiredMessage(null)).toBe('Your session expired. Please sign in again.');
+    expect(formatSessionExpiredMessage('')).toBe('Your session expired. Please sign in again.');
+    expect(formatSessionExpiredMessage('   ')).toBe('Your session expired. Please sign in again.');
   });
 });

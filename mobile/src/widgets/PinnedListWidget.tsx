@@ -1,12 +1,5 @@
 import { createWidget } from 'expo-widgets';
-import {
-  Box,
-  Row,
-  Column,
-  Text,
-  Button,
-  LazyColumn,
-} from '@expo/ui/jetpack-compose';
+import { Box, Row, Column, Text, Button, LazyColumn } from '@expo/ui/jetpack-compose';
 import {
   padding,
   paddingAll,
@@ -22,7 +15,7 @@ import type { ListWidgetSnapshot, WidgetTaskItem } from '../shared/widget-snapsh
 
 export function PinnedListWidget(
   props: ListWidgetSnapshot,
-  environment: { colorScheme?: 'light' | 'dark'; width?: number; height?: number }
+  environment: { colorScheme?: 'light' | 'dark'; width?: number; height?: number },
 ) {
   'widget';
   const isDark = environment?.colorScheme !== 'light';
@@ -35,13 +28,10 @@ export function PinnedListWidget(
   // Android widget rows can't share leftover space; reserve room for controls.
   const titleWidth = Math.max(
     48,
-    widgetWidth - 24 - countWidth - (switchButtonWidth + 6) - addButtonWidth - 12
+    widgetWidth - 24 - countWidth - (switchButtonWidth + 6) - addButtonWidth - 12,
   );
   // Fixed text width keeps long titles from squeezing metadata into a tall column.
-  const taskTextWidth = Math.max(
-    60,
-    widgetWidth - 24 - 12 - (props.canEdit ? 40 : 0) - 6 - 8
-  );
+  const taskTextWidth = Math.max(60, widgetWidth - 24 - 12 - (props.canEdit ? 40 : 0) - 6 - 8);
   const undoButtonWidth = 52;
   const pendingTextWidth = Math.max(48, taskTextWidth - undoButtonWidth - 6);
 
@@ -72,9 +62,7 @@ export function PinnedListWidget(
       return null;
     }
     const hasAfterTimer = Boolean(task.subtaskProgress || task.reminderLabel);
-    const subtaskText = task.reminderLabel
-      ? `${task.subtaskProgress} · `
-      : task.subtaskProgress;
+    const subtaskText = task.reminderLabel ? `${task.subtaskProgress} · ` : task.subtaskProgress;
     return (
       <Row verticalAlignment="center">
         {task.isRunning ? (
@@ -178,14 +166,14 @@ export function PinnedListWidget(
     const opId = `w_${taskId}_${now}_${Math.floor(Math.random() * 1e9).toString(36)}`;
     const isRecurring = Boolean(currentTask.recurrence && currentTask.recurrence !== 'none');
     const nextTasks = existingTasks.map((t) =>
-      t.id === taskId ? { ...t, completed: true, pendingCompletedAt: now } : t
+      t.id === taskId ? { ...t, completed: true, pendingCompletedAt: now } : t,
     );
     const incremented = (props.doneCount || 0) + 1;
     const nextDone = isRecurring
       ? props.doneCount || 0
       : props.totalCount > 0
-      ? Math.min(incremented, props.totalCount)
-      : incremented;
+        ? Math.min(incremented, props.totalCount)
+        : incremented;
     const nextOp = {
       todoId: taskId,
       listId: props.listId,
@@ -209,7 +197,12 @@ export function PinnedListWidget(
     return (
       <Row
         key={task.id}
-        modifiers={[fillMaxWidth(), padding(6, 4, 6, 4), background(colors.cardBg), cornerRadius(8)]}
+        modifiers={[
+          fillMaxWidth(),
+          padding(6, 4, 6, 4),
+          background(colors.cardBg),
+          cornerRadius(8),
+        ]}
         verticalAlignment="center"
       >
         <Button
@@ -267,15 +260,17 @@ export function PinnedListWidget(
   const renderEditableRow = (task: WidgetTaskItem, priorityDotColor: string) => {
     const opensAppToComplete = Boolean(task.hasOpenSubtasks) && !isRecurringTask(task);
     const completeModifiers = opensAppToComplete
-      ? [
-          size(40, 32),
-          openURL(`synx://list/${props.listId}?task=${task.id}&action=completeTask`),
-        ]
+      ? [size(40, 32), openURL(`synx://list/${props.listId}?task=${task.id}&action=completeTask`)]
       : [size(40, 32)];
     return (
       <Row
         key={task.id}
-        modifiers={[fillMaxWidth(), padding(6, 4, 6, 4), background(colors.cardBg), cornerRadius(8)]}
+        modifiers={[
+          fillMaxWidth(),
+          padding(6, 4, 6, 4),
+          background(colors.cardBg),
+          cornerRadius(8),
+        ]}
         verticalAlignment="center"
       >
         <Button
@@ -286,7 +281,12 @@ export function PinnedListWidget(
         >
           <Box modifiers={[size(40, 32)]} contentAlignment="center">
             <Box
-              modifiers={[size(18, 18), background(colors.textMuted), cornerRadius(4), paddingAll(2)]}
+              modifiers={[
+                size(18, 18),
+                background(colors.textMuted),
+                cornerRadius(4),
+                paddingAll(2),
+              ]}
             >
               <Box modifiers={[fillMaxSize(), background(colors.cardBg), cornerRadius(3)]} />
             </Box>
@@ -309,7 +309,12 @@ export function PinnedListWidget(
       modifiers={[openURL(`synx://list/${props.listId}?task=${task.id}`)]}
     >
       <Row
-        modifiers={[fillMaxWidth(), padding(6, 4, 6, 4), background(colors.cardBg), cornerRadius(8)]}
+        modifiers={[
+          fillMaxWidth(),
+          padding(6, 4, 6, 4),
+          background(colors.cardBg),
+          cornerRadius(8),
+        ]}
         verticalAlignment="center"
       >
         {renderTaskContent(task, priorityDotColor)}
@@ -373,11 +378,17 @@ export function PinnedListWidget(
           modifiers={[width(titleWidth), openURL(`synx://list/${props.listId}`)]}
         >
           <Row verticalAlignment="center">
-            <Text style={{ fontSize: 15, fontWeight: 'bold' }} color={colors.textPrimary} maxLines={1}>
+            <Text
+              style={{ fontSize: 15, fontWeight: 'bold' }}
+              color={colors.textPrimary}
+              maxLines={1}
+            >
               {titleText}
             </Text>
             {showOwnershipBadge ? (
-              <Box modifiers={[padding(6, 2, 6, 2), background(colors.accentLight), cornerRadius(6)]}>
+              <Box
+                modifiers={[padding(6, 2, 6, 2), background(colors.accentLight), cornerRadius(6)]}
+              >
                 <Text style={{ fontSize: 10, fontWeight: '600' }} color={colors.accent}>
                   {props.ownershipLabel}
                 </Text>
@@ -401,7 +412,11 @@ export function PinnedListWidget(
               openURL('synx://pick-pinned-list'),
             ]}
           >
-            <Text style={{ fontSize: 13, fontWeight: 'bold' }} color={colors.textPrimary} maxLines={1}>
+            <Text
+              style={{ fontSize: 13, fontWeight: 'bold' }}
+              color={colors.textPrimary}
+              maxLines={1}
+            >
               ⇄
             </Text>
           </Button>
@@ -464,7 +479,10 @@ export function PinnedListWidget(
       {displayTasks.length === 0 ? (
         renderEmptyState()
       ) : (
-        <LazyColumn modifiers={[fillMaxWidth(), fillMaxSize()]} verticalArrangement={{ spacedBy: 4 }}>
+        <LazyColumn
+          modifiers={[fillMaxWidth(), fillMaxSize()]}
+          verticalArrangement={{ spacedBy: 4 }}
+        >
           {displayTasks.map(renderTaskRow)}
         </LazyColumn>
       )}

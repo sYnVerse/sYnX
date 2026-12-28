@@ -3,41 +3,38 @@ import {
   type BatchOpenSubtasksConflict,
   type BatchTodoResponse,
   type BatchTodoSkippedItem,
-} from "@synx/shared";
-import { MAX_TASKS_PER_LIST } from "@synx/shared/write-limits";
-import type { ApiRouteArgs } from "../types";
-import { getCloudflareContext } from "../../services/context.server";
-import { getRequestApiAuth } from "../../services/auth-context.server";
+} from '@synx/shared';
+import { MAX_TASKS_PER_LIST } from '@synx/shared/write-limits';
+import type { ApiRouteArgs } from '../types';
+import { getCloudflareContext } from '../../services/context.server';
+import { getRequestApiAuth } from '../../services/auth-context.server';
 import {
   computeListAccess,
   prepareListAccess,
   type ListRow,
-} from "../../services/api-helpers.server";
-import { batchPair, executeD1Reads, flattenBatchSlice } from "../../services/d1-batch.server";
+} from '../../services/api-helpers.server';
+import { batchPair, executeD1Reads, flattenBatchSlice } from '../../services/d1-batch.server';
 import {
   buildArchivedListMap,
   prepareGetArchivedListMapForLists,
   type ArchivedListRow,
-} from "../../services/list-archives.server";
-import {
-  deleteRequestActivitySummary,
-  logListActivity,
-} from "../../services/list-activity.server";
-import { requestOrPerformDelete } from "../../services/pending-deletes.server";
+} from '../../services/list-archives.server';
+import { deleteRequestActivitySummary, logListActivity } from '../../services/list-activity.server';
+import { requestOrPerformDelete } from '../../services/pending-deletes.server';
 import {
   CompletionAttributionError,
   InvalidSubtaskParentError,
   OpenSubtasksError,
   TodoManager,
   TodoNotFoundError,
-} from "../../services/to-do-manager";
-import { getUserTimeZone } from "../../services/user-profile.server";
+} from '../../services/to-do-manager';
+import { getUserTimeZone } from '../../services/user-profile.server';
 import {
   broadcastListUpdate,
   getRequestClientId,
   getRequestDeviceId,
-} from "../../services/list-sync-broadcast.server";
-import { internalServerError, parseJsonBody } from "../../services/request-body.server";
+} from '../../services/list-sync-broadcast.server';
+import { internalServerError, parseJsonBody } from '../../services/request-body.server';
 
 type ListAccessResult = ReturnType<typeof computeListAccess>;
 
@@ -56,42 +53,54 @@ const LIST_QUERY_CHUNK_SIZE = 50;
 async function loadMoveDestinationAccess(
   db: D1Database,
   targetListId: string,
-  userId: string
+  userId: string,
 ): Promise<{ ok: true; destAccess: ListAccessResult } | { ok: false; response: Response }> {
   const [listRows, archivedRows] = await batchPair<ListRow, ArchivedListRow>(
     db,
     prepareListAccess(db, targetListId),
-    prepareGetArchivedListMapForLists(db, { userId, listIds: [targetListId] })[0]
+    prepareGetArchivedListMapForLists(db, { userId, listIds: [targetListId] })[0],
   );
   const destAccess = computeListAccess(listRows[0] ?? null, userId);
   if (!destAccess.list) {
-    return { ok: false, response: Response.json({ error: "Destination list not found" }, { status: 404 }) };
+    return {
+      ok: false,
+      response: Response.json({ error: 'Destination list not found' }, { status: 404 }),
+    };
   }
   if (!destAccess.canEdit) {
-    return { ok: false, response: Response.json({ error: "Edit permission denied for destination list" }, { status: 403 }) };
+    return {
+      ok: false,
+      response: Response.json(
+        { error: 'Edit permission denied for destination list' },
+        { status: 403 },
+      ),
+    };
   }
   if (archivedRows.length > 0) {
-    return { ok: false, response: Response.json({ error: "Cannot move tasks to an archived list" }, { status: 400 }) };
+    return {
+      ok: false,
+      response: Response.json({ error: 'Cannot move tasks to an archived list' }, { status: 400 }),
+    };
   }
   return { ok: true, destAccess };
 }
 
 async function fetchBatchTodoRows(
   db: D1Database,
-  uniqueIds: readonly string[]
+  uniqueIds: readonly string[],
 ): Promise<Map<string, BatchTodoRow>> {
   const stmts: D1PreparedStatement[] = [];
   for (let i = 0; i < uniqueIds.length; i += LIST_QUERY_CHUNK_SIZE) {
     const chunk = uniqueIds.slice(i, i + LIST_QUERY_CHUNK_SIZE);
-    const placeholders = chunk.map(() => "?").join(", ");
+    const placeholders = chunk.map(() => '?').join(', ');
     stmts.push(
       db
         .prepare(
           `SELECT id, list_id, parent_id, text, reminder_at, reminder_user_id, completed
            FROM todos
-           WHERE id IN (${placeholders})`
+           WHERE id IN (${placeholders})`,
         )
-        .bind(...chunk)
+        .bind(...chunk),
     );
   }
   const rows = await executeD1Reads<BatchTodoRow>(db, stmts);
@@ -101,7 +110,7 @@ async function fetchBatchTodoRows(
 async function loadListAccessAndArchiveMaps(
   db: D1Database,
   distinctListIds: readonly string[],
-  userId: string
+  userId: string,
 ): Promise<{ accessByListId: Map<string, ListAccessResult>; archivedMap: Map<string, number> }> {
   const accessByListId = new Map<string, ListAccessResult>();
   if (distinctListIds.length === 0) {
@@ -119,7 +128,7 @@ async function loadListAccessAndArchiveMaps(
   const archivedRows = flattenBatchSlice<ArchivedListRow>(
     metaResults,
     accessStmts.length,
-    archiveStmts.length
+    archiveStmts.length,
   );
   return { accessByListId, archivedMap: buildArchivedListMap(archivedRows) };
 }
@@ -127,25 +136,25 @@ async function loadListAccessAndArchiveMaps(
 async function loadMoveCapacityMeta(
   db: D1Database,
   targetListId: string,
-  parentIds: readonly string[]
+  parentIds: readonly string[],
 ): Promise<{ destTaskCount: number; subtaskCountByParentId: Map<string, number> }> {
   const subtaskCountStmts: D1PreparedStatement[] = [];
   for (let i = 0; i < parentIds.length; i += LIST_QUERY_CHUNK_SIZE) {
     const chunk = parentIds.slice(i, i + LIST_QUERY_CHUNK_SIZE);
-    const placeholders = chunk.map(() => "?").join(", ");
+    const placeholders = chunk.map(() => '?').join(', ');
     subtaskCountStmts.push(
       db
         .prepare(
           `SELECT parent_id, COUNT(*) AS cnt
            FROM todos
            WHERE parent_id IN (${placeholders})
-           GROUP BY parent_id`
+           GROUP BY parent_id`,
         )
-        .bind(...chunk)
+        .bind(...chunk),
     );
   }
   const [countRes, ...subtaskCountRes] = (await db.batch([
-    db.prepare("SELECT COUNT(*) AS n FROM todos WHERE list_id = ?").bind(targetListId),
+    db.prepare('SELECT COUNT(*) AS n FROM todos WHERE list_id = ?').bind(targetListId),
     ...subtaskCountStmts,
   ])) as Array<{ results?: Array<Record<string, unknown>> }>;
   const destTaskCount = Number((countRes?.results?.[0] as { n?: number } | undefined)?.n ?? 0);
@@ -153,7 +162,7 @@ async function loadMoveCapacityMeta(
   for (const r of flattenBatchSlice<{ parent_id: string; cnt: number }>(
     subtaskCountRes,
     0,
-    subtaskCountRes.length
+    subtaskCountRes.length,
   )) {
     subtaskCountByParentId.set(r.parent_id, Number(r.cnt));
   }
@@ -161,8 +170,8 @@ async function loadMoveCapacityMeta(
 }
 
 export async function action({ request, context }: ApiRouteArgs) {
-  if (request.method !== "POST") {
-    return Response.json({ error: "Method not allowed" }, { status: 405 });
+  if (request.method !== 'POST') {
+    return Response.json({ error: 'Method not allowed' }, { status: 405 });
   }
 
   const { env, ctx: cfCtx } = getCloudflareContext(context);
@@ -170,7 +179,7 @@ export async function action({ request, context }: ApiRouteArgs) {
   const user = await getRequestApiAuth(request, context);
 
   if (!user) {
-    return Response.json({ error: "Unauthorized" }, { status: 401 });
+    return Response.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
   const bodyResult = await parseJsonBody(request, BatchTodoActionSchema);
@@ -186,7 +195,7 @@ export async function action({ request, context }: ApiRouteArgs) {
   try {
     // Validate destination list up front for move operations.
     let destAccess: ListAccessResult | null = null;
-    if (parsed.action === "move") {
+    if (parsed.action === 'move') {
       const destCheck = await loadMoveDestinationAccess(db, parsed.targetListId, user.userId);
       if (!destCheck.ok) return destCheck.response;
       destAccess = destCheck.destAccess;
@@ -200,7 +209,7 @@ export async function action({ request, context }: ApiRouteArgs) {
     const loadedRows: BatchTodoRow[] = [];
     for (const id of uniqueIds) {
       const row = rowById.get(id);
-      if (!row) skipped.push({ id, reason: "not_found" });
+      if (!row) skipped.push({ id, reason: 'not_found' });
       else loadedRows.push(row);
     }
 
@@ -208,18 +217,18 @@ export async function action({ request, context }: ApiRouteArgs) {
     const { accessByListId, archivedMap } = await loadListAccessAndArchiveMaps(
       db,
       distinctListIds,
-      user.userId
+      user.userId,
     );
 
     const editableRows: Array<{ row: BatchTodoRow; access: ListAccessResult }> = [];
     for (const row of loadedRows) {
       const access = accessByListId.get(row.list_id);
       if (!access || !access.canEdit) {
-        skipped.push({ id: row.id, reason: "forbidden" });
+        skipped.push({ id: row.id, reason: 'forbidden' });
         continue;
       }
       if (archivedMap.has(row.list_id)) {
-        skipped.push({ id: row.id, reason: "list_archived" });
+        skipped.push({ id: row.id, reason: 'list_archived' });
         continue;
       }
       editableRows.push({ row, access });
@@ -249,9 +258,9 @@ export async function action({ request, context }: ApiRouteArgs) {
     const requestedIds: string[] = [];
     const alreadyRequestedIds: string[] = [];
 
-    if (parsed.action === "complete") {
+    if (parsed.action === 'complete') {
       const completedFlag = parsed.completed ?? true;
-      const source = parsed.source ?? "app";
+      const source = parsed.source ?? 'app';
       const timeZoneCache = new Map<string, string | null>();
       const getCachedTimeZone = async (uid: string): Promise<string | null> => {
         if (timeZoneCache.has(uid)) {
@@ -298,11 +307,7 @@ export async function action({ request, context }: ApiRouteArgs) {
           }
 
           affectedListIds.add(row.list_id);
-          if (
-            row.reminder_at != null ||
-            result.todo?.reminderAt != null ||
-            result.rescheduled
-          ) {
+          if (row.reminder_at != null || result.todo?.reminderAt != null || result.rescheduled) {
             highUrgencyLists.add(row.list_id);
           }
 
@@ -310,13 +315,13 @@ export async function action({ request, context }: ApiRouteArgs) {
             logListActivity(db, {
               listId: row.list_id,
               taskId: row.id,
-              action: completedFlag ? "task_completed" : "task_uncompleted",
+              action: completedFlag ? 'task_completed' : 'task_uncompleted',
               actorId: user.userId,
               isOwner: access.isOwner,
               shareMode: access.list?.share_mode,
               request,
               summary: result.todo?.text ?? row.text,
-            })
+            }),
           );
         } catch (err: unknown) {
           if (err instanceof OpenSubtasksError) {
@@ -329,25 +334,25 @@ export async function action({ request, context }: ApiRouteArgs) {
             continue;
           }
           if (err instanceof TodoNotFoundError) {
-            skipped.push({ id: row.id, reason: "not_found" });
+            skipped.push({ id: row.id, reason: 'not_found' });
             continue;
           }
           if (err instanceof CompletionAttributionError) {
-            skipped.push({ id: row.id, reason: "forbidden" });
+            skipped.push({ id: row.id, reason: 'forbidden' });
             continue;
           }
           if (err instanceof InvalidSubtaskParentError) {
-            skipped.push({ id: row.id, reason: "bad_request" });
+            skipped.push({ id: row.id, reason: 'bad_request' });
             continue;
           }
           throw err;
         }
       }
-    } else if (parsed.action === "reschedule") {
+    } else if (parsed.action === 'reschedule') {
       const updateRecurrenceAnchor = parsed.updateRecurrenceAnchor ?? false;
       for (const { row, access } of editableRows) {
         if (row.parent_id != null) {
-          skipped.push({ id: row.id, reason: "subtask_cannot_be_rescheduled" });
+          skipped.push({ id: row.id, reason: 'subtask_cannot_be_rescheduled' });
           continue;
         }
         if ((row.reminder_at ?? null) === parsed.reminderAt && !updateRecurrenceAnchor) {
@@ -361,7 +366,7 @@ export async function action({ request, context }: ApiRouteArgs) {
             {
               reminderUserId: user.userId,
               updateRecurrenceAnchor,
-            }
+            },
           );
           rescheduledIds.push(row.id);
           affectedListIds.add(row.list_id);
@@ -372,31 +377,31 @@ export async function action({ request, context }: ApiRouteArgs) {
             logListActivity(db, {
               listId: row.list_id,
               taskId: row.id,
-              action: "task_edited",
+              action: 'task_edited',
               actorId: user.userId,
               isOwner: access.isOwner,
               shareMode: access.list?.share_mode,
               request,
               summary: row.text,
-            })
+            }),
           );
         } catch (err: unknown) {
           if (err instanceof TodoNotFoundError) {
-            skipped.push({ id: row.id, reason: "not_found" });
+            skipped.push({ id: row.id, reason: 'not_found' });
             continue;
           }
           if (err instanceof CompletionAttributionError) {
-            skipped.push({ id: row.id, reason: "forbidden" });
+            skipped.push({ id: row.id, reason: 'forbidden' });
             continue;
           }
           if (err instanceof InvalidSubtaskParentError) {
-            skipped.push({ id: row.id, reason: "bad_request" });
+            skipped.push({ id: row.id, reason: 'bad_request' });
             continue;
           }
           throw err;
         }
       }
-    } else if (parsed.action === "move") {
+    } else if (parsed.action === 'move') {
       const targetListId = parsed.targetListId;
       if (destAccess?.list) {
         accessByListId.set(targetListId, destAccess);
@@ -409,7 +414,7 @@ export async function action({ request, context }: ApiRouteArgs) {
       for (const entry of editableRows) {
         const { row } = entry;
         if (row.list_id === targetListId) {
-          skipped.push({ id: row.id, reason: "already_in_list" });
+          skipped.push({ id: row.id, reason: 'already_in_list' });
           continue;
         }
         if (row.parent_id != null && editableIdSet.has(row.parent_id)) {
@@ -420,7 +425,7 @@ export async function action({ request, context }: ApiRouteArgs) {
           continue;
         }
         if (row.parent_id != null) {
-          skipped.push({ id: row.id, reason: "subtask_cannot_move_independently" });
+          skipped.push({ id: row.id, reason: 'subtask_cannot_move_independently' });
           continue;
         }
         candidateParents.push(entry);
@@ -430,18 +435,18 @@ export async function action({ request, context }: ApiRouteArgs) {
         const capacity = await loadMoveCapacityMeta(
           db,
           targetListId,
-          candidateParents.map((c) => c.row.id)
+          candidateParents.map((c) => c.row.id),
         );
         let destTaskCount = capacity.destTaskCount;
         const { subtaskCountByParentId } = capacity;
 
-        const destListName = destAccess?.list?.name ?? "another list";
+        const destListName = destAccess?.list?.name ?? 'another list';
         for (const { row, access } of candidateParents) {
           const moveCount = 1 + (subtaskCountByParentId.get(row.id) ?? 0);
           if (destTaskCount + moveCount > MAX_TASKS_PER_LIST) {
-            skipped.push({ id: row.id, reason: "destination_list_full" });
+            skipped.push({ id: row.id, reason: 'destination_list_full' });
             for (const childId of dedupedSubtasksByParentId.get(row.id) ?? []) {
-              skipped.push({ id: childId, reason: "destination_list_full" });
+              skipped.push({ id: childId, reason: 'destination_list_full' });
             }
             continue;
           }
@@ -451,9 +456,9 @@ export async function action({ request, context }: ApiRouteArgs) {
             await manager.moveToList(row.id, targetListId);
           } catch (err: unknown) {
             if (err instanceof TodoNotFoundError) {
-              skipped.push({ id: row.id, reason: "not_found" });
+              skipped.push({ id: row.id, reason: 'not_found' });
               for (const childId of dedupedSubtasksByParentId.get(row.id) ?? []) {
-                skipped.push({ id: childId, reason: "not_found" });
+                skipped.push({ id: childId, reason: 'not_found' });
               }
               continue;
             }
@@ -469,36 +474,36 @@ export async function action({ request, context }: ApiRouteArgs) {
             highUrgencyLists.add(targetListId);
           }
 
-          const sourceListName = access.list?.name ?? "another list";
+          const sourceListName = access.list?.name ?? 'another list';
           activityPromises.push(
             logListActivity(db, {
               listId: row.list_id,
               taskId: row.id,
-              action: "task_edited",
+              action: 'task_edited',
               actorId: user.userId,
               isOwner: access.isOwner,
               shareMode: access.list?.share_mode,
               request,
               summary: `Moved to "${destListName}"`,
-            })
+            }),
           );
           if (destAccess?.list) {
             activityPromises.push(
               logListActivity(db, {
                 listId: targetListId,
                 taskId: row.id,
-                action: "task_edited",
+                action: 'task_edited',
                 actorId: user.userId,
                 isOwner: destAccess.isOwner,
                 shareMode: destAccess.list.share_mode,
                 request,
                 summary: `Moved from "${sourceListName}"`,
-              })
+              }),
             );
           }
         }
       }
-    } else if (parsed.action === "delete") {
+    } else if (parsed.action === 'delete') {
       // Process parents before subtasks so cascade-deleted subtasks can be skipped cleanly.
       const orderedDeleteRows = [...editableRows].sort((a, b) => {
         const aIsSubtask = a.row.parent_id != null ? 1 : 0;
@@ -516,13 +521,13 @@ export async function action({ request, context }: ApiRouteArgs) {
           userId: user.userId,
           isOwner: access.isOwner,
           canEdit: access.canEdit,
-          targetType: "task",
+          targetType: 'task',
           targetId: row.id,
           env,
           waitUntil,
         });
 
-        if (result.kind === "deleted") {
+        if (result.kind === 'deleted') {
           deletedIds.push(row.id);
           deletedIdSet.add(row.id);
           affectedListIds.add(row.list_id);
@@ -533,15 +538,15 @@ export async function action({ request, context }: ApiRouteArgs) {
             logListActivity(db, {
               listId: row.list_id,
               taskId: row.id,
-              action: "task_deleted",
+              action: 'task_deleted',
               actorId: user.userId,
               isOwner: access.isOwner,
               shareMode: access.list?.share_mode,
               request,
               summary: row.text,
-            })
+            }),
           );
-        } else if (result.kind === "requested") {
+        } else if (result.kind === 'requested') {
           if (result.alreadyExisted) {
             alreadyRequestedIds.push(row.id);
           } else {
@@ -552,21 +557,21 @@ export async function action({ request, context }: ApiRouteArgs) {
               logListActivity(db, {
                 listId: row.list_id,
                 taskId: row.id,
-                action: "delete_requested",
+                action: 'delete_requested',
                 actorId: user.userId,
                 isOwner: access.isOwner,
                 shareMode: access.list?.share_mode,
                 request,
-                summary: deleteRequestActivitySummary("task", row.text),
-              })
+                summary: deleteRequestActivitySummary('task', row.text),
+              }),
             );
           }
-        } else if (result.kind === "not_found") {
-          skipped.push({ id: row.id, reason: "not_found" });
-        } else if (result.kind === "forbidden") {
-          skipped.push({ id: row.id, reason: "forbidden" });
-        } else if (result.kind === "bad_request") {
-          skipped.push({ id: row.id, reason: "bad_request" });
+        } else if (result.kind === 'not_found') {
+          skipped.push({ id: row.id, reason: 'not_found' });
+        } else if (result.kind === 'forbidden') {
+          skipped.push({ id: row.id, reason: 'forbidden' });
+        } else if (result.kind === 'bad_request') {
+          skipped.push({ id: row.id, reason: 'bad_request' });
         }
       }
     }
@@ -587,9 +592,9 @@ export async function action({ request, context }: ApiRouteArgs) {
         actorClientId,
         actorDeviceId,
         reason: `batch_${parsed.action}`,
-        pushUrgency: highUrgencyLists.has(listId) ? "high" : "normal",
+        pushUrgency: highUrgencyLists.has(listId) ? 'high' : 'normal',
         ...(deleteRequestChangedLists.has(listId)
-          ? { userEventType: "delete_requests_changed" }
+          ? { userEventType: 'delete_requests_changed' }
           : {}),
       });
     }
@@ -601,18 +606,18 @@ export async function action({ request, context }: ApiRouteArgs) {
       skipped,
     };
 
-    if (parsed.action === "complete") {
+    if (parsed.action === 'complete') {
       response.completedIds = completedIds;
       response.rescheduledIds = rescheduledIds;
       response.alreadyCompletedIds = alreadyCompletedIds;
       if (openSubtasksConflicts.length > 0) {
         response.openSubtasksConflicts = openSubtasksConflicts;
       }
-    } else if (parsed.action === "reschedule") {
+    } else if (parsed.action === 'reschedule') {
       response.rescheduledIds = rescheduledIds;
-    } else if (parsed.action === "move") {
+    } else if (parsed.action === 'move') {
       response.movedIds = movedIds;
-    } else if (parsed.action === "delete") {
+    } else if (parsed.action === 'delete') {
       response.deletedIds = deletedIds;
       response.requestedIds = requestedIds;
       response.alreadyRequestedIds = alreadyRequestedIds;
@@ -620,6 +625,6 @@ export async function action({ request, context }: ApiRouteArgs) {
 
     return Response.json(response);
   } catch (err: unknown) {
-    return internalServerError("todos.batch", "Failed to process batch todo action", err);
+    return internalServerError('todos.batch', 'Failed to process batch todo action', err);
   }
 }

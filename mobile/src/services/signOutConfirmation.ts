@@ -3,9 +3,9 @@ import {
   SIGN_OUT_CONFIRM_LABEL,
   SIGN_OUT_UNSAVED_TITLE,
   formatSignOutDraftWarning,
-} from "../shared";
-import { showAppAlert } from "../utils/appAlert";
-import { countNonExpiredRecoveredDrafts } from "./recoveredDraftStorage";
+} from '../shared';
+import { showAppAlert } from '../utils/appAlert';
+import { countNonExpiredRecoveredDrafts } from './recoveredDraftStorage';
 
 export interface ConfirmSignOutWithDraftWarningOptions {
   userId?: string;
@@ -31,18 +31,14 @@ export async function confirmSignOutWithDraftWarning({
     return;
   }
 
-  showAppAlert(
-    SIGN_OUT_UNSAVED_TITLE,
-    formatSignOutDraftWarning(count),
-    [
-      { text: SIGN_OUT_CANCEL_LABEL, style: "cancel" },
-      {
-        text: SIGN_OUT_CONFIRM_LABEL,
-        style: "destructive",
-        onPress: () => {
-          void onConfirm();
-        },
+  showAppAlert(SIGN_OUT_UNSAVED_TITLE, formatSignOutDraftWarning(count), [
+    { text: SIGN_OUT_CANCEL_LABEL, style: 'cancel' },
+    {
+      text: SIGN_OUT_CONFIRM_LABEL,
+      style: 'destructive',
+      onPress: () => {
+        void onConfirm();
       },
-    ],
-  );
+    },
+  ]);
 }

@@ -1,7 +1,7 @@
-import { useEffect, type ReactNode } from "react";
+import { useEffect, type ReactNode } from 'react';
 
-export type WebModalVariant = "list" | "calendar";
-export type WebModalLayout = "center" | "scroll";
+export type WebModalVariant = 'list' | 'calendar';
+export type WebModalLayout = 'center' | 'scroll';
 
 export interface WebModalProps {
   open: boolean;
@@ -17,18 +17,18 @@ export interface WebModalProps {
   closeOnEscape?: boolean;
   variant?: WebModalVariant;
   layout?: WebModalLayout;
-  blur?: "sm" | "md";
+  blur?: 'sm' | 'md';
   zIndexClassName?: string;
   panelClassName?: string;
-  role?: "presentation" | "dialog";
-  "aria-modal"?: boolean | "true" | "false";
-  "aria-labelledby"?: string;
+  role?: 'presentation' | 'dialog';
+  'aria-modal'?: boolean | 'true' | 'false';
+  'aria-labelledby'?: string;
   children: ReactNode;
 }
 
 const VARIANT_SCRIM: Record<WebModalVariant, string> = {
-  list: "bg-slate-950/80",
-  calendar: "bg-black/70",
+  list: 'bg-slate-950/80',
+  calendar: 'bg-black/70',
 };
 
 /**
@@ -42,37 +42,37 @@ export function WebModal({
   onRequestClose,
   dismissible = true,
   closeOnEscape = true,
-  variant = "list",
-  layout = "center",
-  blur = "sm",
-  zIndexClassName = "z-50",
-  panelClassName = "max-w-md w-full p-6",
-  role = "presentation",
-  "aria-modal": ariaModal,
-  "aria-labelledby": ariaLabelledBy,
+  variant = 'list',
+  layout = 'center',
+  blur = 'sm',
+  zIndexClassName = 'z-50',
+  panelClassName = 'max-w-md w-full p-6',
+  role = 'presentation',
+  'aria-modal': ariaModal,
+  'aria-labelledby': ariaLabelledBy,
   children,
 }: WebModalProps) {
   useEffect(() => {
     if (!open || !dismissible || !closeOnEscape) return;
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
+      if (e.key === 'Escape') {
         e.preventDefault();
         onRequestClose();
       }
     };
-    document.addEventListener("keydown", handleKeyDown);
+    document.addEventListener('keydown', handleKeyDown);
     return () => {
-      document.removeEventListener("keydown", handleKeyDown);
+      document.removeEventListener('keydown', handleKeyDown);
     };
   }, [open, dismissible, closeOnEscape, onRequestClose]);
 
   if (!open) return null;
 
-  const blurClass = blur === "md" ? "backdrop-blur-md" : "backdrop-blur-sm";
+  const blurClass = blur === 'md' ? 'backdrop-blur-md' : 'backdrop-blur-sm';
   const layoutClass =
-    layout === "scroll"
-      ? "flex justify-center overflow-y-auto"
-      : "flex items-center justify-center";
+    layout === 'scroll'
+      ? 'flex justify-center overflow-y-auto'
+      : 'flex items-center justify-center';
 
   return (
     <div
@@ -91,7 +91,7 @@ export function WebModal({
       ) : null}
       <div
         className={`relative z-10 bg-slate-900 border border-white/10 rounded-2xl shadow-2xl overflow-hidden ${
-          layout === "scroll" ? "my-auto" : ""
+          layout === 'scroll' ? 'my-auto' : ''
         } ${panelClassName}`}
       >
         {children}

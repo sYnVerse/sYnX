@@ -1,6 +1,6 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
-import { findFirst, collectText } from "./helpers/jsxTree";
-import { UNSAVED_EDIT_BADGE_LABEL, type TodoItem, type TodoList } from "../shared";
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { findFirst, collectText } from './helpers/jsxTree';
+import { UNSAVED_EDIT_BADGE_LABEL, type TodoItem, type TodoList } from '../shared';
 
 const mocks = vi.hoisted(() => {
   let hookStates: unknown[] = [];
@@ -19,17 +19,17 @@ const mocks = vi.hoisted(() => {
     props: props ?? {},
     key: key ?? null,
   });
-  const jsxRuntime = { jsx, jsxs: jsx, jsxDEV: jsx, Fragment: Symbol.for("react.fragment") };
+  const jsxRuntime = { jsx, jsxs: jsx, jsxDEV: jsx, Fragment: Symbol.for('react.fragment') };
   const react: Record<string, unknown> = {
     ...jsxRuntime,
     useState: <T>(initial: T | (() => T)) => {
       const idx = hookIndex++;
       if (!(idx in hookStates)) {
-        hookStates[idx] = typeof initial === "function" ? (initial as () => T)() : initial;
+        hookStates[idx] = typeof initial === 'function' ? (initial as () => T)() : initial;
       }
       const setState = (next: T | ((prev: T) => T)) => {
         hookStates[idx] =
-          typeof next === "function" ? (next as (prev: T) => T)(hookStates[idx] as T) : next;
+          typeof next === 'function' ? (next as (prev: T) => T)(hookStates[idx] as T) : next;
       };
       return [hookStates[idx] as T, setState] as const;
     },
@@ -47,9 +47,9 @@ const mocks = vi.hoisted(() => {
       }
       return hookStates[idx] as string;
     },
-    useSyncExternalStore: <T,>(
+    useSyncExternalStore: <T>(
       _subscribe: (onStoreChange: () => void) => () => void,
-      getSnapshot: () => T
+      getSnapshot: () => T,
     ): T => getSnapshot(),
     useMemo: <T>(factory: () => T) => factory(),
     useCallback: <T extends (...args: never[]) => unknown>(fn: T) => fn,
@@ -123,7 +123,7 @@ const mocks = vi.hoisted(() => {
     Modal,
     KeyboardAvoidingView,
     ActivityIndicator,
-    Platform: { OS: "ios" as "ios" | "android" | "web" },
+    Platform: { OS: 'ios' as 'ios' | 'android' | 'web' },
     Animated: {
       Value: AnimatedValue,
       View: AnimatedView,
@@ -135,7 +135,7 @@ const mocks = vi.hoisted(() => {
     },
     StyleSheet: {
       create: <T>(styles: T) => styles,
-      absoluteFill: { position: "absolute", left: 0, right: 0, top: 0, bottom: 0 },
+      absoluteFill: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 },
     },
   };
 
@@ -157,28 +157,28 @@ const mocks = vi.hoisted(() => {
   };
 
   const theme = {
-    bg: "#0F172A",
-    surface: "#1E293B",
-    cardBg: "#1E293B",
-    cardActiveBg: "#1E2540",
-    cardBorder: "rgba(255, 255, 255, 0.08)",
-    textPrimary: "#F8FAFC",
-    textSecondary: "#CBD5E1",
-    textMuted: "#94A3B8",
-    accent: "#6366F1",
-    accentLight: "rgba(99, 102, 241, 0.15)",
-    onAccent: "#FFFFFF",
-    tabBarBg: "rgba(30, 41, 59, 0.9)",
-    tabBarBorder: "rgba(255, 255, 255, 0.1)",
-    inputBg: "#0F172A",
-    inputBorder: "#334155",
-    inputPlaceholder: "#64748B",
-    danger: "#EF4444",
-    success: "#22C55E",
-    shadowColor: "#000000",
-    badgeSuccessBg: "#064E3B",
-    badgeSuccessFg: "#6EE7B7",
-    badgeSuccessBorder: "#047857",
+    bg: '#0F172A',
+    surface: '#1E293B',
+    cardBg: '#1E293B',
+    cardActiveBg: '#1E2540',
+    cardBorder: 'rgba(255, 255, 255, 0.08)',
+    textPrimary: '#F8FAFC',
+    textSecondary: '#CBD5E1',
+    textMuted: '#94A3B8',
+    accent: '#6366F1',
+    accentLight: 'rgba(99, 102, 241, 0.15)',
+    onAccent: '#FFFFFF',
+    tabBarBg: 'rgba(30, 41, 59, 0.9)',
+    tabBarBorder: 'rgba(255, 255, 255, 0.1)',
+    inputBg: '#0F172A',
+    inputBorder: '#334155',
+    inputPlaceholder: '#64748B',
+    danger: '#EF4444',
+    success: '#22C55E',
+    shadowColor: '#000000',
+    badgeSuccessBg: '#064E3B',
+    badgeSuccessFg: '#6EE7B7',
+    badgeSuccessBorder: '#047857',
   };
 
   return {
@@ -193,58 +193,58 @@ const mocks = vi.hoisted(() => {
   };
 });
 
-vi.mock("expo-localization", () => ({
+vi.mock('expo-localization', () => ({
   getCalendars: () => [{ uses24hourClock: null }],
 }));
-vi.mock("react", () => mocks.react);
-vi.mock("../node_modules/react", () => mocks.react);
-vi.mock("../node_modules/react/index.js", () => mocks.react);
-vi.mock("react/jsx-runtime", () => mocks.jsxRuntime);
-vi.mock("../node_modules/react/jsx-runtime", () => mocks.jsxRuntime);
-vi.mock("../node_modules/react/jsx-runtime.js", () => mocks.jsxRuntime);
-vi.mock("react/jsx-dev-runtime", () => mocks.jsxRuntime);
-vi.mock("../node_modules/react/jsx-dev-runtime", () => mocks.jsxRuntime);
-vi.mock("../node_modules/react/jsx-dev-runtime.js", () => mocks.jsxRuntime);
-vi.mock("react-native", () => mocks.reactNative);
-vi.mock("../node_modules/react-native", () => mocks.reactNative);
-vi.mock("../node_modules/react-native/index.js", () => mocks.reactNative);
-vi.mock("lucide-react-native", () => mocks.lucideIcons);
-vi.mock("expo-haptics", () => ({
-  ImpactFeedbackStyle: { Light: "light" },
+vi.mock('react', () => mocks.react);
+vi.mock('../node_modules/react', () => mocks.react);
+vi.mock('../node_modules/react/index.js', () => mocks.react);
+vi.mock('react/jsx-runtime', () => mocks.jsxRuntime);
+vi.mock('../node_modules/react/jsx-runtime', () => mocks.jsxRuntime);
+vi.mock('../node_modules/react/jsx-runtime.js', () => mocks.jsxRuntime);
+vi.mock('react/jsx-dev-runtime', () => mocks.jsxRuntime);
+vi.mock('../node_modules/react/jsx-dev-runtime', () => mocks.jsxRuntime);
+vi.mock('../node_modules/react/jsx-dev-runtime.js', () => mocks.jsxRuntime);
+vi.mock('react-native', () => mocks.reactNative);
+vi.mock('../node_modules/react-native', () => mocks.reactNative);
+vi.mock('../node_modules/react-native/index.js', () => mocks.reactNative);
+vi.mock('lucide-react-native', () => mocks.lucideIcons);
+vi.mock('expo-haptics', () => ({
+  ImpactFeedbackStyle: { Light: 'light' },
   impactAsync: vi.fn().mockResolvedValue(undefined),
 }));
-vi.mock("react-native-safe-area-context", () => ({
+vi.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
-vi.mock("@tanstack/react-query", () => ({
-  skipToken: Symbol("skipToken"),
+vi.mock('@tanstack/react-query', () => ({
+  skipToken: Symbol('skipToken'),
   useQuery: () => ({ data: undefined }),
 }));
-vi.mock("../mobile/src/context/ThemeContext", () => ({
+vi.mock('../mobile/src/context/ThemeContext', () => ({
   useTheme: () => ({
     theme: mocks.theme,
-    resolvedMode: "dark",
+    resolvedMode: 'dark',
     hapticsEnabled: false,
   }),
 }));
-vi.mock("../mobile/src/context/ToastContext", () => ({
+vi.mock('../mobile/src/context/ToastContext', () => ({
   useToast: () => ({ showError: vi.fn(), showSuccess: vi.fn(), showToast: vi.fn() }),
 }));
-vi.mock("../mobile/src/hooks/useSetTodoCompleted", () => ({
+vi.mock('../mobile/src/hooks/useSetTodoCompleted', () => ({
   useSetTodoCompleted: () => ({
     setCompleted: vi.fn(),
     isPendingId: () => false,
     isSlowPendingId: () => false,
   }),
 }));
-import { TaskRow } from "../mobile/src/components/TaskRow";
-import { ListRow } from "../mobile/src/components/ListRow";
+import { TaskRow } from '../mobile/src/components/TaskRow';
+import { ListRow } from '../mobile/src/components/ListRow';
 
 function expandTree(node: unknown): unknown {
-  if (node == null || typeof node !== "object") return node;
+  if (node == null || typeof node !== 'object') return node;
   if (Array.isArray(node)) return node.map(expandTree);
   const el = node as { type: unknown; props: Record<string, unknown> };
-  if (typeof el.type === "function" && !mocks.primitives.has(el.type)) {
+  if (typeof el.type === 'function' && !mocks.primitives.has(el.type)) {
     const rendered = (el.type as (props: Record<string, unknown>) => unknown)(el.props);
     return expandTree(rendered);
   }
@@ -261,31 +261,31 @@ function expandTree(node: unknown): unknown {
 }
 
 const sampleTask: TodoItem = {
-  id: "t-1",
-  listId: "list-1",
-  text: "Task 1",
+  id: 't-1',
+  listId: 'list-1',
+  text: 'Task 1',
   completed: false,
   createdAt: 1_700_000_000_000,
-  priority: "none",
+  priority: 'none',
   reminderSent: false,
-  recurrence: "none",
+  recurrence: 'none',
 };
 
 const sampleList: TodoList = {
-  id: "list-1",
-  name: "Work",
-  ownerId: "user-1",
+  id: 'list-1',
+  name: 'Work',
+  ownerId: 'user-1',
   createdAt: 1_700_000_000_000,
-  shareMode: "private",
+  shareMode: 'private',
   isOwner: true,
 };
 
-describe("mobile unsaved draft UI indicators (#340)", () => {
+describe('mobile unsaved draft UI indicators (#340)', () => {
   beforeEach(() => {
     mocks.resetHooks();
   });
 
-  it("renders UNSAVED_EDIT_BADGE_LABEL in TaskRow only when hasUnsavedDraft is true", () => {
+  it('renders UNSAVED_EDIT_BADGE_LABEL in TaskRow only when hasUnsavedDraft is true', () => {
     const baseProps = {
       item: sampleTask,
       canEdit: true,
@@ -309,26 +309,28 @@ describe("mobile unsaved draft UI indicators (#340)", () => {
     expect(collectText(clean)).not.toContain(UNSAVED_EDIT_BADGE_LABEL);
   });
 
-  it("renders unsaved edit badge in ListRow only when unsavedDraftCount > 0", () => {
+  it('renders unsaved edit badge in ListRow only when unsavedDraftCount > 0', () => {
     const withDrafts = ListRow({
       item: sampleList,
       isActive: false,
       isPinned: false,
       isShared: false,
-      viewMode: "simple",
+      viewMode: 'simple',
       pickingPinnedList: false,
       unsavedDraftCount: 3,
       onPress: vi.fn(),
       onOpenActions: vi.fn(),
     });
-    expect(findFirst(withDrafts, (el) => el.props.accessibilityLabel === "3 unsaved edits")).not.toBeNull();
+    expect(
+      findFirst(withDrafts, (el) => el.props.accessibilityLabel === '3 unsaved edits'),
+    ).not.toBeNull();
 
     const clean = ListRow({
       item: sampleList,
       isActive: false,
       isPinned: false,
       isShared: false,
-      viewMode: "simple",
+      viewMode: 'simple',
       pickingPinnedList: false,
       unsavedDraftCount: 0,
       onPress: vi.fn(),
@@ -338,18 +340,18 @@ describe("mobile unsaved draft UI indicators (#340)", () => {
       findFirst(
         clean,
         (el) =>
-          typeof el.props.accessibilityLabel === "string" &&
-          String(el.props.accessibilityLabel).includes("unsaved edit")
-      )
+          typeof el.props.accessibilityLabel === 'string' &&
+          String(el.props.accessibilityLabel).includes('unsaved edit'),
+      ),
     ).toBeNull();
   });
 
-  it("renders UNSAVED_EDIT_BADGE_LABEL on inline subtask TaskRow when hasUnsavedDraft is true", () => {
+  it('renders UNSAVED_EDIT_BADGE_LABEL on inline subtask TaskRow when hasUnsavedDraft is true', () => {
     const subtaskItem: TodoItem = {
       ...sampleTask,
-      id: "sub-1",
-      parentId: "t-1",
-      text: "Subtask 1",
+      id: 'sub-1',
+      parentId: 't-1',
+      text: 'Subtask 1',
     };
 
     mocks.beginRender();
@@ -364,7 +366,7 @@ describe("mobile unsaved draft UI indicators (#340)", () => {
         hasUnsavedDraft: true,
         onToggleCompleted: vi.fn(),
         onEdit: vi.fn(),
-      })
+      }),
     );
     expect(collectText(withDraft)).toContain(UNSAVED_EDIT_BADGE_LABEL);
 
@@ -381,7 +383,7 @@ describe("mobile unsaved draft UI indicators (#340)", () => {
         hasUnsavedDraft: false,
         onToggleCompleted: vi.fn(),
         onEdit: vi.fn(),
-      })
+      }),
     );
     expect(collectText(clean)).not.toContain(UNSAVED_EDIT_BADGE_LABEL);
   });

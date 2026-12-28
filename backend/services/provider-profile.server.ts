@@ -1,5 +1,5 @@
-import { isLocalTestToken } from "./auth.server";
-import { sanitizeDisplayNameInput } from "./user-profile.server";
+import { isLocalTestToken } from './auth.server';
+import { sanitizeDisplayNameInput } from './user-profile.server';
 
 /**
  * Provider profile (photo + suggested display name) from sYnID's GET /userinfo.
@@ -21,7 +21,7 @@ export type ProviderProfileInfo = { name: string | null; picture: string | null 
  * sYnID hosts Microsoft work/school photos itself (Graph has no public photo URL) at
  * https://auth.christran.io/avatar/<32 hex characters>.
  */
-const SYNID_AVATAR_HOST = "auth.christran.io";
+const SYNID_AVATAR_HOST = 'auth.christran.io';
 const SYNID_AVATAR_PATH = /^\/avatar\/[0-9a-f]{32}$/;
 
 /**
@@ -29,22 +29,22 @@ const SYNID_AVATAR_PATH = /^\/avatar\/[0-9a-f]{32}$/;
  * /avatar/<key> image (Microsoft work/school accounts).
  */
 export function sanitizeProviderAvatarUrl(raw: unknown): string | null {
-  if (typeof raw !== "string" || !raw || raw.length > MAX_AVATAR_URL_LENGTH) return null;
+  if (typeof raw !== 'string' || !raw || raw.length > MAX_AVATAR_URL_LENGTH) return null;
   let u: URL;
   try {
     u = new URL(raw);
   } catch {
     return null;
   }
-  if (u.protocol !== "https:" || u.username || u.password || u.port) return null;
+  if (u.protocol !== 'https:' || u.username || u.password || u.port) return null;
   const host = u.hostname.toLowerCase();
   if (host === SYNID_AVATAR_HOST) {
     return SYNID_AVATAR_PATH.test(u.pathname) && !u.search && !u.hash ? u.toString() : null;
   }
   const allowed =
-    host === "avatars.githubusercontent.com" ||
-    host === "googleusercontent.com" ||
-    host.endsWith(".googleusercontent.com");
+    host === 'avatars.githubusercontent.com' ||
+    host === 'googleusercontent.com' ||
+    host.endsWith('.googleusercontent.com');
   return allowed ? u.toString() : null;
 }
 
@@ -52,16 +52,16 @@ export function sanitizeProviderAvatarUrl(raw: unknown): string | null {
 export async function fetchProviderProfile(
   issuer: string,
   accessToken: string,
-  fetchImpl: typeof fetch = fetch
+  fetchImpl: typeof fetch = fetch,
 ): Promise<ProviderProfileInfo | null> {
   try {
-    const res = await fetchImpl(`${issuer.replace(/\/+$/, "")}/userinfo`, {
-      headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" },
+    const res = await fetchImpl(`${issuer.replace(/\/+$/, '')}/userinfo`, {
+      headers: { Authorization: `Bearer ${accessToken}`, Accept: 'application/json' },
       signal: AbortSignal.timeout(USERINFO_TIMEOUT_MS),
     });
     if (!res.ok) return null;
     const body = (await res.json()) as { name?: unknown; picture?: unknown };
-    if (!body || typeof body !== "object") return null;
+    if (!body || typeof body !== 'object') return null;
     return {
       name: sanitizeDisplayNameInput(body.name),
       picture: sanitizeProviderAvatarUrl(body.picture),
@@ -86,14 +86,14 @@ export async function syncProviderProfile(
     force?: boolean;
     now?: number;
     fetchImpl?: typeof fetch;
-  }
+  },
 ): Promise<void> {
   if (!input.accessToken || isLocalTestToken(input.accessToken)) return;
   const now = input.now ?? Date.now();
   try {
     if (!input.force) {
       const row = await db
-        .prepare("SELECT provider_profile_synced_at FROM user_settings WHERE user_id = ?")
+        .prepare('SELECT provider_profile_synced_at FROM user_settings WHERE user_id = ?')
         .bind(input.userId)
         .first<{ provider_profile_synced_at: number | null }>();
       const last = Number(row?.provider_profile_synced_at || 0);
@@ -101,7 +101,7 @@ export async function syncProviderProfile(
     }
 
     const info = await fetchProviderProfile(input.issuer, input.accessToken, input.fetchImpl);
-    const email = typeof input.email === "string" ? input.email.trim() : "";
+    const email = typeof input.email === 'string' ? input.email.trim() : '';
 
     if (!info) {
       // Remember the attempt so a missing or failing endpoint isn't retried on every load.
@@ -109,7 +109,7 @@ export async function syncProviderProfile(
         .prepare(
           `INSERT INTO user_settings (user_id, email, provider_profile_synced_at)
            VALUES (?, ?, ?)
-           ON CONFLICT(user_id) DO UPDATE SET provider_profile_synced_at = excluded.provider_profile_synced_at`
+           ON CONFLICT(user_id) DO UPDATE SET provider_profile_synced_at = excluded.provider_profile_synced_at`,
         )
         .bind(input.userId, email, now)
         .run();
@@ -123,22 +123,27 @@ export async function syncProviderProfile(
          ON CONFLICT(user_id) DO UPDATE SET
            avatar_url = excluded.avatar_url,
            suggested_display_name = excluded.suggested_display_name,
-           provider_profile_synced_at = excluded.provider_profile_synced_at`
+           provider_profile_synced_at = excluded.provider_profile_synced_at`,
       )
       .bind(input.userId, email, info.picture, info.name, now)
       .run();
   } catch (e) {
-    console.error("Provider profile sync failed:", e);
+    console.error('Provider profile sync failed:', e);
   }
 }
 
 /** Fields the web and mobile apps read alongside settings. */
-export function providerProfileFields(row: {
-  display_name?: string | null;
-  avatar_url?: string | null;
-  suggested_display_name?: string | null;
-  display_name_suggestion_dismissed?: number | null;
-} | null | undefined): { avatarUrl: string | null; suggestedDisplayName: string | null } {
+export function providerProfileFields(
+  row:
+    | {
+        display_name?: string | null;
+        avatar_url?: string | null;
+        suggested_display_name?: string | null;
+        display_name_suggestion_dismissed?: number | null;
+      }
+    | null
+    | undefined,
+): { avatarUrl: string | null; suggestedDisplayName: string | null } {
   const displayNameSet = Boolean(row?.display_name && String(row.display_name).trim());
   const suggestion = sanitizeDisplayNameInput(row?.suggested_display_name);
   return {
@@ -156,7 +161,7 @@ export async function acceptSuggestedDisplayName(db: D1Database, userId: string)
        SET display_name = suggested_display_name, display_name_suggestion_dismissed = 1
        WHERE user_id = ?
          AND (display_name IS NULL OR TRIM(display_name) = '')
-         AND suggested_display_name IS NOT NULL AND TRIM(suggested_display_name) != ''`
+         AND suggested_display_name IS NOT NULL AND TRIM(suggested_display_name) != ''`,
     )
     .bind(userId)
     .run();
@@ -166,7 +171,7 @@ export async function acceptSuggestedDisplayName(db: D1Database, userId: string)
 /** Stop offering the provider name. */
 export async function dismissSuggestedDisplayName(db: D1Database, userId: string): Promise<void> {
   await db
-    .prepare("UPDATE user_settings SET display_name_suggestion_dismissed = 1 WHERE user_id = ?")
+    .prepare('UPDATE user_settings SET display_name_suggestion_dismissed = 1 WHERE user_id = ?')
     .bind(userId)
     .run();
 }

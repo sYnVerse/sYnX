@@ -1,20 +1,20 @@
-import type { PriorityLevel, TodoItem } from "./index";
+import type { PriorityLevel, TodoItem } from './index';
 import {
   areTasksTiedInSortMode,
   hasTiedNeighborInSortMode,
   moveItemInArray,
   type SortableTask,
   type TaskSortMode,
-} from "./task-sort";
+} from './task-sort';
 
 /** Priority tiers ordered top-to-bottom in Priority sort view. */
-export const PRIORITY_LEVELS_DESC: readonly PriorityLevel[] = ["high", "medium", "low", "none"];
+export const PRIORITY_LEVELS_DESC: readonly PriorityLevel[] = ['high', 'medium', 'low', 'none'];
 
 export const PRIORITY_DROP_LABELS: Record<PriorityLevel, string> = {
-  high: "High",
-  medium: "Medium",
-  low: "Low",
-  none: "None",
+  high: 'High',
+  medium: 'Medium',
+  low: 'Low',
+  none: 'None',
 };
 
 /**
@@ -24,11 +24,11 @@ export const PRIORITY_DROP_LABELS: Record<PriorityLevel, string> = {
 export function canDragTaskForPriority(params: {
   canEdit: boolean;
   sortMode: TaskSortMode;
-  task: Pick<TodoItem, "completed" | "parentId" | "pendingDelete">;
+  task: Pick<TodoItem, 'completed' | 'parentId' | 'pendingDelete'>;
 }): boolean {
   return (
     params.canEdit &&
-    params.sortMode === "priority" &&
+    params.sortMode === 'priority' &&
     !params.task.completed &&
     !params.task.parentId &&
     !params.task.pendingDelete
@@ -43,7 +43,9 @@ export function canDragTaskForPriority(params: {
  * (The handle used to appear only on tasks that tied with a neighbor on the sort key, so in
  * Reminder, Date Created and Alphabetical sorts most tasks, often the older ones, had no handle.)
  */
-export function canDragTaskToReorder<T extends SortableTask & Pick<TodoItem, "id" | "completed" | "parentId" | "pendingDelete">>(params: {
+export function canDragTaskToReorder<
+  T extends SortableTask & Pick<TodoItem, 'id' | 'completed' | 'parentId' | 'pendingDelete'>,
+>(params: {
   canEdit: boolean;
   sortMode: TaskSortMode;
   task: T;
@@ -52,7 +54,7 @@ export function canDragTaskToReorder<T extends SortableTask & Pick<TodoItem, "id
   if (!params.canEdit || params.task.completed || params.task.pendingDelete) {
     return false;
   }
-  if (params.sortMode === "priority" && !params.task.parentId) {
+  if (params.sortMode === 'priority' && !params.task.parentId) {
     return true;
   }
   return params.activeSiblings.length >= 2;
@@ -71,8 +73,8 @@ export function isTaskOrderFixedBySort<T extends SortableTask & { id: string }>(
   /** False for subtasks, which cannot change priority via drag even in Priority sort. */
   allowPriorityChange?: boolean;
 }): boolean {
-  if (params.sortMode === "manual") return false;
-  if (params.sortMode === "priority" && params.allowPriorityChange !== false) return false;
+  if (params.sortMode === 'manual') return false;
+  if (params.sortMode === 'priority' && params.allowPriorityChange !== false) return false;
   return !hasTiedNeighborInSortMode(params.activeSiblings, params.taskId, params.sortMode);
 }
 
@@ -84,10 +86,10 @@ export function isTaskOrderFixedBySort<T extends SortableTask & { id: string }>(
 export function resolvePriorityFromVerticalOffset(
   currentPriority: PriorityLevel | undefined,
   dy: number,
-  stepPx = 44
+  stepPx = 44,
 ): PriorityLevel {
   const safeStep = Number.isFinite(stepPx) && stepPx > 0 ? stepPx : 44;
-  const startIndex = PRIORITY_LEVELS_DESC.indexOf((currentPriority || "none") as PriorityLevel);
+  const startIndex = PRIORITY_LEVELS_DESC.indexOf((currentPriority || 'none') as PriorityLevel);
   const safeStart = startIndex === -1 ? PRIORITY_LEVELS_DESC.length - 1 : startIndex;
   const steps = Math.round(dy / safeStep);
   const nextIndex = Math.max(0, Math.min(PRIORITY_LEVELS_DESC.length - 1, safeStart + steps));
@@ -95,10 +97,10 @@ export function resolvePriorityFromVerticalOffset(
 }
 
 export type PriorityModeDragOutcome =
-  | { kind: "none" }
-  | { kind: "priority"; nextPriority: PriorityLevel }
+  | { kind: 'none' }
+  | { kind: 'priority'; nextPriority: PriorityLevel }
   | {
-      kind: "reorder";
+      kind: 'reorder';
       targetIndex: number;
       orderedGroupIds: string[];
       positionInGroup: number;
@@ -106,9 +108,9 @@ export type PriorityModeDragOutcome =
     };
 
 export type ListReorderDragOutcome =
-  | { kind: "none" }
+  | { kind: 'none' }
   | {
-      kind: "reorder";
+      kind: 'reorder';
       targetIndex: number;
       orderedIds: string[];
       positionInGroup: number;
@@ -120,32 +122,32 @@ export type ListReorderDragOutcome =
  * inside that group; dragging past the group boundary changes priority (including skipping empty tiers).
  */
 export function resolvePriorityModeDragOutcome(
-  activeTasks: readonly Pick<TodoItem, "id" | "priority">[],
+  activeTasks: readonly Pick<TodoItem, 'id' | 'priority'>[],
   taskId: string,
   dy: number,
   rowStepPx = 64,
-  priorityStepPx = 44
+  priorityStepPx = 44,
 ): PriorityModeDragOutcome {
   const safeRowStep = Number.isFinite(rowStepPx) && rowStepPx > 0 ? rowStepPx : 64;
   const idx = activeTasks.findIndex((t) => t.id === taskId);
-  if (idx === -1) return { kind: "none" };
+  if (idx === -1) return { kind: 'none' };
 
-  const currentPriority = (activeTasks[idx].priority || "none") as PriorityLevel;
+  const currentPriority = (activeTasks[idx].priority || 'none') as PriorityLevel;
   let groupStart = idx;
-  while (groupStart > 0 && (activeTasks[groupStart - 1].priority || "none") === currentPriority) {
+  while (groupStart > 0 && (activeTasks[groupStart - 1].priority || 'none') === currentPriority) {
     groupStart--;
   }
   let groupEnd = idx;
   while (
     groupEnd < activeTasks.length - 1 &&
-    (activeTasks[groupEnd + 1].priority || "none") === currentPriority
+    (activeTasks[groupEnd + 1].priority || 'none') === currentPriority
   ) {
     groupEnd++;
   }
 
   if (groupStart === groupEnd) {
     const nextPriority = resolvePriorityFromVerticalOffset(currentPriority, dy, priorityStepPx);
-    return nextPriority !== currentPriority ? { kind: "priority", nextPriority } : { kind: "none" };
+    return nextPriority !== currentPriority ? { kind: 'priority', nextPriority } : { kind: 'none' };
   }
 
   const slotDelta = Math.round(dy / safeRowStep);
@@ -153,9 +155,9 @@ export function resolvePriorityModeDragOutcome(
   const groupIds = activeTasks.slice(groupStart, groupEnd + 1).map((t) => t.id);
 
   if (rawTarget >= groupStart && rawTarget <= groupEnd) {
-    if (rawTarget === idx) return { kind: "none" };
+    if (rawTarget === idx) return { kind: 'none' };
     return {
-      kind: "reorder",
+      kind: 'reorder',
       targetIndex: rawTarget,
       orderedGroupIds: moveItemInArray(groupIds, idx - groupStart, rawTarget - groupStart),
       positionInGroup: rawTarget - groupStart + 1,
@@ -169,14 +171,14 @@ export function resolvePriorityModeDragOutcome(
     const nextPriority = resolvePriorityFromVerticalOffset(
       currentPriority,
       excessDy,
-      priorityStepPx
+      priorityStepPx,
     );
     if (nextPriority !== currentPriority) {
-      return { kind: "priority", nextPriority };
+      return { kind: 'priority', nextPriority };
     }
-    if (groupStart === idx) return { kind: "none" };
+    if (groupStart === idx) return { kind: 'none' };
     return {
-      kind: "reorder",
+      kind: 'reorder',
       targetIndex: groupStart,
       orderedGroupIds: moveItemInArray(groupIds, idx - groupStart, 0),
       positionInGroup: 1,
@@ -188,11 +190,11 @@ export function resolvePriorityModeDragOutcome(
   const excessDy = dy - rowsToEdge * safeRowStep;
   const nextPriority = resolvePriorityFromVerticalOffset(currentPriority, excessDy, priorityStepPx);
   if (nextPriority !== currentPriority) {
-    return { kind: "priority", nextPriority };
+    return { kind: 'priority', nextPriority };
   }
-  if (groupEnd === idx) return { kind: "none" };
+  if (groupEnd === idx) return { kind: 'none' };
   return {
-    kind: "reorder",
+    kind: 'reorder',
     targetIndex: groupEnd,
     orderedGroupIds: moveItemInArray(groupIds, idx - groupStart, groupIds.length - 1),
     positionInGroup: groupIds.length,
@@ -209,19 +211,22 @@ export function resolveListReorderDragOutcome<T extends SortableTask & { id: str
   taskId: string,
   dy: number,
   sortMode: TaskSortMode,
-  rowStepPx = 64
+  rowStepPx = 64,
 ): ListReorderDragOutcome {
   const safeRowStep = Number.isFinite(rowStepPx) && rowStepPx > 0 ? rowStepPx : 64;
   const idx = activeSiblings.findIndex((t) => t.id === taskId);
-  if (idx === -1 || activeSiblings.length < 2) return { kind: "none" };
+  if (idx === -1 || activeSiblings.length < 2) return { kind: 'none' };
 
   let groupStart = idx;
   let groupEnd = idx;
-  if (sortMode === "manual") {
+  if (sortMode === 'manual') {
     groupStart = 0;
     groupEnd = activeSiblings.length - 1;
   } else {
-    while (groupStart > 0 && areTasksTiedInSortMode(sortMode, activeSiblings[groupStart - 1], activeSiblings[idx])) {
+    while (
+      groupStart > 0 &&
+      areTasksTiedInSortMode(sortMode, activeSiblings[groupStart - 1], activeSiblings[idx])
+    ) {
       groupStart--;
     }
     while (
@@ -232,19 +237,19 @@ export function resolveListReorderDragOutcome<T extends SortableTask & { id: str
     }
   }
 
-  if (groupStart === groupEnd) return { kind: "none" };
+  if (groupStart === groupEnd) return { kind: 'none' };
 
   const slotDelta = Math.round(dy / safeRowStep);
   const clampedTarget = Math.max(groupStart, Math.min(groupEnd, idx + slotDelta));
-  if (clampedTarget === idx) return { kind: "none" };
+  if (clampedTarget === idx) return { kind: 'none' };
 
   const orderedIds = moveItemInArray(
     activeSiblings.map((t) => t.id),
     idx,
-    clampedTarget
+    clampedTarget,
   );
   return {
-    kind: "reorder",
+    kind: 'reorder',
     targetIndex: clampedTarget,
     orderedIds,
     positionInGroup: clampedTarget - groupStart + 1,
@@ -253,10 +258,10 @@ export function resolveListReorderDragOutcome<T extends SortableTask & { id: str
 }
 
 /** Optimistically updates a cached task's priority in place. */
-export function applyOptimisticTaskPriority<T extends Pick<TodoItem, "id" | "priority">>(
+export function applyOptimisticTaskPriority<T extends Pick<TodoItem, 'id' | 'priority'>>(
   todos: T[] | undefined,
   taskId: string,
-  nextPriority: PriorityLevel
+  nextPriority: PriorityLevel,
 ): T[] | undefined {
   if (!todos) return todos;
   return todos.map((task) => (task.id === taskId ? { ...task, priority: nextPriority } : task));

@@ -1,12 +1,5 @@
 import { createWidget } from 'expo-widgets';
-import {
-  Box,
-  Row,
-  Column,
-  Text,
-  Button,
-  LazyColumn,
-} from '@expo/ui/jetpack-compose';
+import { Box, Row, Column, Text, Button, LazyColumn } from '@expo/ui/jetpack-compose';
 import {
   padding,
   paddingAll,
@@ -22,7 +15,7 @@ import type { AgendaWidgetSnapshot, WidgetTaskItem } from '../shared/widget-snap
 
 export function AgendaWidget(
   props: AgendaWidgetSnapshot,
-  environment: { colorScheme?: 'light' | 'dark'; width?: number; height?: number }
+  environment: { colorScheme?: 'light' | 'dark'; width?: number; height?: number },
 ) {
   'widget';
   const isDark = environment?.colorScheme !== 'light';
@@ -59,10 +52,7 @@ export function AgendaWidget(
         horizontalAlignment="center"
         verticalArrangement="center"
       >
-        <Text
-          style={{ fontSize: 20, fontWeight: '800' }}
-          color={textPrimary}
-        >
+        <Text style={{ fontSize: 20, fontWeight: '800' }} color={textPrimary}>
           sYnX
         </Text>
         <Text
@@ -87,9 +77,7 @@ export function AgendaWidget(
   const displayTasks = props.tasks || [];
 
   return (
-    <Column
-      modifiers={[fillMaxSize(), paddingAll(12), background(bg), cornerRadius(16)]}
-    >
+    <Column modifiers={[fillMaxSize(), paddingAll(12), background(bg), cornerRadius(16)]}>
       {/* Header bar (tapping opens Calendar / Today tab; no quick-add button) */}
       <Row modifiers={[fillMaxWidth(), padding(0, 0, 0, 8)]} verticalAlignment="center">
         <Button
@@ -97,11 +85,7 @@ export function AgendaWidget(
           modifiers={[width(titleWidth), openURL('synx://calendar')]}
         >
           <Row verticalAlignment="center">
-            <Text
-              style={{ fontSize: 15, fontWeight: 'bold' }}
-              color={textPrimary}
-              maxLines={1}
-            >
+            <Text style={{ fontSize: 15, fontWeight: 'bold' }} color={textPrimary} maxLines={1}>
               {isNarrowHeader ? '📅 Today' : "📅 Today's Agenda"}
             </Text>
           </Row>
@@ -122,13 +106,7 @@ export function AgendaWidget(
             </Box>
           ) : null}
           {props.overdueCount > 0 && !isNarrowHeader ? <Box modifiers={[width(4)]} /> : null}
-          <Box
-            modifiers={[
-              padding(6, 2, 6, 2),
-              background(cardBg),
-              cornerRadius(6),
-            ]}
-          >
+          <Box modifiers={[padding(6, 2, 6, 2), background(cardBg), cornerRadius(6)]}>
             <Text style={{ fontSize: 11, fontWeight: '600' }} color={textMuted}>
               {countLabel}
             </Text>
@@ -148,23 +126,23 @@ export function AgendaWidget(
           </Text>
         </Column>
       ) : (
-        <LazyColumn modifiers={[fillMaxWidth(), fillMaxSize()]} verticalArrangement={{ spacedBy: 4 }}>
+        <LazyColumn
+          modifiers={[fillMaxWidth(), fillMaxSize()]}
+          verticalArrangement={{ spacedBy: 4 }}
+        >
           {displayTasks.map((task: WidgetTaskItem) => {
             const canEdit = task.canEdit !== false;
             const taskListId = task.listId || '';
-            const taskTextWidth = Math.max(
-              60,
-              widgetWidth - 24 - 12 - (canEdit ? 40 : 0) - 6 - 8
-            );
+            const taskTextWidth = Math.max(60, widgetWidth - 24 - 12 - (canEdit ? 40 : 0) - 6 - 8);
             const pendingTextWidth = Math.max(48, taskTextWidth - undoButtonWidth - 6);
             const priorityDotColor =
               task.priority === 'high'
                 ? '#EF4444'
                 : task.priority === 'medium'
-                ? '#F59E0B'
-                : task.priority === 'low'
-                ? '#3B82F6'
-                : 'transparent';
+                  ? '#F59E0B'
+                  : task.priority === 'low'
+                    ? '#3B82F6'
+                    : 'transparent';
             const isPendingComplete = Boolean(task.pendingCompletedAt != null || task.completed);
 
             const listContextLabel = task.listTitle
@@ -193,7 +171,8 @@ export function AgendaWidget(
                     priority: t.priority,
                     recurrence: t.recurrence,
                   };
-                  if (t.recurrenceAnchorAt != null) restored.recurrenceAnchorAt = t.recurrenceAnchorAt;
+                  if (t.recurrenceAnchorAt != null)
+                    restored.recurrenceAnchorAt = t.recurrenceAnchorAt;
                   if (t.reminderAt != null) restored.reminderAt = t.reminderAt;
                   if (t.reminderLabel != null) restored.reminderLabel = t.reminderLabel;
                   if (t.isOverdue != null) restored.isOverdue = t.isOverdue;
@@ -207,8 +186,10 @@ export function AgendaWidget(
                   return restored;
                 });
                 const wasOverdue = Boolean(currentTask.isOverdue);
-                const nextOverdue = wasOverdue ? (props.overdueCount || 0) + 1 : (props.overdueCount || 0);
-                const nextToday = !wasOverdue ? (props.todayCount || 0) + 1 : (props.todayCount || 0);
+                const nextOverdue = wasOverdue
+                  ? (props.overdueCount || 0) + 1
+                  : props.overdueCount || 0;
+                const nextToday = !wasOverdue ? (props.todayCount || 0) + 1 : props.todayCount || 0;
                 const nextTotal = (props.totalCount || 0) + 1;
                 const pendingOps = [
                   ...(props.pendingOps || []),
@@ -260,13 +241,7 @@ export function AgendaWidget(
                     </Box>
                   </Button>
                   {priorityDotColor !== 'transparent' ? (
-                    <Box
-                      modifiers={[
-                        size(6, 6),
-                        background(textMuted),
-                        cornerRadius(3),
-                      ]}
-                    />
+                    <Box modifiers={[size(6, 6), background(textMuted), cornerRadius(3)]} />
                   ) : null}
                   <Column modifiers={[width(pendingTextWidth), padding(6, 0, 4, 0)]}>
                     <Text
@@ -296,7 +271,11 @@ export function AgendaWidget(
                       onClick={handleUndo}
                     >
                       <Box modifiers={[fillMaxWidth()]} contentAlignment="center">
-                        <Text style={{ fontSize: 11, fontWeight: 'bold' }} color={accent} maxLines={1}>
+                        <Text
+                          style={{ fontSize: 11, fontWeight: 'bold' }}
+                          color={accent}
+                          maxLines={1}
+                        >
                           Undo
                         </Text>
                       </Box>
@@ -308,8 +287,7 @@ export function AgendaWidget(
 
             if (canEdit) {
               const opensAppToComplete =
-                Boolean(task.hasOpenSubtasks) &&
-                !(task.recurrence && task.recurrence !== 'none');
+                Boolean(task.hasOpenSubtasks) && !(task.recurrence && task.recurrence !== 'none');
               return (
                 <Row
                   key={task.id}
@@ -329,74 +307,83 @@ export function AgendaWidget(
                         ? [
                             size(40, 32),
                             openURL(
-                              `synx://list/${encodeURIComponent(taskListId)}?task=${encodeURIComponent(task.id)}&action=completeTask`
+                              `synx://list/${encodeURIComponent(taskListId)}?task=${encodeURIComponent(task.id)}&action=completeTask`,
                             ),
                           ]
                         : [size(40, 32)]
                     }
-                    onClick={opensAppToComplete ? undefined : () => {
-                      'worklet';
-                      const now = Date.now();
-                      const existingTasks = props.tasks || [];
-                      const currentTask = existingTasks.find((t) => t.id === task.id);
-                      if (
-                        !currentTask ||
-                        currentTask.pendingCompletedAt != null ||
-                        currentTask.completed
-                      ) {
-                        return undefined;
-                      }
-                      if (
-                        typeof props.lastTapAt === 'number' &&
-                        now >= props.lastTapAt &&
-                        now - props.lastTapAt < 800
-                      ) {
-                        return undefined;
-                      }
-                      const opId = `w_${task.id}_${now}_${Math.floor(Math.random() * 1e9).toString(36)}`;
-                      const isRecurring = Boolean(
-                        currentTask.recurrence && currentTask.recurrence !== 'none'
-                      );
-                      const nextTasks = existingTasks.map((t) =>
-                        t.id === task.id
-                          ? { ...t, completed: true, pendingCompletedAt: now }
-                          : t
-                      );
-                      const wasOverdue = Boolean(currentTask.isOverdue);
-                      const nextOverdue = wasOverdue
-                        ? Math.max(0, (props.overdueCount || 0) - 1)
-                        : (props.overdueCount || 0);
-                      const nextToday = !wasOverdue
-                        ? Math.max(0, (props.todayCount || 0) - 1)
-                        : (props.todayCount || 0);
-                      const nextTotal = Math.max(0, (props.totalCount || 0) - 1);
-                      const pendingOps = [
-                        ...(props.pendingOps || []),
-                        {
-                          todoId: task.id,
-                          listId: currentTask.listId || '',
-                          completed: true,
-                          at: now,
-                          opId,
-                          ...(isRecurring
-                            ? { expectedReminderAt: currentTask.reminderAt ?? null }
-                            : {}),
-                        },
-                      ];
-                      return {
-                        ...props,
-                        tasks: nextTasks,
-                        overdueCount: nextOverdue,
-                        todayCount: nextToday,
-                        totalCount: nextTotal,
-                        pendingOps,
-                        lastTapAt: now,
-                      };
-                    }}
+                    onClick={
+                      opensAppToComplete
+                        ? undefined
+                        : () => {
+                            'worklet';
+                            const now = Date.now();
+                            const existingTasks = props.tasks || [];
+                            const currentTask = existingTasks.find((t) => t.id === task.id);
+                            if (
+                              !currentTask ||
+                              currentTask.pendingCompletedAt != null ||
+                              currentTask.completed
+                            ) {
+                              return undefined;
+                            }
+                            if (
+                              typeof props.lastTapAt === 'number' &&
+                              now >= props.lastTapAt &&
+                              now - props.lastTapAt < 800
+                            ) {
+                              return undefined;
+                            }
+                            const opId = `w_${task.id}_${now}_${Math.floor(Math.random() * 1e9).toString(36)}`;
+                            const isRecurring = Boolean(
+                              currentTask.recurrence && currentTask.recurrence !== 'none',
+                            );
+                            const nextTasks = existingTasks.map((t) =>
+                              t.id === task.id
+                                ? { ...t, completed: true, pendingCompletedAt: now }
+                                : t,
+                            );
+                            const wasOverdue = Boolean(currentTask.isOverdue);
+                            const nextOverdue = wasOverdue
+                              ? Math.max(0, (props.overdueCount || 0) - 1)
+                              : props.overdueCount || 0;
+                            const nextToday = !wasOverdue
+                              ? Math.max(0, (props.todayCount || 0) - 1)
+                              : props.todayCount || 0;
+                            const nextTotal = Math.max(0, (props.totalCount || 0) - 1);
+                            const pendingOps = [
+                              ...(props.pendingOps || []),
+                              {
+                                todoId: task.id,
+                                listId: currentTask.listId || '',
+                                completed: true,
+                                at: now,
+                                opId,
+                                ...(isRecurring
+                                  ? { expectedReminderAt: currentTask.reminderAt ?? null }
+                                  : {}),
+                              },
+                            ];
+                            return {
+                              ...props,
+                              tasks: nextTasks,
+                              overdueCount: nextOverdue,
+                              todayCount: nextToday,
+                              totalCount: nextTotal,
+                              pendingOps,
+                              lastTapAt: now,
+                            };
+                          }
+                    }
                   >
                     <Box modifiers={[size(40, 32)]} contentAlignment="center">
                       <Box
-                        modifiers={[size(18, 18), background(textMuted), cornerRadius(4), paddingAll(2)]}
+                        modifiers={[
+                          size(18, 18),
+                          background(textMuted),
+                          cornerRadius(4),
+                          paddingAll(2),
+                        ]}
                       >
                         <Box modifiers={[fillMaxSize(), background(cardBg), cornerRadius(3)]} />
                       </Box>
@@ -406,17 +393,15 @@ export function AgendaWidget(
                     colors={{ containerColor: 'transparent', contentColor: textPrimary }}
                     modifiers={[
                       fillMaxWidth(),
-                      openURL(`synx://list/${encodeURIComponent(taskListId)}?task=${encodeURIComponent(task.id)}`),
+                      openURL(
+                        `synx://list/${encodeURIComponent(taskListId)}?task=${encodeURIComponent(task.id)}`,
+                      ),
                     ]}
                   >
                     <Row modifiers={[fillMaxWidth()]} verticalAlignment="center">
                       {priorityDotColor !== 'transparent' ? (
                         <Box
-                          modifiers={[
-                            size(6, 6),
-                            background(priorityDotColor),
-                            cornerRadius(3),
-                          ]}
+                          modifiers={[size(6, 6), background(priorityDotColor), cornerRadius(3)]}
                         />
                       ) : null}
                       <Column modifiers={[width(taskTextWidth), padding(6, 0, 6, 0)]}>
@@ -427,11 +412,20 @@ export function AgendaWidget(
                         >
                           {task.text}
                         </Text>
-                        {task.isRunning || task.subtaskProgress || task.reminderLabel || listContextLabel ? (
+                        {task.isRunning ||
+                        task.subtaskProgress ||
+                        task.reminderLabel ||
+                        listContextLabel ? (
                           <Row verticalAlignment="center">
                             {task.isRunning ? (
-                              <Text style={{ fontSize: 10, fontWeight: 'bold' }} color={accent} maxLines={1}>
-                                {task.reminderLabel || task.subtaskProgress || listContextLabel ? '⏱ · ' : '⏱'}
+                              <Text
+                                style={{ fontSize: 10, fontWeight: 'bold' }}
+                                color={accent}
+                                maxLines={1}
+                              >
+                                {task.reminderLabel || task.subtaskProgress || listContextLabel
+                                  ? '⏱ · '
+                                  : '⏱'}
                               </Text>
                             ) : null}
                             {task.reminderLabel ? (
@@ -450,7 +444,9 @@ export function AgendaWidget(
                             ) : null}
                             {task.subtaskProgress ? (
                               <Text style={{ fontSize: 10 }} color={textMuted} maxLines={1}>
-                                {listContextLabel ? `${task.subtaskProgress} · ` : task.subtaskProgress}
+                                {listContextLabel
+                                  ? `${task.subtaskProgress} · `
+                                  : task.subtaskProgress}
                               </Text>
                             ) : null}
                             {listContextLabel ? (
@@ -472,7 +468,9 @@ export function AgendaWidget(
                 key={task.id}
                 colors={{ containerColor: 'transparent', contentColor: textPrimary }}
                 modifiers={[
-                  openURL(`synx://list/${encodeURIComponent(taskListId)}?task=${encodeURIComponent(task.id)}`),
+                  openURL(
+                    `synx://list/${encodeURIComponent(taskListId)}?task=${encodeURIComponent(task.id)}`,
+                  ),
                 ]}
               >
                 <Row
@@ -485,13 +483,7 @@ export function AgendaWidget(
                   verticalAlignment="center"
                 >
                   {priorityDotColor !== 'transparent' ? (
-                    <Box
-                      modifiers={[
-                        size(6, 6),
-                        background(priorityDotColor),
-                        cornerRadius(3),
-                      ]}
-                    />
+                    <Box modifiers={[size(6, 6), background(priorityDotColor), cornerRadius(3)]} />
                   ) : null}
                   <Column modifiers={[width(taskTextWidth), padding(6, 0, 6, 0)]}>
                     <Text
@@ -501,11 +493,20 @@ export function AgendaWidget(
                     >
                       {task.text}
                     </Text>
-                    {task.isRunning || task.subtaskProgress || task.reminderLabel || listContextLabel ? (
+                    {task.isRunning ||
+                    task.subtaskProgress ||
+                    task.reminderLabel ||
+                    listContextLabel ? (
                       <Row verticalAlignment="center">
                         {task.isRunning ? (
-                          <Text style={{ fontSize: 10, fontWeight: 'bold' }} color={accent} maxLines={1}>
-                            {task.reminderLabel || task.subtaskProgress || listContextLabel ? '⏱ · ' : '⏱'}
+                          <Text
+                            style={{ fontSize: 10, fontWeight: 'bold' }}
+                            color={accent}
+                            maxLines={1}
+                          >
+                            {task.reminderLabel || task.subtaskProgress || listContextLabel
+                              ? '⏱ · '
+                              : '⏱'}
                           </Text>
                         ) : null}
                         {task.reminderLabel ? (

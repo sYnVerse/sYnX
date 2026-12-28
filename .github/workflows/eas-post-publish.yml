@@ -21,7 +21,7 @@ on:
       commit_sha:
         description: Commit SHA or ref to resolve
         required: false
-        default: ""
+        default: ''
         type: string
       mode:
         description: Release type to resolve (auto, ota, or apk)
@@ -31,12 +31,12 @@ on:
       build_id:
         description: Optional explicit EAS Build ID override
         required: false
-        default: ""
+        default: ''
         type: string
       update_id:
         description: Optional explicit EAS Update group ID override
         required: false
-        default: ""
+        default: ''
         type: string
       urgent:
         description: Bypass quiet hours and send push notification immediately (critical/hotfix only)
@@ -62,12 +62,12 @@ on:
       build_id:
         description: Optional explicit EAS Build ID override
         required: false
-        default: ""
+        default: ''
         type: string
       update_id:
         description: Optional explicit EAS Update group ID override
         required: false
-        default: ""
+        default: ''
         type: string
       urgent:
         description: Bypass quiet hours and send push notification immediately (critical/hotfix only)

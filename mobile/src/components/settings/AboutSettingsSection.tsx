@@ -1,21 +1,28 @@
-import React, { useState } from "react";
-import { View, Text, TouchableOpacity, ActivityIndicator, Linking, Platform } from "react-native";
-import { useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, Copy, ExternalLink, RefreshCw, RotateCcw, Sparkles } from "lucide-react-native";
-import { useTheme } from "../../context/ThemeContext";
-import { useToast } from "../../context/ToastContext";
-import { checkForUpdate, formatShortId, type UpdateState } from "../../services/updates";
+import React, { useState } from 'react';
+import { View, Text, TouchableOpacity, ActivityIndicator, Linking, Platform } from 'react-native';
+import { useQueryClient } from '@tanstack/react-query';
+import {
+  AlertTriangle,
+  Copy,
+  ExternalLink,
+  RefreshCw,
+  RotateCcw,
+  Sparkles,
+} from 'lucide-react-native';
+import { useTheme } from '../../context/ThemeContext';
+import { useToast } from '../../context/ToastContext';
+import { checkForUpdate, formatShortId, type UpdateState } from '../../services/updates';
 import {
   refreshWidgetsWithDiagnostics,
   type WidgetDiagnosticsReport,
-} from "../../services/widgetSync";
-import { MOBILE_APP_VERSION, MOBILE_VERSION } from "../../constants/changelog";
-import { ChangelogModal } from "../ChangelogModal";
-import { WelcomeTutorialModal } from "../WelcomeTutorialModal";
-import { typography, spacing, MIN_TOUCH_TARGET } from "../../theme/theme";
-import { getErrorMessage } from "../../utils/feedback";
-import { copyToClipboard, formatAppDiagnostics, getDeviceDiagnostics } from "../../utils/clipboard";
-import { settingsStyles as styles } from "./settingsStyles";
+} from '../../services/widgetSync';
+import { MOBILE_APP_VERSION, MOBILE_VERSION } from '../../constants/changelog';
+import { ChangelogModal } from '../ChangelogModal';
+import { WelcomeTutorialModal } from '../WelcomeTutorialModal';
+import { typography, spacing, MIN_TOUCH_TARGET } from '../../theme/theme';
+import { getErrorMessage } from '../../utils/feedback';
+import { copyToClipboard, formatAppDiagnostics, getDeviceDiagnostics } from '../../utils/clipboard';
+import { settingsStyles as styles } from './settingsStyles';
 
 export interface AboutSettingsSectionProps {
   updateState: UpdateState;
@@ -51,16 +58,16 @@ export const AboutSettingsSection: React.FC<AboutSettingsSectionProps> = ({
       setWidgetDiagnostics(report);
       const hasErrors = Boolean(
         report.drainError ||
-          report.syncError ||
-          Object.values(report.widgets).some((w) => w.error || !w.snapshotReadable)
+        report.syncError ||
+        Object.values(report.widgets).some((w) => w.error || !w.snapshotReadable),
       );
       if (hasErrors) {
-        showError("Widgets refreshed with warnings. Review diagnostics below.");
+        showError('Widgets refreshed with warnings. Review diagnostics below.');
       } else {
-        showSuccess("Home screen widgets refreshed.");
+        showSuccess('Home screen widgets refreshed.');
       }
     } catch (e: unknown) {
-      showError(getErrorMessage(e, "Failed to refresh widgets"));
+      showError(getErrorMessage(e, 'Failed to refresh widgets'));
     } finally {
       setRefreshingWidgets(false);
     }
@@ -75,32 +82,32 @@ export const AboutSettingsSection: React.FC<AboutSettingsSectionProps> = ({
       if (result.hasUpdate) {
         showSuccess(
           result.isRollBack
-            ? "Rollback downloaded! Restart to apply."
-            : "Update downloaded! Restart to apply."
+            ? 'Rollback downloaded! Restart to apply.'
+            : 'Update downloaded! Restart to apply.',
         );
       } else if (result.isNativeUpdateRequired) {
         if (result.isNativeUpdateBlocking === false) {
           const versionLabel = result.nativeLatestVersion
-            ? `v${result.nativeLatestVersion.replace(/^v/i, "")}`
+            ? `v${result.nativeLatestVersion.replace(/^v/i, '')}`
             : null;
           showSuccess(
             versionLabel
               ? `sYnX ${versionLabel} is available — tap Install Native Update.`
-              : "A newer native build of sYnX is available — tap Install Native Update."
+              : 'A newer native build of sYnX is available — tap Install Native Update.',
           );
         } else {
           showError(
             result.nativeUpdateMessage ||
-              "Native app update required: Over-The-Air updates are no longer supported on this build."
+              'Native app update required: Over-The-Air updates are no longer supported on this build.',
           );
         }
       } else if (result.error) {
         showError(result.error);
       } else {
-        showSuccess("sYnX is up to date.");
+        showSuccess('sYnX is up to date.');
       }
     } catch (e: any) {
-      showError(getErrorMessage(e, "Check failed"));
+      showError(getErrorMessage(e, 'Check failed'));
     } finally {
       setCheckingUpdate(false);
     }
@@ -110,15 +117,17 @@ export const AboutSettingsSection: React.FC<AboutSettingsSectionProps> = ({
     <>
       <View style={styles.sectionHeader}>
         <Sparkles size={16} color={theme.accent} />
-        <Text style={[styles.sectionTitle, { color: theme.textPrimary }]}>About & Release Notes</Text>
+        <Text style={[styles.sectionTitle, { color: theme.textPrimary }]}>
+          About & Release Notes
+        </Text>
       </View>
 
       <View style={[styles.card, { backgroundColor: theme.cardBg, borderColor: theme.cardBorder }]}>
         <TouchableOpacity
           style={{
-            flexDirection: "row",
-            alignItems: "center",
-            justifyContent: "space-between",
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
             paddingVertical: 4,
             minHeight: MIN_TOUCH_TARGET,
           }}
@@ -129,7 +138,7 @@ export const AboutSettingsSection: React.FC<AboutSettingsSectionProps> = ({
           accessibilityRole="button"
           accessibilityLabel="View what's new"
         >
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
             <View
               style={{
                 backgroundColor: theme.badgeSuccessBg,
@@ -140,24 +149,28 @@ export const AboutSettingsSection: React.FC<AboutSettingsSectionProps> = ({
                 borderRadius: 6,
               }}
             >
-              <Text style={{ color: theme.badgeSuccessFg, fontSize: typography.xs, fontWeight: "800" }}>
+              <Text
+                style={{ color: theme.badgeSuccessFg, fontSize: typography.xs, fontWeight: '800' }}
+              >
                 {MOBILE_VERSION}
               </Text>
             </View>
-            <Text style={[styles.label, { color: theme.textPrimary, fontWeight: "700" }]}>
+            <Text style={[styles.label, { color: theme.textPrimary, fontWeight: '700' }]}>
               What&apos;s new? / Version Log
             </Text>
           </View>
-          <Text style={{ color: theme.accent, fontSize: typography.sm, fontWeight: "700" }}>View</Text>
+          <Text style={{ color: theme.accent, fontSize: typography.sm, fontWeight: '700' }}>
+            View
+          </Text>
         </TouchableOpacity>
 
         <View style={[styles.aboutDivider, { backgroundColor: theme.cardBorder }]} />
 
         <TouchableOpacity
           style={{
-            flexDirection: "row",
-            alignItems: "center",
-            justifyContent: "space-between",
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
             paddingVertical: 4,
             minHeight: MIN_TOUCH_TARGET,
           }}
@@ -168,10 +181,12 @@ export const AboutSettingsSection: React.FC<AboutSettingsSectionProps> = ({
           accessibilityRole="button"
           accessibilityLabel="Open welcome tour"
         >
-          <Text style={[styles.label, { color: theme.textPrimary, fontWeight: "700" }]}>
+          <Text style={[styles.label, { color: theme.textPrimary, fontWeight: '700' }]}>
             Welcome tour
           </Text>
-          <Text style={{ color: theme.accent, fontSize: typography.sm, fontWeight: "700" }}>View</Text>
+          <Text style={{ color: theme.accent, fontSize: typography.sm, fontWeight: '700' }}>
+            View
+          </Text>
         </TouchableOpacity>
 
         <View style={[styles.aboutDivider, { backgroundColor: theme.cardBorder }]} />
@@ -181,8 +196,8 @@ export const AboutSettingsSection: React.FC<AboutSettingsSectionProps> = ({
             style={[
               styles.emergencyBanner,
               {
-                backgroundColor: "rgba(239, 68, 68, 0.12)",
-                borderColor: "rgba(239, 68, 68, 0.35)",
+                backgroundColor: 'rgba(239, 68, 68, 0.12)',
+                borderColor: 'rgba(239, 68, 68, 0.35)',
               },
             ]}
           >
@@ -198,41 +213,44 @@ export const AboutSettingsSection: React.FC<AboutSettingsSectionProps> = ({
             style={[
               styles.emergencyBanner,
               {
-                backgroundColor: "rgba(217, 119, 6, 0.12)",
-                borderColor: "rgba(217, 119, 6, 0.35)",
+                backgroundColor: 'rgba(217, 119, 6, 0.12)',
+                borderColor: 'rgba(217, 119, 6, 0.35)',
               },
             ]}
           >
             <AlertTriangle size={16} color="#d97706" />
-            <Text style={[styles.emergencyBannerText, { color: "#d97706" }]}>
+            <Text style={[styles.emergencyBannerText, { color: '#d97706' }]}>
               {updateState.nativeUpdate.message ||
-                "Native update required: Over-The-Air updates are no longer supported on this build."}
+                'Native update required: Over-The-Air updates are no longer supported on this build.'}
             </Text>
           </View>
         )}
 
-        <View style={[styles.diagContainer, { backgroundColor: theme.inputBg, borderColor: theme.inputBorder }]}>
+        <View
+          style={[
+            styles.diagContainer,
+            { backgroundColor: theme.inputBg, borderColor: theme.inputBorder },
+          ]}
+        >
           <View style={styles.diagRow}>
             <Text style={[styles.diagLabel, { color: theme.textMuted }]}>Native Binary</Text>
             <Text
               style={[
                 styles.diagValue,
                 {
-                  color: updateState.nativeUpdate.isUpdateRequired
-                    ? "#d97706"
-                    : theme.textPrimary,
+                  color: updateState.nativeUpdate.isUpdateRequired ? '#d97706' : theme.textPrimary,
                 },
               ]}
             >
               {updateState.nativeAppVersion || MOBILE_APP_VERSION}
-              {updateState.nativeBuildVersion ? ` (${updateState.nativeBuildVersion})` : ""}
-              {updateState.nativeUpdate.isUpdateRequired ? " (Outdated)" : ""}
+              {updateState.nativeBuildVersion ? ` (${updateState.nativeBuildVersion})` : ''}
+              {updateState.nativeUpdate.isUpdateRequired ? ' (Outdated)' : ''}
             </Text>
           </View>
           <View style={styles.diagRow}>
             <Text style={[styles.diagLabel, { color: theme.textMuted }]}>Release Channel</Text>
             <Text style={[styles.diagValue, { color: theme.textPrimary }]}>
-              {updateState.channel ?? "embedded"}
+              {updateState.channel ?? 'embedded'}
             </Text>
           </View>
           <View style={styles.diagRow}>
@@ -242,24 +260,22 @@ export const AboutSettingsSection: React.FC<AboutSettingsSectionProps> = ({
                 styles.diagValue,
                 {
                   color:
-                    updateState.nativeUpdate.reason === "runtime_mismatch"
-                      ? "#d97706"
+                    updateState.nativeUpdate.reason === 'runtime_mismatch'
+                      ? '#d97706'
                       : theme.textPrimary,
                 },
               ]}
             >
-              {formatShortId(updateState.runtimeVersion, "embedded")}
-              {updateState.nativeUpdate.reason === "runtime_mismatch"
-                ? " (OTA unsupported)"
-                : ""}
+              {formatShortId(updateState.runtimeVersion, 'embedded')}
+              {updateState.nativeUpdate.reason === 'runtime_mismatch' ? ' (OTA unsupported)' : ''}
             </Text>
           </View>
           <View style={styles.diagRow}>
             <Text style={[styles.diagLabel, { color: theme.textMuted }]}>Active Update</Text>
             <Text style={[styles.diagValue, { color: theme.textPrimary }]}>
               {updateState.isEmbeddedLaunch
-                ? "Embedded Bundle"
-                : `OTA: ${formatShortId(updateState.updateId, "Unknown")}`}
+                ? 'Embedded Bundle'
+                : `OTA: ${formatShortId(updateState.updateId, 'Unknown')}`}
             </Text>
           </View>
         </View>
@@ -287,7 +303,7 @@ export const AboutSettingsSection: React.FC<AboutSettingsSectionProps> = ({
               device: getDeviceDiagnostics(),
             });
             void copyToClipboard(diagText, {
-              label: "Diagnostics",
+              label: 'Diagnostics',
               hapticsEnabled,
               showSuccess,
               showError,
@@ -307,7 +323,7 @@ export const AboutSettingsSection: React.FC<AboutSettingsSectionProps> = ({
             style={[
               styles.updateActionBtn,
               {
-                backgroundColor: "#d97706",
+                backgroundColor: '#d97706',
                 marginBottom: spacing.sm,
               },
             ]}
@@ -315,16 +331,16 @@ export const AboutSettingsSection: React.FC<AboutSettingsSectionProps> = ({
               triggerImpact();
               const url =
                 updateState.nativeUpdate.downloadUrl ||
-                "https://synx.christran.io/download/android";
+                'https://synx.christran.io/download/android';
               Linking.openURL(url).catch((err) => {
-                console.warn("[updates] Could not open download URL:", err);
+                console.warn('[updates] Could not open download URL:', err);
               });
             }}
             accessibilityRole="button"
             accessibilityLabel="Install native update"
           >
             <ExternalLink size={16} color="#FFFFFF" />
-            <Text style={[styles.updateActionBtnText, { color: "#FFFFFF" }]}>
+            <Text style={[styles.updateActionBtnText, { color: '#FFFFFF' }]}>
               Install Native Update
             </Text>
           </TouchableOpacity>
@@ -335,9 +351,7 @@ export const AboutSettingsSection: React.FC<AboutSettingsSectionProps> = ({
             style={[
               styles.updateActionBtn,
               {
-                backgroundColor: updateState.isRollBackToEmbedded
-                  ? "#d97706"
-                  : theme.accent,
+                backgroundColor: updateState.isRollBackToEmbedded ? '#d97706' : theme.accent,
               },
             ]}
             onPress={onApplyUpdate}
@@ -345,8 +359,8 @@ export const AboutSettingsSection: React.FC<AboutSettingsSectionProps> = ({
             accessibilityRole="button"
             accessibilityLabel={
               updateState.isRollBackToEmbedded
-                ? "Rollback ready. Restart sYnX to apply."
-                : "Update ready. Restart sYnX to apply."
+                ? 'Rollback ready. Restart sYnX to apply.'
+                : 'Update ready. Restart sYnX to apply.'
             }
           >
             {reloadingUpdate ? (
@@ -354,10 +368,10 @@ export const AboutSettingsSection: React.FC<AboutSettingsSectionProps> = ({
             ) : (
               <RotateCcw size={16} color="#FFFFFF" />
             )}
-            <Text style={[styles.updateActionBtnText, { color: "#FFFFFF" }]}>
+            <Text style={[styles.updateActionBtnText, { color: '#FFFFFF' }]}>
               {updateState.isRollBackToEmbedded
-                ? "Restart to Apply Rollback"
-                : "Restart to Apply Update"}
+                ? 'Restart to Apply Rollback'
+                : 'Restart to Apply Update'}
             </Text>
           </TouchableOpacity>
         ) : (
@@ -382,15 +396,15 @@ export const AboutSettingsSection: React.FC<AboutSettingsSectionProps> = ({
             )}
             <Text style={[styles.updateActionBtnText, { color: theme.accent }]}>
               {updateState.isDownloading
-                ? "Downloading update..."
+                ? 'Downloading update...'
                 : checkingUpdate || updateState.isChecking
-                ? "Checking for updates..."
-                : "Check for Updates"}
+                  ? 'Checking for updates...'
+                  : 'Check for Updates'}
             </Text>
           </TouchableOpacity>
         )}
 
-        {Platform.OS === "android" && (
+        {Platform.OS === 'android' && (
           <>
             <View style={[styles.aboutDivider, { backgroundColor: theme.cardBorder }]} />
 
@@ -416,7 +430,7 @@ export const AboutSettingsSection: React.FC<AboutSettingsSectionProps> = ({
                 <RefreshCw size={15} color={theme.accent} />
               )}
               <Text style={[styles.updateActionBtnText, { color: theme.accent }]}>
-                {refreshingWidgets ? "Refreshing widgets..." : "Refresh Home Screen Widgets"}
+                {refreshingWidgets ? 'Refreshing widgets...' : 'Refresh Home Screen Widgets'}
               </Text>
             </TouchableOpacity>
 
@@ -450,7 +464,7 @@ export const AboutSettingsSection: React.FC<AboutSettingsSectionProps> = ({
                   ]}
                   onPress={() => {
                     void copyToClipboard(widgetDiagnostics.summary, {
-                      label: "Widget diagnostics",
+                      label: 'Widget diagnostics',
                       hapticsEnabled,
                       showSuccess,
                       showError,
@@ -471,7 +485,10 @@ export const AboutSettingsSection: React.FC<AboutSettingsSectionProps> = ({
       </View>
 
       <ChangelogModal visible={showChangelog} onClose={() => setShowChangelog(false)} />
-      <WelcomeTutorialModal visible={showWelcomeTour} onComplete={() => setShowWelcomeTour(false)} />
+      <WelcomeTutorialModal
+        visible={showWelcomeTour}
+        onComplete={() => setShowWelcomeTour(false)}
+      />
     </>
   );
 };

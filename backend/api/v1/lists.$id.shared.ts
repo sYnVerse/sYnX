@@ -1,13 +1,13 @@
-import type { ApiRouteArgs } from "../types";
-import { UpdateSharedListPreferencesSchema } from "@synx/shared";
-import { getCloudflareContext } from "../../services/context.server";
-import { getRequestApiAuth } from "../../services/auth-context.server";
-import { parseJsonBody } from "../../services/request-body.server";
+import type { ApiRouteArgs } from '../types';
+import { UpdateSharedListPreferencesSchema } from '@synx/shared';
+import { getCloudflareContext } from '../../services/context.server';
+import { getRequestApiAuth } from '../../services/auth-context.server';
+import { parseJsonBody } from '../../services/request-body.server';
 import {
   removeSharedListAccess,
   setSharedListNotificationsMuted,
-} from "../../services/shared-lists.server";
-import { broadcastUserEvent, getRequestClientId } from "../../services/list-sync-broadcast.server";
+} from '../../services/shared-lists.server';
+import { broadcastUserEvent, getRequestClientId } from '../../services/list-sync-broadcast.server';
 
 /**
  * PATCH /api/v1/lists/:id/shared — update per-user preferences (e.g. mute notifications)
@@ -17,8 +17,8 @@ import { broadcastUserEvent, getRequestClientId } from "../../services/list-sync
  * Does not delete the list itself or change share mode.
  */
 export async function action({ request, params, context }: ApiRouteArgs<{ id: string }>) {
-  if (request.method !== "DELETE" && request.method !== "PATCH") {
-    return Response.json({ error: "Method not allowed" }, { status: 405 });
+  if (request.method !== 'DELETE' && request.method !== 'PATCH') {
+    return Response.json({ error: 'Method not allowed' }, { status: 405 });
   }
 
   const env = getCloudflareContext(context).env;
@@ -26,15 +26,15 @@ export async function action({ request, params, context }: ApiRouteArgs<{ id: st
   const user = await getRequestApiAuth(request, context);
 
   if (!user) {
-    return Response.json({ error: "Unauthorized" }, { status: 401 });
+    return Response.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
   const listId = params.id;
   if (!listId) {
-    return Response.json({ error: "List ID is required" }, { status: 400 });
+    return Response.json({ error: 'List ID is required' }, { status: 400 });
   }
 
-  if (request.method === "PATCH") {
+  if (request.method === 'PATCH') {
     const bodyResult = await parseJsonBody(request, UpdateSharedListPreferencesSchema);
     if (!bodyResult.ok) {
       return bodyResult.response;
@@ -45,16 +45,16 @@ export async function action({ request, params, context }: ApiRouteArgs<{ id: st
       db,
       user.userId,
       listId,
-      notificationsMuted
+      notificationsMuted,
     );
     if (!updated) {
-      return Response.json({ error: "Shared list access not found" }, { status: 404 });
+      return Response.json({ error: 'Shared list access not found' }, { status: 404 });
     }
 
     broadcastUserEvent(getCloudflareContext(context).ctx, env, user.userId, {
-      type: "lists_changed",
+      type: 'lists_changed',
       listId,
-      reason: "shared_list_preferences_updated",
+      reason: 'shared_list_preferences_updated',
       actorClientId: getRequestClientId(request),
     });
 
@@ -64,9 +64,9 @@ export async function action({ request, params, context }: ApiRouteArgs<{ id: st
   const removed = await removeSharedListAccess(db, user.userId, listId);
   if (removed) {
     broadcastUserEvent(getCloudflareContext(context).ctx, env, user.userId, {
-      type: "lists_changed",
+      type: 'lists_changed',
       listId,
-      reason: "shared_list_removed",
+      reason: 'shared_list_removed',
       actorClientId: getRequestClientId(request),
     });
   }

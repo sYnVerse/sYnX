@@ -1,11 +1,11 @@
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo } from 'react';
 import {
   readStoredValue,
   useHydrated,
   useStoredValue,
   writeStoredValue,
   writeStoredValueStrict,
-} from "~/client-storage";
+} from '~/client-storage';
 import {
   applyOptimisticReorder,
   applySetCompletedLocal,
@@ -18,17 +18,17 @@ import {
   normalizeRecurrence,
   type OverdueRescheduleTarget,
   type RecurrencePattern,
-} from "@synx/shared";
-import type { Todo } from "@synx/backend/services/to-do-manager";
-import type { GuestActionPayload } from "~/guest-context";
+} from '@synx/shared';
+import type { Todo } from '@synx/backend/services/to-do-manager';
+import type { GuestActionPayload } from '~/guest-context';
 import {
   GUEST_STORAGE_KEY,
   applyGuestBatchAction,
   parseGuestLists,
   type GuestList,
-} from "../guest-lists";
-import type { AggregatedBatchResult, BatchActionPayload } from "../batch-actions";
-import { parseImportableGuestLists } from "../guest-import-dismissal";
+} from '../guest-lists';
+import type { AggregatedBatchResult, BatchActionPayload } from '../batch-actions';
+import { parseImportableGuestLists } from '../guest-import-dismissal';
 
 interface UseGuestListsOptions {
   isLoggedIn: boolean;
@@ -51,7 +51,7 @@ export function useGuestLists({
   // Guest lists live in localStorage, so they are empty until hydration.
   const guestLists = useMemo(
     () => (hydrated && !isLoggedIn ? parseGuestLists(storedGuestLists, userId) : []),
-    [hydrated, isLoggedIn, storedGuestLists, userId]
+    [hydrated, isLoggedIn, storedGuestLists, userId],
   );
 
   // Importable guest lists present in localStorage once signed in (prompted cleanly in UI).
@@ -60,416 +60,443 @@ export function useGuestLists({
       hydrated && isLoggedIn && !isIndexRedirecting
         ? parseImportableGuestLists(storedGuestLists)
         : [],
-    [hydrated, isLoggedIn, isIndexRedirecting, storedGuestLists]
+    [hydrated, isLoggedIn, isIndexRedirecting, storedGuestLists],
   );
 
-  const isSharedServerList = serverLists.some((l) => l.id === activeListId && l.owner_id !== userId);
+  const isSharedServerList = serverLists.some(
+    (l) => l.id === activeListId && l.owner_id !== userId,
+  );
   const lists = isLoggedIn || isSharedServerList ? serverLists : guestLists;
   const activeListMeta = lists.find((l) => l.id === activeListId) || lists[0];
   const effectiveActiveListId = activeListMeta ? activeListMeta.id : activeListId;
   const activeTodos: Todo[] | undefined = activeListMeta?.todos;
   const todos: Todo[] = useMemo(() => activeTodos || [], [activeTodos]);
 
-  const handleGuestAction = useCallback((intent: string, payload: GuestActionPayload = {}): boolean => {
-    if (isLoggedIn) return true;
-    // Task changes on a shared list go to the server. List changes (create,
-    // rename, delete, category) always target the guest's own local lists.
-    const isListIntent =
-      intent === "createList" || intent === "renameList" || intent === "deleteList" || intent === "updateListCategory";
-    if (isSharedServerList && !isListIntent) return true;
-    // Read the latest stored lists (not the render's copy) so back-to-back
-    // actions build on each other. Stamp the fallback list on first change.
-    const now = Date.now();
-    const prevLists = parseGuestLists(readStoredValue(GUEST_STORAGE_KEY), userId).map((l) =>
-      l.created_at ? l : { ...l, created_at: now }
-    );
-    let targetListId = payload.listId || effectiveActiveListId;
-    let targetList = prevLists.find((l) => l.id === targetListId);
-    if (!targetList && prevLists.length > 0) {
-      targetList = prevLists[0];
-      targetListId = targetList.id;
-    }
+  const handleGuestAction = useCallback(
+    (intent: string, payload: GuestActionPayload = {}): boolean => {
+      if (isLoggedIn) return true;
+      // Task changes on a shared list go to the server. List changes (create,
+      // rename, delete, category) always target the guest's own local lists.
+      const isListIntent =
+        intent === 'createList' ||
+        intent === 'renameList' ||
+        intent === 'deleteList' ||
+        intent === 'updateListCategory';
+      if (isSharedServerList && !isListIntent) return true;
+      // Read the latest stored lists (not the render's copy) so back-to-back
+      // actions build on each other. Stamp the fallback list on first change.
+      const now = Date.now();
+      const prevLists = parseGuestLists(readStoredValue(GUEST_STORAGE_KEY), userId).map((l) =>
+        l.created_at ? l : { ...l, created_at: now },
+      );
+      let targetListId = payload.listId || effectiveActiveListId;
+      let targetList = prevLists.find((l) => l.id === targetListId);
+      if (!targetList && prevLists.length > 0) {
+        targetList = prevLists[0];
+        targetListId = targetList.id;
+      }
 
-    let updatedLists = [...prevLists];
+      let updatedLists = [...prevLists];
 
-    switch (intent) {
-      case "create": {
-        const rawParentId = payload.parentId || null;
-        const parentTask = rawParentId
-          ? (targetList?.todos || []).find((t) => t.id === rawParentId)
-          : undefined;
-        // Never attach subtasks to completed tasks, missing parents, or another subtask.
-        const targetParentId =
-          rawParentId && parentTask && !parentTask.completed && !parentTask.parentId
-            ? rawParentId
-            : null;
-        if (rawParentId && !targetParentId) {
+      switch (intent) {
+        case 'create': {
+          const rawParentId = payload.parentId || null;
+          const parentTask = rawParentId
+            ? (targetList?.todos || []).find((t) => t.id === rawParentId)
+            : undefined;
+          // Never attach subtasks to completed tasks, missing parents, or another subtask.
+          const targetParentId =
+            rawParentId && parentTask && !parentTask.completed && !parentTask.parentId
+              ? rawParentId
+              : null;
+          if (rawParentId && !targetParentId) {
+            break;
+          }
+          const scopeOrders = (targetList?.todos || [])
+            .filter(
+              (t) => (t.parentId ?? null) === targetParentId && typeof t.sortOrder === 'number',
+            )
+            .map((t) => t.sortOrder as number);
+          const nextSortOrder = scopeOrders.length > 0 ? Math.min(...scopeOrders) - 1 : 0;
+          const recurrence = normalizeRecurrence(payload.recurrence || 'none') ?? 'none';
+          const reminderAt = payload.reminderAt ? Number(payload.reminderAt) : undefined;
+          const newTodo: Todo = {
+            id: crypto.randomUUID(),
+            listId: targetListId || userId || 'guest_default',
+            text: payload.text || '',
+            completed: false,
+            createdAt: Date.now(),
+            priority: payload.priority || 'none',
+            reminderAt,
+            reminderSent: reminderAt ? false : undefined,
+            parentId: targetParentId ?? undefined,
+            recurrence,
+            recurrenceAnchorAt:
+              isRecurring(recurrence) && reminderAt != null ? reminderAt : undefined,
+            durationMinutes: payload.durationMinutes ?? undefined,
+            sortOrder: nextSortOrder,
+            ...(payload.itemUrl !== undefined ? { itemUrl: payload.itemUrl } : {}),
+            ...(payload.itemPrice !== undefined ? { itemPrice: payload.itemPrice } : {}),
+            ...(payload.itemImageUrl !== undefined ? { itemImageUrl: payload.itemImageUrl } : {}),
+            ...(payload.itemNotes !== undefined ? { itemNotes: payload.itemNotes } : {}),
+          };
+          if (prevLists.length === 0) {
+            const defaultList: GuestList = {
+              id: targetListId || userId || 'guest_default',
+              name: 'My Tasks',
+              owner_id: userId,
+              created_at: Date.now(),
+              share_mode: 'private',
+              todos: [newTodo],
+            };
+            updatedLists = [defaultList];
+          } else {
+            updatedLists = prevLists.map((l) =>
+              l.id === targetListId ? { ...l, todos: [newTodo, ...l.todos] } : l,
+            );
+          }
           break;
         }
-        const scopeOrders = (targetList?.todos || [])
-          .filter((t) => (t.parentId ?? null) === targetParentId && typeof t.sortOrder === "number")
-          .map((t) => t.sortOrder as number);
-        const nextSortOrder = scopeOrders.length > 0 ? Math.min(...scopeOrders) - 1 : 0;
-        const recurrence = normalizeRecurrence(payload.recurrence || "none") ?? "none";
-        const reminderAt = payload.reminderAt ? Number(payload.reminderAt) : undefined;
-        const newTodo: Todo = {
-          id: crypto.randomUUID(),
-          listId: targetListId || userId || "guest_default",
-          text: payload.text || "",
-          completed: false,
-          createdAt: Date.now(),
-          priority: payload.priority || "none",
-          reminderAt,
-          reminderSent: reminderAt ? false : undefined,
-          parentId: targetParentId ?? undefined,
-          recurrence,
-          recurrenceAnchorAt:
-            isRecurring(recurrence) && reminderAt != null ? reminderAt : undefined,
-          durationMinutes: payload.durationMinutes ?? undefined,
-          sortOrder: nextSortOrder,
-          ...(payload.itemUrl !== undefined ? { itemUrl: payload.itemUrl } : {}),
-          ...(payload.itemPrice !== undefined ? { itemPrice: payload.itemPrice } : {}),
-          ...(payload.itemImageUrl !== undefined ? { itemImageUrl: payload.itemImageUrl } : {}),
-          ...(payload.itemNotes !== undefined ? { itemNotes: payload.itemNotes } : {}),
-        };
-        if (prevLists.length === 0) {
-          const defaultList: GuestList = {
-            id: targetListId || userId || "guest_default",
-            name: "My Tasks",
-            owner_id: userId,
-            created_at: Date.now(),
-            share_mode: "private",
-            todos: [newTodo],
-          };
-          updatedLists = [defaultList];
-        } else {
-          updatedLists = prevLists.map((l) =>
-            l.id === targetListId ? { ...l, todos: [newTodo, ...l.todos] } : l
-          );
-        }
-        break;
-      }
-      case "toggle": {
-        updatedLists = prevLists.map((l) => {
-          if (l.id !== targetListId) return l;
-          const updatedTodos = l.todos.map((t) => {
-            if (t.id !== payload.id) return t;
-            return applySetCompletedLocal(t, !t.completed).todo;
+        case 'toggle': {
+          updatedLists = prevLists.map((l) => {
+            if (l.id !== targetListId) return l;
+            const updatedTodos = l.todos.map((t) => {
+              if (t.id !== payload.id) return t;
+              return applySetCompletedLocal(t, !t.completed).todo;
+            });
+            return { ...l, todos: updatedTodos };
           });
-          return { ...l, todos: updatedTodos };
-        });
-        break;
-      }
-      case "setCompleted": {
-        const subtaskAction = payload.subtaskAction as "complete" | "promote" | undefined;
-        updatedLists = prevLists.map((l) => {
-          if (l.id !== targetListId) return l;
-          const target = l.todos.find((t) => t.id === payload.id);
-          if (target && !payload.completed && target.parentId) {
-            const parent = l.todos.find((t) => t.id === target.parentId);
-            if (parent?.completed) {
-              return l;
+          break;
+        }
+        case 'setCompleted': {
+          const subtaskAction = payload.subtaskAction as 'complete' | 'promote' | undefined;
+          updatedLists = prevLists.map((l) => {
+            if (l.id !== targetListId) return l;
+            const target = l.todos.find((t) => t.id === payload.id);
+            if (target && !payload.completed && target.parentId) {
+              const parent = l.todos.find((t) => t.id === target.parentId);
+              if (parent?.completed) {
+                return l;
+              }
             }
-          }
-          const updatedTodos = subtaskAction
-            ? applySetCompletedWithSubtasksLocal(
-                l.todos,
-                String(payload.id),
-                Boolean(payload.completed),
-                subtaskAction
-              ) ?? l.todos
-            : l.todos.map((t) => {
+            const updatedTodos = subtaskAction
+              ? (applySetCompletedWithSubtasksLocal(
+                  l.todos,
+                  String(payload.id),
+                  Boolean(payload.completed),
+                  subtaskAction,
+                ) ?? l.todos)
+              : l.todos.map((t) => {
+                  if (t.id !== payload.id) return t;
+                  return applySetCompletedLocal(t, Boolean(payload.completed)).todo;
+                });
+            return { ...l, todos: updatedTodos };
+          });
+          break;
+        }
+        case 'start': {
+          const startedAt =
+            typeof payload.startedAt === 'number' && Number.isFinite(payload.startedAt)
+              ? payload.startedAt
+              : Date.now();
+          updatedLists = prevLists.map((l) => {
+            if (l.id !== targetListId) return l;
+            return {
+              ...l,
+              todos: l.todos.map((t) =>
+                t.id === payload.id ? applyStartTodoLocal(t, startedAt) : t,
+              ),
+            };
+          });
+          break;
+        }
+        case 'cancelStart': {
+          updatedLists = prevLists.map((l) => {
+            if (l.id !== targetListId) return l;
+            return {
+              ...l,
+              todos: l.todos.map((t) => (t.id === payload.id ? applyStartTodoLocal(t, null) : t)),
+            };
+          });
+          break;
+        }
+        case 'delete': {
+          updatedLists = prevLists.map((l) => {
+            if (l.id !== targetListId) return l;
+            return {
+              ...l,
+              todos: l.todos.filter((t) => t.id !== payload.id && t.parentId !== payload.id),
+            };
+          });
+          break;
+        }
+        case 'updatePriority': {
+          updatedLists = prevLists.map((l) => {
+            if (l.id !== targetListId) return l;
+            return {
+              ...l,
+              todos: l.todos.map((t) =>
+                t.id === payload.id ? { ...t, priority: payload.priority || 'none' } : t,
+              ),
+            };
+          });
+          break;
+        }
+        case 'updateText': {
+          updatedLists = prevLists.map((l) => {
+            if (l.id !== targetListId) return l;
+            return {
+              ...l,
+              todos: l.todos.map((t) =>
+                t.id === payload.id ? { ...t, text: payload.text || t.text } : t,
+              ),
+            };
+          });
+          return writeStoredValueStrict(GUEST_STORAGE_KEY, JSON.stringify(updatedLists));
+        }
+        case 'updateReminder': {
+          const nextReminderAt = payload.reminderAt ? Number(payload.reminderAt) : undefined;
+          updatedLists = prevLists.map((l) => {
+            if (l.id !== targetListId) return l;
+            return {
+              ...l,
+              todos: l.todos.map((t) => {
                 if (t.id !== payload.id) return t;
-                return applySetCompletedLocal(t, Boolean(payload.completed)).todo;
-              });
-          return { ...l, todos: updatedTodos };
-        });
-        break;
-      }
-      case "start": {
-        const startedAt =
-          typeof payload.startedAt === "number" && Number.isFinite(payload.startedAt)
-            ? payload.startedAt
-            : Date.now();
-        updatedLists = prevLists.map((l) => {
-          if (l.id !== targetListId) return l;
-          return {
-            ...l,
-            todos: l.todos.map((t) =>
-              t.id === payload.id ? applyStartTodoLocal(t, startedAt) : t
-            ),
-          };
-        });
-        break;
-      }
-      case "cancelStart": {
-        updatedLists = prevLists.map((l) => {
-          if (l.id !== targetListId) return l;
-          return {
-            ...l,
-            todos: l.todos.map((t) =>
-              t.id === payload.id ? applyStartTodoLocal(t, null) : t
-            ),
-          };
-        });
-        break;
-      }
-      case "delete": {
-        updatedLists = prevLists.map((l) => {
-          if (l.id !== targetListId) return l;
-          return {
-            ...l,
-            todos: l.todos.filter((t) => t.id !== payload.id && t.parentId !== payload.id),
-          };
-        });
-        break;
-      }
-      case "updatePriority": {
-        updatedLists = prevLists.map((l) => {
-          if (l.id !== targetListId) return l;
-          return {
-            ...l,
-            todos: l.todos.map((t) => (t.id === payload.id ? { ...t, priority: payload.priority || "none" } : t)),
-          };
-        });
-        break;
-      }
-      case "updateText": {
-        updatedLists = prevLists.map((l) => {
-          if (l.id !== targetListId) return l;
-          return {
-            ...l,
-            todos: l.todos.map((t) => (t.id === payload.id ? { ...t, text: payload.text || t.text } : t)),
-          };
-        });
-        return writeStoredValueStrict(GUEST_STORAGE_KEY, JSON.stringify(updatedLists));
-      }
-      case "updateReminder": {
-        const nextReminderAt = payload.reminderAt ? Number(payload.reminderAt) : undefined;
-        updatedLists = prevLists.map((l) => {
-          if (l.id !== targetListId) return l;
-          return {
-            ...l,
-            todos: l.todos.map((t) => {
-              if (t.id !== payload.id) return t;
-              const nextAnchor = !isRecurring(t.recurrence) || nextReminderAt == null
-                ? undefined
-                : payload.updateRecurrenceAnchor === false
-                  ? (t.recurrenceAnchorAt ?? t.reminderAt ?? nextReminderAt)
-                  : nextReminderAt;
-              return {
-                ...t,
-                reminderAt: nextReminderAt,
-                reminderSent: nextReminderAt ? false : undefined,
-                recurrenceAnchorAt: nextAnchor,
-              };
-            }),
-          };
-        });
-        break;
-      }
-      case "updateRecurrence": {
-        const nextRecurrence = normalizeRecurrence(payload.recurrence || "none") ?? "none";
-        updatedLists = prevLists.map((l) => {
-          if (l.id !== targetListId) return l;
-          return {
-            ...l,
-            todos: l.todos.map((t) => {
-              if (t.id !== payload.id) return t;
-              const recurrenceChanged = nextRecurrence !== t.recurrence;
-              const nextAnchor = !isRecurring(nextRecurrence) || t.reminderAt == null
-                ? undefined
-                : recurrenceChanged || t.recurrenceAnchorAt == null
-                  ? t.reminderAt
-                  : t.recurrenceAnchorAt;
-              return {
-                ...t,
-                recurrence: nextRecurrence,
-                recurrenceAnchorAt: nextAnchor,
-              };
-            }),
-          };
-        });
-        break;
-      }
-      case "updateDuration": {
-        updatedLists = prevLists.map((l) => {
-          if (l.id !== targetListId) return l;
-          return {
-            ...l,
-            todos: l.todos.map((t) => (t.id === payload.id ? { ...t, durationMinutes: payload.durationMinutes ?? undefined } : t)),
-          };
-        });
-        break;
-      }
-      case "updateTodo": {
-        const hasText = Object.prototype.hasOwnProperty.call(payload, "text") && typeof payload.text === "string" && payload.text.trim().length > 0;
-        const hasPriority = Object.prototype.hasOwnProperty.call(payload, "priority") && payload.priority !== undefined;
-        const hasReminder = Object.prototype.hasOwnProperty.call(payload, "reminderAt");
-        const hasRecurrence = Object.prototype.hasOwnProperty.call(payload, "recurrence") && payload.recurrence !== undefined;
-        const hasDuration = Object.prototype.hasOwnProperty.call(payload, "durationMinutes");
-        const nextRecurrence = hasRecurrence
-          ? (normalizeRecurrence(payload.recurrence || "none") ?? "none")
-          : undefined;
-        const nextTargetListId =
-          payload.targetListId && payload.targetListId !== targetListId
-            ? payload.targetListId
-            : null;
-        const destinationExists = nextTargetListId
-          ? prevLists.some((l) => l.id === nextTargetListId)
-          : false;
-
-        const applyTodoUpdates = (t: GuestList["todos"][number]) => {
-          const nextReminderAt = hasReminder
-            ? (payload.reminderAt ? Number(payload.reminderAt) : undefined)
-            : t.reminderAt;
-          const effectiveRecurrence: RecurrencePattern =
-            hasRecurrence && nextRecurrence ? nextRecurrence : (t.recurrence ?? "none");
-          const recurrenceChanged = effectiveRecurrence !== (t.recurrence ?? "none");
-          const reminderChanged = nextReminderAt !== t.reminderAt;
-          let nextAnchor: number | undefined;
-          if (!isRecurring(effectiveRecurrence) || nextReminderAt == null) {
-            nextAnchor = undefined;
-          } else if (recurrenceChanged) {
-            nextAnchor = nextReminderAt;
-          } else if (t.recurrenceAnchorAt == null) {
-            nextAnchor =
-              payload.updateRecurrenceAnchor === false
-                ? (t.reminderAt ?? nextReminderAt)
-                : nextReminderAt;
-          } else if (reminderChanged && payload.updateRecurrenceAnchor !== false) {
-            nextAnchor = nextReminderAt;
-          } else {
-            nextAnchor = t.recurrenceAnchorAt;
-          }
-
-          return {
-            ...t,
-            ...(hasText ? { text: payload.text!.trim() } : {}),
-            ...(hasPriority ? { priority: payload.priority || "none" } : {}),
-            ...(hasReminder
-              ? {
+                const nextAnchor =
+                  !isRecurring(t.recurrence) || nextReminderAt == null
+                    ? undefined
+                    : payload.updateRecurrenceAnchor === false
+                      ? (t.recurrenceAnchorAt ?? t.reminderAt ?? nextReminderAt)
+                      : nextReminderAt;
+                return {
+                  ...t,
                   reminderAt: nextReminderAt,
                   reminderSent: nextReminderAt ? false : undefined,
+                  recurrenceAnchorAt: nextAnchor,
+                };
+              }),
+            };
+          });
+          break;
+        }
+        case 'updateRecurrence': {
+          const nextRecurrence = normalizeRecurrence(payload.recurrence || 'none') ?? 'none';
+          updatedLists = prevLists.map((l) => {
+            if (l.id !== targetListId) return l;
+            return {
+              ...l,
+              todos: l.todos.map((t) => {
+                if (t.id !== payload.id) return t;
+                const recurrenceChanged = nextRecurrence !== t.recurrence;
+                const nextAnchor =
+                  !isRecurring(nextRecurrence) || t.reminderAt == null
+                    ? undefined
+                    : recurrenceChanged || t.recurrenceAnchorAt == null
+                      ? t.reminderAt
+                      : t.recurrenceAnchorAt;
+                return {
+                  ...t,
+                  recurrence: nextRecurrence,
+                  recurrenceAnchorAt: nextAnchor,
+                };
+              }),
+            };
+          });
+          break;
+        }
+        case 'updateDuration': {
+          updatedLists = prevLists.map((l) => {
+            if (l.id !== targetListId) return l;
+            return {
+              ...l,
+              todos: l.todos.map((t) =>
+                t.id === payload.id
+                  ? { ...t, durationMinutes: payload.durationMinutes ?? undefined }
+                  : t,
+              ),
+            };
+          });
+          break;
+        }
+        case 'updateTodo': {
+          const hasText =
+            Object.prototype.hasOwnProperty.call(payload, 'text') &&
+            typeof payload.text === 'string' &&
+            payload.text.trim().length > 0;
+          const hasPriority =
+            Object.prototype.hasOwnProperty.call(payload, 'priority') &&
+            payload.priority !== undefined;
+          const hasReminder = Object.prototype.hasOwnProperty.call(payload, 'reminderAt');
+          const hasRecurrence =
+            Object.prototype.hasOwnProperty.call(payload, 'recurrence') &&
+            payload.recurrence !== undefined;
+          const hasDuration = Object.prototype.hasOwnProperty.call(payload, 'durationMinutes');
+          const nextRecurrence = hasRecurrence
+            ? (normalizeRecurrence(payload.recurrence || 'none') ?? 'none')
+            : undefined;
+          const nextTargetListId =
+            payload.targetListId && payload.targetListId !== targetListId
+              ? payload.targetListId
+              : null;
+          const destinationExists = nextTargetListId
+            ? prevLists.some((l) => l.id === nextTargetListId)
+            : false;
+
+          const applyTodoUpdates = (t: GuestList['todos'][number]) => {
+            const nextReminderAt = hasReminder
+              ? payload.reminderAt
+                ? Number(payload.reminderAt)
+                : undefined
+              : t.reminderAt;
+            const effectiveRecurrence: RecurrencePattern =
+              hasRecurrence && nextRecurrence ? nextRecurrence : (t.recurrence ?? 'none');
+            const recurrenceChanged = effectiveRecurrence !== (t.recurrence ?? 'none');
+            const reminderChanged = nextReminderAt !== t.reminderAt;
+            let nextAnchor: number | undefined;
+            if (!isRecurring(effectiveRecurrence) || nextReminderAt == null) {
+              nextAnchor = undefined;
+            } else if (recurrenceChanged) {
+              nextAnchor = nextReminderAt;
+            } else if (t.recurrenceAnchorAt == null) {
+              nextAnchor =
+                payload.updateRecurrenceAnchor === false
+                  ? (t.reminderAt ?? nextReminderAt)
+                  : nextReminderAt;
+            } else if (reminderChanged && payload.updateRecurrenceAnchor !== false) {
+              nextAnchor = nextReminderAt;
+            } else {
+              nextAnchor = t.recurrenceAnchorAt;
+            }
+
+            return {
+              ...t,
+              ...(hasText ? { text: payload.text!.trim() } : {}),
+              ...(hasPriority ? { priority: payload.priority || 'none' } : {}),
+              ...(hasReminder
+                ? {
+                    reminderAt: nextReminderAt,
+                    reminderSent: nextReminderAt ? false : undefined,
+                  }
+                : {}),
+              ...(hasRecurrence && nextRecurrence ? { recurrence: nextRecurrence } : {}),
+              recurrenceAnchorAt: nextAnchor,
+              ...(hasDuration ? { durationMinutes: payload.durationMinutes ?? undefined } : {}),
+            };
+          };
+
+          const sourceList = prevLists.find((l) => l.id === targetListId);
+          const targetItem = (sourceList?.todos ?? []).find((t) => t.id === payload.id);
+
+          if (nextTargetListId && destinationExists && targetItem && !targetItem.parentId) {
+            const movedItems = (sourceList?.todos ?? [])
+              .filter((t) => t.id === payload.id || t.parentId === payload.id)
+              .map((t) =>
+                t.id === payload.id
+                  ? { ...applyTodoUpdates(t), listId: nextTargetListId }
+                  : { ...t, listId: nextTargetListId },
+              );
+            const movedIds = new Set(movedItems.map((t) => t.id));
+            updatedLists = prevLists.map((l) => {
+              if (l.id === targetListId) {
+                return { ...l, todos: l.todos.filter((t) => !movedIds.has(t.id)) };
+              }
+              if (l.id === nextTargetListId) {
+                return { ...l, todos: [...l.todos, ...movedItems] };
+              }
+              return l;
+            });
+          } else {
+            updatedLists = prevLists.map((l) => {
+              if (l.id !== targetListId) return l;
+              return {
+                ...l,
+                todos: l.todos.map((t) => (t.id === payload.id ? applyTodoUpdates(t) : t)),
+              };
+            });
+          }
+          return writeStoredValueStrict(GUEST_STORAGE_KEY, JSON.stringify(updatedLists));
+        }
+        case 'reorderTasks': {
+          const orderedIds = Array.isArray(payload.orderedIds) ? payload.orderedIds : [];
+          const targetParent = payload.parentId ?? null;
+          if (orderedIds.length > 0) {
+            updatedLists = prevLists.map((l) => {
+              if (l.id !== targetListId) return l;
+              return {
+                ...l,
+                todos: applyOptimisticReorder(l.todos, orderedIds, targetParent) ?? l.todos,
+              };
+            });
+          }
+          break;
+        }
+        case 'clearCompleted': {
+          updatedLists = prevLists.map((l) => {
+            if (l.id !== targetListId) return l;
+            const deletedIds = new Set(l.todos.filter((t) => t.completed).map((t) => t.id));
+            return {
+              ...l,
+              todos: l.todos
+                .filter((t) => !t.completed)
+                .map((t) =>
+                  t.parentId && deletedIds.has(t.parentId) ? { ...t, parentId: undefined } : t,
+                ),
+            };
+          });
+          break;
+        }
+        case 'createList': {
+          const trimmedCategory = payload.category?.trim();
+          const newList: GuestList = {
+            id: payload.id || crypto.randomUUID(),
+            name: payload.name || 'My Tasks',
+            owner_id: userId,
+            created_at: Date.now(),
+            share_mode: 'private',
+            ...(trimmedCategory ? { category: trimmedCategory } : {}),
+            ...(payload.isWishlist
+              ? {
+                  is_wishlist: true,
+                  hide_claims_from_owner: payload.hideClaimsFromOwner ?? true,
                 }
               : {}),
-            ...(hasRecurrence && nextRecurrence ? { recurrence: nextRecurrence } : {}),
-            recurrenceAnchorAt: nextAnchor,
-            ...(hasDuration ? { durationMinutes: payload.durationMinutes ?? undefined } : {}),
+            todos: [],
           };
-        };
-
-        const sourceList = prevLists.find((l) => l.id === targetListId);
-        const targetItem = (sourceList?.todos ?? []).find((t) => t.id === payload.id);
-
-        if (nextTargetListId && destinationExists && targetItem && !targetItem.parentId) {
-          const movedItems = (sourceList?.todos ?? [])
-            .filter((t) => t.id === payload.id || t.parentId === payload.id)
-            .map((t) =>
-              t.id === payload.id
-                ? { ...applyTodoUpdates(t), listId: nextTargetListId }
-                : { ...t, listId: nextTargetListId }
-            );
-          const movedIds = new Set(movedItems.map((t) => t.id));
-          updatedLists = prevLists.map((l) => {
-            if (l.id === targetListId) {
-              return { ...l, todos: l.todos.filter((t) => !movedIds.has(t.id)) };
-            }
-            if (l.id === nextTargetListId) {
-              return { ...l, todos: [...l.todos, ...movedItems] };
-            }
-            return l;
-          });
-        } else {
-          updatedLists = prevLists.map((l) => {
-            if (l.id !== targetListId) return l;
-            return {
-              ...l,
-              todos: l.todos.map((t) => (t.id === payload.id ? applyTodoUpdates(t) : t)),
-            };
-          });
+          updatedLists = [...prevLists, newList];
+          break;
         }
-        return writeStoredValueStrict(GUEST_STORAGE_KEY, JSON.stringify(updatedLists));
-      }
-      case "reorderTasks": {
-        const orderedIds = Array.isArray(payload.orderedIds) ? payload.orderedIds : [];
-        const targetParent = payload.parentId ?? null;
-        if (orderedIds.length > 0) {
-          updatedLists = prevLists.map((l) => {
-            if (l.id !== targetListId) return l;
-            return {
-              ...l,
-              todos: applyOptimisticReorder(l.todos, orderedIds, targetParent) ?? l.todos,
-            };
-          });
+        case 'renameList': {
+          updatedLists = prevLists.map((l) =>
+            l.id === payload.listId ? { ...l, name: payload.newName || l.name } : l,
+          );
+          break;
         }
-        break;
+        case 'deleteList': {
+          updatedLists = prevLists.filter((l) => l.id !== payload.listId);
+          break;
+        }
+        case 'updateListCategory': {
+          updatedLists = prevLists.map((l) =>
+            l.id === payload.id
+              ? {
+                  ...l,
+                  category: payload.category,
+                  ...(payload.isWishlist !== undefined ? { is_wishlist: payload.isWishlist } : {}),
+                  ...(payload.hideClaimsFromOwner !== undefined
+                    ? { hide_claims_from_owner: payload.hideClaimsFromOwner }
+                    : {}),
+                }
+              : l,
+          );
+          break;
+        }
       }
-      case "clearCompleted": {
-        updatedLists = prevLists.map((l) => {
-          if (l.id !== targetListId) return l;
-          const deletedIds = new Set(l.todos.filter((t) => t.completed).map((t) => t.id));
-          return {
-            ...l,
-            todos: l.todos
-              .filter((t) => !t.completed)
-              .map((t) =>
-                t.parentId && deletedIds.has(t.parentId) ? { ...t, parentId: undefined } : t
-              ),
-          };
-        });
-        break;
-      }
-      case "createList": {
-        const trimmedCategory = payload.category?.trim();
-        const newList: GuestList = {
-          id: payload.id || crypto.randomUUID(),
-          name: payload.name || "My Tasks",
-          owner_id: userId,
-          created_at: Date.now(),
-          share_mode: "private",
-          ...(trimmedCategory ? { category: trimmedCategory } : {}),
-          ...(payload.isWishlist
-            ? {
-                is_wishlist: true,
-                hide_claims_from_owner: payload.hideClaimsFromOwner ?? true,
-              }
-            : {}),
-          todos: [],
-        };
-        updatedLists = [...prevLists, newList];
-        break;
-      }
-      case "renameList": {
-        updatedLists = prevLists.map((l) =>
-          l.id === payload.listId ? { ...l, name: payload.newName || l.name } : l
-        );
-        break;
-      }
-      case "deleteList": {
-        updatedLists = prevLists.filter((l) => l.id !== payload.listId);
-        break;
-      }
-      case "updateListCategory": {
-        updatedLists = prevLists.map((l) =>
-          l.id === payload.id
-            ? {
-                ...l,
-                category: payload.category,
-                ...(payload.isWishlist !== undefined ? { is_wishlist: payload.isWishlist } : {}),
-                ...(payload.hideClaimsFromOwner !== undefined
-                  ? { hide_claims_from_owner: payload.hideClaimsFromOwner }
-                  : {}),
-              }
-            : l
-        );
-        break;
-      }
-    }
 
-    writeStoredValue(GUEST_STORAGE_KEY, JSON.stringify(updatedLists));
-    return true;
-  }, [isLoggedIn, isSharedServerList, effectiveActiveListId, userId]);
+      writeStoredValue(GUEST_STORAGE_KEY, JSON.stringify(updatedLists));
+      return true;
+    },
+    [isLoggedIn, isSharedServerList, effectiveActiveListId, userId],
+  );
 
   const rescheduleOverdue = useCallback(
     (target: OverdueRescheduleTarget, listId?: string): number => {
@@ -510,7 +537,7 @@ export function useGuestLists({
       }
       return updatedCount;
     },
-    [userId]
+    [userId],
   );
 
   const batchAction = useCallback(
@@ -519,14 +546,12 @@ export function useGuestLists({
       const { updatedLists, result } = applyGuestBatchAction(prevLists, payload);
       if (result.updatedListIds.length > 0) {
         const now = Date.now();
-        const stamped = updatedLists.map((l) =>
-          l.created_at ? l : { ...l, created_at: now }
-        );
+        const stamped = updatedLists.map((l) => (l.created_at ? l : { ...l, created_at: now }));
         writeStoredValue(GUEST_STORAGE_KEY, JSON.stringify(stamped));
       }
       return result;
     },
-    [userId]
+    [userId],
   );
 
   // Guests on someone else's shared list can edit tasks but not reminders.
@@ -540,7 +565,7 @@ export function useGuestLists({
       listOwnerId: activeListOwnerId,
       onGuestAction: handleGuestAction,
     }),
-    [isLoggedIn, canSetReminders, userId, activeListOwnerId, handleGuestAction]
+    [isLoggedIn, canSetReminders, userId, activeListOwnerId, handleGuestAction],
   );
 
   return {

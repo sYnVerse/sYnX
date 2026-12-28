@@ -24,9 +24,7 @@ export function requestTaskCompletePrompt(url: string): void {
 }
 
 /** Listens for requests; a request that arrived earlier is delivered right away. */
-export function subscribeToTaskCompleteRequests(
-  listener: TaskCompleteRequestListener
-): () => void {
+export function subscribeToTaskCompleteRequests(listener: TaskCompleteRequestListener): () => void {
   listeners.add(listener);
   if (pendingUrl) {
     const url = pendingUrl;

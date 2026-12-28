@@ -1,5 +1,5 @@
-import { startTransition, useCallback, useEffect, useOptimistic, useRef, useState } from "react";
-import { useFetcher } from "react-router";
+import { startTransition, useCallback, useEffect, useOptimistic, useRef, useState } from 'react';
+import { useFetcher } from 'react-router';
 
 export const ROLLBACK_ERROR_MESSAGE = "Couldn't save, change undone";
 export const SLOW_PENDING_THRESHOLD_MS = 10_000;
@@ -39,7 +39,10 @@ export interface UseOptimisticFieldOptions<TValue, TData extends OptimisticActio
  * `useFetcher`, tracking in-flight submission generations so settlement effects never
  * miss fast or transition-batched `submitting -> idle` updates.
  */
-export function useOptimisticField<TValue, TData extends OptimisticActionData = OptimisticActionData>({
+export function useOptimisticField<
+  TValue,
+  TData extends OptimisticActionData = OptimisticActionData,
+>({
   serverValue,
   fetcherKey,
   onError,
@@ -51,7 +54,7 @@ export function useOptimisticField<TValue, TData extends OptimisticActionData = 
   const fetcher = useFetcher<TData>({ key: fetcherKey });
   const [optimisticValue, addOptimistic] = useOptimistic<TValue, TValue>(
     serverValue,
-    (_current, next) => next
+    (_current, next) => next,
   );
 
   const [submitGen, setSubmitGen] = useState(0);
@@ -73,7 +76,7 @@ export function useOptimisticField<TValue, TData extends OptimisticActionData = 
     onSuccessRef.current = onSuccess;
   });
 
-  const isPending = fetcher.state !== "idle";
+  const isPending = fetcher.state !== 'idle';
 
   useEffect(() => {
     if (!isPending) return;
@@ -109,9 +112,7 @@ export function useOptimisticField<TValue, TData extends OptimisticActionData = 
       activeSeqRef.current = seq;
       setSubmitGen((g) => g + 1);
 
-      const submitPromise = Promise.resolve(
-        fetcher.submit(formPayload, { method: "post" })
-      );
+      const submitPromise = Promise.resolve(fetcher.submit(formPayload, { method: 'post' }));
 
       return new Promise<void>((resolve) => {
         startTransition(async () => {
@@ -129,7 +130,7 @@ export function useOptimisticField<TValue, TData extends OptimisticActionData = 
         });
       });
     },
-    [addOptimistic, fetcher]
+    [addOptimistic, fetcher],
   );
 
   const isSlowPending = isPending && slowGen === submitGen;

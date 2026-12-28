@@ -1,17 +1,17 @@
-import React from "react";
-import { View, Text, TouchableOpacity, StyleSheet, Linking, Platform } from "react-native";
-import { AlertTriangle, X } from "lucide-react-native";
-import * as Haptics from "expo-haptics";
-import { useTheme } from "../context/ThemeContext";
+import React from 'react';
+import { View, Text, TouchableOpacity, StyleSheet, Linking, Platform } from 'react-native';
+import { AlertTriangle, X } from 'lucide-react-native';
+import * as Haptics from 'expo-haptics';
+import { useTheme } from '../context/ThemeContext';
 import {
   getUpdateState,
   subscribeUpdateState,
   dismissNativeUpdatePrompt,
   getNativeUpdateOpenAction,
   type UpdateState,
-} from "../services/updates";
-import { typography, spacing } from "../theme/theme";
-import { showAppAlert } from "../utils/appAlert";
+} from '../services/updates';
+import { typography, spacing } from '../theme/theme';
+import { showAppAlert } from '../utils/appAlert';
 
 interface NativeUpdateBannerProps {
   /** Optional override for update state (primarily for unit testing) */
@@ -44,7 +44,7 @@ export const NativeUpdateBanner: React.FC<NativeUpdateBannerProps> = ({ testUpda
   }
 
   const handleOpenDownload = async () => {
-    if (hapticsEnabled && Platform.OS !== "web") {
+    if (hapticsEnabled && Platform.OS !== 'web') {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     }
 
@@ -53,8 +53,8 @@ export const NativeUpdateBanner: React.FC<NativeUpdateBannerProps> = ({ testUpda
       channel: updateState.channel,
     });
 
-    if (action.type === "message") {
-      showAppAlert("Update available", action.message);
+    if (action.type === 'message') {
+      showAppAlert('Update available', action.message);
       return;
     }
 
@@ -65,30 +65,30 @@ export const NativeUpdateBanner: React.FC<NativeUpdateBannerProps> = ({ testUpda
         opened = true;
         break;
       } catch (err) {
-        console.warn("[updates] Could not open download URL:", url, err);
+        console.warn('[updates] Could not open download URL:', url, err);
       }
     }
 
     if (!opened) {
       showAppAlert(
-        "Update available",
-        Platform.OS === "ios"
-          ? "Could not open the App Store link. Please update sYnX from the App Store."
-          : "Could not open the update link. Please install the latest sYnX build from your maintainer."
+        'Update available',
+        Platform.OS === 'ios'
+          ? 'Could not open the App Store link. Please update sYnX from the App Store.'
+          : 'Could not open the update link. Please install the latest sYnX build from your maintainer.',
       );
     }
   };
 
   const handleDismiss = () => {
-    if (hapticsEnabled && Platform.OS !== "web") {
+    if (hapticsEnabled && Platform.OS !== 'web') {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     }
     dismissNativeUpdatePrompt().catch(() => {});
   };
 
-  const warningColor = "#d97706";
-  const warningBg = "rgba(217, 119, 6, 0.12)";
-  const warningBorder = "rgba(217, 119, 6, 0.35)";
+  const warningColor = '#d97706';
+  const warningBg = 'rgba(217, 119, 6, 0.12)';
+  const warningBorder = 'rgba(217, 119, 6, 0.35)';
 
   return (
     <View
@@ -109,7 +109,7 @@ export const NativeUpdateBanner: React.FC<NativeUpdateBannerProps> = ({ testUpda
           <Text style={[styles.bannerTitle, { color: warningColor }]}>Update Available</Text>
           <Text style={[styles.bannerMessage, { color: theme.textPrimary }]} numberOfLines={2}>
             {native.message ||
-              "A newer native build of sYnX is available. Update when you can to keep receiving the latest fixes."}
+              'A newer native build of sYnX is available. Update when you can to keep receiving the latest fixes.'}
           </Text>
         </View>
       </View>
@@ -147,15 +147,15 @@ const styles = StyleSheet.create({
     padding: spacing.sm,
     borderRadius: 14,
     borderWidth: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     gap: spacing.sm,
   },
   contentWrap: {
     flex: 1,
-    flexDirection: "row",
-    alignItems: "flex-start",
+    flexDirection: 'row',
+    alignItems: 'flex-start',
     gap: spacing.sm,
   },
   icon: {
@@ -167,7 +167,7 @@ const styles = StyleSheet.create({
   },
   bannerTitle: {
     fontSize: typography.sm,
-    fontWeight: "700",
+    fontWeight: '700',
     marginBottom: 2,
   },
   bannerMessage: {
@@ -175,8 +175,8 @@ const styles = StyleSheet.create({
     lineHeight: 16,
   },
   actionsWrap: {
-    flexDirection: "row",
-    alignItems: "center",
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: spacing.xs,
     flexShrink: 0,
   },
@@ -184,20 +184,20 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 8,
-    flexDirection: "row",
-    alignItems: "center",
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 4,
   },
   actionBtnText: {
-    color: "#FFFFFF",
+    color: '#FFFFFF',
     fontSize: typography.xs,
-    fontWeight: "700",
+    fontWeight: '700',
   },
   dismissBtn: {
     padding: 6,
     borderRadius: 8,
     borderWidth: 1,
-    justifyContent: "center",
-    alignItems: "center",
+    justifyContent: 'center',
+    alignItems: 'center',
   },
 });

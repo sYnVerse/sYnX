@@ -1,4 +1,4 @@
-import { useCallback, useSyncExternalStore } from "react";
+import { useCallback, useSyncExternalStore } from 'react';
 
 /**
  * Small localStorage-backed store for client-only UI state, read through
@@ -25,10 +25,10 @@ function subscribe(listener: () => void) {
     else memory.delete(e.key);
     listener();
   };
-  window.addEventListener("storage", onStorage);
+  window.addEventListener('storage', onStorage);
   return () => {
     listeners.delete(listener);
-    window.removeEventListener("storage", onStorage);
+    window.removeEventListener('storage', onStorage);
   };
 }
 
@@ -60,7 +60,7 @@ export function writeStoredValue(key: string, value: string | null) {
  */
 export function writeStoredValueStrict(key: string, value: string | null): boolean {
   const prevExists = memory.has(key);
-  const prevValue = prevExists ? memory.get(key) ?? null : null;
+  const prevValue = prevExists ? (memory.get(key) ?? null) : null;
   memory.set(key, value);
   try {
     if (value === null) localStorage.removeItem(key);
@@ -95,7 +95,7 @@ export function removeStoredValuesMatching(predicate: (key: string) => boolean):
       localStorage.removeItem(k);
     }
   } catch (e) {
-    console.error("Failed to purge keys from localStorage:", e);
+    console.error('Failed to purge keys from localStorage:', e);
     for (const k of keysToDelete) {
       memory.set(k, null);
     }
@@ -111,7 +111,7 @@ export function useStoredValue(key: string): [string | null, (value: string | nu
   const value = useSyncExternalStore(
     subscribe,
     () => readStoredValue(key),
-    () => null
+    () => null,
   );
   const setValue = useCallback((next: string | null) => writeStoredValue(key, next), [key]);
   return [value, setValue];
@@ -124,6 +124,6 @@ export function useHydrated(): boolean {
   return useSyncExternalStore(
     noopSubscribe,
     () => true,
-    () => false
+    () => false,
   );
 }

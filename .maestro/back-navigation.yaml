@@ -7,32 +7,32 @@ appId: io.christran.synx
 - runFlow: common/sign-in.yaml
 
 # Navigate Tasks -> Settings -> Lists
-- tapOn: "Settings"
+- tapOn: 'Settings'
 - assertVisible:
-    id: "settings-menu-account"
-- tapOn: "Lists"
-- assertVisible: "Search tasks and lists"
+    id: 'settings-menu-account'
+- tapOn: 'Lists'
+- assertVisible: 'Search tasks and lists'
 
 # Enter a search query and verify Back clears it while staying on Lists
 - tapOn:
-    id: "lists-global-search-input"
-- inputText: "groceries"
+    id: 'lists-global-search-input'
+- inputText: 'groceries'
 - hideKeyboard
 - back
-- assertVisible: "Search tasks and lists"
+- assertVisible: 'Search tasks and lists'
 - assertNotVisible:
-    id: "lists-global-search-clear"
+    id: 'lists-global-search-clear'
 
 # Open Time Insights and verify Back closes it back to Lists
 - tapOn:
-    id: "lists-insights-row"
-- assertVisible: "Back to lists"
+    id: 'lists-insights-row'
+- assertVisible: 'Back to lists'
 - back
-- assertVisible: "Search tasks and lists"
+- assertVisible: 'Search tasks and lists'
 
 # Back pops tab history: Lists -> Settings -> Tasks
 - back
 - assertVisible:
-    id: "settings-menu-account"
+    id: 'settings-menu-account'
 - back
-- assertVisible: "Switch lists"
+- assertVisible: 'Switch lists'

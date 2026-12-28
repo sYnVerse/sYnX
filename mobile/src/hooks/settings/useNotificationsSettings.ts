@@ -1,5 +1,5 @@
-import { useState, useEffect, useRef, useCallback } from "react";
-import { AppState, Linking } from "react-native";
+import { useState, useEffect, useRef, useCallback } from 'react';
+import { AppState, Linking } from 'react-native';
 import {
   getPushPermissionStatus,
   hasStoredPushToken,
@@ -9,13 +9,13 @@ import {
   requestAndRegisterPush,
   unregisterPushToken,
   type PushPermissionStatus,
-} from "../../services/notifications";
+} from '../../services/notifications';
 import {
   updateSnoozeMinutesPreference,
   useSnoozePreferences,
-} from "../../services/snoozePreferences";
-import { useToast } from "../../context/ToastContext";
-import { showAppAlert } from "../../utils/appAlert";
+} from '../../services/snoozePreferences';
+import { useToast } from '../../context/ToastContext';
+import { showAppAlert } from '../../utils/appAlert';
 import {
   derivePushSettingsState,
   findPhoneCarrier,
@@ -23,8 +23,8 @@ import {
   NO_PHONE_CARRIER_LABEL,
   parseCustomSnoozeMinutesInput,
   REMINDER_SNOOZE_PRESET_MINUTES,
-} from "../../shared";
-import { getErrorMessage } from "../../utils/feedback";
+} from '../../shared';
+import { getErrorMessage } from '../../utils/feedback';
 
 export interface NotificationChannelsState {
   emailEnabled: boolean;
@@ -57,13 +57,13 @@ export function formatNotificationsSummary(params: {
   discordWebhookUrl: string;
 }): string {
   const activeChannels: string[] = [];
-  if (params.emailEnabled) activeChannels.push("Email");
-  if (params.smsEnabled) activeChannels.push("SMS");
-  if (params.discordWebhookUrl.trim()) activeChannels.push("Discord");
+  if (params.emailEnabled) activeChannels.push('Email');
+  if (params.smsEnabled) activeChannels.push('SMS');
+  if (params.discordWebhookUrl.trim()) activeChannels.push('Discord');
   if (activeChannels.length > 0) {
-    return `${params.pushEnabled ? "Push On" : params.pushStatusLabel} · ${activeChannels.join(", ")}`;
+    return `${params.pushEnabled ? 'Push On' : params.pushStatusLabel} · ${activeChannels.join(', ')}`;
   }
-  return params.pushEnabled ? "Push On" : params.pushStatusLabel;
+  return params.pushEnabled ? 'Push On' : params.pushStatusLabel;
 }
 
 export function useNotificationsSettings({
@@ -79,14 +79,14 @@ export function useNotificationsSettings({
   const { snoozeMinutes } = useSnoozePreferences();
 
   const [pushEnabled, setPushEnabled] = useState(false);
-  const [pushStatus, setPushStatus] = useState<PushPermissionStatus>("undetermined");
+  const [pushStatus, setPushStatus] = useState<PushPermissionStatus>('undetermined');
   const [pushBusy, setPushBusy] = useState(false);
   const [pushHydrated, setPushHydrated] = useState(false);
 
   const [customSnoozeInput, setCustomSnoozeInput] = useState(() =>
     (REMINDER_SNOOZE_PRESET_MINUTES as readonly number[]).includes(snoozeMinutes)
-      ? ""
-      : String(snoozeMinutes)
+      ? ''
+      : String(snoozeMinutes),
   );
   const [customSnoozeError, setCustomSnoozeError] = useState<string | null>(null);
   const [snoozeBusy, setSnoozeBusy] = useState(false);
@@ -147,7 +147,7 @@ export function useNotificationsSettings({
         await refreshPushState();
       } catch (e) {
         if (!cancelled) {
-          console.error("Failed to read push state", e);
+          console.error('Failed to read push state', e);
         }
       } finally {
         if (!cancelled) {
@@ -162,8 +162,8 @@ export function useNotificationsSettings({
   }, [refreshPushState]);
 
   useEffect(() => {
-    const subscription = AppState.addEventListener("change", (state) => {
-      if (state !== "active") return;
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') return;
       void refreshPushState();
     });
     return () => subscription.remove();
@@ -176,30 +176,30 @@ export function useNotificationsSettings({
       try {
         if (val) {
           await setPushDisabledByUser(false);
-          if (pushStatus === "blocked") {
+          if (pushStatus === 'blocked') {
             showAppAlert(
-              "Notifications blocked",
-              "Notifications are turned off for sYnX in system settings. Open Settings to enable them.",
+              'Notifications blocked',
+              'Notifications are turned off for sYnX in system settings. Open Settings to enable them.',
               [
-                { text: "Cancel", style: "cancel" },
+                { text: 'Cancel', style: 'cancel' },
                 {
-                  text: "Open Settings",
+                  text: 'Open Settings',
                   onPress: () => {
                     Linking.openSettings().catch(() => {});
                   },
                 },
-              ]
+              ],
             );
             return;
           }
           const token = await requestAndRegisterPush();
           await refreshPushState();
           if (token) {
-            showSuccess("Notifications enabled");
+            showSuccess('Notifications enabled');
           } else {
             const status = await getPushPermissionStatus();
-            if (status === "blocked" || status === "denied") {
-              showError("Notifications were not enabled");
+            if (status === 'blocked' || status === 'denied') {
+              showError('Notifications were not enabled');
             }
           }
         } else {
@@ -207,14 +207,14 @@ export function useNotificationsSettings({
           await unregisterPushToken();
           setPushEnabled(false);
           // Keep OS permission as-is; we just stop registering the token
-          showSuccess("Device notifications turned off in sYnX");
+          showSuccess('Device notifications turned off in sYnX');
         }
       } finally {
         setPushBusy(false);
         await refreshPushState();
       }
     },
-    [pushStatus, refreshPushState, showError, showSuccess, triggerImpact]
+    [pushStatus, refreshPushState, showError, showSuccess, triggerImpact],
   );
 
   const handleSelectSnoozePreset = useCallback(
@@ -222,7 +222,7 @@ export function useNotificationsSettings({
       if (snoozeBusy) return;
       triggerImpact();
       setCustomSnoozeError(null);
-      setCustomSnoozeInput("");
+      setCustomSnoozeInput('');
       setSnoozeBusy(true);
       try {
         await updateSnoozeMinutesPreference(minutes);
@@ -233,7 +233,7 @@ export function useNotificationsSettings({
         setSnoozeBusy(false);
       }
     },
-    [showError, showSuccess, snoozeBusy, triggerImpact]
+    [showError, showSuccess, snoozeBusy, triggerImpact],
   );
 
   const handleApplyCustomSnooze = useCallback(async () => {
@@ -249,7 +249,7 @@ export function useNotificationsSettings({
     try {
       const saved = await updateSnoozeMinutesPreference(parsed.minutes);
       setCustomSnoozeInput(
-        (REMINDER_SNOOZE_PRESET_MINUTES as readonly number[]).includes(saved) ? "" : String(saved)
+        (REMINDER_SNOOZE_PRESET_MINUTES as readonly number[]).includes(saved) ? '' : String(saved),
       );
       showSuccess(`Default snooze set to ${formatReminderSnoozeLabel(saved)}`);
     } catch (e: unknown) {
@@ -264,7 +264,7 @@ export function useNotificationsSettings({
       setCustomSnoozeInput(val);
       if (customSnoozeError) setCustomSnoozeError(null);
     },
-    [customSnoozeError]
+    [customSnoozeError],
   );
 
   const persistChannels = useCallback(async (): Promise<boolean> => {
@@ -351,14 +351,17 @@ export function useNotificationsSettings({
     };
   }, [onRegisterActions, persistChannels, resetChannels]);
 
-  useEffect(() => () => {
-    onDirtyChange?.(false);
-  }, [onDirtyChange]);
+  useEffect(
+    () => () => {
+      onDirtyChange?.(false);
+    },
+    [onDirtyChange],
+  );
 
   const pushStatusLabel = derivePushSettingsState({
     permission: pushStatus,
     hasStoredToken: pushEnabled,
-    userDisabled: !pushEnabled && pushStatus === "granted",
+    userDisabled: !pushEnabled && pushStatus === 'granted',
   }).statusLabel;
 
   useEffect(() => {
@@ -370,7 +373,7 @@ export function useNotificationsSettings({
         emailEnabled,
         smsEnabled,
         discordWebhookUrl,
-      })
+      }),
     );
   }, [
     discordWebhookUrl,
@@ -384,7 +387,7 @@ export function useNotificationsSettings({
 
   // Unknown saved values (none today) show as-is so saving never drops them.
   const carrierLabel = phoneCarrier
-    ? findPhoneCarrier(phoneCarrier)?.label ?? phoneCarrier
+    ? (findPhoneCarrier(phoneCarrier)?.label ?? phoneCarrier)
     : NO_PHONE_CARRIER_LABEL;
 
   return {

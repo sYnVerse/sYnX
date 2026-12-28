@@ -11,7 +11,7 @@ import {
   parseWishlistHtmlMetadata,
   stripWishlistTrackingParams,
   type UnfurlWishlistResult,
-} from "@synx/shared";
+} from '@synx/shared';
 
 export { isChallengePageTitle, parseWishlistHtmlMetadata };
 
@@ -20,8 +20,8 @@ export const UNFURL_MAX_BYTES = 768 * 1024;
 export const UNFURL_MAX_REDIRECTS = 5;
 
 const PRIMARY_USER_AGENT =
-  "Mozilla/5.0 (compatible; sYnXWishlistBot/1.0; +https://synx.christran.io)";
-const RETRY_USER_AGENT = "WhatsApp/2.24.0 A";
+  'Mozilla/5.0 (compatible; sYnXWishlistBot/1.0; +https://synx.christran.io)';
+const RETRY_USER_AGENT = 'WhatsApp/2.24.0 A';
 
 const BLOCKED_STATUS_CODES = new Set([401, 403, 406, 429, 503]);
 
@@ -45,17 +45,17 @@ function parseIpv4Literal(host: string): [number, number, number, number] | null
 }
 
 function isBlockedIpv6(rawHost: string): boolean {
-  const host = rawHost.replace(/^\[|\]$/g, "").toLowerCase();
-  if (!host.includes(":")) return false;
+  const host = rawHost.replace(/^\[|\]$/g, '').toLowerCase();
+  if (!host.includes(':')) return false;
 
   // Unspecified or loopback
-  if (host === "::" || host === "::1" || host === "0:0:0:0:0:0:0:1" || host === "0:0:0:0:0:0:0:0") {
+  if (host === '::' || host === '::1' || host === '0:0:0:0:0:0:0:1' || host === '0:0:0:0:0:0:0:0') {
     return true;
   }
 
   // IPv4-mapped IPv6 (e.g. ::ffff:127.0.0.1 or ::ffff:7f00:1)
-  if (host.startsWith("::ffff:")) {
-    const rest = host.slice("::ffff:".length);
+  if (host.startsWith('::ffff:')) {
+    const rest = host.slice('::ffff:'.length);
     const v4 = parseIpv4Literal(rest);
     if (v4) {
       return isBlockedIpv4(v4[0], v4[1]);
@@ -71,13 +71,13 @@ function isBlockedIpv6(rawHost: string): boolean {
   }
 
   // Expand first hextet — fail closed on any leading "::" (e.g. ::127.0.0.1, ::2)
-  const firstSegment = host.split(":")[0];
+  const firstSegment = host.split(':')[0];
   if (!firstSegment) return true;
   const firstHextet = parseInt(firstSegment, 16);
   if (!Number.isFinite(firstHextet)) return true;
 
   // NAT64 well-known prefix 64:ff9b::/96 (can embed private/loopback IPv4)
-  if (host.startsWith("64:ff9b:")) return true;
+  if (host.startsWith('64:ff9b:')) return true;
   // Multicast ff00::/8
   if ((firstHextet & 0xff00) === 0xff00) return true;
   // Unique local addresses fc00::/7 (fc00..fdff)
@@ -100,28 +100,28 @@ export function validateUnfurlTargetUrl(rawUrl: string): URL | null {
     return null;
   }
 
-  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
     return null;
   }
   if (parsed.username || parsed.password) {
     return null;
   }
 
-  const host = parsed.hostname.toLowerCase().replace(/\.$/, "");
+  const host = parsed.hostname.toLowerCase().replace(/\.$/, '');
   if (!host) return null;
 
   if (
-    host === "localhost" ||
-    host.endsWith(".localhost") ||
-    host.endsWith(".local") ||
-    host.endsWith(".internal") ||
-    host === "metadata.google.internal"
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal') ||
+    host === 'metadata.google.internal'
   ) {
     return null;
   }
 
   // IPv6 literal
-  if (host.startsWith("[") || host.includes(":")) {
+  if (host.startsWith('[') || host.includes(':')) {
     if (isBlockedIpv6(host)) return null;
     return parsed;
   }
@@ -139,7 +139,7 @@ export function validateUnfurlTargetUrl(rawUrl: string): URL | null {
   }
 
   // Reject single-label internal hostnames (e.g. "redis", "metadata")
-  if (!host.includes(".")) {
+  if (!host.includes('.')) {
     return null;
   }
 
@@ -147,7 +147,7 @@ export function validateUnfurlTargetUrl(rawUrl: string): URL | null {
 }
 
 async function readBodyCapped(response: Response, maxBytes: number): Promise<string> {
-  if (!response.body) return "";
+  if (!response.body) return '';
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
   let totalBytes = 0;
@@ -176,13 +176,13 @@ async function readBodyCapped(response: Response, maxBytes: number): Promise<str
     merged.set(chunk, offset);
     offset += chunk.byteLength;
   }
-  return new TextDecoder("utf-8", { fatal: false, ignoreBOM: false }).decode(merged);
+  return new TextDecoder('utf-8', { fatal: false, ignoreBOM: false }).decode(merged);
 }
 
 function buildFallbackResult(
   canonicalUrl: string,
   domain: string | null,
-  blocked: boolean
+  blocked: boolean,
 ): UnfurlWishlistResult {
   const slugTitle = extractTitleFromProductUrl(canonicalUrl);
   if (slugTitle) {
@@ -216,7 +216,7 @@ interface UnfurlAttemptOutcome {
 async function attemptUnfurlFetch(
   initialTarget: URL,
   fetchImpl: typeof fetch,
-  userAgent: string
+  userAgent: string,
 ): Promise<UnfurlAttemptOutcome> {
   let currentUrl = initialTarget;
   let response: Response | null = null;
@@ -224,18 +224,18 @@ async function attemptUnfurlFetch(
   try {
     for (let hop = 0; hop <= UNFURL_MAX_REDIRECTS; hop++) {
       response = await fetchImpl(currentUrl.toString(), {
-        method: "GET",
-        redirect: "manual",
+        method: 'GET',
+        redirect: 'manual',
         signal: AbortSignal.timeout(UNFURL_TIMEOUT_MS),
         headers: {
-          "User-Agent": userAgent,
-          Accept: "text/html,application/xhtml+xml;q=0.9,*/*;q=0.1",
-          "Accept-Language": "en-US,en;q=0.8",
+          'User-Agent': userAgent,
+          Accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.1',
+          'Accept-Language': 'en-US,en;q=0.8',
         },
       });
 
       if (response.status >= 300 && response.status < 400) {
-        const location = response.headers.get("Location");
+        const location = response.headers.get('Location');
         await response.body?.cancel().catch(() => {});
         if (!location || hop === UNFURL_MAX_REDIRECTS) {
           const canonical = stripWishlistTrackingParams(currentUrl.toString());
@@ -314,8 +314,12 @@ async function attemptUnfurlFetch(
     };
   }
 
-  const contentType = (response.headers.get("Content-Type") || "").toLowerCase();
-  if (contentType && !contentType.includes("text/html") && !contentType.includes("application/xhtml")) {
+  const contentType = (response.headers.get('Content-Type') || '').toLowerCase();
+  if (
+    contentType &&
+    !contentType.includes('text/html') &&
+    !contentType.includes('application/xhtml')
+  ) {
     return {
       blocked: false,
       canonicalUrl,
@@ -324,7 +328,7 @@ async function attemptUnfurlFetch(
     };
   }
 
-  let html = "";
+  let html = '';
   try {
     html = await readBodyCapped(response, UNFURL_MAX_BYTES);
   } catch {
@@ -388,7 +392,7 @@ async function attemptUnfurlFetch(
  */
 export async function unfurlWishlistUrl(
   rawUrl: string,
-  fetchImpl: typeof fetch = fetch
+  fetchImpl: typeof fetch = fetch,
 ): Promise<UnfurlWishlistResult> {
   const initialTarget = validateUnfurlTargetUrl(rawUrl);
   if (!initialTarget) {
@@ -411,6 +415,6 @@ export async function unfurlWishlistUrl(
   return buildFallbackResult(
     retryAttempt.canonicalUrl || firstAttempt.canonicalUrl,
     retryAttempt.domain ?? firstAttempt.domain,
-    true
+    true,
   );
 }

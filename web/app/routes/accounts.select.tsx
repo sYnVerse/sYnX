@@ -1,51 +1,51 @@
-import type { Route } from "./+types/accounts.select";
-import { href, redirect, useLoaderData } from "react-router";
-import { RouteErrorBoundary } from "~/components/RouteErrorBoundary";
-import { ProfileAvatar } from "~/components/profile-avatar";
-import { getProfileLabel } from "~/profile-label";
-import { SignOutConfirmModal, useSignOutConfirm } from "~/components/SignOutConfirmModal";
+import type { Route } from './+types/accounts.select';
+import { href, redirect, useLoaderData } from 'react-router';
+import { RouteErrorBoundary } from '~/components/RouteErrorBoundary';
+import { ProfileAvatar } from '~/components/profile-avatar';
+import { getProfileLabel } from '~/profile-label';
+import { SignOutConfirmModal, useSignOutConfirm } from '~/components/SignOutConfirmModal';
 import {
   buildAuthClearCookieHeaders,
   clearAccountVaultCookie,
   parseAccountVaultCookie,
-} from "@synx/backend/services/auth.server";
+} from '@synx/backend/services/auth.server';
 import {
   MAX_WEB_ACCOUNTS,
   listVaultAccounts,
   listVaultSlots,
-} from "@synx/backend/services/account-vault.server";
-import { activateWebAccountSlot } from "@synx/backend/services/web-account-switch.server";
-import { getCloudflareContext } from "@synx/backend/services/context.server";
+} from '@synx/backend/services/account-vault.server';
+import { activateWebAccountSlot } from '@synx/backend/services/web-account-switch.server';
+import { getCloudflareContext } from '@synx/backend/services/context.server';
 
 export const loader = async ({ request, context }: Route.LoaderArgs) => {
   const { env } = getCloudflareContext(context);
   const vaultId = parseAccountVaultCookie(request);
   if (!vaultId || !env.DB) {
-    return redirect(href("/"));
+    return redirect(href('/'));
   }
 
   const slots = await listVaultSlots(env.DB, vaultId);
   if (slots.length === 0) {
     const headers = buildAuthClearCookieHeaders(request.url);
-    headers.append("Set-Cookie", clearAccountVaultCookie(request.url));
-    return redirect(href("/"), { headers });
+    headers.append('Set-Cookie', clearAccountVaultCookie(request.url));
+    return redirect(href('/'), { headers });
   }
 
   if (slots.length === 1) {
     const activated = await activateWebAccountSlot(request, env, vaultId, slots[0]);
     if (activated.ok) {
-      return redirect(`${href("/")}?switched=1`, { headers: activated.headers });
+      return redirect(`${href('/')}?switched=1`, { headers: activated.headers });
     }
     const headers = buildAuthClearCookieHeaders(request.url);
-    headers.append("Set-Cookie", clearAccountVaultCookie(request.url));
-    return redirect(href("/"), { headers });
+    headers.append('Set-Cookie', clearAccountVaultCookie(request.url));
+    return redirect(href('/'), { headers });
   }
 
   const accounts = await listVaultAccounts(env.DB, vaultId);
   if (accounts.length === 0) {
     const headers = buildAuthClearCookieHeaders(request.url);
-    headers.append("Set-Cookie", clearAccountVaultCookie(request.url));
-    return redirect(href("/"), { headers });
+    headers.append('Set-Cookie', clearAccountVaultCookie(request.url));
+    return redirect(href('/'), { headers });
   }
 
   return {
@@ -80,7 +80,7 @@ export default function AccountsSelect() {
               displayNameSet: true,
             });
             return (
-              <form key={account.userId} method="post" action={href("/accounts/switch")}>
+              <form key={account.userId} method="post" action={href('/accounts/switch')}>
                 <input type="hidden" name="targetUserId" value={account.userId} />
                 <button
                   type="submit"
@@ -108,7 +108,7 @@ export default function AccountsSelect() {
         <div className="mt-5 pt-4 border-t border-white/[0.08] flex flex-col gap-2">
           {accounts.length < maxAccounts ? (
             <a
-              href={`${href("/login")}?addAccount=1`}
+              href={`${href('/login')}?addAccount=1`}
               data-testid="select-add-account"
               className="w-full text-center text-xs font-semibold text-slate-200 hover:text-white bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] rounded-xl px-4 py-2.5 transition-colors"
             >
@@ -118,7 +118,7 @@ export default function AccountsSelect() {
 
           <form
             method="post"
-            action={href("/logout")}
+            action={href('/logout')}
             onSubmit={(e) => handleSignOutSubmit(e, { all: true })}
           >
             <input type="hidden" name="all" value="true" />

@@ -1,10 +1,10 @@
 const NAMED_HTML_ENTITIES: Readonly<Record<string, string>> = Object.freeze({
-  amp: "&",
+  amp: '&',
   quot: '"',
   apos: "'",
-  lt: "<",
-  gt: ">",
-  nbsp: " ",
+  lt: '<',
+  gt: '>',
+  nbsp: ' ',
 });
 
 interface HtmlCharCursor {
@@ -31,15 +31,13 @@ export function decodeHtmlEntities(raw: string): string {
       if (dec !== undefined) return decodeCodePoint({ code: Number(dec), fallback: match });
       if (hex !== undefined) return decodeCodePoint({ code: parseInt(hex, 16), fallback: match });
       const lower = name.toLowerCase();
-      return Object.hasOwn(NAMED_HTML_ENTITIES, lower)
-        ? NAMED_HTML_ENTITIES[lower]
-        : match;
-    }
+      return Object.hasOwn(NAMED_HTML_ENTITIES, lower) ? NAMED_HTML_ENTITIES[lower] : match;
+    },
   );
 }
 
 export function cleanDecodedHtmlText(raw: string): string {
-  return decodeHtmlEntities(raw).replace(/\s+/g, " ").trim();
+  return decodeHtmlEntities(raw).replace(/\s+/g, ' ').trim();
 }
 
 interface CharCodeSpec {
@@ -71,9 +69,9 @@ function skipQuotedSpan(cursor: HtmlCharCursor): number | null {
   return endQuote === -1 ? null : endQuote + 1;
 }
 
-function stepTagNameOrValue(cursor: HtmlCharCursor): number | "stop" | null {
+function stepTagNameOrValue(cursor: HtmlCharCursor): number | 'stop' | null {
   const code = cursor.text.charCodeAt(cursor.pos);
-  if (isAttrValueStop({ code })) return "stop";
+  if (isAttrValueStop({ code })) return 'stop';
   if (!isQuoteCode({ code })) return cursor.pos + 1;
   return skipQuotedSpan(cursor);
 }
@@ -82,7 +80,7 @@ function skipTagNameOrValue(cursor: HtmlCharCursor): number | null {
   let pos = cursor.pos;
   while (pos < cursor.text.length) {
     const next = stepTagNameOrValue({ text: cursor.text, pos });
-    if (next === "stop") return pos;
+    if (next === 'stop') return pos;
     if (next === null) return null;
     pos = next;
   }
@@ -158,10 +156,12 @@ interface TagAttrEnd {
 
 function finishTagAttribute(end: TagAttrEnd): AttrStepResult {
   const valueStart = skipWhitespace({ text: end.ctx.lowerTag, pos: end.eqPos + 1 });
-  if (valueStart >= end.ctx.lowerTag.length) return { done: true, value: null, nextCursor: valueStart };
+  if (valueStart >= end.ctx.lowerTag.length)
+    return { done: true, value: null, nextCursor: valueStart };
   const parsed = readAttrValue({ ctx: end.ctx, cursor: valueStart });
   if (!parsed) return { done: true, value: null, nextCursor: valueStart };
-  if (end.ctx.names.includes(end.name)) return { done: true, value: parsed.value, nextCursor: parsed.next };
+  if (end.ctx.names.includes(end.name))
+    return { done: true, value: parsed.value, nextCursor: parsed.next };
   return { done: false, value: null, nextCursor: parsed.next };
 }
 
@@ -190,7 +190,7 @@ function readNextTagAttribute(state: TagCursorState): AttrStepResult {
 export function getHtmlAttribute(
   tag: string,
   lowerTag: string,
-  names: readonly string[]
+  names: readonly string[],
 ): string | null {
   const ctx: TagScanContext = { tag, lowerTag, names };
   let cursor = 0;
@@ -227,7 +227,9 @@ function skipWhitespaceBackward(bounds: TextSpanBounds): number {
 
 function hasIdKeywordAtEnd(bounds: TextSpanBounds): boolean {
   if (bounds.start - 1 < bounds.minBound) return false;
-  const isId = bounds.text.charCodeAt(bounds.start) === 100 && bounds.text.charCodeAt(bounds.start - 1) === 105;
+  const isId =
+    bounds.text.charCodeAt(bounds.start) === 100 &&
+    bounds.text.charCodeAt(bounds.start - 1) === 105;
   if (!isId) return false;
   const before = bounds.start - 2 >= 0 ? bounds.text.charCodeAt(bounds.start - 2) : 0;
   return isAttrNameBoundary({ code: before });

@@ -4,12 +4,12 @@ import {
   compareSemVer,
   parseSemVer,
   type SilentSyncUrgency,
-} from "@synx/shared";
-import type { ListSyncDO } from "../durable-objects/list-sync-do";
-import { sendFCMSilentDataPush } from "./fcm.server";
-import { hasApnsConfig, sendApnsSilentDataPush, type ApnsEnv } from "./apns.server";
+} from '@synx/shared';
+import type { ListSyncDO } from '../durable-objects/list-sync-do';
+import { sendFCMSilentDataPush } from './fcm.server';
+import { hasApnsConfig, sendApnsSilentDataPush, type ApnsEnv } from './apns.server';
 
-export const MIN_SILENT_SYNC_APP_VERSION = "5.0.0";
+export const MIN_SILENT_SYNC_APP_VERSION = '5.0.0';
 
 /**
  * Returns true only when `appVersion` parses cleanly as SemVer >= 5.0.0 so older
@@ -21,7 +21,7 @@ export function supportsSilentSyncAppVersion(appVersion: string | null | undefin
   return compareSemVer(appVersion, MIN_SILENT_SYNC_APP_VERSION) >= 0;
 }
 
-export type SyncPushUrgencyOption = SilentSyncUrgency | "none";
+export type SyncPushUrgencyOption = SilentSyncUrgency | 'none';
 
 export interface SyncPushEnv extends ApnsEnv {
   DB?: D1Database;
@@ -50,24 +50,21 @@ export interface DispatchSilentSyncPushResult {
 }
 
 const SKIP_PUSH_REASONS = new Set([
-  "task_started",
-  "task_start_canceled",
-  "completion_duration_updated",
+  'task_started',
+  'task_start_canceled',
+  'completion_duration_updated',
 ]);
 
-const HIGH_URGENCY_REASONS = new Set([
-  "list_deleted",
-  "delete_approved",
-]);
+const HIGH_URGENCY_REASONS = new Set(['list_deleted', 'delete_approved']);
 
 export function resolveSilentSyncUrgency(
   reason?: string,
-  explicit?: SyncPushUrgencyOption
+  explicit?: SyncPushUrgencyOption,
 ): SyncPushUrgencyOption {
   if (explicit) return explicit;
-  if (reason && SKIP_PUSH_REASONS.has(reason)) return "none";
-  if (reason && HIGH_URGENCY_REASONS.has(reason)) return "high";
-  return "normal";
+  if (reason && SKIP_PUSH_REASONS.has(reason)) return 'none';
+  if (reason && HIGH_URGENCY_REASONS.has(reason)) return 'high';
+  return 'normal';
 }
 
 type SilentPushTarget = {
@@ -90,7 +87,7 @@ function resolvePlatformClause(hasFcm: boolean, hasApns: boolean): string {
 }
 
 function normalizeActorDeviceId(value: string | null | undefined): string | null {
-  if (typeof value !== "string") return null;
+  if (typeof value !== 'string') return null;
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : null;
 }
@@ -101,8 +98,8 @@ async function querySilentPushTargets(params: {
   actorDeviceId: string | null;
   platformClause: string;
 }): Promise<SilentPushTokenRow[] | null> {
-  const placeholders = params.uniqueUsers.map(() => "?").join(", ");
-  const deviceFilter = params.actorDeviceId ? "AND (device_id IS NULL OR device_id != ?)" : "";
+  const placeholders = params.uniqueUsers.map(() => '?').join(', ');
+  const deviceFilter = params.actorDeviceId ? 'AND (device_id IS NULL OR device_id != ?)' : '';
   const sql = `SELECT user_id, token, platform, app_version, channel FROM device_tokens
        WHERE user_id IN (${placeholders})
          AND ${params.platformClause}
@@ -112,20 +109,25 @@ async function querySilentPushTargets(params: {
     : [...params.uniqueUsers];
 
   try {
-    const res = await params.db.prepare(sql).bind(...bindings).all<SilentPushTokenRow>();
+    const res = await params.db
+      .prepare(sql)
+      .bind(...bindings)
+      .all<SilentPushTokenRow>();
     return res.results || [];
   } catch (err) {
-    console.error("[SyncPush] Failed to query mobile device tokens:", err);
+    console.error('[SyncPush] Failed to query mobile device tokens:', err);
     return null;
   }
 }
 
-function groupSilentPushTargetsByUser(rows: readonly SilentPushTokenRow[]): Map<string, SilentPushTarget[]> {
+function groupSilentPushTargetsByUser(
+  rows: readonly SilentPushTokenRow[],
+): Map<string, SilentPushTarget[]> {
   const targetsByUser = new Map<string, SilentPushTarget[]>();
   for (const row of rows) {
     if (!row.user_id || !row.token) continue;
-    const platform = row.platform === "ios" ? "ios" : "android";
-    if (platform === "android" && !supportsSilentSyncAppVersion(row.app_version)) continue;
+    const platform = row.platform === 'ios' ? 'ios' : 'android';
+    if (platform === 'android' && !supportsSilentSyncAppVersion(row.app_version)) continue;
     const list = targetsByUser.get(row.user_id) ?? [];
     list.push({ token: row.token, platform, channel: row.channel });
     targetsByUser.set(row.user_id, list);
@@ -141,7 +143,7 @@ async function claimAllowedPushUsers(params: {
   if (!params.env.LIST_SYNC_DO) return params.candidateUserIds;
   try {
     const stub = params.env.LIST_SYNC_DO.get(
-      params.env.LIST_SYNC_DO.idFromName(`list:${params.options.listId}`)
+      params.env.LIST_SYNC_DO.idFromName(`list:${params.options.listId}`),
     );
     return await stub.claimSilentSyncPushUsers({
       listId: params.options.listId,
@@ -150,7 +152,7 @@ async function claimAllowedPushUsers(params: {
       ...(params.options.now !== undefined ? { now: params.options.now } : {}),
     });
   } catch (err) {
-    console.error("[SyncPush] ListSyncDO throttle check failed:", err);
+    console.error('[SyncPush] ListSyncDO throttle check failed:', err);
     return [];
   }
 }
@@ -174,17 +176,14 @@ function buildSilentPushSendTasks(params: {
     };
     for (const target of params.targetsByUser.get(userId) ?? []) {
       const task =
-        target.platform === "ios"
-          ? sendApnsSilentDataPush(
-              target.token,
-              { data, collapseId: collapseKey },
-              params.env,
-              { channel: target.channel }
-            )
+        target.platform === 'ios'
+          ? sendApnsSilentDataPush(target.token, { data, collapseId: collapseKey }, params.env, {
+              channel: target.channel,
+            })
           : sendFCMSilentDataPush(
               target.token,
               { data, androidPriority: params.options.urgency, collapseKey },
-              params.env
+              params.env,
             );
       tasks.push(task);
     }
@@ -192,7 +191,10 @@ function buildSilentPushSendTasks(params: {
   return tasks;
 }
 
-function hasUsableSilentPushConfig(env: SyncPushEnv | null | undefined, listId: string): env is SyncPushEnv & { DB: D1Database } {
+function hasUsableSilentPushConfig(
+  env: SyncPushEnv | null | undefined,
+  listId: string,
+): env is SyncPushEnv & { DB: D1Database } {
   if (!env?.DB || !listId) return false;
   return hasSilentSyncPushConfig(env);
 }
@@ -205,7 +207,7 @@ function hasUsableSilentPushConfig(env: SyncPushEnv | null | undefined, listId: 
  */
 export async function dispatchSilentSyncPush(
   env: SyncPushEnv | null | undefined,
-  options: DispatchSilentSyncPushOptions
+  options: DispatchSilentSyncPushOptions,
 ): Promise<DispatchSilentSyncPushResult> {
   if (!hasUsableSilentPushConfig(env, options.listId)) {
     return { dispatchedCount: 0, allowedUserIds: [] };
@@ -220,7 +222,10 @@ export async function dispatchSilentSyncPush(
     db: env.DB,
     uniqueUsers,
     actorDeviceId: normalizeActorDeviceId(options.actorDeviceId),
-    platformClause: resolvePlatformClause(Boolean(env.FIREBASE_SERVICE_ACCOUNT_JSON), hasApnsConfig(env)),
+    platformClause: resolvePlatformClause(
+      Boolean(env.FIREBASE_SERVICE_ACCOUNT_JSON),
+      hasApnsConfig(env),
+    ),
   });
   if (!rows || rows.length === 0) {
     return { dispatchedCount: 0, allowedUserIds: [] };
@@ -241,7 +246,7 @@ export async function dispatchSilentSyncPush(
   const results = await Promise.allSettled(sendTasks);
   let dispatchedCount = 0;
   for (const r of results) {
-    if (r.status === "fulfilled" && r.value) {
+    if (r.status === 'fulfilled' && r.value) {
       dispatchedCount += 1;
     }
   }

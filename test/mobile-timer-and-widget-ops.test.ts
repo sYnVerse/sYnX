@@ -1,5 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
-import { findFirst, collectText } from "./helpers/jsxTree";
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { findFirst, collectText } from './helpers/jsxTree';
 
 const mocks = vi.hoisted(() => {
   let hookStates: unknown[] = [];
@@ -18,10 +18,14 @@ const mocks = vi.hoisted(() => {
     props: props ?? {},
     key: key ?? null,
   });
-  const jsxRuntime = { jsx, jsxs: jsx, jsxDEV: jsx, Fragment: Symbol.for("react.fragment") };
+  const jsxRuntime = { jsx, jsxs: jsx, jsxDEV: jsx, Fragment: Symbol.for('react.fragment') };
   const react: Record<string, unknown> = {
     ...jsxRuntime,
-    createElement: (type: unknown, props: Record<string, unknown> | null, ...children: unknown[]) => ({
+    createElement: (
+      type: unknown,
+      props: Record<string, unknown> | null,
+      ...children: unknown[]
+    ) => ({
       type,
       props: {
         ...(props ?? {}),
@@ -33,11 +37,11 @@ const mocks = vi.hoisted(() => {
     useState: <T>(initial: T | (() => T)) => {
       const idx = hookIndex++;
       if (!(idx in hookStates)) {
-        hookStates[idx] = typeof initial === "function" ? (initial as () => T)() : initial;
+        hookStates[idx] = typeof initial === 'function' ? (initial as () => T)() : initial;
       }
       const setState = (next: T | ((prev: T) => T)) => {
         hookStates[idx] =
-          typeof next === "function" ? (next as (prev: T) => T)(hookStates[idx] as T) : next;
+          typeof next === 'function' ? (next as (prev: T) => T)(hookStates[idx] as T) : next;
       };
       return [hookStates[idx] as T, setState] as const;
     },
@@ -51,8 +55,10 @@ const mocks = vi.hoisted(() => {
     useMemo: <T>(factory: () => T) => factory(),
     useCallback: <T extends (...args: never[]) => unknown>(fn: T) => fn,
     useEffect: () => {},
-    useSyncExternalStore: <T>(_subscribe: (onStoreChange: () => void) => () => void, getSnapshot: () => T) =>
-      getSnapshot(),
+    useSyncExternalStore: <T>(
+      _subscribe: (onStoreChange: () => void) => () => void,
+      getSnapshot: () => T,
+    ) => getSnapshot(),
     useLayoutEffect: (effect: () => void | (() => void)) => {
       effect();
     },
@@ -63,22 +69,22 @@ const mocks = vi.hoisted(() => {
     const fn = function Primitive() {
       return null;
     };
-    Object.defineProperty(fn, "name", { value: name });
+    Object.defineProperty(fn, 'name', { value: name });
     return fn;
   };
 
-  const View = makePrimitive("View");
-  const Text = makePrimitive("Text");
-  const TouchableOpacity = makePrimitive("TouchableOpacity");
-  const TextInput = makePrimitive("TextInput");
-  const ScrollView = makePrimitive("ScrollView");
-  const Modal = makePrimitive("Modal");
-  const KeyboardAvoidingView = makePrimitive("KeyboardAvoidingView");
-  const ActivityIndicator = makePrimitive("ActivityIndicator");
-  const AnimatedView = makePrimitive("AnimatedView");
-  const Play = makePrimitive("Play");
-  const Pencil = makePrimitive("Pencil");
-  const Trash2 = makePrimitive("Trash2");
+  const View = makePrimitive('View');
+  const Text = makePrimitive('Text');
+  const TouchableOpacity = makePrimitive('TouchableOpacity');
+  const TextInput = makePrimitive('TextInput');
+  const ScrollView = makePrimitive('ScrollView');
+  const Modal = makePrimitive('Modal');
+  const KeyboardAvoidingView = makePrimitive('KeyboardAvoidingView');
+  const ActivityIndicator = makePrimitive('ActivityIndicator');
+  const AnimatedView = makePrimitive('AnimatedView');
+  const Play = makePrimitive('Play');
+  const Pencil = makePrimitive('Pencil');
+  const Trash2 = makePrimitive('Trash2');
 
   class AnimatedValue {
     value: number;
@@ -99,7 +105,7 @@ const mocks = vi.hoisted(() => {
     Modal,
     KeyboardAvoidingView,
     ActivityIndicator,
-    Platform: { OS: "ios" as const },
+    Platform: { OS: 'ios' as const },
     Keyboard: { dismiss: vi.fn() },
     Animated: {
       Value: AnimatedValue,
@@ -121,48 +127,48 @@ const mocks = vi.hoisted(() => {
   });
 
   const jetpackCompose = {
-    Box: makeWidgetPrimitive("Box"),
-    Row: makeWidgetPrimitive("Row"),
-    Column: makeWidgetPrimitive("Column"),
-    Text: makeWidgetPrimitive("Text"),
-    Button: makeWidgetPrimitive("Button"),
-    LazyColumn: makeWidgetPrimitive("LazyColumn"),
+    Box: makeWidgetPrimitive('Box'),
+    Row: makeWidgetPrimitive('Row'),
+    Column: makeWidgetPrimitive('Column'),
+    Text: makeWidgetPrimitive('Text'),
+    Button: makeWidgetPrimitive('Button'),
+    LazyColumn: makeWidgetPrimitive('LazyColumn'),
   };
 
   const modifiers = {
     padding: (start: number, top: number, end: number, bottom: number) => ({
-      $type: "padding",
+      $type: 'padding',
       start,
       top,
       end,
       bottom,
     }),
-    paddingAll: (all: number) => ({ $type: "paddingAll", all }),
-    fillMaxSize: () => ({ $type: "fillMaxSize" }),
-    fillMaxWidth: () => ({ $type: "fillMaxWidth" }),
-    size: (width: number, height: number) => ({ $type: "size", width, height }),
-    width: (width: number) => ({ $type: "width", width }),
-    background: (color: string) => ({ $type: "background", color }),
-    cornerRadius: (radius: number) => ({ $type: "cornerRadius", radius }),
-    openURL: (url: string) => ({ $type: "openURL", url }),
+    paddingAll: (all: number) => ({ $type: 'paddingAll', all }),
+    fillMaxSize: () => ({ $type: 'fillMaxSize' }),
+    fillMaxWidth: () => ({ $type: 'fillMaxWidth' }),
+    size: (width: number, height: number) => ({ $type: 'size', width, height }),
+    width: (width: number) => ({ $type: 'width', width }),
+    background: (color: string) => ({ $type: 'background', color }),
+    cornerRadius: (radius: number) => ({ $type: 'cornerRadius', radius }),
+    openURL: (url: string) => ({ $type: 'openURL', url }),
   };
 
   const theme = {
-    bg: "#0F172A",
-    surface: "#1E293B",
-    cardBg: "#1E293B",
-    cardBorder: "#334155",
-    inputBg: "#0F172A",
-    inputBorder: "#334155",
-    inputPlaceholder: "#64748B",
-    textPrimary: "#F8FAFC",
-    textSecondary: "#CBD5E1",
-    textMuted: "#94A3B8",
-    accent: "#6366F1",
-    accentLight: "rgba(99, 102, 241, 0.15)",
-    onAccent: "#FFFFFF",
-    danger: "#EF4444",
-    success: "#22C55E",
+    bg: '#0F172A',
+    surface: '#1E293B',
+    cardBg: '#1E293B',
+    cardBorder: '#334155',
+    inputBg: '#0F172A',
+    inputBorder: '#334155',
+    inputPlaceholder: '#64748B',
+    textPrimary: '#F8FAFC',
+    textSecondary: '#CBD5E1',
+    textMuted: '#94A3B8',
+    accent: '#6366F1',
+    accentLight: 'rgba(99, 102, 241, 0.15)',
+    onAccent: '#FFFFFF',
+    danger: '#EF4444',
+    success: '#22C55E',
   };
 
   const statsQueryData = {
@@ -203,27 +209,27 @@ const mocks = vi.hoisted(() => {
     Pencil,
     Trash2,
     apiClient: {
-      post: vi.fn(async () => ({ data: { todo: { id: "t-1", listId: "l-1", completed: true } } })),
+      post: vi.fn(async () => ({ data: { todo: { id: 't-1', listId: 'l-1', completed: true } } })),
       get: vi.fn(async () => ({ data: { todos: null } })),
       delete: vi.fn(),
     },
   };
 });
 
-vi.mock("react", () => mocks.react);
-vi.mock("../node_modules/react", () => mocks.react);
-vi.mock("../node_modules/react/index.js", () => mocks.react);
-vi.mock("react/jsx-runtime", () => mocks.jsxRuntime);
-vi.mock("../node_modules/react/jsx-runtime", () => mocks.jsxRuntime);
-vi.mock("../node_modules/react/jsx-runtime.js", () => mocks.jsxRuntime);
-vi.mock("react/jsx-dev-runtime", () => mocks.jsxRuntime);
-vi.mock("../node_modules/react/jsx-dev-runtime", () => mocks.jsxRuntime);
-vi.mock("../node_modules/react/jsx-dev-runtime.js", () => mocks.jsxRuntime);
-vi.mock("react-native", () => mocks.reactNative);
-vi.mock("../node_modules/react-native", () => mocks.reactNative);
-vi.mock("../node_modules/react-native/index.js", () => mocks.reactNative);
+vi.mock('react', () => mocks.react);
+vi.mock('../node_modules/react', () => mocks.react);
+vi.mock('../node_modules/react/index.js', () => mocks.react);
+vi.mock('react/jsx-runtime', () => mocks.jsxRuntime);
+vi.mock('../node_modules/react/jsx-runtime', () => mocks.jsxRuntime);
+vi.mock('../node_modules/react/jsx-runtime.js', () => mocks.jsxRuntime);
+vi.mock('react/jsx-dev-runtime', () => mocks.jsxRuntime);
+vi.mock('../node_modules/react/jsx-dev-runtime', () => mocks.jsxRuntime);
+vi.mock('../node_modules/react/jsx-dev-runtime.js', () => mocks.jsxRuntime);
+vi.mock('react-native', () => mocks.reactNative);
+vi.mock('../node_modules/react-native', () => mocks.reactNative);
+vi.mock('../node_modules/react-native/index.js', () => mocks.reactNative);
 
-vi.mock("lucide-react-native", () => ({
+vi.mock('lucide-react-native', () => ({
   Check: mocks.View,
   ChevronDown: mocks.View,
   ChevronRight: mocks.View,
@@ -243,14 +249,14 @@ vi.mock("lucide-react-native", () => ({
   Pencil: mocks.Pencil,
 }));
 
-vi.mock("@tanstack/react-query", () => ({
+vi.mock('@tanstack/react-query', () => ({
   useQuery: mocks.useQuery,
 }));
 
-vi.mock("expo-localization", () => ({
+vi.mock('expo-localization', () => ({
   getCalendars: () => [{ uses24hourClock: null }],
 }));
-vi.mock("expo-speech-recognition", () => ({
+vi.mock('expo-speech-recognition', () => ({
   ExpoSpeechRecognitionModule: {
     isRecognitionAvailable: vi.fn(() => false),
     requestPermissionsAsync: vi.fn(async () => ({ granted: false })),
@@ -260,72 +266,76 @@ vi.mock("expo-speech-recognition", () => ({
   },
   useSpeechRecognitionEvent: vi.fn(),
 }));
-vi.mock("expo-clipboard", () => ({
+vi.mock('expo-clipboard', () => ({
   setStringAsync: vi.fn(async () => true),
 }));
 
-vi.mock("expo-device", () => ({
+vi.mock('expo-device', () => ({
   manufacturer: null,
   modelName: null,
   osName: null,
   osVersion: null,
 }));
 
-vi.mock("expo-haptics", () => ({
+vi.mock('expo-haptics', () => ({
   impactAsync: vi.fn(async () => {}),
   notificationAsync: vi.fn(async () => {}),
-  ImpactFeedbackStyle: { Light: "Light" },
-  NotificationFeedbackType: { Error: "Error", Success: "Success" },
+  ImpactFeedbackStyle: { Light: 'Light' },
+  NotificationFeedbackType: { Error: 'Error', Success: 'Success' },
 }));
 
-vi.mock("@expo/ui/community/datetime-picker", () => ({
-  DateTimePicker: "DateTimePicker",
+vi.mock('@expo/ui/community/datetime-picker', () => ({
+  DateTimePicker: 'DateTimePicker',
 }));
 
-vi.mock("react-native-safe-area-context", () => ({
+vi.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
 
-vi.mock("expo-widgets", () => ({
+vi.mock('expo-widgets', () => ({
   createWidget: vi.fn(() => ({
     reload: vi.fn(),
     updateTimeline: vi.fn(),
     updateSnapshot: vi.fn(),
   })),
 }));
-vi.mock("@expo/ui/jetpack-compose", () => mocks.jetpackCompose);
-vi.mock("@expo/ui/jetpack-compose/modifiers", () => mocks.modifiers);
+vi.mock('@expo/ui/jetpack-compose', () => mocks.jetpackCompose);
+vi.mock('@expo/ui/jetpack-compose/modifiers', () => mocks.modifiers);
 
-vi.mock("@react-native-async-storage/async-storage", () => ({
-  default: { getItem: vi.fn(async () => null), setItem: vi.fn(async () => {}), removeItem: vi.fn(async () => {}) },
+vi.mock('@react-native-async-storage/async-storage', () => ({
+  default: {
+    getItem: vi.fn(async () => null),
+    setItem: vi.fn(async () => {}),
+    removeItem: vi.fn(async () => {}),
+  },
 }));
 
-vi.mock("../mobile/src/api/client", () => ({
+vi.mock('../mobile/src/api/client', () => ({
   apiClient: mocks.apiClient,
   readMobileAccountStore: vi.fn(async () => ({ activeUserId: null, accounts: [] })),
   resolveAccountRequestAuth: vi.fn(async () => ({ isNonActiveAccount: false })),
   executeWithAccountAuth: vi.fn(async (_auth: unknown, fn: (cfg?: unknown) => Promise<unknown>) =>
-    fn(undefined)
+    fn(undefined),
   ),
 }));
 
-vi.mock("../mobile/src/services/calendar", async () =>
-  (await import("./helpers/mobileMocks")).createCalendarServiceMock()
+vi.mock('../mobile/src/services/calendar', async () =>
+  (await import('./helpers/mobileMocks')).createCalendarServiceMock(),
 );
 
-vi.mock("../mobile/src/services/listNames", () => ({
+vi.mock('../mobile/src/services/listNames', () => ({
   getCachedListName: vi.fn(),
 }));
 
-vi.mock("../mobile/src/services/subtaskPromptNotification", () => ({
+vi.mock('../mobile/src/services/subtaskPromptNotification', () => ({
   notifyOpenSubtasksForTask: vi.fn(),
 }));
 
-vi.mock("../mobile/src/context/ThemeContext", () => ({
+vi.mock('../mobile/src/context/ThemeContext', () => ({
   useTheme: () => ({ theme: mocks.theme, hapticsEnabled: false }),
 }));
 
-vi.mock("../mobile/src/context/ToastContext", () => ({
+vi.mock('../mobile/src/context/ToastContext', () => ({
   useToast: () => ({
     showToast: vi.fn(),
     showError: vi.fn(),
@@ -334,141 +344,146 @@ vi.mock("../mobile/src/context/ToastContext", () => ({
   }),
 }));
 
-vi.mock("../mobile/src/context/PushPromptContext", () => ({
+vi.mock('../mobile/src/context/PushPromptContext', () => ({
   usePushPrompt: () => ({ maybeAskOnReminder: vi.fn(async () => {}) }),
 }));
 
-vi.mock("../mobile/src/hooks/useQuickAddPreferences", () => ({
+vi.mock('../mobile/src/hooks/useQuickAddPreferences', () => ({
   useQuickAddPreferences: () => false,
 }));
 
-vi.mock("../mobile/src/utils/confirmDiscard", () => ({
+vi.mock('../mobile/src/utils/confirmDiscard', () => ({
   confirmDiscardIfNeeded: vi.fn((_dirty: boolean, onDiscard: () => void) => onDiscard()),
 }));
 
-vi.mock("../mobile/src/components/MobileModal", () => ({
+vi.mock('../mobile/src/components/MobileModal', () => ({
   MobileModal: ({ visible, children }: { visible: boolean; children?: unknown }) =>
     visible ? children : null,
 }));
 
-import { fromWidgetPendingOp, type TodoItem } from "../shared";
-import { replayOutboxOp } from "../mobile/src/services/offlineOutbox";
-import { TaskRow } from "../mobile/src/components/TaskRow";
-import { TaskModal } from "../mobile/src/components/TaskModal";
-import { CurrentListWidget } from "../mobile/src/widgets/CurrentListWidget";
-import { PinnedListWidget } from "../mobile/src/widgets/PinnedListWidget";
-import { AgendaWidget } from "../mobile/src/widgets/AgendaWidget";
+import { fromWidgetPendingOp, type TodoItem } from '../shared';
+import { replayOutboxOp } from '../mobile/src/services/offlineOutbox';
+import { TaskRow } from '../mobile/src/components/TaskRow';
+import { TaskModal } from '../mobile/src/components/TaskModal';
+import { CurrentListWidget } from '../mobile/src/widgets/CurrentListWidget';
+import { PinnedListWidget } from '../mobile/src/widgets/PinnedListWidget';
+import { AgendaWidget } from '../mobile/src/widgets/AgendaWidget';
 
-describe("mobile timer & widget check-off ops (#102)", () => {
+describe('mobile timer & widget check-off ops (#102)', () => {
   beforeEach(() => {
     mocks.resetHooks();
     mocks.statsQueryData.value = null;
     mocks.useQuery.mockClear();
   });
 
-  it("replays widget op with completedAt tap timestamp, widget source, and opId via offlineOutbox", async () => {
+  it('replays widget op with completedAt tap timestamp, widget source, and opId via offlineOutbox', async () => {
     mocks.apiClient.post.mockClear();
     await replayOutboxOp(
       fromWidgetPendingOp({
-        todoId: "t-1",
-        listId: "l-1",
+        todoId: 't-1',
+        listId: 'l-1',
         completed: true,
         at: 1_795_100_000_000,
-        opId: "w_t-1_1795100000000_abc",
-      })
+        opId: 'w_t-1_1795100000000_abc',
+      }),
     );
-    expect(mocks.apiClient.post).toHaveBeenCalledWith("/api/v1/todos/t-1/completed", {
+    expect(mocks.apiClient.post).toHaveBeenCalledWith('/api/v1/todos/t-1/completed', {
       completed: true,
       completedAt: 1_795_100_000_000,
-      source: "widget",
-      opId: "w_t-1_1795100000000_abc",
+      source: 'widget',
+      opId: 'w_t-1_1795100000000_abc',
     });
 
     mocks.apiClient.post.mockClear();
     await replayOutboxOp(
       fromWidgetPendingOp({
-        todoId: "t-2",
-        listId: "l-1",
+        todoId: 't-2',
+        listId: 'l-1',
         completed: true,
         at: 1_795_100_001_000,
-      })
+      }),
     );
-    expect(mocks.apiClient.post).toHaveBeenCalledWith("/api/v1/todos/t-2/completed", {
+    expect(mocks.apiClient.post).toHaveBeenCalledWith('/api/v1/todos/t-2/completed', {
       completed: true,
       completedAt: 1_795_100_001_000,
-      source: "widget",
-      opId: "widget:l-1:t-2:1795100001000",
+      source: 'widget',
+      opId: 'widget:l-1:t-2:1795100001000',
     });
   });
 
-  it("renders running timer ⏱ badge inside fixed-width column and wires complete/open Button target & onClick in all 3 widgets", async () => {
-    const currentListWidgetSource = (await import("../mobile/src/widgets/CurrentListWidget.tsx?raw")).default;
-    const pinnedListWidgetSource = (await import("../mobile/src/widgets/PinnedListWidget.tsx?raw")).default;
-    const agendaWidgetSource = (await import("../mobile/src/widgets/AgendaWidget.tsx?raw")).default;
+  it('renders running timer ⏱ badge inside fixed-width column and wires complete/open Button target & onClick in all 3 widgets', async () => {
+    const currentListWidgetSource = (
+      await import('../mobile/src/widgets/CurrentListWidget.tsx?raw')
+    ).default;
+    const pinnedListWidgetSource = (await import('../mobile/src/widgets/PinnedListWidget.tsx?raw'))
+      .default;
+    const agendaWidgetSource = (await import('../mobile/src/widgets/AgendaWidget.tsx?raw')).default;
     for (const [name, src] of [
-      ["CurrentListWidget", currentListWidgetSource],
-      ["PinnedListWidget", pinnedListWidgetSource],
-      ["AgendaWidget", agendaWidgetSource],
+      ['CurrentListWidget', currentListWidgetSource],
+      ['PinnedListWidget', pinnedListWidgetSource],
+      ['AgendaWidget', agendaWidgetSource],
     ] as const) {
       expect(src, `${name} keeps 'widget' directive`).toMatch(/['"]widget['"];/);
-      expect(src, `${name} avoids crypto.randomUUID inside worklet`).not.toContain("randomUUID");
+      expect(src, `${name} avoids crypto.randomUUID inside worklet`).not.toContain('randomUUID');
     }
 
     const listWidgets = [
-      { name: "CurrentListWidget", render: CurrentListWidget },
-      { name: "PinnedListWidget", render: PinnedListWidget },
+      { name: 'CurrentListWidget', render: CurrentListWidget },
+      { name: 'PinnedListWidget', render: PinnedListWidget },
     ] as const;
 
     for (const { name, render } of listWidgets) {
       const tree = render(
         {
           isLoggedIn: true,
-          listId: "l-1",
-          listTitle: "Work",
-          categoryEmoji: "💼",
-          ownershipLabel: "Yours",
+          listId: 'l-1',
+          listTitle: 'Work',
+          categoryEmoji: '💼',
+          ownershipLabel: 'Yours',
           isOwner: true,
           canEdit: true,
           doneCount: 0,
           totalCount: 1,
           tasks: [
             {
-              id: "t-1",
-              text: "Focus task",
+              id: 't-1',
+              text: 'Focus task',
               completed: false,
-              priority: "high",
-              recurrence: "none",
+              priority: 'high',
+              recurrence: 'none',
               isRunning: true,
             },
           ],
           pendingOps: [],
           lastUpdated: 1_795_100_000_000,
         },
-        { colorScheme: "dark", width: 320 }
+        { colorScheme: 'dark', width: 320 },
       );
 
-      expect(collectText(tree), `${name} shows ⏱ indicator`).toContain("⏱");
+      expect(collectText(tree), `${name} shows ⏱ indicator`).toContain('⏱');
       const textCol = findFirst(
         tree,
         (el) =>
           el.type === mocks.jetpackCompose.Column &&
           Array.isArray(el.props.modifiers) &&
-          (el.props.modifiers as { $type?: string }[]).some((m) => m.$type === "width") &&
-          collectText(el).includes("Focus task")
+          (el.props.modifiers as { $type?: string }[]).some((m) => m.$type === 'width') &&
+          collectText(el).includes('Focus task'),
       );
       expect(textCol, `${name} wraps task text + ⏱ inside fixed width column`).not.toBeNull();
-      expect(collectText(textCol)).toContain("⏱");
+      expect(collectText(textCol)).toContain('⏱');
 
       const completeBtn = findFirst(
         tree,
-        (el) => el.type === mocks.jetpackCompose.Button && el.props.target === "complete:t-1"
+        (el) => el.type === mocks.jetpackCompose.Button && el.props.target === 'complete:t-1',
       );
       expect(completeBtn, `${name} wires complete Button target`).not.toBeNull();
-      expect(typeof completeBtn!.props.onClick).toBe("function");
-      const nextSnapshot = (completeBtn!.props.onClick as () => {
-        pendingOps?: { opId?: string; todoId: string }[];
-      })();
-      expect(nextSnapshot?.pendingOps?.[0]?.todoId).toBe("t-1");
+      expect(typeof completeBtn!.props.onClick).toBe('function');
+      const nextSnapshot = (
+        completeBtn!.props.onClick as () => {
+          pendingOps?: { opId?: string; todoId: string }[];
+        }
+      )();
+      expect(nextSnapshot?.pendingOps?.[0]?.todoId).toBe('t-1');
       expect(nextSnapshot?.pendingOps?.[0]?.opId).toMatch(/^w_t-1_/);
 
       const openBtn = findFirst(
@@ -478,8 +493,8 @@ describe("mobile timer & widget check-off ops (#102)", () => {
           el.props.target === undefined &&
           Array.isArray(el.props.modifiers) &&
           (el.props.modifiers as { $type?: string; url?: string }[]).some(
-            (m) => m.$type === "openURL" && m.url === "synx://list/l-1?task=t-1"
-          )
+            (m) => m.$type === 'openURL' && m.url === 'synx://list/l-1?task=t-1',
+          ),
       );
       expect(openBtn, `${name} wires openURL modifier for task deep link`).not.toBeNull();
     }
@@ -493,41 +508,46 @@ describe("mobile timer & widget check-off ops (#102)", () => {
         includeSharedLists: true,
         tasks: [
           {
-            id: "t-9",
-            listId: "l-9",
-            listTitle: "Home",
-            text: "Timed agenda item",
+            id: 't-9',
+            listId: 'l-9',
+            listTitle: 'Home',
+            text: 'Timed agenda item',
             completed: false,
-            priority: "medium",
-            recurrence: "none",
+            priority: 'medium',
+            recurrence: 'none',
             isRunning: true,
           },
         ],
         pendingOps: [],
         lastUpdated: 1_795_100_000_000,
       },
-      { colorScheme: "dark", width: 320 }
+      { colorScheme: 'dark', width: 320 },
     );
-    expect(collectText(agendaTree)).toContain("⏱");
+    expect(collectText(agendaTree)).toContain('⏱');
     const agendaTextCol = findFirst(
       agendaTree,
       (el) =>
         el.type === mocks.jetpackCompose.Column &&
         Array.isArray(el.props.modifiers) &&
-        (el.props.modifiers as { $type?: string }[]).some((m) => m.$type === "width") &&
-        collectText(el).includes("Timed agenda item")
+        (el.props.modifiers as { $type?: string }[]).some((m) => m.$type === 'width') &&
+        collectText(el).includes('Timed agenda item'),
     );
-    expect(agendaTextCol, "AgendaWidget wraps task text + ⏱ inside fixed width column").not.toBeNull();
-    expect(collectText(agendaTextCol)).toContain("⏱");
+    expect(
+      agendaTextCol,
+      'AgendaWidget wraps task text + ⏱ inside fixed width column',
+    ).not.toBeNull();
+    expect(collectText(agendaTextCol)).toContain('⏱');
     const agendaCompleteBtn = findFirst(
       agendaTree,
-      (el) => el.type === mocks.jetpackCompose.Button && el.props.target === "complete:t-9"
+      (el) => el.type === mocks.jetpackCompose.Button && el.props.target === 'complete:t-9',
     );
     expect(agendaCompleteBtn).not.toBeNull();
-    expect(typeof agendaCompleteBtn!.props.onClick).toBe("function");
-    const agendaNext = (agendaCompleteBtn!.props.onClick as () => {
-      pendingOps?: { opId?: string; todoId: string }[];
-    })();
+    expect(typeof agendaCompleteBtn!.props.onClick).toBe('function');
+    const agendaNext = (
+      agendaCompleteBtn!.props.onClick as () => {
+        pendingOps?: { opId?: string; todoId: string }[];
+      }
+    )();
     expect(agendaNext?.pendingOps?.[0]?.opId).toMatch(/^w_t-9_/);
     expect(
       findFirst(
@@ -537,22 +557,22 @@ describe("mobile timer & widget check-off ops (#102)", () => {
           el.props.target === undefined &&
           Array.isArray(el.props.modifiers) &&
           (el.props.modifiers as { $type?: string; url?: string }[]).some(
-            (m) => m.$type === "openURL" && m.url === "synx://list/l-9?task=t-9"
-          )
-      )
+            (m) => m.$type === 'openURL' && m.url === 'synx://list/l-9?task=t-9',
+          ),
+      ),
     ).not.toBeNull();
   });
 
-  it("renders Start/Stop timer controls in TaskRow and completion/duration stats in TaskModal", async () => {
+  it('renders Start/Stop timer controls in TaskRow and completion/duration stats in TaskModal', async () => {
     const onToggleStart = vi.fn();
     const baseItem: TodoItem = {
-      id: "t-1",
-      listId: "l-1",
-      text: "Write tests",
+      id: 't-1',
+      listId: 'l-1',
+      text: 'Write tests',
       completed: false,
-      priority: "medium",
+      priority: 'medium',
       reminderSent: false,
-      recurrence: "none",
+      recurrence: 'none',
       createdAt: 1_700_000_000_000,
     };
 
@@ -572,7 +592,7 @@ describe("mobile timer & widget check-off ops (#102)", () => {
       idleTree,
       (el) =>
         el.type === mocks.TouchableOpacity &&
-        el.props.accessibilityLabel === "Start timer for Write tests"
+        el.props.accessibilityLabel === 'Start timer for Write tests',
     );
     expect(startBtn).not.toBeNull();
     expect(findFirst(startBtn, (el) => el.type === mocks.Play)).not.toBeNull();
@@ -603,10 +623,10 @@ describe("mobile timer & widget check-off ops (#102)", () => {
       activeTree,
       (el) =>
         el.type === mocks.TouchableOpacity &&
-        el.props.accessibilityLabel === "Stop timer for Write tests"
+        el.props.accessibilityLabel === 'Stop timer for Write tests',
     );
     expect(stopBtn).not.toBeNull();
-    expect(collectText(stopBtn)).toContain("2m");
+    expect(collectText(stopBtn)).toContain('2m');
     (stopBtn!.props.onPress as () => void)();
     expect(onToggleStart).toHaveBeenCalledWith(runningItem, expect.any(Number));
 
@@ -625,40 +645,40 @@ describe("mobile timer & widget check-off ops (#102)", () => {
     const modalTree = TaskModal({
       visible: true,
       isEditing: true,
-      taskId: "t-1",
-      initialText: "Write tests",
-      initialPriority: "medium",
+      taskId: 't-1',
+      initialText: 'Write tests',
+      initialPriority: 'medium',
       initialDurationMinutes: 15,
       onClose: vi.fn(),
       onSave: vi.fn(),
     });
     const modalText = collectText(modalTree);
-    expect(modalText).toContain("📊");
-    expect(modalText).toContain("Took 10 min • est 15 (-5)");
+    expect(modalText).toContain('📊');
+    expect(modalText).toContain('Took 10 min • est 15 (-5)');
 
     expect(mocks.useQuery).toHaveBeenCalledWith(
       expect.objectContaining({
-        queryKey: ["todo-completions", "t-1"],
+        queryKey: ['todo-completions', 't-1'],
         enabled: true,
-      })
+      }),
     );
     const queryOpts = mocks.useQuery.mock.calls[0]?.[0] as
       | { queryFn?: () => Promise<unknown> }
       | undefined;
-    expect(typeof queryOpts?.queryFn).toBe("function");
+    expect(typeof queryOpts?.queryFn).toBe('function');
     mocks.apiClient.get.mockClear();
     await queryOpts!.queryFn!();
-    expect(mocks.apiClient.get).toHaveBeenCalledWith("/api/v1/todos/t-1/completions?limit=20");
+    expect(mocks.apiClient.get).toHaveBeenCalledWith('/api/v1/todos/t-1/completions?limit=20');
   });
 
-  it("coordinates per-task completion epochs between useSetTodoCompleted and useStartTodo", async () => {
-    const useStartTodoSource = (await import("../mobile/src/hooks/useStartTodo.ts?raw")).default;
+  it('coordinates per-task completion epochs between useSetTodoCompleted and useStartTodo', async () => {
+    const useStartTodoSource = (await import('../mobile/src/hooks/useStartTodo.ts?raw')).default;
     const useSetTodoCompletedSource = (
-      await import("../mobile/src/hooks/useSetTodoCompleted.ts?raw")
+      await import('../mobile/src/hooks/useSetTodoCompleted.ts?raw')
     ).default;
-    expect(useSetTodoCompletedSource).toContain("export function bumpTaskCompletionEpoch");
-    expect(useSetTodoCompletedSource).toContain("export function getTaskCompletionEpoch");
-    expect(useStartTodoSource).toContain("getTaskCompletionEpoch(queryClient, listId, vars.id)");
-    expect(useStartTodoSource).toContain("context?.completionEpoch !== getTaskCompletionEpoch");
+    expect(useSetTodoCompletedSource).toContain('export function bumpTaskCompletionEpoch');
+    expect(useSetTodoCompletedSource).toContain('export function getTaskCompletionEpoch');
+    expect(useStartTodoSource).toContain('getTaskCompletionEpoch(queryClient, listId, vars.id)');
+    expect(useStartTodoSource).toContain('context?.completionEpoch !== getTaskCompletionEpoch');
   });
 });

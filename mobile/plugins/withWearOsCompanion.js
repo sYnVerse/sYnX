@@ -10,15 +10,15 @@ const {
   withAppBuildGradle,
   withProjectBuildGradle,
   withSettingsGradle,
-} = require("expo/config-plugins");
+} = require('expo/config-plugins');
 
-const WEAR_MODULE_NAME = ":wear";
-const WEAR_PROJECT_DIR = "../wear";
-const WEAR_PLAY_SERVICES_DEP = "com.google.android.gms:play-services-wearable:20.0.1";
+const WEAR_MODULE_NAME = ':wear';
+const WEAR_PROJECT_DIR = '../wear';
+const WEAR_PLAY_SERVICES_DEP = 'com.google.android.gms:play-services-wearable:20.0.1';
 const WEAR_COMPOSE_PLUGIN_ID =
-  "org.jetbrains.kotlin.plugin.compose:org.jetbrains.kotlin.plugin.compose.gradle.plugin";
-const WEAR_FALLBACK_KOTLIN_VERSION = "2.2.0";
-const WEAR_WAKE_LOCK_PERMISSION = "android.permission.WAKE_LOCK";
+  'org.jetbrains.kotlin.plugin.compose:org.jetbrains.kotlin.plugin.compose.gradle.plugin';
+const WEAR_FALLBACK_KOTLIN_VERSION = '2.2.0';
+const WEAR_WAKE_LOCK_PERMISSION = 'android.permission.WAKE_LOCK';
 
 const SETTINGS_INCLUDE_MARKER = "include ':wear'";
 const SETTINGS_DIR_MARKER = "project(':wear').projectDir";
@@ -29,8 +29,7 @@ const SETTINGS_DIR_MARKER = "project(':wear').projectDir";
  */
 function applySettingsGradle(contents) {
   let next = contents;
-  const hasInclude =
-    next.includes(SETTINGS_INCLUDE_MARKER) || next.includes('include(":wear")');
+  const hasInclude = next.includes(SETTINGS_INCLUDE_MARKER) || next.includes('include(":wear")');
   const hasProjectDir =
     next.includes(SETTINGS_DIR_MARKER) || next.includes('project(":wear").projectDir');
 
@@ -44,12 +43,12 @@ function applySettingsGradle(contents) {
   }
   if (!hasProjectDir) {
     lines.push(
-      `project('${WEAR_MODULE_NAME}').projectDir = new File(settingsDir, '${WEAR_PROJECT_DIR}')`
+      `project('${WEAR_MODULE_NAME}').projectDir = new File(settingsDir, '${WEAR_PROJECT_DIR}')`,
     );
   }
 
-  const separator = next.endsWith("\n") ? "\n" : "\n\n";
-  next = `${next}${separator}// Added by mobile/plugins/withWearOsCompanion.js\n${lines.join("\n")}\n`;
+  const separator = next.endsWith('\n') ? '\n' : '\n\n';
+  next = `${next}${separator}// Added by mobile/plugins/withWearOsCompanion.js\n${lines.join('\n')}\n`;
   return next;
 }
 
@@ -59,13 +58,16 @@ function applySettingsGradle(contents) {
  * `id("org.jetbrains.kotlin.plugin.compose")` matching Expo's Kotlin version.
  */
 function applyProjectBuildGradle(contents) {
-  if (contents.includes(WEAR_COMPOSE_PLUGIN_ID) || contents.includes("compose-compiler-gradle-plugin")) {
+  if (
+    contents.includes(WEAR_COMPOSE_PLUGIN_ID) ||
+    contents.includes('compose-compiler-gradle-plugin')
+  ) {
     return contents;
   }
 
-  const classpathLine =
-    `        classpath("${WEAR_COMPOSE_PLUGIN_ID}:\${findProperty('kotlinVersion') ?: '${WEAR_FALLBACK_KOTLIN_VERSION}'}")`;
-  const kotlinClasspathRegex = /(^\s*classpath\s*\(?['"]org\.jetbrains\.kotlin:kotlin-gradle-plugin[^\n]*$)/m;
+  const classpathLine = `        classpath("${WEAR_COMPOSE_PLUGIN_ID}:\${findProperty('kotlinVersion') ?: '${WEAR_FALLBACK_KOTLIN_VERSION}'}")`;
+  const kotlinClasspathRegex =
+    /(^\s*classpath\s*\(?['"]org\.jetbrains\.kotlin:kotlin-gradle-plugin[^\n]*$)/m;
   if (kotlinClasspathRegex.test(contents)) {
     return contents.replace(kotlinClasspathRegex, `$1\n${classpathLine}`);
   }
@@ -83,7 +85,7 @@ function applyProjectBuildGradle(contents) {
  * Services Wearable dependency explicitly.
  */
 function applyAppBuildGradle(contents) {
-  if (contents.includes("com.google.android.gms:play-services-wearable")) {
+  if (contents.includes('com.google.android.gms:play-services-wearable')) {
     return contents;
   }
 
@@ -102,13 +104,13 @@ function applyAppBuildGradle(contents) {
  */
 function ensureWakeLockPermission(androidManifest) {
   const manifest = androidManifest.manifest ?? (androidManifest.manifest = {});
-  const usesPermissions = manifest["uses-permission"] ?? (manifest["uses-permission"] = []);
+  const usesPermissions = manifest['uses-permission'] ?? (manifest['uses-permission'] = []);
   const alreadyPresent = usesPermissions.some(
-    (entry) => entry?.$?.["android:name"] === WEAR_WAKE_LOCK_PERMISSION
+    (entry) => entry?.$?.['android:name'] === WEAR_WAKE_LOCK_PERMISSION,
   );
   if (!alreadyPresent) {
     usesPermissions.push({
-      $: { "android:name": WEAR_WAKE_LOCK_PERMISSION },
+      $: { 'android:name': WEAR_WAKE_LOCK_PERMISSION },
     });
   }
   return androidManifest;

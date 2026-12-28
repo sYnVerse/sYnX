@@ -1,92 +1,89 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   chunkBatchIds,
   createPendingBulkDeleteController,
   executeBatchTodoAction,
   formatBatchResultToast,
   getBulkReschedulePresets,
-} from "../web/app/features/list/batch-actions";
-import {
-  applyGuestBatchAction,
-  type GuestList,
-} from "../web/app/features/list/guest-lists";
+} from '../web/app/features/list/batch-actions';
+import { applyGuestBatchAction, type GuestList } from '../web/app/features/list/guest-lists';
 
 function makeGuestLists(): GuestList[] {
   return [
     {
-      id: "list-a",
-      name: "Inbox",
-      owner_id: "guest",
+      id: 'list-a',
+      name: 'Inbox',
+      owner_id: 'guest',
       created_at: 1000,
-      share_mode: "private",
+      share_mode: 'private',
       todos: [
         {
-          id: "t1",
-          listId: "list-a",
-          text: "Simple task",
+          id: 't1',
+          listId: 'list-a',
+          text: 'Simple task',
           completed: false,
-          priority: "none",
+          priority: 'none',
           createdAt: 1000,
         },
         {
-          id: "t2",
-          listId: "list-a",
-          text: "Recurring task",
+          id: 't2',
+          listId: 'list-a',
+          text: 'Recurring task',
           completed: false,
-          priority: "none",
+          priority: 'none',
           createdAt: 1001,
-          recurrence: "daily",
+          recurrence: 'daily',
           reminderAt: 1_700_000_000_000,
           recurrenceAnchorAt: 1_700_000_000_000,
         },
         {
-          id: "p1",
-          listId: "list-a",
-          text: "Parent with subtask",
+          id: 'p1',
+          listId: 'list-a',
+          text: 'Parent with subtask',
           completed: false,
-          priority: "none",
+          priority: 'none',
           createdAt: 1002,
         },
         {
-          id: "s1",
-          listId: "list-a",
-          parentId: "p1",
-          text: "Open subtask",
+          id: 's1',
+          listId: 'list-a',
+          parentId: 'p1',
+          text: 'Open subtask',
           completed: false,
-          priority: "none",
+          priority: 'none',
           createdAt: 1003,
         },
         {
-          id: "p2",
-          listId: "list-a",
-          text: "Another parent",
+          id: 'p2',
+          listId: 'list-a',
+          text: 'Another parent',
           completed: false,
-          priority: "none",
+          priority: 'none',
           createdAt: 1004,
         },
         {
-          id: "s2",
-          listId: "list-a",
-          parentId: "p2",
-          text: "Standalone subtask",
+          id: 's2',
+          listId: 'list-a',
+          parentId: 'p2',
+          text: 'Standalone subtask',
           completed: false,
-          priority: "none",
+          priority: 'none',
           createdAt: 1005,
         },
       ],
     },
     {
-      id: "list-b",
-      name: "Work",
-      owner_id: "guest",
+      id: 'list-b',
+      name: 'Work',
+      owner_id: 'guest',
       created_at: 1000,
-      share_mode: "private",
+      share_mode: 'private',
       todos: [],
     },
   ];
 }
 
-describe("web batch-actions (#397, #447)", () => {
+describe('web batch-actions (#397, #447)', () => {
   beforeEach(() => {
     vi.useFakeTimers();
   });
@@ -96,7 +93,7 @@ describe("web batch-actions (#397, #447)", () => {
     vi.restoreAllMocks();
   });
 
-  it("chunks >100 IDs into sequential 100-item slices and aggregates all response fields", async () => {
+  it('chunks >100 IDs into sequential 100-item slices and aggregates all response fields', async () => {
     const ids = Array.from({ length: 230 }, (_, i) => `task-${i + 1}`);
     expect(chunkBatchIds(ids).map((c) => c.length)).toEqual([100, 100, 30]);
 
@@ -108,21 +105,21 @@ describe("web batch-actions (#397, #447)", () => {
       return new Response(
         JSON.stringify({
           success: true,
-          action: "complete",
-          updatedListIds: [`list-${chunkIdx}`, "list-shared"],
+          action: 'complete',
+          updatedListIds: [`list-${chunkIdx}`, 'list-shared'],
           completedIds: body.ids.slice(0, body.ids.length - 1),
           rescheduledIds: [body.ids[body.ids.length - 1]],
           alreadyCompletedIds: [],
           openSubtasksConflicts: [],
-          skipped: chunkIdx === 3 ? [{ id: "task-230", reason: "forbidden" }] : [],
+          skipped: chunkIdx === 3 ? [{ id: 'task-230', reason: 'forbidden' }] : [],
         }),
-        { status: 200, headers: { "Content-Type": "application/json" } }
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
       );
     });
 
     const result = await executeBatchTodoAction(
-      { action: "complete", ids, completed: true, source: "web" },
-      { fetcher: mockFetcher }
+      { action: 'complete', ids, completed: true, source: 'web' },
+      { fetcher: mockFetcher },
     );
 
     expect(calls.map((c) => c.length)).toEqual([100, 100, 30]);
@@ -132,11 +129,11 @@ describe("web batch-actions (#397, #447)", () => {
     expect(result.failedError).toBeUndefined();
     expect(result.completedIds).toHaveLength(227);
     expect(result.rescheduledIds).toHaveLength(3);
-    expect(result.updatedListIds).toEqual(["list-1", "list-shared", "list-2", "list-3"]);
-    expect(result.skipped).toEqual([{ id: "task-230", reason: "forbidden" }]);
+    expect(result.updatedListIds).toEqual(['list-1', 'list-shared', 'list-2', 'list-3']);
+    expect(result.skipped).toEqual([{ id: 'task-230', reason: 'forbidden' }]);
   });
 
-  it("stops on the first failed HTTP chunk and reports partial progress", async () => {
+  it('stops on the first failed HTTP chunk and reports partial progress', async () => {
     const ids = Array.from({ length: 125 }, (_, i) => `task-${i + 1}`);
     let attempt = 0;
     const mockFetcher = vi.fn(async (_endpoint, opts) => {
@@ -146,227 +143,227 @@ describe("web batch-actions (#397, #447)", () => {
         return new Response(
           JSON.stringify({
             success: true,
-            action: "complete",
-            updatedListIds: ["list-a"],
+            action: 'complete',
+            updatedListIds: ['list-a'],
             completedIds: body.ids,
             skipped: [],
           }),
-          { status: 200, headers: { "Content-Type": "application/json" } }
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
         );
       }
-      return new Response(JSON.stringify({ error: "Server busy" }), {
+      return new Response(JSON.stringify({ error: 'Server busy' }), {
         status: 503,
-        headers: { "Content-Type": "application/json" },
+        headers: { 'Content-Type': 'application/json' },
       });
     });
 
     const result = await executeBatchTodoAction(
-      { action: "complete", ids, completed: true, source: "web" },
-      { fetcher: mockFetcher }
+      { action: 'complete', ids, completed: true, source: 'web' },
+      { fetcher: mockFetcher },
     );
 
     expect(mockFetcher).toHaveBeenCalledTimes(2);
     expect(result.processedCount).toBe(100);
     expect(result.remainingCount).toBe(25);
     expect(result.completedIds).toHaveLength(100);
-    expect(result.failedError).toBe("Server busy");
+    expect(result.failedError).toBe('Server busy');
     expect(formatBatchResultToast(result)).toBe(
-      "Completed 100 tasks; failed to process remaining 25"
+      'Completed 100 tasks; failed to process remaining 25',
     );
   });
 
-  it("formats concise partial-result toast summaries across mixed outcomes", () => {
+  it('formats concise partial-result toast summaries across mixed outcomes', () => {
     expect(
       formatBatchResultToast({
-        action: "reschedule",
+        action: 'reschedule',
         totalRequested: 3,
         processedCount: 3,
         remainingCount: 0,
-        updatedListIds: ["list-a"],
+        updatedListIds: ['list-a'],
         completedIds: [],
-        rescheduledIds: ["t1", "t2"],
+        rescheduledIds: ['t1', 't2'],
         alreadyCompletedIds: [],
         openSubtasksConflicts: [],
         movedIds: [],
         deletedIds: [],
         requestedIds: [],
         alreadyRequestedIds: [],
-        skipped: [{ id: "s1", reason: "subtask_cannot_be_rescheduled" }],
-      })
-    ).toBe("⏰ Rescheduled 2 tasks; 1 subtask skipped");
+        skipped: [{ id: 's1', reason: 'subtask_cannot_be_rescheduled' }],
+      }),
+    ).toBe('⏰ Rescheduled 2 tasks; 1 subtask skipped');
 
     expect(
       formatBatchResultToast({
-        action: "delete",
+        action: 'delete',
         totalRequested: 3,
         processedCount: 3,
         remainingCount: 0,
-        updatedListIds: ["list-a"],
+        updatedListIds: ['list-a'],
         completedIds: [],
         rescheduledIds: [],
         alreadyCompletedIds: [],
         openSubtasksConflicts: [],
         movedIds: [],
-        deletedIds: ["t1", "t2"],
-        requestedIds: ["t3"],
+        deletedIds: ['t1', 't2'],
+        requestedIds: ['t3'],
         alreadyRequestedIds: [],
         skipped: [],
-      })
-    ).toBe("🗑 Deleted 2 tasks; sent 1 delete request");
+      }),
+    ).toBe('🗑 Deleted 2 tasks; sent 1 delete request');
 
     expect(
       formatBatchResultToast({
-        action: "move",
+        action: 'move',
         totalRequested: 2,
         processedCount: 2,
         remainingCount: 0,
-        updatedListIds: ["list-a", "list-b"],
+        updatedListIds: ['list-a', 'list-b'],
         completedIds: [],
         rescheduledIds: [],
         alreadyCompletedIds: [],
         openSubtasksConflicts: [],
-        movedIds: ["t1"],
+        movedIds: ['t1'],
         deletedIds: [],
         requestedIds: [],
         alreadyRequestedIds: [],
-        skipped: [{ id: "s2", reason: "subtask_cannot_move_independently" }],
-      })
-    ).toBe("📁 Moved 1 task; 1 subtask cannot move alone");
+        skipped: [{ id: 's2', reason: 'subtask_cannot_move_independently' }],
+      }),
+    ).toBe('📁 Moved 1 task; 1 subtask cannot move alone');
   });
 
-  describe("Guest Mode applyGuestBatchAction", () => {
-    it("completes normal and recurring tasks, detects openSubtasksConflicts, and supports complete/promote", () => {
+  describe('Guest Mode applyGuestBatchAction', () => {
+    it('completes normal and recurring tasks, detects openSubtasksConflicts, and supports complete/promote', () => {
       const lists = makeGuestLists();
 
       // Step 1: complete t1, t2 (recurring), and p1 (has open subtask s1) without subtaskAction
       const first = applyGuestBatchAction(lists, {
-        action: "complete",
-        ids: ["t1", "t2", "p1"],
+        action: 'complete',
+        ids: ['t1', 't2', 'p1'],
         completed: true,
-        source: "web",
+        source: 'web',
       });
 
-      expect(first.result.completedIds).toEqual(["t1"]);
-      expect(first.result.rescheduledIds).toEqual(["t2"]);
+      expect(first.result.completedIds).toEqual(['t1']);
+      expect(first.result.rescheduledIds).toEqual(['t2']);
       expect(first.result.openSubtasksConflicts).toEqual([
-        { id: "p1", text: "Parent with subtask", openSubtaskCount: 1, pendingDeleteCount: 0 },
+        { id: 'p1', text: 'Parent with subtask', openSubtaskCount: 1, pendingDeleteCount: 0 },
       ]);
       // p1 remains incomplete until user resolves conflict
-      const p1Before = first.updatedLists[0].todos.find((t) => t.id === "p1");
+      const p1Before = first.updatedLists[0].todos.find((t) => t.id === 'p1');
       expect(p1Before?.completed).toBe(false);
 
       // Step 2a: resolve p1 with subtaskAction: "complete"
       const resolvedComplete = applyGuestBatchAction(first.updatedLists, {
-        action: "complete",
-        ids: ["p1"],
+        action: 'complete',
+        ids: ['p1'],
         completed: true,
-        subtaskAction: "complete",
-        source: "web",
+        subtaskAction: 'complete',
+        source: 'web',
       });
-      expect(resolvedComplete.result.completedIds).toEqual(["p1"]);
-      expect(resolvedComplete.updatedLists[0].todos.find((t) => t.id === "p1")?.completed).toBe(true);
-      expect(resolvedComplete.updatedLists[0].todos.find((t) => t.id === "s1")?.completed).toBe(true);
+      expect(resolvedComplete.result.completedIds).toEqual(['p1']);
+      expect(resolvedComplete.updatedLists[0].todos.find((t) => t.id === 'p1')?.completed).toBe(
+        true,
+      );
+      expect(resolvedComplete.updatedLists[0].todos.find((t) => t.id === 's1')?.completed).toBe(
+        true,
+      );
 
       // Step 2b: resolve p2 (with s2) with subtaskAction: "promote"
       const resolvedPromote = applyGuestBatchAction(first.updatedLists, {
-        action: "complete",
-        ids: ["p2"],
+        action: 'complete',
+        ids: ['p2'],
         completed: true,
-        subtaskAction: "promote",
-        source: "web",
+        subtaskAction: 'promote',
+        source: 'web',
       });
-      expect(resolvedPromote.result.completedIds).toEqual(["p2"]);
-      const promotedSub = resolvedPromote.updatedLists[0].todos.find((t) => t.id === "s2");
+      expect(resolvedPromote.result.completedIds).toEqual(['p2']);
+      const promotedSub = resolvedPromote.updatedLists[0].todos.find((t) => t.id === 's2');
       expect(promotedSub?.completed).toBe(false);
       expect(promotedSub?.parentId).toBeUndefined();
     });
 
-    it("reschedules parents while preserving recurrenceAnchorAt and skipping subtasks", () => {
+    it('reschedules parents while preserving recurrenceAnchorAt and skipping subtasks', () => {
       const lists = makeGuestLists();
       const targetReminder = 1_700_500_000_000;
 
       const { updatedLists, result } = applyGuestBatchAction(lists, {
-        action: "reschedule",
-        ids: ["t1", "t2", "s1"],
+        action: 'reschedule',
+        ids: ['t1', 't2', 's1'],
         reminderAt: targetReminder,
         updateRecurrenceAnchor: false,
       });
 
-      expect(result.rescheduledIds).toEqual(["t1", "t2"]);
-      expect(result.skipped).toEqual([
-        { id: "s1", reason: "subtask_cannot_be_rescheduled" },
-      ]);
-      const t2 = updatedLists[0].todos.find((t) => t.id === "t2");
+      expect(result.rescheduledIds).toEqual(['t1', 't2']);
+      expect(result.skipped).toEqual([{ id: 's1', reason: 'subtask_cannot_be_rescheduled' }]);
+      const t2 = updatedLists[0].todos.find((t) => t.id === 't2');
       expect(t2?.reminderAt).toBe(targetReminder);
       // Anchor preserved from original recurrenceAnchorAt!
       expect(t2?.recurrenceAnchorAt).toBe(1_700_000_000_000);
     });
 
-    it("moves parents with their subtasks (deduped) and skips standalone subtasks", () => {
+    it('moves parents with their subtasks (deduped) and skips standalone subtasks', () => {
       const lists = makeGuestLists();
 
       const { updatedLists, result } = applyGuestBatchAction(lists, {
-        action: "move",
-        ids: ["p1", "s1", "s2"],
-        targetListId: "list-b",
+        action: 'move',
+        ids: ['p1', 's1', 's2'],
+        targetListId: 'list-b',
       });
 
-      expect(result.movedIds).toEqual(["p1"]);
-      expect(result.skipped).toEqual([
-        { id: "s2", reason: "subtask_cannot_move_independently" },
-      ]);
-      expect(updatedLists[0].todos.map((t) => t.id)).toEqual(["t1", "t2", "p2", "s2"]);
-      expect(updatedLists[1].todos.map((t) => t.id)).toEqual(["p1", "s1"]);
-      expect(updatedLists[1].todos.every((t) => t.listId === "list-b")).toBe(true);
+      expect(result.movedIds).toEqual(['p1']);
+      expect(result.skipped).toEqual([{ id: 's2', reason: 'subtask_cannot_move_independently' }]);
+      expect(updatedLists[0].todos.map((t) => t.id)).toEqual(['t1', 't2', 'p2', 's2']);
+      expect(updatedLists[1].todos.map((t) => t.id)).toEqual(['p1', 's1']);
+      expect(updatedLists[1].todos.every((t) => t.listId === 'list-b')).toBe(true);
     });
 
-    it("completes parent and open subtask together in parent-first order with zero openSubtasksConflicts, and uncompletes in subtask-first order", () => {
+    it('completes parent and open subtask together in parent-first order with zero openSubtasksConflicts, and uncompletes in subtask-first order', () => {
       const lists = makeGuestLists();
 
       const completeRes = applyGuestBatchAction(lists, {
-        action: "complete",
-        ids: ["p1", "s1"],
+        action: 'complete',
+        ids: ['p1', 's1'],
         completed: true,
-        source: "web",
+        source: 'web',
       });
       expect(completeRes.result.openSubtasksConflicts).toEqual([]);
-      expect(completeRes.result.completedIds).toEqual(["s1", "p1"]);
-      expect(completeRes.updatedLists[0].todos.find((t) => t.id === "p1")?.completed).toBe(true);
-      expect(completeRes.updatedLists[0].todos.find((t) => t.id === "s1")?.completed).toBe(true);
+      expect(completeRes.result.completedIds).toEqual(['s1', 'p1']);
+      expect(completeRes.updatedLists[0].todos.find((t) => t.id === 'p1')?.completed).toBe(true);
+      expect(completeRes.updatedLists[0].todos.find((t) => t.id === 's1')?.completed).toBe(true);
 
       const uncompleteRes = applyGuestBatchAction(completeRes.updatedLists, {
-        action: "complete",
-        ids: ["s1", "p1"],
+        action: 'complete',
+        ids: ['s1', 'p1'],
         completed: false,
-        source: "web",
+        source: 'web',
       });
       expect(uncompleteRes.result.skipped).toEqual([]);
-      expect(uncompleteRes.result.completedIds).toEqual(["p1", "s1"]);
-      expect(uncompleteRes.updatedLists[0].todos.find((t) => t.id === "p1")?.completed).toBe(false);
-      expect(uncompleteRes.updatedLists[0].todos.find((t) => t.id === "s1")?.completed).toBe(false);
+      expect(uncompleteRes.result.completedIds).toEqual(['p1', 's1']);
+      expect(uncompleteRes.updatedLists[0].todos.find((t) => t.id === 'p1')?.completed).toBe(false);
+      expect(uncompleteRes.updatedLists[0].todos.find((t) => t.id === 's1')?.completed).toBe(false);
     });
 
-    it("deletes tasks and cascades to subtasks", () => {
+    it('deletes tasks and cascades to subtasks', () => {
       const lists = makeGuestLists();
 
       const { updatedLists, result } = applyGuestBatchAction(lists, {
-        action: "delete",
-        ids: ["p1", "t1"],
+        action: 'delete',
+        ids: ['p1', 't1'],
       });
 
-      expect(result.deletedIds).toEqual(["p1", "t1"]);
-      expect(updatedLists[0].todos.map((t) => t.id)).toEqual(["t2", "p2", "s2"]);
+      expect(result.deletedIds).toEqual(['p1', 't1']);
+      expect(updatedLists[0].todos.map((t) => t.id)).toEqual(['t2', 'p2', 's2']);
     });
   });
 
-  describe("createPendingBulkDeleteController", () => {
-    it("cancels cleanly on Undo with zero API calls and restores hidden state", () => {
+  describe('createPendingBulkDeleteController', () => {
+    it('cancels cleanly on Undo with zero API calls and restores hidden state', () => {
       const controller = createPendingBulkDeleteController();
       const onRestore = vi.fn();
       const onCommit = vi.fn();
 
       controller.schedule({
-        ids: ["t1", "t2"],
+        ids: ['t1', 't2'],
         durationMs: 5000,
         onRestore,
         onCommit,
@@ -381,13 +378,13 @@ describe("web batch-actions (#397, #447)", () => {
       expect(onCommit).not.toHaveBeenCalled();
     });
 
-    it("flushes once on timer expiry and never double-flushes", async () => {
+    it('flushes once on timer expiry and never double-flushes', async () => {
       const controller = createPendingBulkDeleteController();
       const onRestore = vi.fn();
       const onCommit = vi.fn();
 
       controller.schedule({
-        ids: ["t1", "t2"],
+        ids: ['t1', 't2'],
         durationMs: 5000,
         onRestore,
         onCommit,
@@ -395,20 +392,20 @@ describe("web batch-actions (#397, #447)", () => {
 
       await vi.advanceTimersByTimeAsync(5000);
       expect(onCommit).toHaveBeenCalledTimes(1);
-      expect(onCommit).toHaveBeenCalledWith(["t1", "t2"], { keepalive: false });
+      expect(onCommit).toHaveBeenCalledWith(['t1', 't2'], { keepalive: false });
 
       await controller.flush({ keepalive: true });
       expect(onCommit).toHaveBeenCalledTimes(1);
       expect(controller.undo()).toBe(false);
     });
 
-    it("flushes immediately with keepalive: true on unload and ignores subsequent timer/flush", async () => {
+    it('flushes immediately with keepalive: true on unload and ignores subsequent timer/flush', async () => {
       const controller = createPendingBulkDeleteController();
       const onRestore = vi.fn();
       const onCommit = vi.fn();
 
       controller.schedule({
-        ids: ["t1"],
+        ids: ['t1'],
         durationMs: 5000,
         onRestore,
         onCommit,
@@ -416,15 +413,15 @@ describe("web batch-actions (#397, #447)", () => {
 
       await controller.flush({ keepalive: true });
       expect(onCommit).toHaveBeenCalledTimes(1);
-      expect(onCommit).toHaveBeenCalledWith(["t1"], { keepalive: true });
+      expect(onCommit).toHaveBeenCalledWith(['t1'], { keepalive: true });
 
       await vi.advanceTimersByTimeAsync(6000);
       expect(onCommit).toHaveBeenCalledTimes(1);
     });
   });
 
-  describe("getBulkReschedulePresets", () => {
-    it("computes Today (9 AM before 9 AM, next hour after 9 AM), Tomorrow (9 AM), and Next week on a weekday", () => {
+  describe('getBulkReschedulePresets', () => {
+    it('computes Today (9 AM before 9 AM, next hour after 9 AM), Tomorrow (9 AM), and Next week on a weekday', () => {
       // Wednesday, 2026-04-15 07:30:00 local
       const morning = new Date(2026, 3, 15, 7, 30, 0, 0).getTime();
       const morningPresets = getBulkReschedulePresets(morning);
@@ -441,14 +438,14 @@ describe("web batch-actions (#397, #447)", () => {
       expect(afternoonPresets.nextWeek).toBe(new Date(2026, 3, 20, 9, 0, 0, 0).getTime());
     });
 
-    it("resolves Next week to next Monday (+7 days) at 9:00 AM local when called on a Monday", () => {
+    it('resolves Next week to next Monday (+7 days) at 9:00 AM local when called on a Monday', () => {
       // Monday, 2026-04-13 10:00:00 local
       const monday = new Date(2026, 3, 13, 10, 0, 0, 0).getTime();
       const presets = getBulkReschedulePresets(monday);
       expect(presets.nextWeek).toBe(new Date(2026, 3, 20, 9, 0, 0, 0).getTime());
     });
 
-    it("clamps Today to 23:59:59.000 of the current local day when called at 23:15:00 or 23:59:30 and respects explicit timeZone", () => {
+    it('clamps Today to 23:59:59.000 of the current local day when called at 23:15:00 or 23:59:30 and respects explicit timeZone', () => {
       const lateNight = new Date(2026, 3, 15, 23, 59, 30, 0).getTime();
       const presets = getBulkReschedulePresets(lateNight);
       const todayDate = new Date(presets.today);
@@ -459,7 +456,7 @@ describe("web batch-actions (#397, #447)", () => {
 
       // 2026-04-16T06:15:00Z = 2026-04-15 23:15:00 in America/Los_Angeles (PDT, UTC-7)
       const laLate = Date.UTC(2026, 3, 16, 6, 15, 0, 0);
-      const laPresets = getBulkReschedulePresets(laLate, "America/Los_Angeles");
+      const laPresets = getBulkReschedulePresets(laLate, 'America/Los_Angeles');
       expect(laPresets.today).toBe(Date.UTC(2026, 3, 16, 6, 59, 59, 0));
       // Tomorrow 9:00 AM PDT = 16:00 UTC on 2026-04-16
       expect(laPresets.tomorrow).toBe(Date.UTC(2026, 3, 16, 16, 0, 0, 0));

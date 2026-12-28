@@ -1,5 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
-import { type El, findFirst, collectText } from "./helpers/jsxTree";
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { type El, findFirst, collectText } from './helpers/jsxTree';
 
 const mocks = vi.hoisted(() => {
   const storage = new Map<string, string>();
@@ -39,18 +39,18 @@ const mocks = vi.hoisted(() => {
     props: props ?? {},
     key: key ?? null,
   });
-  const jsxRuntime = { jsx, jsxs: jsx, jsxDEV: jsx, Fragment: Symbol.for("react.fragment") };
+  const jsxRuntime = { jsx, jsxs: jsx, jsxDEV: jsx, Fragment: Symbol.for('react.fragment') };
 
   const react: Record<string, unknown> = {
     ...jsxRuntime,
     useState: <T>(initial: T | (() => T)) => {
       const idx = hookIndex++;
       if (!(idx in hookStates)) {
-        hookStates[idx] = typeof initial === "function" ? (initial as () => T)() : initial;
+        hookStates[idx] = typeof initial === 'function' ? (initial as () => T)() : initial;
       }
       const setState = (next: T | ((prev: T) => T)) => {
         hookStates[idx] =
-          typeof next === "function" ? (next as (prev: T) => T)(hookStates[idx] as T) : next;
+          typeof next === 'function' ? (next as (prev: T) => T)(hookStates[idx] as T) : next;
       };
       return [hookStates[idx] as T, setState] as const;
     },
@@ -104,14 +104,14 @@ const mocks = vi.hoisted(() => {
     AppState: {
       addEventListener: vi.fn(() => ({ remove: vi.fn() })),
     },
-    Platform: { OS: "android" as "android" | "ios" | "web" },
+    Platform: { OS: 'android' as 'android' | 'ios' | 'web' },
     StyleSheet: {
       create: <T>(styles: T) => styles,
     },
   };
 
   const expoHaptics = {
-    ImpactFeedbackStyle: { Light: "light", Medium: "medium" },
+    ImpactFeedbackStyle: { Light: 'light', Medium: 'medium' },
     impactAsync: vi.fn().mockResolvedValue(undefined),
   };
 
@@ -124,19 +124,19 @@ const mocks = vi.hoisted(() => {
 
   const handleToggleAppLock = vi.fn().mockResolvedValue(undefined);
   const accountSettingsState = {
-    user: { userId: "u1", email: "user@example.com" },
+    user: { userId: 'u1', email: 'user@example.com' },
     accounts: [],
-    displayName: "Test User",
+    displayName: 'Test User',
     handleChangeDisplayName: vi.fn(),
     avatarUrl: null,
     failedAvatarUrl: null,
     setFailedAvatarUrl: vi.fn(),
-    accountInitials: "TU",
+    accountInitials: 'TU',
     suggestedName: null,
     suggestionBusy: false,
     handleSuggestion: vi.fn(),
-    homeTimeZone: "America/Los_Angeles",
-    deviceTimeZone: "America/Los_Angeles",
+    homeTimeZone: 'America/Los_Angeles',
+    deviceTimeZone: 'America/Los_Angeles',
     homeTimeZoneBusy: false,
     handleUseDeviceTimeZone: vi.fn(),
     switchingUserId: null,
@@ -175,41 +175,41 @@ const mocks = vi.hoisted(() => {
   };
 });
 
-vi.mock("@react-native-async-storage/async-storage", () => ({
+vi.mock('@react-native-async-storage/async-storage', () => ({
   default: mocks.asyncStorage,
 }));
-vi.mock("expo-local-authentication", () => mocks.localAuth);
-vi.mock("react", () => mocks.react);
-vi.mock("react/jsx-runtime", () => mocks.jsxRuntime);
-vi.mock("react/jsx-dev-runtime", () => mocks.jsxRuntime);
-vi.mock("react-native", () => mocks.reactNative);
-vi.mock("expo-haptics", () => mocks.expoHaptics);
-vi.mock("lucide-react-native", () => mocks.lucideIcons);
+vi.mock('expo-local-authentication', () => mocks.localAuth);
+vi.mock('react', () => mocks.react);
+vi.mock('react/jsx-runtime', () => mocks.jsxRuntime);
+vi.mock('react/jsx-dev-runtime', () => mocks.jsxRuntime);
+vi.mock('react-native', () => mocks.reactNative);
+vi.mock('expo-haptics', () => mocks.expoHaptics);
+vi.mock('lucide-react-native', () => mocks.lucideIcons);
 
-vi.mock("../mobile/src/context/ThemeContext", () => ({
+vi.mock('../mobile/src/context/ThemeContext', () => ({
   useTheme: () => ({
     theme: {
-      bg: "#ffffff",
-      cardBg: "#f9fafb",
-      cardBorder: "#e5e7eb",
-      textPrimary: "#111827",
-      textSecondary: "#4b5563",
-      textMuted: "#6b7280",
-      accent: "#3b82f6",
-      accentLight: "#dbeafe",
-      inputBg: "#f3f4f6",
-      inputBorder: "#d1d5db",
-      inputPlaceholder: "#9ca3af",
-      danger: "#ef4444",
+      bg: '#ffffff',
+      cardBg: '#f9fafb',
+      cardBorder: '#e5e7eb',
+      textPrimary: '#111827',
+      textSecondary: '#4b5563',
+      textMuted: '#6b7280',
+      accent: '#3b82f6',
+      accentLight: '#dbeafe',
+      inputBg: '#f3f4f6',
+      inputBorder: '#d1d5db',
+      inputPlaceholder: '#9ca3af',
+      danger: '#ef4444',
     },
     hapticsEnabled: true,
   }),
 }));
 
-vi.mock("../mobile/src/context/AuthContext", () => ({
+vi.mock('../mobile/src/context/AuthContext', () => ({
   useAuth: () => ({
-    user: { userId: "u1", email: "user@example.com" },
-    token: "tok-123",
+    user: { userId: 'u1', email: 'user@example.com' },
+    token: 'tok-123',
     isLoading: false,
     accounts: [],
     logout: vi.fn(),
@@ -220,35 +220,35 @@ vi.mock("../mobile/src/context/AuthContext", () => ({
   }),
 }));
 
-vi.mock("../mobile/src/context/ToastContext", () => ({
+vi.mock('../mobile/src/context/ToastContext', () => ({
   useToast: () => ({
     showError: mocks.showError,
     showSuccess: mocks.showSuccess,
   }),
 }));
 
-vi.mock("../mobile/src/services/signOutConfirmation", () => ({
+vi.mock('../mobile/src/services/signOutConfirmation', () => ({
   confirmSignOutWithDraftWarning: vi.fn(),
 }));
 
-vi.mock("../mobile/src/services/timeZoneSync", () => ({
-  getKnownHomeTimeZone: () => "America/Los_Angeles",
+vi.mock('../mobile/src/services/timeZoneSync', () => ({
+  getKnownHomeTimeZone: () => 'America/Los_Angeles',
   setHomeTimeZone: vi.fn(),
   subscribeHomeTimeZone: () => () => {},
 }));
 
-vi.mock("../mobile/src/services/displayNameSuggestion", () => ({
+vi.mock('../mobile/src/services/displayNameSuggestion', () => ({
   acceptDisplayNameSuggestion: vi.fn(),
   dismissDisplayNameSuggestion: vi.fn(),
   subscribeDisplayNameSuggestion: () => () => {},
   suggestionMessage: (name: string) => name,
 }));
 
-vi.mock("../mobile/src/api/client", () => ({
+vi.mock('../mobile/src/api/client', () => ({
   DEV_TEST_AUTH_ENABLED: false,
 }));
 
-vi.mock("../mobile/src/hooks/settings/useAccountSettings", () => ({
+vi.mock('../mobile/src/hooks/settings/useAccountSettings', () => ({
   useAccountSettings: () => mocks.accountSettingsState,
 }));
 
@@ -263,11 +263,11 @@ import {
   setAppLockEnabled,
   shouldLockOnForeground,
   subscribeAppLockEnabled,
-} from "../mobile/src/services/appLock";
-import { AppLockGate } from "../mobile/src/components/AppLockGate";
-import { AccountSettingsSection } from "../mobile/src/components/settings/AccountSettingsSection";
+} from '../mobile/src/services/appLock';
+import { AppLockGate } from '../mobile/src/components/AppLockGate';
+import { AccountSettingsSection } from '../mobile/src/components/settings/AccountSettingsSection';
 
-describe("appLock service", () => {
+describe('appLock service', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.storage.clear();
@@ -282,8 +282,8 @@ describe("appLock service", () => {
     mocks.accountSettingsState.appLockUnavailableReason = undefined;
   });
 
-  describe("shouldLockOnForeground", () => {
-    it("returns false when disabled, signed out, paused, or backgroundedAt is null", () => {
+  describe('shouldLockOnForeground', () => {
+    it('returns false when disabled, signed out, paused, or backgroundedAt is null', () => {
       const now = 100_000;
       const bg = now - APP_LOCK_GRACE_PERIOD_MS - 1000;
 
@@ -294,7 +294,7 @@ describe("appLock service", () => {
           isPaused: false,
           backgroundedAt: bg,
           now,
-        })
+        }),
       ).toBe(false);
 
       expect(
@@ -304,7 +304,7 @@ describe("appLock service", () => {
           isPaused: false,
           backgroundedAt: bg,
           now,
-        })
+        }),
       ).toBe(false);
 
       expect(
@@ -314,7 +314,7 @@ describe("appLock service", () => {
           isPaused: true,
           backgroundedAt: bg,
           now,
-        })
+        }),
       ).toBe(false);
 
       expect(
@@ -324,11 +324,11 @@ describe("appLock service", () => {
           isPaused: false,
           backgroundedAt: null,
           now,
-        })
+        }),
       ).toBe(false);
     });
 
-    it("returns false when elapsed is less than 30_000ms and true when >= 30_000ms", () => {
+    it('returns false when elapsed is less than 30_000ms and true when >= 30_000ms', () => {
       const now = 100_000;
       expect(
         shouldLockOnForeground({
@@ -337,7 +337,7 @@ describe("appLock service", () => {
           isPaused: false,
           backgroundedAt: now - (APP_LOCK_GRACE_PERIOD_MS - 1),
           now,
-        })
+        }),
       ).toBe(false);
 
       expect(
@@ -347,13 +347,13 @@ describe("appLock service", () => {
           isPaused: false,
           backgroundedAt: now - APP_LOCK_GRACE_PERIOD_MS,
           now,
-        })
+        }),
       ).toBe(true);
     });
   });
 
-  describe("pauseAppLock / resumeAppLock", () => {
-    it("reference-counts nested pauses and clamps at 0", () => {
+  describe('pauseAppLock / resumeAppLock', () => {
+    it('reference-counts nested pauses and clamps at 0', () => {
       expect(isAppLockPaused()).toBe(false);
       resumeAppLock();
       expect(isAppLockPaused()).toBe(false);
@@ -373,12 +373,12 @@ describe("appLock service", () => {
     });
   });
 
-  describe("getAppLockAvailability", () => {
-    it("returns available: true when biometrics are enrolled", async () => {
+  describe('getAppLockAvailability', () => {
+    it('returns available: true when biometrics are enrolled', async () => {
       mocks.localAuth.hasHardwareAsync.mockResolvedValueOnce(true);
       mocks.localAuth.isEnrolledAsync.mockResolvedValueOnce(true);
       mocks.localAuth.getEnrolledLevelAsync.mockResolvedValueOnce(
-        mocks.localAuth.SecurityLevel.BIOMETRIC_STRONG
+        mocks.localAuth.SecurityLevel.BIOMETRIC_STRONG,
       );
 
       const res = await getAppLockAvailability();
@@ -389,11 +389,11 @@ describe("appLock service", () => {
       });
     });
 
-    it("returns available: true for PIN-only devices (SecurityLevel.SECRET)", async () => {
+    it('returns available: true for PIN-only devices (SecurityLevel.SECRET)', async () => {
       mocks.localAuth.hasHardwareAsync.mockResolvedValueOnce(false);
       mocks.localAuth.isEnrolledAsync.mockResolvedValueOnce(false);
       mocks.localAuth.getEnrolledLevelAsync.mockResolvedValueOnce(
-        mocks.localAuth.SecurityLevel.SECRET
+        mocks.localAuth.SecurityLevel.SECRET,
       );
 
       const res = await getAppLockAvailability();
@@ -404,92 +404,92 @@ describe("appLock service", () => {
       });
     });
 
-    it("returns available: false with clear reason when no screen lock is set", async () => {
+    it('returns available: false with clear reason when no screen lock is set', async () => {
       mocks.localAuth.hasHardwareAsync.mockResolvedValueOnce(false);
       mocks.localAuth.isEnrolledAsync.mockResolvedValueOnce(false);
       mocks.localAuth.getEnrolledLevelAsync.mockResolvedValueOnce(
-        mocks.localAuth.SecurityLevel.NONE
+        mocks.localAuth.SecurityLevel.NONE,
       );
 
       const res = await getAppLockAvailability();
       expect(res.available).toBe(false);
       expect(res.reason).toBe(
-        "Set up biometrics or a device screen lock (PIN/pattern) in your device settings to enable App Lock."
+        'Set up biometrics or a device screen lock (PIN/pattern) in your device settings to enable App Lock.',
       );
     });
   });
 
-  describe("authenticateAppLock", () => {
-    it("returns success: true on successful authentication", async () => {
+  describe('authenticateAppLock', () => {
+    it('returns success: true on successful authentication', async () => {
       mocks.localAuth.authenticateAsync.mockResolvedValueOnce({ success: true });
-      const res = await authenticateAppLock("Unlock sYnX");
+      const res = await authenticateAppLock('Unlock sYnX');
       expect(res).toEqual({ success: true });
       expect(mocks.localAuth.authenticateAsync).toHaveBeenCalledWith({
-        promptMessage: "Unlock sYnX",
+        promptMessage: 'Unlock sYnX',
         disableDeviceFallback: false,
-        cancelLabel: "Cancel",
+        cancelLabel: 'Cancel',
       });
     });
 
-    it("returns cancelled: true with friendly message on user_cancel", async () => {
+    it('returns cancelled: true with friendly message on user_cancel', async () => {
       mocks.localAuth.authenticateAsync.mockResolvedValueOnce({
         success: false,
-        error: "user_cancel",
+        error: 'user_cancel',
       });
       const res = await authenticateAppLock();
       expect(res).toEqual({
         success: false,
         cancelled: true,
-        error: "Authentication cancelled",
+        error: 'Authentication cancelled',
       });
     });
 
-    it("returns cancelled: false with friendly lockout message on lockout", async () => {
+    it('returns cancelled: false with friendly lockout message on lockout', async () => {
       mocks.localAuth.authenticateAsync.mockResolvedValueOnce({
         success: false,
-        error: "lockout",
+        error: 'lockout',
       });
       const res = await authenticateAppLock();
       expect(res).toEqual({
         success: false,
         cancelled: false,
-        error: "Too many attempts. Try again or use your device PIN.",
+        error: 'Too many attempts. Try again or use your device PIN.',
       });
     });
 
-    it("returns generic failure message on other authentication errors", async () => {
+    it('returns generic failure message on other authentication errors', async () => {
       mocks.localAuth.authenticateAsync.mockResolvedValueOnce({
         success: false,
-        error: "authentication_failed",
+        error: 'authentication_failed',
       });
       const res = await authenticateAppLock();
       expect(res).toEqual({
         success: false,
         cancelled: false,
-        error: "Authentication failed. Please try again.",
+        error: 'Authentication failed. Please try again.',
       });
     });
 
-    it("catches thrown errors safely", async () => {
-      mocks.localAuth.authenticateAsync.mockRejectedValueOnce(new Error("Sensor unavailable"));
+    it('catches thrown errors safely', async () => {
+      mocks.localAuth.authenticateAsync.mockRejectedValueOnce(new Error('Sensor unavailable'));
       const res = await authenticateAppLock();
       expect(res).toEqual({
         success: false,
         cancelled: false,
-        error: "Authentication failed. Please try again.",
+        error: 'Authentication failed. Please try again.',
       });
     });
   });
 
-  describe("persistence and subscription", () => {
-    it("persists appLockEnabled in AsyncStorage and notifies subscribers", async () => {
+  describe('persistence and subscription', () => {
+    it('persists appLockEnabled in AsyncStorage and notifies subscribers', async () => {
       expect(await getAppLockEnabled()).toBe(false);
 
       const listener = vi.fn();
       const unsub = subscribeAppLockEnabled(listener);
 
       await setAppLockEnabled(true);
-      expect(mocks.storage.get("@synx_app_lock_enabled")).toBe("true");
+      expect(mocks.storage.get('@synx_app_lock_enabled')).toBe('true');
       expect(await getAppLockEnabled()).toBe(true);
       expect(listener).toHaveBeenCalledWith(true);
 
@@ -501,44 +501,43 @@ describe("appLock service", () => {
   });
 });
 
-describe("AppLockGate", () => {
+describe('AppLockGate', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.resetHookState();
   });
 
-  it("renders nothing when locked is false", () => {
+  it('renders nothing when locked is false', () => {
     mocks.beginRender();
     const tree = AppLockGate({ testState: { locked: false } });
     expect(tree).toBeNull();
   });
 
-  it("renders lock modal with heading and Unlock button when locked is true and invokes onUnlock", () => {
+  it('renders lock modal with heading and Unlock button when locked is true and invokes onUnlock', () => {
     const onUnlock = vi.fn();
     mocks.beginRender();
     const tree = AppLockGate({
-      testState: { locked: true, error: "Authentication cancelled", onUnlock },
+      testState: { locked: true, error: 'Authentication cancelled', onUnlock },
     });
 
     const modal = findFirst(tree, (el: El) => el.type === mocks.Modal);
     expect(modal).not.toBeNull();
     expect(modal?.props.visible).toBe(true);
-    expect(collectText(tree)).toContain("sYnX is locked");
-    expect(collectText(tree)).toContain("Authenticate to access your tasks");
-    expect(collectText(tree)).toContain("Authentication cancelled");
+    expect(collectText(tree)).toContain('sYnX is locked');
+    expect(collectText(tree)).toContain('Authenticate to access your tasks');
+    expect(collectText(tree)).toContain('Authentication cancelled');
 
     const unlockBtn = findFirst(
       tree,
-      (el: El) =>
-        el.type === mocks.TouchableOpacity && el.props.testID === "app-lock-unlock-btn"
+      (el: El) => el.type === mocks.TouchableOpacity && el.props.testID === 'app-lock-unlock-btn',
     );
     expect(unlockBtn).not.toBeNull();
-    (unlockBtn?.props.onPress as () => void)();
+    (unlockBtn!.props.onPress as () => void)();
     expect(onUnlock).toHaveBeenCalledTimes(1);
   });
 });
 
-describe("AccountSettingsSection App Lock UI", () => {
+describe('AccountSettingsSection App Lock UI', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.resetHookState();
@@ -548,14 +547,14 @@ describe("AccountSettingsSection App Lock UI", () => {
     mocks.accountSettingsState.appLockUnavailableReason = undefined;
   });
 
-  it("renders settings-app-lock-switch and calls handleToggleAppLock on change", () => {
+  it('renders settings-app-lock-switch and calls handleToggleAppLock on change', () => {
     mocks.beginRender();
     const tree = AccountSettingsSection({
       initialAccount: {
-        displayName: "Test User",
+        displayName: 'Test User',
         avatarUrl: null,
         suggestedName: null,
-        homeTimeZone: "America/Los_Angeles",
+        homeTimeZone: 'America/Los_Angeles',
       },
       accountLoaded: true,
       onSaveDisplayName: async () => true,
@@ -564,30 +563,29 @@ describe("AccountSettingsSection App Lock UI", () => {
 
     const appLockSwitch = findFirst(
       tree,
-      (el: El) =>
-        el.type === mocks.Switch && el.props.testID === "settings-app-lock-switch"
+      (el: El) => el.type === mocks.Switch && el.props.testID === 'settings-app-lock-switch',
     );
     expect(appLockSwitch).not.toBeNull();
     expect(appLockSwitch?.props.value).toBe(false);
     expect(appLockSwitch?.props.disabled).toBe(false);
 
-    (appLockSwitch?.props.onValueChange as (val: boolean) => void)(true);
+    (appLockSwitch!.props.onValueChange as (val: boolean) => void)(true);
     expect(mocks.handleToggleAppLock).toHaveBeenCalledWith(true);
   });
 
-  it("displays appLockUnavailableReason and disables switch when unavailable", () => {
+  it('displays appLockUnavailableReason and disables switch when unavailable', () => {
     const reason =
-      "Set up biometrics or a device screen lock (PIN/pattern) in your device settings to enable App Lock.";
+      'Set up biometrics or a device screen lock (PIN/pattern) in your device settings to enable App Lock.';
     mocks.accountSettingsState.appLockAvailable = false;
     mocks.accountSettingsState.appLockUnavailableReason = reason;
 
     mocks.beginRender();
     const tree = AccountSettingsSection({
       initialAccount: {
-        displayName: "Test User",
+        displayName: 'Test User',
         avatarUrl: null,
         suggestedName: null,
-        homeTimeZone: "America/Los_Angeles",
+        homeTimeZone: 'America/Los_Angeles',
       },
       accountLoaded: true,
       onSaveDisplayName: async () => true,
@@ -596,15 +594,14 @@ describe("AccountSettingsSection App Lock UI", () => {
 
     const appLockSwitch = findFirst(
       tree,
-      (el: El) =>
-        el.type === mocks.Switch && el.props.testID === "settings-app-lock-switch"
+      (el: El) => el.type === mocks.Switch && el.props.testID === 'settings-app-lock-switch',
     );
     expect(appLockSwitch?.props.disabled).toBe(true);
     expect(collectText(tree)).toContain(reason);
   });
 });
 
-describe("useAccountSettings handleToggleAppLock", () => {
+describe('useAccountSettings handleToggleAppLock', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.storage.clear();
@@ -613,16 +610,16 @@ describe("useAccountSettings handleToggleAppLock", () => {
 
   async function renderUseAccountSettings(triggerImpact = vi.fn()) {
     const actual = await vi.importActual<
-      typeof import("../mobile/src/hooks/settings/useAccountSettings")
-    >("../mobile/src/hooks/settings/useAccountSettings");
+      typeof import('../mobile/src/hooks/settings/useAccountSettings')
+    >('../mobile/src/hooks/settings/useAccountSettings');
     const render = () => {
       mocks.beginRender();
       return actual.useAccountSettings({
         initialAccount: {
-          displayName: "Test User",
+          displayName: 'Test User',
           avatarUrl: null,
           suggestedName: null,
-          homeTimeZone: "America/Los_Angeles",
+          homeTimeZone: 'America/Los_Angeles',
         },
         accountLoaded: true,
         onSaveDisplayName: async () => true,
@@ -632,33 +629,31 @@ describe("useAccountSettings handleToggleAppLock", () => {
     return { render, triggerImpact };
   }
 
-  it("blocks enable when unavailable and calls showError", async () => {
+  it('blocks enable when unavailable and calls showError', async () => {
     mocks.localAuth.hasHardwareAsync.mockResolvedValueOnce(false);
     mocks.localAuth.isEnrolledAsync.mockResolvedValueOnce(false);
-    mocks.localAuth.getEnrolledLevelAsync.mockResolvedValueOnce(
-      mocks.localAuth.SecurityLevel.NONE
-    );
+    mocks.localAuth.getEnrolledLevelAsync.mockResolvedValueOnce(mocks.localAuth.SecurityLevel.NONE);
 
     const { render } = await renderUseAccountSettings();
     const hook = render();
     await hook.handleToggleAppLock(true);
 
     expect(mocks.showError).toHaveBeenCalledWith(
-      "Set up biometrics or a device screen lock (PIN/pattern) in your device settings to enable App Lock."
+      'Set up biometrics or a device screen lock (PIN/pattern) in your device settings to enable App Lock.',
     );
     expect(mocks.localAuth.authenticateAsync).not.toHaveBeenCalled();
     expect(await getAppLockEnabled()).toBe(false);
   });
 
-  it("keeps state unchanged without calling showError when auth is cancelled", async () => {
+  it('keeps state unchanged without calling showError when auth is cancelled', async () => {
     mocks.localAuth.hasHardwareAsync.mockResolvedValueOnce(true);
     mocks.localAuth.isEnrolledAsync.mockResolvedValueOnce(true);
     mocks.localAuth.getEnrolledLevelAsync.mockResolvedValueOnce(
-      mocks.localAuth.SecurityLevel.BIOMETRIC_STRONG
+      mocks.localAuth.SecurityLevel.BIOMETRIC_STRONG,
     );
     mocks.localAuth.authenticateAsync.mockResolvedValueOnce({
       success: false,
-      error: "user_cancel",
+      error: 'user_cancel',
     });
 
     const { render } = await renderUseAccountSettings();
@@ -670,15 +665,15 @@ describe("useAccountSettings handleToggleAppLock", () => {
     expect(await getAppLockEnabled()).toBe(false);
   });
 
-  it("calls showError on non-cancel auth failure", async () => {
+  it('calls showError on non-cancel auth failure', async () => {
     mocks.localAuth.hasHardwareAsync.mockResolvedValueOnce(true);
     mocks.localAuth.isEnrolledAsync.mockResolvedValueOnce(true);
     mocks.localAuth.getEnrolledLevelAsync.mockResolvedValueOnce(
-      mocks.localAuth.SecurityLevel.BIOMETRIC_STRONG
+      mocks.localAuth.SecurityLevel.BIOMETRIC_STRONG,
     );
     mocks.localAuth.authenticateAsync.mockResolvedValueOnce({
       success: false,
-      error: "lockout",
+      error: 'lockout',
     });
 
     const { render } = await renderUseAccountSettings();
@@ -686,16 +681,16 @@ describe("useAccountSettings handleToggleAppLock", () => {
     await hook.handleToggleAppLock(true);
 
     expect(mocks.showError).toHaveBeenCalledWith(
-      "Too many attempts. Try again or use your device PIN."
+      'Too many attempts. Try again or use your device PIN.',
     );
     expect(await getAppLockEnabled()).toBe(false);
   });
 
-  it("persists setAppLockEnabled and calls showSuccess on auth success for enable and disable", async () => {
+  it('persists setAppLockEnabled and calls showSuccess on auth success for enable and disable', async () => {
     mocks.localAuth.hasHardwareAsync.mockResolvedValue(true);
     mocks.localAuth.isEnrolledAsync.mockResolvedValue(true);
     mocks.localAuth.getEnrolledLevelAsync.mockResolvedValue(
-      mocks.localAuth.SecurityLevel.BIOMETRIC_STRONG
+      mocks.localAuth.SecurityLevel.BIOMETRIC_STRONG,
     );
     mocks.localAuth.authenticateAsync.mockResolvedValue({ success: true });
 
@@ -705,7 +700,7 @@ describe("useAccountSettings handleToggleAppLock", () => {
 
     expect(await getAppLockEnabled()).toBe(true);
     expect(triggerImpact).toHaveBeenCalledTimes(1);
-    expect(mocks.showSuccess).toHaveBeenCalledWith("App Lock enabled");
+    expect(mocks.showSuccess).toHaveBeenCalledWith('App Lock enabled');
 
     hook = render();
     expect(hook.appLockEnabled).toBe(true);
@@ -713,6 +708,6 @@ describe("useAccountSettings handleToggleAppLock", () => {
 
     expect(await getAppLockEnabled()).toBe(false);
     expect(triggerImpact).toHaveBeenCalledTimes(2);
-    expect(mocks.showSuccess).toHaveBeenCalledWith("App Lock disabled");
+    expect(mocks.showSuccess).toHaveBeenCalledWith('App Lock disabled');
   });
 });

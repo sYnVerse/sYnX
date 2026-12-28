@@ -1,65 +1,50 @@
-import React, {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
-import { Platform, StyleSheet, Text, View } from "react-native";
-import { NavigationContainer } from "@react-navigation/native";
-import {
-  createBottomTabNavigator,
-  type BottomTabBarProps,
-} from "@react-navigation/bottom-tabs";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { StickyActiveTimerBar } from "../components/StickyActiveTimerBar";
-import { ForgottenTimerModal } from "../components/ForgottenTimerModal";
-import { ScreenContainer } from "../components/ScreenContainer";
-import { NativeUpdateBanner } from "../components/NativeUpdateBanner";
-import { ChangelogModal } from "../components/ChangelogModal";
-import { WelcomeTutorialModal } from "../components/WelcomeTutorialModal";
-import { ChristmasSnowOverlay } from "../components/ChristmasSnowOverlay";
-import { PushPromptProvider } from "../context/PushPromptContext";
-import { useSmartViews } from "../hooks/useSmartViews";
-import { useResponsiveLayout } from "../hooks/useResponsiveLayout";
-import { useAuth } from "../context/AuthContext";
-import { useTheme } from "../context/ThemeContext";
-import { useToast } from "../context/ToastContext";
-import { callMobileApi } from "../api/callMobileApi";
-import { DEV_TEST_AUTH_ENABLED } from "../api/devTestAuth";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Platform, StyleSheet, Text, View } from 'react-native';
+import { NavigationContainer } from '@react-navigation/native';
+import { createBottomTabNavigator, type BottomTabBarProps } from '@react-navigation/bottom-tabs';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { StickyActiveTimerBar } from '../components/StickyActiveTimerBar';
+import { ForgottenTimerModal } from '../components/ForgottenTimerModal';
+import { ScreenContainer } from '../components/ScreenContainer';
+import { NativeUpdateBanner } from '../components/NativeUpdateBanner';
+import { ChangelogModal } from '../components/ChangelogModal';
+import { WelcomeTutorialModal } from '../components/WelcomeTutorialModal';
+import { ChristmasSnowOverlay } from '../components/ChristmasSnowOverlay';
+import { PushPromptProvider } from '../context/PushPromptContext';
+import { useSmartViews } from '../hooks/useSmartViews';
+import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
+import { useAuth } from '../context/AuthContext';
+import { useTheme } from '../context/ThemeContext';
+import { useToast } from '../context/ToastContext';
+import { callMobileApi } from '../api/callMobileApi';
+import { DEV_TEST_AUTH_ENABLED } from '../api/devTestAuth';
 import {
   clearAllActiveTimerNotifications,
   syncActiveTimerNotifications,
-} from "../services/activeTimerNotification";
+} from '../services/activeTimerNotification';
 import {
   completeWelcomeForNewInstall,
   shouldShowWelcomeTutorial,
-} from "../services/welcomeTutorial";
-import { isChangelogSettled, markChangelogSeen } from "../services/changelogSeen";
-import { useMainAppRealtimeSync } from "../hooks/useGoogleTasksMobileIntegration";
-import { showAppAlert } from "../utils/appAlert";
+} from '../services/welcomeTutorial';
+import { isChangelogSettled, markChangelogSeen } from '../services/changelogSeen';
+import { useMainAppRealtimeSync } from '../hooks/useGoogleTasksMobileIntegration';
+import { showAppAlert } from '../utils/appAlert';
 import {
   API_ENDPOINTS,
   shouldShowSettingsUpdateBadge,
   type SmartViewKind,
   type SmartViewTask,
   type TodoList,
-} from "../shared";
-import {
-  AccountSelectionGate,
-  ListErrorGate,
-  LoadingGate,
-  SignedOutGate,
-} from "./AuthGates";
+} from '../shared';
+import { AccountSelectionGate, ListErrorGate, LoadingGate, SignedOutGate } from './AuthGates';
 import {
   isTabRouteName,
   navigateToTab,
   navigationRef,
   type RootTabParamList,
   type TabRouteName,
-} from "./navigationRoutes";
+} from './navigationRoutes';
 import {
   CalendarTabScreen,
   ListsTabScreen,
@@ -69,15 +54,12 @@ import {
   TasksTabScreen,
   useUnsavedSettingsBackGuard,
   type NavigatorShellContextValue,
-} from "./TabShellScreens";
-import {
-  fetchOrCreateActiveListId,
-  useActiveListResolution,
-} from "./useActiveListResolution";
-import { useDeepLinkRouting } from "./useDeepLinkRouting";
-import { useUpdatePrompts, type SettingsDirtyActions } from "./useUpdatePrompts";
+} from './TabShellScreens';
+import { fetchOrCreateActiveListId, useActiveListResolution } from './useActiveListResolution';
+import { useDeepLinkRouting } from './useDeepLinkRouting';
+import { useUpdatePrompts, type SettingsDirtyActions } from './useUpdatePrompts';
 
-export { navigationRef, type RootTabParamList, type TabRouteName } from "./navigationRoutes";
+export { navigationRef, type RootTabParamList, type TabRouteName } from './navigationRoutes';
 
 const Tab = createBottomTabNavigator<RootTabParamList>();
 
@@ -146,7 +128,7 @@ function useFirstRunModals(options: {
 
   const handleCompleteWelcome = useCallback(async () => {
     setShowWelcome(false);
-    if (Platform.OS === "ios") {
+    if (Platform.OS === 'ios') {
       pendingWelcomeCompleteRef.current = true;
       return;
     }
@@ -161,7 +143,7 @@ function useFirstRunModals(options: {
 
   const handleDismissChangelog = useCallback(async () => {
     setShowChangelog(false);
-    if (Platform.OS === "ios") {
+    if (Platform.OS === 'ios') {
       pendingChangelogSeenRef.current = true;
       return;
     }
@@ -189,43 +171,38 @@ function useFirstRunModals(options: {
 function isLeavingSettingsOnPhone(
   isTwoPane: boolean,
   fromTab: TabRouteName,
-  toTab: TabRouteName
+  toTab: TabRouteName,
 ): boolean {
   if (isTwoPane) return false;
-  if (fromTab !== "settings") return false;
-  return toTab !== "settings";
+  if (fromTab !== 'settings') return false;
+  return toTab !== 'settings';
 }
 
-function promptUnsavedSettings(options: {
-  actions: SettingsDirtyActions;
-  proceed: () => void;
-}) {
+function promptUnsavedSettings(options: { actions: SettingsDirtyActions; proceed: () => void }) {
   showAppAlert(
-    "Unsaved Settings",
-    "You have unsaved setting changes. Would you like to save or discard your changes?",
+    'Unsaved Settings',
+    'You have unsaved setting changes. Would you like to save or discard your changes?',
     [
-      { text: "Cancel", style: "cancel" },
+      { text: 'Cancel', style: 'cancel' },
       {
-        text: "Discard",
-        style: "destructive",
+        text: 'Discard',
+        style: 'destructive',
         onPress: () => {
           options.actions.reset();
           options.proceed();
         },
       },
       {
-        text: "Save",
+        text: 'Save',
         onPress: async () => {
           if (await options.actions.save()) options.proceed();
         },
       },
-    ]
+    ],
   );
 }
 
-const MainAppContent: React.FC<BottomTabNavigatorProps> = ({
-  onNavigationReady,
-}) => {
+const MainAppContent: React.FC<BottomTabNavigatorProps> = ({ onNavigationReady }) => {
   const {
     token,
     user,
@@ -245,7 +222,7 @@ const MainAppContent: React.FC<BottomTabNavigatorProps> = ({
   const insets = useSafeAreaInsets();
   const { width, isTwoPane, paneGap } = useResponsiveLayout();
 
-  const [activeTab, setActiveTab] = useState<TabRouteName>("tasks");
+  const [activeTab, setActiveTab] = useState<TabRouteName>('tasks');
   const activeTabRef = useRef<TabRouteName>(activeTab);
   const [settingsResetCount, setSettingsResetCount] = useState(0);
   const [settingsDirty, setSettingsDirty] = useState(false);
@@ -261,23 +238,23 @@ const MainAppContent: React.FC<BottomTabNavigatorProps> = ({
 
   const invalidateTabData = useCallback(
     (tab: TabRouteName, currentListId: string | null) => {
-      if (tab === "lists") {
-        void queryClient.invalidateQueries({ queryKey: ["lists"] });
+      if (tab === 'lists') {
+        void queryClient.invalidateQueries({ queryKey: ['lists'] });
         return;
       }
-      if ((tab === "tasks" || tab === "calendar") && currentListId) {
-        void queryClient.invalidateQueries({ queryKey: ["todos", currentListId] });
-        void queryClient.invalidateQueries({ queryKey: ["list_meta", currentListId] });
+      if ((tab === 'tasks' || tab === 'calendar') && currentListId) {
+        void queryClient.invalidateQueries({ queryKey: ['todos', currentListId] });
+        void queryClient.invalidateQueries({ queryKey: ['list_meta', currentListId] });
       }
     },
-    [queryClient]
+    [queryClient],
   );
 
   const resetTabToTasks = useCallback(() => {
-    activeTabRef.current = "tasks";
-    setActiveTab("tasks");
+    activeTabRef.current = 'tasks';
+    setActiveTab('tasks');
     if (navigationRef.isReady()) {
-      navigationRef.resetRoot({ index: 0, routes: [{ name: "tasks" }] });
+      navigationRef.resetRoot({ index: 0, routes: [{ name: 'tasks' }] });
     }
   }, []);
 
@@ -309,7 +286,7 @@ const MainAppContent: React.FC<BottomTabNavigatorProps> = ({
     setPrevToken(token);
     if (!token) {
       clearForSignOut();
-      setActiveTab("tasks");
+      setActiveTab('tasks');
     }
   }
 
@@ -318,14 +295,14 @@ const MainAppContent: React.FC<BottomTabNavigatorProps> = ({
       if (isLeavingSettingsOnPhone(isTwoPane, activeTabRef.current, nextTab)) {
         setSettingsResetCount((c) => c + 1);
       }
-      if (!isTwoPane && nextTab !== "lists") {
+      if (!isTwoPane && nextTab !== 'lists') {
         setActiveSmartView(null);
       }
       activeTabRef.current = nextTab;
       setActiveTab(nextTab);
       invalidateTabData(nextTab, activeListIdRef.current);
     },
-    [activeListIdRef, invalidateTabData, isTwoPane]
+    [activeListIdRef, invalidateTabData, isTwoPane],
   );
 
   const switchToTab = useCallback(
@@ -336,7 +313,7 @@ const MainAppContent: React.FC<BottomTabNavigatorProps> = ({
         onBeforeNavigate: applyTabTransition,
       });
     },
-    [applyTabTransition]
+    [applyTabTransition],
   );
   const switchToTabRef = useRef(switchToTab);
   useLayoutEffect(() => {
@@ -347,15 +324,15 @@ const MainAppContent: React.FC<BottomTabNavigatorProps> = ({
     (listId: string, options?: { isColdStart?: boolean }) => {
       setPendingDeepLinkListId(listId);
       commitActiveListId(listId);
-      switchToTabRef.current("tasks", { resetHistory: Boolean(options?.isColdStart) });
+      switchToTabRef.current('tasks', { resetHistory: Boolean(options?.isColdStart) });
       setListError(null);
       setListLoading(false);
     },
-    [commitActiveListId, setListError, setListLoading, setPendingDeepLinkListId]
+    [commitActiveListId, setListError, setListLoading, setPendingDeepLinkListId],
   );
 
   const { data: allListsData = [], isFetched: allListsFetched } = useQuery<TodoList[]>({
-    queryKey: ["lists", "all"],
+    queryKey: ['lists', 'all'],
     queryFn: async () => {
       const res = await callMobileApi<{ lists?: TodoList[] }>(API_ENDPOINTS.lists.listAll());
       return (res.data?.lists ?? []) as TodoList[];
@@ -371,21 +348,20 @@ const MainAppContent: React.FC<BottomTabNavigatorProps> = ({
           (l) =>
             !l.archivedAt &&
             !l.isArchived &&
-            (l.ownerId === user?.userId || l.shareMode === "public_edit")
+            (l.ownerId === user?.userId || l.shareMode === 'public_edit'),
         )
         .map((l) => ({ id: l.id, name: l.name })),
-    [allListsData, user?.userId]
+    [allListsData, user?.userId],
   );
 
   const runningTimers = useMemo(
     () =>
       smartViews.sourceTodos
         .filter(
-          (t): t is SmartViewTask & { startedAt: number } =>
-            t.startedAt != null && !t.completed
+          (t): t is SmartViewTask & { startedAt: number } => t.startedAt != null && !t.completed,
         )
         .sort((a, b) => b.startedAt - a.startedAt),
-    [smartViews.sourceTodos]
+    [smartViews.sourceTodos],
   );
 
   useEffect(() => {
@@ -421,28 +397,28 @@ const MainAppContent: React.FC<BottomTabNavigatorProps> = ({
 
   const confirmUnsavedIfNeeded = useCallback(
     (proceed: () => void) => {
-      if (activeTab === "settings" && settingsDirty && settingsActions) {
+      if (activeTab === 'settings' && settingsDirty && settingsActions) {
         promptUnsavedSettings({ actions: settingsActions, proceed });
         return;
       }
       proceed();
     },
-    [activeTab, settingsActions, settingsDirty]
+    [activeTab, settingsActions, settingsDirty],
   );
 
   const handleTabSwitch = useCallback(
     (targetTab: TabRouteName) => {
       if (activeTab === targetTab) {
-        if (targetTab === "settings" && !isTwoPane) {
+        if (targetTab === 'settings' && !isTwoPane) {
           confirmUnsavedIfNeeded(() => setSettingsResetCount((c) => c + 1));
-        } else if (targetTab === "lists" && !isTwoPane) {
+        } else if (targetTab === 'lists' && !isTwoPane) {
           setActiveSmartView(null);
         }
         return;
       }
       confirmUnsavedIfNeeded(() => switchToTab(targetTab));
     },
-    [activeTab, confirmUnsavedIfNeeded, isTwoPane, switchToTab]
+    [activeTab, confirmUnsavedIfNeeded, isTwoPane, switchToTab],
   );
 
   useUnsavedSettingsBackGuard({
@@ -478,20 +454,20 @@ const MainAppContent: React.FC<BottomTabNavigatorProps> = ({
     (id: string, opts?: { stayOnListsTab?: boolean }) => {
       setPendingDeepLinkListId(null);
       commitActiveListId(id);
-      if (!opts?.stayOnListsTab) handleTabSwitch("tasks");
+      if (!opts?.stayOnListsTab) handleTabSwitch('tasks');
     },
-    [commitActiveListId, handleTabSwitch, setPendingDeepLinkListId]
+    [commitActiveListId, handleTabSwitch, setPendingDeepLinkListId],
   );
 
   const goToMyLists = useCallback(async () => {
     setPendingDeepLinkListId(null);
-    switchToTab("lists");
+    switchToTab('lists');
     try {
       const id = await fetchOrCreateActiveListId();
       commitActiveListId(id);
-      void queryClient.invalidateQueries({ queryKey: ["lists"] });
+      void queryClient.invalidateQueries({ queryKey: ['lists'] });
     } catch (e) {
-      console.error("Failed to return to owned lists", e);
+      console.error('Failed to return to owned lists', e);
     }
   }, [commitActiveListId, queryClient, setPendingDeepLinkListId, switchToTab]);
 
@@ -501,19 +477,16 @@ const MainAppContent: React.FC<BottomTabNavigatorProps> = ({
     isShellReady: Boolean(token) && !isLoading && !listLoading && Boolean(activeListId),
   });
 
-  const handleTestAuth = useCallback(
-    async (action: () => Promise<void>) => {
-      if (!DEV_TEST_AUTH_ENABLED) return;
-      setTestLoginError(null);
-      try {
-        await action();
-      } catch (e: unknown) {
-        const maybe = e as { response?: { data?: { error?: string } }; message?: string };
-        setTestLoginError(maybe?.response?.data?.error || maybe?.message || "Test sign in failed.");
-      }
-    },
-    []
-  );
+  const handleTestAuth = useCallback(async (action: () => Promise<void>) => {
+    if (!DEV_TEST_AUTH_ENABLED) return;
+    setTestLoginError(null);
+    try {
+      await action();
+    } catch (e: unknown) {
+      const maybe = e as { response?: { data?: { error?: string } }; message?: string };
+      setTestLoginError(maybe?.response?.data?.error || maybe?.message || 'Test sign in failed.');
+    }
+  }, []);
 
   const handleStateChange = useCallback(() => {
     const nextRoute = navigationRef.getCurrentRoute()?.name;
@@ -534,13 +507,13 @@ const MainAppContent: React.FC<BottomTabNavigatorProps> = ({
         settingsBadge={settingsBadge}
       />
     ),
-    [handleTabSwitch, settingsBadge]
+    [handleTabSwitch, settingsBadge],
   );
 
   const shellValue = useMemo<NavigatorShellContextValue>(
     () => ({
       activeTab,
-      activeListId: activeListId ?? "",
+      activeListId: activeListId ?? '',
       width,
       isTwoPane,
       paneGap,
@@ -592,8 +565,8 @@ const MainAppContent: React.FC<BottomTabNavigatorProps> = ({
       clearCalendarDateRequest: deepLinks.clearCalendarDateRequest,
       onOpenUnscheduled: () => {
         setActiveTimeInsights(false);
-        setActiveSmartView("unscheduled");
-        handleTabSwitch("lists");
+        setActiveSmartView('unscheduled');
+        handleTabSwitch('lists');
       },
       setSettingsDirty,
       setSettingsActions,
@@ -618,7 +591,7 @@ const MainAppContent: React.FC<BottomTabNavigatorProps> = ({
       settingsResetCount,
       smartViews,
       width,
-    ]
+    ],
   );
 
   if (isLoading) return <LoadingGate />;
@@ -673,7 +646,7 @@ const MainAppContent: React.FC<BottomTabNavigatorProps> = ({
                 screenOptions={{
                   headerShown: false,
                   lazy: true,
-                  animation: "none",
+                  animation: 'none',
                   sceneStyle: { backgroundColor: theme.bg },
                 }}
                 tabBar={renderTabBar}
@@ -694,7 +667,11 @@ const MainAppContent: React.FC<BottomTabNavigatorProps> = ({
               setActiveSmartView(null);
               setActiveTimeInsights(false);
               selectOwnedOrOtherList(task.listId);
-              deepLinks.setOpenTaskRequest({ id: Date.now(), listId: task.listId, taskId: task.id });
+              deepLinks.setOpenTaskRequest({
+                id: Date.now(),
+                listId: task.listId,
+                taskId: task.id,
+              });
             }}
           />
 
@@ -709,10 +686,7 @@ const MainAppContent: React.FC<BottomTabNavigatorProps> = ({
             onClose={firstRun.handleDismissChangelog}
             onDismiss={firstRun.handleChangelogDismissed}
           />
-          <ChristmasSnowOverlay
-            active={Boolean(festiveAnimationsActive)}
-            paused={!isAppActive}
-          />
+          <ChristmasSnowOverlay active={Boolean(festiveAnimationsActive)} paused={!isAppActive} />
           {syncStatusText ? (
             <View
               pointerEvents="none"
@@ -738,9 +712,7 @@ const MainAppContent: React.FC<BottomTabNavigatorProps> = ({
   );
 };
 
-export const BottomTabNavigator: React.FC<BottomTabNavigatorProps> = ({
-  onNavigationReady,
-}) => {
+export const BottomTabNavigator: React.FC<BottomTabNavigatorProps> = ({ onNavigationReady }) => {
   return <MainAppContent onNavigationReady={onNavigationReady} />;
 };
 
@@ -752,8 +724,8 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   syncStatusPill: {
-    position: "absolute",
-    alignSelf: "center",
+    position: 'absolute',
+    alignSelf: 'center',
     paddingHorizontal: 12,
     paddingVertical: 5,
     borderRadius: 999,
@@ -762,6 +734,6 @@ const styles = StyleSheet.create({
   },
   syncStatusText: {
     fontSize: 12,
-    fontWeight: "600",
+    fontWeight: '600',
   },
 });

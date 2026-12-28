@@ -1,20 +1,20 @@
-import { useCallback, useRef, useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import axios from "axios";
-import * as Haptics from "expo-haptics";
-import { Platform } from "react-native";
-import { callMobileApi } from "../api/callMobileApi";
+import { useCallback, useRef, useState } from 'react';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import axios from 'axios';
+import * as Haptics from 'expo-haptics';
+import { Platform } from 'react-native';
+import { callMobileApi } from '../api/callMobileApi';
 import {
   API_ENDPOINTS,
   UPDATED_ON_ANOTHER_DEVICE_MESSAGE,
   applyStartTodoLocal,
   isRecurring,
   type TodoItem,
-} from "../shared";
-import { useToast } from "../context/ToastContext";
-import { useTheme } from "../context/ThemeContext";
-import { triggerErrorHaptic } from "../utils/feedback";
-import { isTempTodoId } from "../utils/optimisticIds";
+} from '../shared';
+import { useToast } from '../context/ToastContext';
+import { useTheme } from '../context/ThemeContext';
+import { triggerErrorHaptic } from '../utils/feedback';
+import { isTempTodoId } from '../utils/optimisticIds';
 import {
   advanceTaskBaseline,
   findTodoInCache,
@@ -24,17 +24,17 @@ import {
   restoreTodoInCache,
   useSlowPendingTracker,
   type TaskBaselineSnapshot,
-} from "./useSetTodoCompleted";
+} from './useSetTodoCompleted';
 
 type StartTodoVars =
   | {
       id: string;
-      action: "start";
+      action: 'start';
       startedAt: number;
       baseStartedAt?: number | null;
       expectedReminderAt?: number | null;
     }
-  | { id: string; action: "cancel"; baseStartedAt?: number | null };
+  | { id: string; action: 'cancel'; baseStartedAt?: number | null };
 
 type StartTodoResult = {
   success: boolean;
@@ -59,14 +59,9 @@ export function useStartTodo(listId: string | undefined) {
   const { slowPendingIds, isSlowPendingId, startSlowTimer, finishSlowTracking } =
     useSlowPendingTracker();
 
-  const mutation = useMutation<
-    StartTodoResult,
-    unknown,
-    StartTodoVars,
-    StartTodoContext
-  >({
+  const mutation = useMutation<StartTodoResult, unknown, StartTodoVars, StartTodoContext>({
     mutationFn: async (vars: StartTodoVars) => {
-      if (vars.action === "start") {
+      if (vars.action === 'start') {
         const baseFields: { startedAt?: number | null; reminderAt?: number | null } = {};
         if (vars.baseStartedAt !== undefined) {
           baseFields.startedAt = vars.baseStartedAt;
@@ -74,16 +69,13 @@ export function useStartTodo(listId: string | undefined) {
         if (vars.expectedReminderAt !== undefined) {
           baseFields.reminderAt = vars.expectedReminderAt;
         }
-        const res = await callMobileApi<StartTodoResult>(
-          API_ENDPOINTS.todos.start(vars.id),
-          {
-            startedAt: vars.startedAt,
-            ...(Object.keys(baseFields).length > 0 ? { baseFields } : {}),
-            ...(vars.expectedReminderAt !== undefined
-              ? { expectedReminderAt: vars.expectedReminderAt }
-              : {}),
-          }
-        );
+        const res = await callMobileApi<StartTodoResult>(API_ENDPOINTS.todos.start(vars.id), {
+          startedAt: vars.startedAt,
+          ...(Object.keys(baseFields).length > 0 ? { baseFields } : {}),
+          ...(vars.expectedReminderAt !== undefined
+            ? { expectedReminderAt: vars.expectedReminderAt }
+            : {}),
+        });
         return res.data;
       }
       const res = await callMobileApi<StartTodoResult>(
@@ -92,10 +84,10 @@ export function useStartTodo(listId: string | undefined) {
         vars.baseStartedAt !== undefined
           ? {
               params: {
-                baseStartedAt: vars.baseStartedAt === null ? "null" : String(vars.baseStartedAt),
+                baseStartedAt: vars.baseStartedAt === null ? 'null' : String(vars.baseStartedAt),
               },
             }
-          : undefined
+          : undefined,
       );
       return res.data;
     },
@@ -106,7 +98,7 @@ export function useStartTodo(listId: string | undefined) {
 
       const prevCount = inFlightCountByIdRef.current.get(vars.id) ?? 0;
       if (!baselineByIdRef.current.has(vars.id) && listId) {
-        const listSnapshot = queryClient.getQueryData<TodoItem[]>(["todos", listId]);
+        const listSnapshot = queryClient.getQueryData<TodoItem[]>(['todos', listId]);
         const itemSnapshot = findTodoInCache(listSnapshot, vars.id);
         baselineByIdRef.current.set(vars.id, { listSnapshot, itemSnapshot });
       }
@@ -120,20 +112,20 @@ export function useStartTodo(listId: string | undefined) {
       });
       startSlowTimer(vars.id);
 
-      const startedAt = vars.action === "start" ? vars.startedAt : null;
+      const startedAt = vars.action === 'start' ? vars.startedAt : null;
       const applyOptimistic = () => {
         if (!listId) return;
-        queryClient.setQueryData<TodoItem[]>(["todos", listId], (old) =>
-          patchTodosCache(old, vars.id, (item) => applyStartTodoLocal(item, startedAt))
+        queryClient.setQueryData<TodoItem[]>(['todos', listId], (old) =>
+          patchTodosCache(old, vars.id, (item) => applyStartTodoLocal(item, startedAt)),
         );
       };
 
-      if (hapticsEnabled && Platform.OS !== "web") {
+      if (hapticsEnabled && Platform.OS !== 'web') {
         Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
       }
       applyOptimistic();
       if (listId) {
-        await queryClient.cancelQueries({ queryKey: ["todos", listId] });
+        await queryClient.cancelQueries({ queryKey: ['todos', listId] });
         if (
           seqByIdRef.current.get(vars.id) === seq &&
           getTaskCompletionEpoch(queryClient, listId, vars.id) === completionEpoch
@@ -151,21 +143,21 @@ export function useStartTodo(listId: string | undefined) {
       if (
         axios.isAxiosError(error) &&
         error.response?.status === 409 &&
-        (error.response?.data as { code?: unknown } | undefined)?.code === "version_conflict"
+        (error.response?.data as { code?: unknown } | undefined)?.code === 'version_conflict'
       ) {
         const serverTodo = (error.response?.data as { todo?: TodoItem } | undefined)?.todo;
         if (listId && serverTodo) {
-          queryClient.setQueryData<TodoItem[]>(["todos", listId], (old) =>
+          queryClient.setQueryData<TodoItem[]>(['todos', listId], (old) =>
             patchTodosCache(old, serverTodo.id, (item) => ({
               ...item,
               ...serverTodo,
               subtasks: item.subtasks ?? serverTodo.subtasks,
-            }))
+            })),
           );
         } else {
           needsReconcileRef.current = true;
         }
-        showToast?.(UPDATED_ON_ANOTHER_DEVICE_MESSAGE, "info");
+        showToast?.(UPDATED_ON_ANOTHER_DEVICE_MESSAGE, 'info');
         return;
       }
       const baseline = baselineByIdRef.current.get(vars.id);
@@ -185,12 +177,12 @@ export function useStartTodo(listId: string | undefined) {
       }
       if (context?.seq !== seqByIdRef.current.get(vars.id)) return;
       if (listId && data?.todo) {
-        queryClient.setQueryData<TodoItem[]>(["todos", listId], (old) =>
+        queryClient.setQueryData<TodoItem[]>(['todos', listId], (old) =>
           patchTodosCache(old, data.todo.id, (item) => ({
             ...item,
             ...data.todo,
             subtasks: item.subtasks ?? data.todo.subtasks,
-          }))
+          })),
         );
       }
     },
@@ -205,7 +197,7 @@ export function useStartTodo(listId: string | undefined) {
 
       if (needsReconcileRef.current && listId && inFlightCountByIdRef.current.size === 0) {
         needsReconcileRef.current = false;
-        queryClient.invalidateQueries({ queryKey: ["todos", listId] }).catch(() => {});
+        queryClient.invalidateQueries({ queryKey: ['todos', listId] }).catch(() => {});
       }
 
       if (context?.seq !== seqByIdRef.current.get(vars.id)) return;
@@ -222,10 +214,10 @@ export function useStartTodo(listId: string | undefined) {
   const getCachedTodo = useCallback(
     (id: string): TodoItem | undefined => {
       if (!listId) return undefined;
-      const listSnapshot = queryClient.getQueryData<TodoItem[]>(["todos", listId]);
+      const listSnapshot = queryClient.getQueryData<TodoItem[]>(['todos', listId]);
       return findTodoInCache(listSnapshot, id);
     },
-    [listId, queryClient]
+    [listId, queryClient],
   );
 
   const startTodo = useCallback(
@@ -233,12 +225,16 @@ export function useStartTodo(listId: string | undefined) {
       id: string,
       startedAt: number,
       baseStartedAt?: number | null,
-      expectedReminderAt?: number | null
+      expectedReminderAt?: number | null,
     ) => {
       if (isTempTodoId(id)) return;
       const cached = getCachedTodo(id);
       const resolvedBase =
-        baseStartedAt !== undefined ? baseStartedAt : cached ? (cached.startedAt ?? null) : undefined;
+        baseStartedAt !== undefined
+          ? baseStartedAt
+          : cached
+            ? (cached.startedAt ?? null)
+            : undefined;
       const resolvedExpectedReminderAt =
         expectedReminderAt !== undefined
           ? expectedReminderAt
@@ -247,7 +243,7 @@ export function useStartTodo(listId: string | undefined) {
             : undefined;
       mutation.mutate({
         id,
-        action: "start",
+        action: 'start',
         startedAt,
         baseStartedAt: resolvedBase,
         ...(resolvedExpectedReminderAt !== undefined
@@ -255,7 +251,7 @@ export function useStartTodo(listId: string | undefined) {
           : {}),
       });
     },
-    [getCachedTodo, mutation]
+    [getCachedTodo, mutation],
   );
 
   const cancelStartTodo = useCallback(
@@ -263,33 +259,39 @@ export function useStartTodo(listId: string | undefined) {
       if (isTempTodoId(id)) return;
       const cached = getCachedTodo(id);
       const resolvedBase =
-        baseStartedAt !== undefined ? baseStartedAt : cached ? (cached.startedAt ?? null) : undefined;
-      mutation.mutate({ id, action: "cancel", baseStartedAt: resolvedBase });
+        baseStartedAt !== undefined
+          ? baseStartedAt
+          : cached
+            ? (cached.startedAt ?? null)
+            : undefined;
+      mutation.mutate({ id, action: 'cancel', baseStartedAt: resolvedBase });
     },
-    [getCachedTodo, mutation]
+    [getCachedTodo, mutation],
   );
 
   const toggleStartTodo = useCallback(
     (
-      todo: Pick<TodoItem, "id" | "startedAt"> &
-        Partial<Pick<TodoItem, "recurrence" | "reminderAt">>,
-      startedAt: number
+      todo: Pick<TodoItem, 'id' | 'startedAt'> &
+        Partial<Pick<TodoItem, 'recurrence' | 'reminderAt'>>,
+      startedAt: number,
     ) => {
       if (isTempTodoId(todo.id)) return;
       if (todo.startedAt != null) {
-        mutation.mutate({ id: todo.id, action: "cancel", baseStartedAt: todo.startedAt });
+        mutation.mutate({ id: todo.id, action: 'cancel', baseStartedAt: todo.startedAt });
       } else {
-        const expectedReminderAt = isRecurring(todo.recurrence) ? (todo.reminderAt ?? null) : undefined;
+        const expectedReminderAt = isRecurring(todo.recurrence)
+          ? (todo.reminderAt ?? null)
+          : undefined;
         mutation.mutate({
           id: todo.id,
-          action: "start",
+          action: 'start',
           startedAt,
           baseStartedAt: todo.startedAt ?? null,
           ...(expectedReminderAt !== undefined ? { expectedReminderAt } : {}),
         });
       }
     },
-    [mutation]
+    [mutation],
   );
 
   const isPendingId = useCallback((id: string) => pendingIds.has(id), [pendingIds]);

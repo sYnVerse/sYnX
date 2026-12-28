@@ -1,26 +1,26 @@
-import * as v from "valibot";
-import { formatRecurrenceLabel } from "./recurrence";
-import { fromWallClock, isValidTimeZone, toWallClock } from "./time-zone";
+import * as v from 'valibot';
+import { formatRecurrenceLabel } from './recurrence';
+import { fromWallClock, isValidTimeZone, toWallClock } from './time-zone';
 
-export const GOOGLE_TASKS_SCOPE = "https://www.googleapis.com/auth/tasks";
-export const GOOGLE_TASKS_OPENID_SCOPES = "openid email";
-export const GOOGLE_TASKS_LIST_PREFIX = "sYnX · ";
+export const GOOGLE_TASKS_SCOPE = 'https://www.googleapis.com/auth/tasks';
+export const GOOGLE_TASKS_OPENID_SCOPES = 'openid email';
+export const GOOGLE_TASKS_LIST_PREFIX = 'sYnX · ';
 export const GOOGLE_TASKS_PULL_COOLDOWN_MS = 2 * 60 * 1000;
 export const GOOGLE_TASKS_CRON_PULL_INTERVAL_MS = 10 * 60 * 1000;
 export const GOOGLE_TASKS_DAILY_USER_QUOTA = 1_000;
 export const GOOGLE_TASKS_MAX_RETRY_ATTEMPTS = 8;
 export const GOOGLE_TASKS_RETRY_BASE_MS = 30 * 1000;
 export const GOOGLE_TASKS_RETRY_MAX_MS = 60 * 60 * 1000;
-export const GOOGLE_TASKS_SYNC_REASON = "google_tasks_sync";
-export const GOOGLE_TASKS_TOAST_UPDATED = "Updated from Google Tasks";
+export const GOOGLE_TASKS_SYNC_REASON = 'google_tasks_sync';
+export const GOOGLE_TASKS_TOAST_UPDATED = 'Updated from Google Tasks';
 export const GOOGLE_TASKS_MAX_IMPORT_LISTS = 50;
 
-const SYNX_META_PREFIX = "⏰ ";
-const SYNX_META_TAG = "sYnX · ";
+const SYNX_META_PREFIX = '⏰ ';
+const SYNX_META_TAG = 'sYnX · ';
 const PRIORITY_LABELS: Readonly<Record<string, string>> = {
-  high: "High",
-  medium: "Medium",
-  low: "Low",
+  high: 'High',
+  medium: 'Medium',
+  low: 'Low',
 };
 
 export interface GoogleTasksListSetting {
@@ -59,7 +59,7 @@ export interface GoogleTaskListSummary {
 export interface GoogleTasksSyncResponse {
   ok: boolean;
   queued: boolean;
-  reason?: "disabled" | "needs_reconnect" | "not_connected" | "not_configured" | "throttled";
+  reason?: 'disabled' | 'needs_reconnect' | 'not_connected' | 'not_configured' | 'throttled';
 }
 
 export const UpdateGoogleTasksSettingsSchema = v.object({
@@ -68,7 +68,7 @@ export const UpdateGoogleTasksSettingsSchema = v.object({
     v.object({
       listId: v.pipe(v.string(), v.trim(), v.minLength(1)),
       enabled: v.boolean(),
-    })
+    }),
   ),
 });
 
@@ -77,11 +77,11 @@ export type UpdateGoogleTasksSettingsInput = v.InferOutput<typeof UpdateGoogleTa
 export const ImportGoogleTaskListsSchema = v.object({
   googleListIds: v.pipe(
     v.array(v.pipe(v.string(), v.trim(), v.minLength(1))),
-    v.minLength(1, "Select at least one list to import"),
+    v.minLength(1, 'Select at least one list to import'),
     v.maxLength(
       GOOGLE_TASKS_MAX_IMPORT_LISTS,
-      `At most ${GOOGLE_TASKS_MAX_IMPORT_LISTS} lists can be imported at once`
-    )
+      `At most ${GOOGLE_TASKS_MAX_IMPORT_LISTS} lists can be imported at once`,
+    ),
   ),
 });
 
@@ -92,7 +92,7 @@ export const SyncGoogleTasksRequestSchema = v.object({
 });
 
 export function formatGoogleListTitle(listName: string): string {
-  const trimmed = listName.trim() || "Untitled";
+  const trimmed = listName.trim() || 'Untitled';
   return trimmed.startsWith(GOOGLE_TASKS_LIST_PREFIX)
     ? trimmed
     : `${GOOGLE_TASKS_LIST_PREFIX}${trimmed}`;
@@ -101,17 +101,17 @@ export function formatGoogleListTitle(listName: string): string {
 export function stripGoogleListPrefix(title: string): string {
   const trimmed = title.trim();
   if (trimmed.startsWith(GOOGLE_TASKS_LIST_PREFIX)) {
-    return trimmed.slice(GOOGLE_TASKS_LIST_PREFIX.length).trim() || "Untitled";
+    return trimmed.slice(GOOGLE_TASKS_LIST_PREFIX.length).trim() || 'Untitled';
   }
-  return trimmed || "Untitled";
+  return trimmed || 'Untitled';
 }
 
 function pad2(n: number): string {
-  return String(Math.floor(Math.abs(n))).padStart(2, "0");
+  return String(Math.floor(Math.abs(n))).padStart(2, '0');
 }
 
 function resolveZone(timeZone?: string | null): string {
-  return timeZone && isValidTimeZone(timeZone) ? timeZone : "UTC";
+  return timeZone && isValidTimeZone(timeZone) ? timeZone : 'UTC';
 }
 
 export interface ReminderDateInput {
@@ -129,14 +129,12 @@ export function formatDueRfc3339(dateStr: string): string {
 }
 
 export function parseGoogleDueDate(due?: string | null): string | null {
-  if (!due || typeof due !== "string") return null;
+  if (!due || typeof due !== 'string') return null;
   const match = due.trim().match(/^(\d{4}-\d{2}-\d{2})/);
   return match ? match[1] : null;
 }
 
-function parseIsoDateParts(
-  dateStr: string
-): { year: number; month: number; day: number } | null {
+function parseIsoDateParts(dateStr: string): { year: number; month: number; day: number } | null {
   const match = dateStr.match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if (!match) return null;
   const year = Number(match[1]);
@@ -146,10 +144,11 @@ function parseIsoDateParts(
   return validRange ? { year, month, day } : null;
 }
 
-function resolveBaseClock(input: {
-  existingReminderAt: number | null | undefined;
-  zone: string;
-}): { hour: number; minute: number; second: number } {
+function resolveBaseClock(input: { existingReminderAt: number | null | undefined; zone: string }): {
+  hour: number;
+  minute: number;
+  second: number;
+} {
   if (input.existingReminderAt != null && Number.isFinite(input.existingReminderAt)) {
     const existing = toWallClock(input.existingReminderAt, input.zone);
     return { hour: existing.hour, minute: existing.minute, second: existing.second };
@@ -180,14 +179,14 @@ export function applyGoogleDueDateToReminder(input: ApplyDueDateInput): number |
 function formatClockTime(input: ReminderDateInput): string {
   const zone = resolveZone(input.timeZone);
   try {
-    return new Intl.DateTimeFormat("en-US", {
+    return new Intl.DateTimeFormat('en-US', {
       timeZone: zone,
-      hour: "numeric",
-      minute: "2-digit",
+      hour: 'numeric',
+      minute: '2-digit',
     }).format(new Date(input.epochMs));
   } catch {
     const w = toWallClock(input.epochMs, zone);
-    const suffix = w.hour >= 12 ? "PM" : "AM";
+    const suffix = w.hour >= 12 ? 'PM' : 'AM';
     const hour12 = w.hour % 12 || 12;
     return `${hour12}:${pad2(w.minute)} ${suffix}`;
   }
@@ -199,9 +198,9 @@ function formatPriorityMeta(priority?: string | null): string | null {
 }
 
 function formatRecurrenceMeta(recurrence?: string | null): string | null {
-  if (!recurrence || recurrence === "none") return null;
+  if (!recurrence || recurrence === 'none') return null;
   const label = formatRecurrenceLabel(recurrence);
-  return label && label.toLowerCase() !== "none" ? label : null;
+  return label && label.toLowerCase() !== 'none' ? label : null;
 }
 
 export interface GoogleTaskMetadataSource {
@@ -229,7 +228,7 @@ export function buildGoogleTaskNotesMetadata(todo: GoogleTaskMetadataSource): st
     formatRecurrenceMeta(todo.recurrence),
   ].filter((part): part is string => Boolean(part));
 
-  return parts.length > 0 ? `${SYNX_META_PREFIX}${parts.join(" · ")}` : "";
+  return parts.length > 0 ? `${SYNX_META_PREFIX}${parts.join(' · ')}` : '';
 }
 
 function isSynxMetadataLine(line: string): boolean {
@@ -249,16 +248,16 @@ export interface MergeNotesInput {
 export function mergeGoogleTaskNotes(input: MergeNotesInput): string {
   const userNotes = extractGoogleTaskUserNotes(input.existingNotes);
   const parts = [input.metaLine.trim(), userNotes].filter(Boolean);
-  return parts.join("\n");
+  return parts.join('\n');
 }
 
 export function extractGoogleTaskUserNotes(existingNotes: string | null | undefined): string {
-  if (!existingNotes) return "";
+  if (!existingNotes) return '';
   return existingNotes
-    .replace(/\r\n/g, "\n")
-    .split("\n")
+    .replace(/\r\n/g, '\n')
+    .split('\n')
     .filter((line) => !isSynxMetadataLine(line))
-    .join("\n")
+    .join('\n')
     .trim();
 }
 
@@ -323,7 +322,8 @@ function resolveScalarField<T>(input: {
   }
   const localChanged = localVal !== baseVal;
   const remoteChanged = remoteVal !== baseVal;
-  const takeRemote = (remoteChanged && !localChanged) || (localChanged === remoteChanged && !localWinsTie);
+  const takeRemote =
+    (remoteChanged && !localChanged) || (localChanged === remoteChanged && !localWinsTie);
   return {
     value: takeRemote ? remoteVal : localVal,
     applyRemote: takeRemote,
@@ -374,7 +374,7 @@ export function resolveGoogleTaskConflict(params: {
   const text = resolveScalarField({
     localVal: local.text,
     remoteVal: remote.text,
-    baseVal: base.text ?? "",
+    baseVal: base.text ?? '',
     localWinsTie,
   });
   const due = resolveScalarField({
@@ -395,7 +395,7 @@ export function resolveGoogleTaskConflict(params: {
     baseDone: Boolean(base.completed),
   });
 
-  const applyToSynx: ConflictResolutionResult["applyToSynx"] = {
+  const applyToSynx: ConflictResolutionResult['applyToSynx'] = {
     ...(text.applyRemote ? { text: text.value } : {}),
     ...(due.applyRemote ? { dueDate: due.value } : {}),
     ...(parent.applyRemote ? { parentId: parent.value } : {}),

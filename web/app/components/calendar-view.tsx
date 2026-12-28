@@ -1,7 +1,7 @@
-import { useState, useMemo, useEffect, useRef, useContext } from "react";
-import { useFetcher } from "react-router";
-import type { CompletionSummary, Todo } from "@synx/backend/services/to-do-manager";
-import { GUEST_REMINDER_HINT, GuestContext } from "~/guest-context";
+import { useState, useMemo, useEffect, useRef, useContext } from 'react';
+import { useFetcher } from 'react-router';
+import type { CompletionSummary, Todo } from '@synx/backend/services/to-do-manager';
+import { GUEST_REMINDER_HINT, GuestContext } from '~/guest-context';
 import {
   ALREADY_COMPLETED_OCCURRENCE_MESSAGE,
   API_ENDPOINTS,
@@ -13,17 +13,15 @@ import {
   type RecoveredTaskDraft,
   type TaskCompletionStats,
   type TimeStatsResponse,
-} from "@synx/shared";
+} from '@synx/shared';
 import {
   resolveRecoveredTodoForModal,
   type EditTaskBatchSaveInput,
-} from "~/features/list/hooks/useEditTaskBatchSave";
-import { priorityConfig } from "~/features/list/format";
-import { QuickAddTaskModal } from "./calendar/QuickAddTaskModal";
-import { EditTaskModal } from "./calendar/EditTaskModal";
-import { callWebApi } from "~/lib/api-client";
-
-
+} from '~/features/list/hooks/useEditTaskBatchSave';
+import { priorityConfig } from '~/features/list/format';
+import { QuickAddTaskModal } from './calendar/QuickAddTaskModal';
+import { EditTaskModal } from './calendar/EditTaskModal';
+import { callWebApi } from '~/lib/api-client';
 
 interface CalendarViewProps {
   todos: Todo[];
@@ -31,11 +29,7 @@ interface CalendarViewProps {
   canEdit?: boolean;
   onNotify?: (message: string) => void;
   onBeforeSetCompleted?: (todo: Todo, nextCompleted: boolean) => boolean;
-  onOpenSubtasksError?: (
-    todo: Todo,
-    openSubtaskCount: number,
-    pendingDeleteCount?: number
-  ) => void;
+  onOpenSubtasksError?: (todo: Todo, openSubtaskCount: number, pendingDeleteCount?: number) => void;
   onTaskCompleted?: (payload: {
     todo: Todo;
     rescheduled: boolean;
@@ -100,7 +94,7 @@ export function CalendarView({
       .filter((t) => t.completed)
       .map((t) => t.id)
       .sort();
-    return `${completedIds.length}|${completedIds.join(",")}`;
+    return `${completedIds.length}|${completedIds.join(',')}`;
   }, [todos]);
 
   useEffect(() => {
@@ -108,8 +102,8 @@ export function CalendarView({
     const controller = new AbortController();
     let cancelled = false;
     const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-    const params = new URLSearchParams({ range: "7d" });
-    if (tz) params.set("tz", tz);
+    const params = new URLSearchParams({ range: '7d' });
+    if (tz) params.set('tz', tz);
     callWebApi(API_ENDPOINTS.stats.time(params), { signal: controller.signal })
       .then(async (res) => (res.ok ? ((await res.json()) as TimeStatsResponse) : null))
       .then((data) => {
@@ -125,7 +119,7 @@ export function CalendarView({
   }, [isLoggedIn, completedTasksSignature]);
 
   const loggedTodayBadge = formatLoggedTodayBadge(loggedTodaySeconds);
-  
+
   // Navigation states
   const [currentDate, setCurrentDate] = useState(() => new Date());
   const currentMonth = currentDate.getMonth();
@@ -148,18 +142,18 @@ export function CalendarView({
   // Keep the optimistic values as primitives so the memo below only
   // recomputes when the pending toggle actually changes.
   const isPendingSetCompleted =
-    fetcher.state !== "idle" && fetcher.formData?.get("intent") === "setCompleted";
-  const pendingCompleteId = isPendingSetCompleted ? String(fetcher.formData?.get("id") || "") : "";
-  const pendingCompleted = isPendingSetCompleted && fetcher.formData?.get("completed") === "true";
+    fetcher.state !== 'idle' && fetcher.formData?.get('intent') === 'setCompleted';
+  const pendingCompleteId = isPendingSetCompleted ? String(fetcher.formData?.get('id') || '') : '';
+  const pendingCompleted = isPendingSetCompleted && fetcher.formData?.get('completed') === 'true';
 
   const timerIntent =
-    timerFetcher.state !== "idle" ? String(timerFetcher.formData?.get("intent") || "") : "";
+    timerFetcher.state !== 'idle' ? String(timerFetcher.formData?.get('intent') || '') : '';
   const pendingTimerId =
-    timerIntent === "start" || timerIntent === "cancelStart"
-      ? String(timerFetcher.formData?.get("id") || "")
-      : "";
+    timerIntent === 'start' || timerIntent === 'cancelStart'
+      ? String(timerFetcher.formData?.get('id') || '')
+      : '';
   const rawPendingStartedAt =
-    timerIntent === "start" ? Number(timerFetcher.formData?.get("startedAt") || 0) : null;
+    timerIntent === 'start' ? Number(timerFetcher.formData?.get('startedAt') || 0) : null;
 
   const displayTodos = useMemo(() => {
     if (!pendingCompleteId && !pendingTimerId) return todos;
@@ -171,34 +165,41 @@ export function CalendarView({
       if (pendingTimerId && next.id === pendingTimerId) {
         next = applyStartTodoLocal(
           next,
-          timerIntent === "start" && rawPendingStartedAt && Number.isFinite(rawPendingStartedAt)
+          timerIntent === 'start' && rawPendingStartedAt && Number.isFinite(rawPendingStartedAt)
             ? rawPendingStartedAt
-            : null
+            : null,
         );
       }
       return next;
     });
-  }, [todos, pendingCompleteId, pendingCompleted, pendingTimerId, timerIntent, rawPendingStartedAt]);
+  }, [
+    todos,
+    pendingCompleteId,
+    pendingCompleted,
+    pendingTimerId,
+    timerIntent,
+    rawPendingStartedAt,
+  ]);
 
   const editingTodo = editingTodoId
-    ? displayTodos.find((t) => t.id === editingTodoId) ??
+    ? (displayTodos.find((t) => t.id === editingTodoId) ??
       todos.find((t) => t.id === editingTodoId) ??
-      null
+      null)
     : null;
 
   useEffect(() => {
-    if (timerFetcher.state !== "idle" || !timerFetcher.data) return;
+    if (timerFetcher.state !== 'idle' || !timerFetcher.data) return;
     if (timerFetcher.data.error) {
       onNotify?.(timerFetcher.data.error);
     }
   }, [timerFetcher.state, timerFetcher.data, onNotify]);
 
   useEffect(() => {
-    if (fetcher.state !== "idle") return;
+    if (fetcher.state !== 'idle') return;
     const data = fetcher.data;
     if (!data) return;
     if (data.error) {
-      if (data.code === "open_subtasks" && onOpenSubtasksError && lastToggledTodoRef.current) {
+      if (data.code === 'open_subtasks' && onOpenSubtasksError && lastToggledTodoRef.current) {
         const target = lastToggledTodoRef.current;
         lastToggledTodoRef.current = null;
         onOpenSubtasksError(target, data.openSubtaskCount ?? 1, data.pendingDeleteCount);
@@ -208,7 +209,7 @@ export function CalendarView({
       return;
     }
     if (data.alreadyCompleted && data.todo) {
-      const key = `${data.todo.id}:${data.todo.reminderAt ?? ""}:${data.todo.completed}:already`;
+      const key = `${data.todo.id}:${data.todo.reminderAt ?? ''}:${data.todo.completed}:already`;
       if (lastRescheduleToastKey.current === key) return;
       lastRescheduleToastKey.current = key;
       onNotify?.(ALREADY_COMPLETED_OCCURRENCE_MESSAGE);
@@ -217,7 +218,7 @@ export function CalendarView({
     if (data.todo && (data.rescheduled || data.todo.completed)) {
       const key = data.completion?.id
         ? `c:${data.completion.id}`
-        : `${data.todo.id}:${data.todo.reminderAt ?? ""}:${data.todo.completed}:${Boolean(data.rescheduled)}`;
+        : `${data.todo.id}:${data.todo.reminderAt ?? ''}:${data.todo.completed}:${Boolean(data.rescheduled)}`;
       if (lastRescheduleToastKey.current === key) return;
       lastRescheduleToastKey.current = key;
       if (data.rescheduled && data.todo.reminderAt) {
@@ -251,7 +252,7 @@ export function CalendarView({
   };
 
   // Format month name
-  const monthName = currentDate.toLocaleString("default", { month: "long" });
+  const monthName = currentDate.toLocaleString('default', { month: 'long' });
 
   // Generate 42 calendar grid cells (6 weeks)
   const calendarCells = useMemo(() => {
@@ -296,14 +297,14 @@ export function CalendarView({
     return cells.map((cell) => {
       // Create local YYYY-MM-DD representation
       const y = cell.date.getFullYear();
-      const m = String(cell.date.getMonth() + 1).padStart(2, "0");
-      const d = String(cell.date.getDate()).padStart(2, "0");
+      const m = String(cell.date.getMonth() + 1).padStart(2, '0');
+      const d = String(cell.date.getDate()).padStart(2, '0');
       const dateStr = `${y}-${m}-${d}`;
-      
+
       const today = new Date();
-      const isToday = 
-        y === today.getFullYear() && 
-        cell.date.getMonth() === today.getMonth() && 
+      const isToday =
+        y === today.getFullYear() &&
+        cell.date.getMonth() === today.getMonth() &&
         cell.date.getDate() === today.getDate();
 
       return {
@@ -316,11 +317,11 @@ export function CalendarView({
 
   // Helper to convert timestamp to local YYYY-MM-DD string
   const getLocalDateString = (timestamp?: number) => {
-    if (!timestamp) return "";
+    if (!timestamp) return '';
     const date = new Date(timestamp);
     const y = date.getFullYear();
-    const m = String(date.getMonth() + 1).padStart(2, "0");
-    const d = String(date.getDate()).padStart(2, "0");
+    const m = String(date.getMonth() + 1).padStart(2, '0');
+    const d = String(date.getDate()).padStart(2, '0');
     return `${y}-${m}-${d}`;
   };
 
@@ -370,13 +371,13 @@ export function CalendarView({
       onNotify?.(`${GUEST_REMINDER_HINT}.`);
       return;
     }
-    const [year, month, day] = dateStr.split("-").map(Number);
+    const [year, month, day] = dateStr.split('-').map(Number);
     // Schedule for 9:00 AM on the target date in local time
     const targetDate = new Date(year, month - 1, day);
     targetDate.setHours(9, 0, 0, 0);
 
     if (!isLoggedIn) {
-      onGuestAction("updateReminder", {
+      onGuestAction('updateReminder', {
         id: todoId,
         reminderAt: targetDate.getTime(),
         updateRecurrenceAnchor: false,
@@ -384,12 +385,12 @@ export function CalendarView({
     }
     fetcher.submit(
       {
-        intent: "updateReminder",
+        intent: 'updateReminder',
         id: todoId,
         reminderAt: targetDate.getTime().toString(),
-        updateRecurrenceAnchor: "false",
+        updateRecurrenceAnchor: 'false',
       },
-      { method: "post" }
+      { method: 'post' },
     );
   };
 
@@ -399,15 +400,15 @@ export function CalendarView({
       return;
     }
     if (!isLoggedIn) {
-      onGuestAction("updateReminder", { id: todoId, reminderAt: undefined });
+      onGuestAction('updateReminder', { id: todoId, reminderAt: undefined });
     }
     fetcher.submit(
       {
-        intent: "updateReminder",
+        intent: 'updateReminder',
         id: todoId,
-        reminderAt: "", // Empty string clears it
+        reminderAt: '', // Empty string clears it
       },
-      { method: "post" }
+      { method: 'post' },
     );
   };
 
@@ -417,24 +418,24 @@ export function CalendarView({
     const current = todos.find((t) => t.id === todoId);
     if (!current) return;
     const nextCompleted = !current.completed;
-    const recurring = Boolean(current.recurrence && current.recurrence !== "none");
+    const recurring = Boolean(current.recurrence && current.recurrence !== 'none');
     if (onBeforeSetCompleted?.(current, nextCompleted)) {
       return;
     }
     lastToggledTodoRef.current = current;
     if (!isLoggedIn) {
-      onGuestAction("setCompleted", { id: todoId, completed: nextCompleted });
+      onGuestAction('setCompleted', { id: todoId, completed: nextCompleted });
     }
     fetcher.submit(
       {
-        intent: "setCompleted",
+        intent: 'setCompleted',
         id: todoId,
         completed: String(nextCompleted),
         ...(nextCompleted && recurring
-          ? { expectedReminderAt: current.reminderAt != null ? String(current.reminderAt) : "" }
+          ? { expectedReminderAt: current.reminderAt != null ? String(current.reminderAt) : '' }
           : {}),
       },
-      { method: "post" }
+      { method: 'post' },
     );
   };
 
@@ -443,37 +444,35 @@ export function CalendarView({
     onTimerTick?.(nowMs);
     if (todo.startedAt != null) {
       if (!isLoggedIn) {
-        onGuestAction("cancelStart", { id: todo.id });
+        onGuestAction('cancelStart', { id: todo.id });
       }
       timerFetcher.submit(
         {
-          intent: "cancelStart",
+          intent: 'cancelStart',
           id: todo.id,
           ...(todo.startedAt != null ? { baseStartedAt: String(todo.startedAt) } : {}),
         },
-        { method: "post" }
+        { method: 'post' },
       );
     } else {
       if (!isLoggedIn) {
-        onGuestAction("start", { id: todo.id, startedAt: nowMs });
+        onGuestAction('start', { id: todo.id, startedAt: nowMs });
       }
       timerFetcher.submit(
         {
-          intent: "start",
+          intent: 'start',
           id: todo.id,
           startedAt: String(nowMs),
         },
-        { method: "post" }
+        { method: 'post' },
       );
     }
   };
 
   return (
     <div className="flex-1 flex flex-col md:grid md:grid-cols-[minmax(0,1fr)_minmax(0,260px)] gap-6 min-h-0 h-full overflow-hidden min-w-0">
-      
       {/* Main Calendar Panel */}
       <div className="flex-1 flex flex-col min-h-0 min-w-0 bg-themeCard border border-themeBorder rounded-2xl p-4 shadow-sm">
-        
         {/* Navigation & Title */}
         <div className="flex items-center justify-between gap-4 mb-4 pb-3 border-b border-themeBorder">
           <div className="flex items-center gap-1.5">
@@ -482,7 +481,13 @@ export function CalendarView({
               className="p-1.5 rounded-lg border border-themeBorder bg-white/[0.02] hover:bg-themeCardHover text-slate-400 hover:text-white transition cursor-pointer flex items-center justify-center"
               title="Previous Month"
             >
-              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
+              <svg
+                className="w-4 h-4"
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+                strokeWidth="2.5"
+              >
                 <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
               </svg>
             </button>
@@ -491,7 +496,13 @@ export function CalendarView({
               className="p-1.5 rounded-lg border border-themeBorder bg-white/[0.02] hover:bg-themeCardHover text-slate-400 hover:text-white transition cursor-pointer flex items-center justify-center"
               title="Next Month"
             >
-              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
+              <svg
+                className="w-4 h-4"
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+                strokeWidth="2.5"
+              >
                 <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
               </svg>
             </button>
@@ -520,7 +531,7 @@ export function CalendarView({
 
         {/* Day of Week Headers */}
         <div className="grid grid-cols-7 border-b border-themeBorder pb-2">
-          {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((day) => (
+          {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((day) => (
             <div
               key={day}
               className="text-center text-[10px] font-bold uppercase tracking-wider text-slate-500 py-1"
@@ -533,153 +544,175 @@ export function CalendarView({
         {/* Calendar Day Grid */}
         <div className="flex-1 min-h-0 overflow-y-auto rounded-xl bg-themeBorder mt-1.5 scrollbar-thin">
           <div className="grid grid-cols-7 auto-rows-[minmax(84px,1fr)] gap-px min-h-full">
-          {calendarCells.map(({ dayNum, isCurrentMonth, dateStr, isToday, date }) => {
-            const dayTodos = scheduledMap[dateStr] || [];
-            const isDragOver = dragOverCell === dateStr;
+            {calendarCells.map(({ dayNum, isCurrentMonth, dateStr, isToday, date }) => {
+              const dayTodos = scheduledMap[dateStr] || [];
+              const isDragOver = dragOverCell === dateStr;
 
-            return (
-              <div
-                key={dateStr}
-                onDragOver={(e) => e.preventDefault()}
-                onDragEnter={(e) => {
-                  e.preventDefault();
-                  setDragOverCell(dateStr);
-                }}
-                onDragLeave={() => setDragOverCell(null)}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  setDragOverCell(null);
-                  const id = e.dataTransfer.getData("text/plain");
-                  if (id) handleDropOnDate(id, dateStr);
-                }}
-                className={`bg-slate-900/[0.1] p-1 flex flex-col min-h-0 overflow-hidden relative group transition-all duration-200
-                  ${isCurrentMonth ? "text-slate-200" : "text-slate-650 bg-slate-950/[0.3]"}
-                  ${isToday ? "ring-1 ring-themeAccentRing/40 bg-themeAccentBg/5" : ""}
-                  ${isDragOver ? "bg-themeAccentBg/15 ring-2 ring-themeAccentRing/60" : ""}
+              return (
+                <div
+                  key={dateStr}
+                  onDragOver={(e) => e.preventDefault()}
+                  onDragEnter={(e) => {
+                    e.preventDefault();
+                    setDragOverCell(dateStr);
+                  }}
+                  onDragLeave={() => setDragOverCell(null)}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    setDragOverCell(null);
+                    const id = e.dataTransfer.getData('text/plain');
+                    if (id) handleDropOnDate(id, dateStr);
+                  }}
+                  className={`bg-slate-900/[0.1] p-1 flex flex-col min-h-0 overflow-hidden relative group transition-all duration-200
+                  ${isCurrentMonth ? 'text-slate-200' : 'text-slate-650 bg-slate-950/[0.3]'}
+                  ${isToday ? 'ring-1 ring-themeAccentRing/40 bg-themeAccentBg/5' : ''}
+                  ${isDragOver ? 'bg-themeAccentBg/15 ring-2 ring-themeAccentRing/60' : ''}
                 `}
-              >
-                {/* Date Cell Header */}
-                <div className="flex justify-between items-start mb-1 px-0.5">
-                  <span
-                    className={`text-[10px] font-semibold flex-shrink-0 select-none
-                      ${isToday 
-                        ? "bg-themeAccentBg text-themeAccentText px-1.5 py-0.5 rounded-md font-extrabold shadow-sm" 
-                        : isCurrentMonth ? "text-slate-350" : "text-slate-600"}`}
-                  >
-                    {dayNum}
-                  </span>
-                  
-                  {/* Plus button to quick-add (adds a dated task, so not for guests on shared lists) */}
-                  {canSetReminders && (
-                  <button
-                    onClick={() => canEdit && setQuickAddDate(date)}
-                    className="opacity-0 group-hover:opacity-100 text-slate-500 hover:text-themeAccentText hover:bg-white/[0.04] p-0.5 rounded transition duration-150 cursor-pointer flex items-center justify-center"
-                    title="Add task on this day"
-                  >
-                    <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" />
-                    </svg>
-                  </button>
-                  )}
-                </div>
+                >
+                  {/* Date Cell Header */}
+                  <div className="flex justify-between items-start mb-1 px-0.5">
+                    <span
+                      className={`text-[10px] font-semibold flex-shrink-0 select-none
+                      ${
+                        isToday
+                          ? 'bg-themeAccentBg text-themeAccentText px-1.5 py-0.5 rounded-md font-extrabold shadow-sm'
+                          : isCurrentMonth
+                            ? 'text-slate-350'
+                            : 'text-slate-600'
+                      }`}
+                    >
+                      {dayNum}
+                    </span>
 
-                {/* List of Tasks in this Date */}
-                <div className="flex-1 overflow-y-auto pr-0.5 space-y-1 scrollbar-thin max-h-[85px] md:max-h-none">
-                  {dayTodos.map((todo) => {
-                    const cfg = priorityConfig[todo.priority || "none"];
-                    
-                    return (
-                      <div
-                        key={todo.id}
-                        draggable={canEdit && canSetReminders}
-                        onDragStart={(e) => {
-                          e.dataTransfer.setData("text/plain", todo.id);
-                        }}
-                        className={`group/task flex flex-col gap-1 px-1.5 py-1 rounded bg-slate-900/60 border border-white/5 hover:border-white/10 cursor-grab active:cursor-grabbing hover:bg-white/[0.02] transition-colors
-                          ${todo.completed ? "opacity-60" : ""}
-                        `}
-                        title={todo.text}
+                    {/* Plus button to quick-add (adds a dated task, so not for guests on shared lists) */}
+                    {canSetReminders && (
+                      <button
+                        onClick={() => canEdit && setQuickAddDate(date)}
+                        className="opacity-0 group-hover:opacity-100 text-slate-500 hover:text-themeAccentText hover:bg-white/[0.04] p-0.5 rounded transition duration-150 cursor-pointer flex items-center justify-center"
+                        title="Add task on this day"
                       >
-                        <div className="flex items-center gap-1.5 min-w-0 w-full">
-                          {/* Left priority border color strip */}
-                          <span className={`w-1 h-3 rounded-full flex-shrink-0 ${cfg.dot}`} />
-                          
-                          <button
-                            type="button"
-                            disabled={!canEdit || pendingCompleteId === todo.id}
-                            aria-busy={pendingCompleteId === todo.id}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleToggleTodo(todo.id);
-                            }}
-                            className={`w-3.5 h-3.5 rounded border border-slate-700 flex items-center justify-center flex-shrink-0
-                              ${pendingCompleteId === todo.id ? "cursor-default opacity-80" : "cursor-pointer"}
-                              ${todo.completed || flashCompleteId === todo.id ? "bg-themeAccentBg border-themeAccentRing text-themeAccentText" : "hover:border-themeAccentRing"}`}
-                          >
-                            {(todo.completed || flashCompleteId === todo.id) && (
-                              <svg className="w-2.5 h-2.5 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="4">
-                                <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-                              </svg>
-                            )}
-                          </button>
+                        <svg
+                          className="w-3.5 h-3.5"
+                          fill="none"
+                          viewBox="0 0 24 24"
+                          stroke="currentColor"
+                          strokeWidth="2.5"
+                        >
+                          <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" />
+                        </svg>
+                      </button>
+                    )}
+                  </div>
 
-                          <button
-                            type="button"
-                            data-task-nav-item="true"
-                            onClick={() => setEditingTodoId(todo.id)}
-                            className={`flex-1 min-w-0 text-left text-[10px] md:text-xs truncate text-slate-355 group-hover/task:text-white cursor-pointer
-                              ${todo.completed ? "line-through text-slate-500 italic" : ""}`}
-                          >
-                            {todo.text}
-                          </button>
+                  {/* List of Tasks in this Date */}
+                  <div className="flex-1 overflow-y-auto pr-0.5 space-y-1 scrollbar-thin max-h-[85px] md:max-h-none">
+                    {dayTodos.map((todo) => {
+                      const cfg = priorityConfig[todo.priority || 'none'];
 
-                          {canEdit && !todo.completed && todo.startedAt == null && (
+                      return (
+                        <div
+                          key={todo.id}
+                          draggable={canEdit && canSetReminders}
+                          onDragStart={(e) => {
+                            e.dataTransfer.setData('text/plain', todo.id);
+                          }}
+                          className={`group/task flex flex-col gap-1 px-1.5 py-1 rounded bg-slate-900/60 border border-white/5 hover:border-white/10 cursor-grab active:cursor-grabbing hover:bg-white/[0.02] transition-colors
+                          ${todo.completed ? 'opacity-60' : ''}
+                        `}
+                          title={todo.text}
+                        >
+                          <div className="flex items-center gap-1.5 min-w-0 w-full">
+                            {/* Left priority border color strip */}
+                            <span className={`w-1 h-3 rounded-full flex-shrink-0 ${cfg.dot}`} />
+
                             <button
                               type="button"
-                              data-testid="calendar-task-timer-start"
+                              disabled={!canEdit || pendingCompleteId === todo.id}
+                              aria-busy={pendingCompleteId === todo.id}
                               onClick={(e) => {
                                 e.stopPropagation();
-                                handleToggleTimer(todo, Date.now());
+                                handleToggleTodo(todo.id);
                               }}
-                              aria-label="Start task timer"
-                              title="Start task timer"
-                              className="md:opacity-0 md:group-hover/task:opacity-100 focus-visible:opacity-100 text-[9px] font-semibold px-1 py-0.5 rounded text-slate-400 hover:text-emerald-300 hover:bg-emerald-500/10 transition-all cursor-pointer flex-shrink-0"
+                              className={`w-3.5 h-3.5 rounded border border-slate-700 flex items-center justify-center flex-shrink-0
+                              ${pendingCompleteId === todo.id ? 'cursor-default opacity-80' : 'cursor-pointer'}
+                              ${todo.completed || flashCompleteId === todo.id ? 'bg-themeAccentBg border-themeAccentRing text-themeAccentText' : 'hover:border-themeAccentRing'}`}
                             >
-                              ▶
+                              {(todo.completed || flashCompleteId === todo.id) && (
+                                <svg
+                                  className="w-2.5 h-2.5 text-white"
+                                  fill="none"
+                                  viewBox="0 0 24 24"
+                                  stroke="currentColor"
+                                  strokeWidth="4"
+                                >
+                                  <path
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                    d="M5 13l4 4L19 7"
+                                  />
+                                </svg>
+                              )}
                             </button>
+
+                            <button
+                              type="button"
+                              data-task-nav-item="true"
+                              onClick={() => setEditingTodoId(todo.id)}
+                              className={`flex-1 min-w-0 text-left text-[10px] md:text-xs truncate text-slate-355 group-hover/task:text-white cursor-pointer
+                              ${todo.completed ? 'line-through text-slate-500 italic' : ''}`}
+                            >
+                              {todo.text}
+                            </button>
+
+                            {canEdit && !todo.completed && todo.startedAt == null && (
+                              <button
+                                type="button"
+                                data-testid="calendar-task-timer-start"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleToggleTimer(todo, Date.now());
+                                }}
+                                aria-label="Start task timer"
+                                title="Start task timer"
+                                className="md:opacity-0 md:group-hover/task:opacity-100 focus-visible:opacity-100 text-[9px] font-semibold px-1 py-0.5 rounded text-slate-400 hover:text-emerald-300 hover:bg-emerald-500/10 transition-all cursor-pointer flex-shrink-0"
+                              >
+                                ▶
+                              </button>
+                            )}
+                          </div>
+                          {canEdit && !todo.completed && todo.startedAt != null && (
+                            <div className="flex items-center pl-4">
+                              <button
+                                type="button"
+                                data-testid="calendar-task-timer-running"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleToggleTimer(todo, Date.now());
+                                }}
+                                aria-label="Stop task timer"
+                                title="Timer running — click to stop"
+                                className="text-[9px] font-semibold px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-400/30 hover:bg-rose-500/15 hover:text-rose-300 hover:border-rose-400/30 transition-all cursor-pointer flex-shrink-0 whitespace-nowrap"
+                              >
+                                {formatElapsedTimerLabel(
+                                  todo.startedAt,
+                                  timerNow || todo.startedAt,
+                                )}
+                              </button>
+                            </div>
                           )}
                         </div>
-                        {canEdit && !todo.completed && todo.startedAt != null && (
-                          <div className="flex items-center pl-4">
-                            <button
-                              type="button"
-                              data-testid="calendar-task-timer-running"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleToggleTimer(todo, Date.now());
-                              }}
-                              aria-label="Stop task timer"
-                              title="Timer running — click to stop"
-                              className="text-[9px] font-semibold px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-400/30 hover:bg-rose-500/15 hover:text-rose-300 hover:border-rose-400/30 transition-all cursor-pointer flex-shrink-0 whitespace-nowrap"
-                            >
-                              {formatElapsedTimerLabel(todo.startedAt, timerNow || todo.startedAt)}
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
+                      );
+                    })}
+                  </div>
                 </div>
-              </div>
-            );
-          })}
+              );
+            })}
           </div>
         </div>
       </div>
 
       {/* Side Unscheduled Tasks Panel */}
       <div className="w-full md:w-[260px] md:min-w-0 flex flex-col min-h-0">
-        
         {/* Toggle sidebar button (Mobile Only) */}
         <button
           onClick={() => setIsUnscheduledOpen(!isUnscheduledOpen)}
@@ -687,7 +720,7 @@ export function CalendarView({
         >
           <span>📥 Unscheduled Tasks ({unscheduledList.length})</span>
           <svg
-            className={`w-4 h-4 transition-transform duration-200 ${isUnscheduledOpen ? "rotate-180" : ""}`}
+            className={`w-4 h-4 transition-transform duration-200 ${isUnscheduledOpen ? 'rotate-180' : ''}`}
             fill="none"
             viewBox="0 0 24 24"
             stroke="currentColor"
@@ -708,16 +741,16 @@ export function CalendarView({
             onDrop={(e) => {
               e.preventDefault();
               setIsDragOverUnscheduled(false);
-              const id = e.dataTransfer.getData("text/plain");
+              const id = e.dataTransfer.getData('text/plain');
               if (id) handleDropOnUnscheduled(id);
             }}
             className={`flex-1 flex flex-col min-h-0 bg-themeCard border border-themeBorder rounded-2xl p-4 shadow-sm transition-all duration-200
-              ${isDragOverUnscheduled ? "bg-themeAccentBg/15 ring-2 ring-themeAccentRing/60" : ""}
+              ${isDragOverUnscheduled ? 'bg-themeAccentBg/15 ring-2 ring-themeAccentRing/60' : ''}
             `}
           >
             <div
               className={`${
-                onOpenAllListsUnscheduled ? "flex" : "hidden md:flex"
+                onOpenAllListsUnscheduled ? 'flex' : 'hidden md:flex'
               } items-center justify-between gap-2 mb-3 px-1`}
             >
               <h3 className="hidden md:block text-[10px] font-bold uppercase tracking-wider text-slate-500">
@@ -732,14 +765,14 @@ export function CalendarView({
                 >
                   {allListsUnscheduledCount != null
                     ? `All lists (${allListsUnscheduledCount})`
-                    : "All lists"}
+                    : 'All lists'}
                 </button>
               )}
             </div>
-            
+
             <p className="text-[10px] text-slate-500 mb-4 px-1 leading-normal">
               {canSetReminders
-                ? "Drag tasks from here onto calendar days to schedule them, or drag tasks back here to clear dates."
+                ? 'Drag tasks from here onto calendar days to schedule them, or drag tasks back here to clear dates.'
                 : `${GUEST_REMINDER_HINT} or schedule tasks on shared lists.`}
             </p>
 
@@ -750,32 +783,42 @@ export function CalendarView({
                 </div>
               ) : (
                 unscheduledList.map((todo) => {
-                  const cfg = priorityConfig[todo.priority || "none"];
-                  
+                  const cfg = priorityConfig[todo.priority || 'none'];
+
                   return (
                     <div
                       key={todo.id}
                       draggable={canSetReminders}
                       onDragStart={(e) => {
-                        e.dataTransfer.setData("text/plain", todo.id);
+                        e.dataTransfer.setData('text/plain', todo.id);
                       }}
                       className="group flex items-center justify-between gap-2 p-2.5 rounded-xl bg-white/[0.02] border border-white/[0.04] hover:border-white/[0.08] hover:bg-themeCardHover transition duration-200 cursor-grab active:cursor-grabbing"
                     >
                       <div className="flex items-center gap-2 min-w-0 flex-1">
                         <span className={`w-1.5 h-4 rounded-full flex-shrink-0 ${cfg.dot}`} />
-                        
+
                         <button
                           type="button"
                           disabled={pendingCompleteId === todo.id}
                           aria-busy={pendingCompleteId === todo.id}
                           onClick={() => handleToggleTodo(todo.id)}
                           className={`w-4 h-4 rounded border border-slate-700 flex items-center justify-center flex-shrink-0
-                            ${pendingCompleteId === todo.id ? "cursor-default opacity-80" : "cursor-pointer"}
-                            ${todo.completed || flashCompleteId === todo.id ? "bg-themeAccentBg border-themeAccentRing text-themeAccentText" : "hover:border-themeAccentRing"}`}
+                            ${pendingCompleteId === todo.id ? 'cursor-default opacity-80' : 'cursor-pointer'}
+                            ${todo.completed || flashCompleteId === todo.id ? 'bg-themeAccentBg border-themeAccentRing text-themeAccentText' : 'hover:border-themeAccentRing'}`}
                         >
                           {(todo.completed || flashCompleteId === todo.id) && (
-                            <svg className="w-2.5 h-2.5 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="4">
-                              <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                            <svg
+                              className="w-2.5 h-2.5 text-white"
+                              fill="none"
+                              viewBox="0 0 24 24"
+                              stroke="currentColor"
+                              strokeWidth="4"
+                            >
+                              <path
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                                d="M5 13l4 4L19 7"
+                              />
                             </svg>
                           )}
                         </button>
@@ -785,13 +828,14 @@ export function CalendarView({
                           data-task-nav-item="true"
                           onClick={() => setEditingTodoId(todo.id)}
                           className={`text-left text-xs truncate text-slate-350 group-hover:text-white cursor-pointer
-                            ${todo.completed ? "line-through text-slate-600 italic" : ""}`}
+                            ${todo.completed ? 'line-through text-slate-600 italic' : ''}`}
                         >
                           {todo.text}
                         </button>
                       </div>
-                      {canEdit && !todo.completed && (
-                        todo.startedAt != null ? (
+                      {canEdit &&
+                        !todo.completed &&
+                        (todo.startedAt != null ? (
                           <button
                             type="button"
                             data-testid="calendar-task-timer-running"
@@ -819,8 +863,7 @@ export function CalendarView({
                           >
                             ▶
                           </button>
-                        )
-                      )}
+                        ))}
                     </div>
                   );
                 })
@@ -842,29 +885,30 @@ export function CalendarView({
       )}
 
       {/* Edit Task Modal */}
-      {editingTodo && (() => {
-        const editingDraft =
-          recoveredDrafts?.[editingTodo.id] ??
-          (recoveredDraft?.todoId === editingTodo.id ? recoveredDraft : null);
-        return (
-          <EditTaskModal
-            todo={resolveRecoveredTodoForModal(editingTodo, editingDraft)}
-            canEdit={canEdit}
-            subtasks={todos.filter((t) => t.parentId === editingTodo.id)}
-            completionStats={completionStatsByTodoId?.[editingTodo.id]}
-            timerNow={timerNow}
-            onTimerTick={onTimerTick}
-            onNotify={onNotify}
-            onOpenTodo={(id) => setEditingTodoId(id)}
-            onBatchSave={onBatchSave}
-            recoveredDraft={editingDraft}
-            onAutoSaveDraft={onAutoSaveDraft}
-            onDiscardDraft={() => onDiscardDraft?.(editingTodo.id)}
-            availableLists={availableLists}
-            onClose={() => setEditingTodoId(null)}
-          />
-        );
-      })()}
+      {editingTodo &&
+        (() => {
+          const editingDraft =
+            recoveredDrafts?.[editingTodo.id] ??
+            (recoveredDraft?.todoId === editingTodo.id ? recoveredDraft : null);
+          return (
+            <EditTaskModal
+              todo={resolveRecoveredTodoForModal(editingTodo, editingDraft)}
+              canEdit={canEdit}
+              subtasks={todos.filter((t) => t.parentId === editingTodo.id)}
+              completionStats={completionStatsByTodoId?.[editingTodo.id]}
+              timerNow={timerNow}
+              onTimerTick={onTimerTick}
+              onNotify={onNotify}
+              onOpenTodo={(id) => setEditingTodoId(id)}
+              onBatchSave={onBatchSave}
+              recoveredDraft={editingDraft}
+              onAutoSaveDraft={onAutoSaveDraft}
+              onDiscardDraft={() => onDiscardDraft?.(editingTodo.id)}
+              availableLists={availableLists}
+              onClose={() => setEditingTodoId(null)}
+            />
+          );
+        })()}
     </div>
   );
 }

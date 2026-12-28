@@ -222,10 +222,7 @@
               "pathPrefix": "/pick-pinned-list"
             }
           ],
-          "category": [
-            "BROWSABLE",
-            "DEFAULT"
-          ]
+          "category": ["BROWSABLE", "DEFAULT"]
         }
       ]
     },

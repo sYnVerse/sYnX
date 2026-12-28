@@ -1,6 +1,6 @@
-import { callMobileApi } from "../api/callMobileApi";
-import { API_ENDPOINTS } from "../shared";
-import { showAppAlert } from "../utils/appAlert";
+import { callMobileApi } from '../api/callMobileApi';
+import { API_ENDPOINTS } from '../shared';
+import { showAppAlert } from '../utils/appAlert';
 
 /**
  * "Use 'Name' as your display name?" — the provider name sYnX got from sYnID,
@@ -10,9 +10,7 @@ import { showAppAlert } from "../utils/appAlert";
  * same offer inline until it's answered.
  */
 
-export type SuggestionOutcome =
-  | { kind: "accepted"; displayName: string }
-  | { kind: "dismissed" };
+export type SuggestionOutcome = { kind: 'accepted'; displayName: string } | { kind: 'dismissed' };
 
 const listeners = new Set<(outcome: SuggestionOutcome) => void>();
 let promptedThisSession = false;
@@ -25,7 +23,7 @@ export function suggestionMessage(name: string): string {
 
 /** Subscribe to accept / dismiss answers (Settings card). Returns an unsubscribe. */
 export function subscribeDisplayNameSuggestion(
-  fn: (outcome: SuggestionOutcome) => void
+  fn: (outcome: SuggestionOutcome) => void,
 ): () => void {
   listeners.add(fn);
   return () => {
@@ -47,19 +45,19 @@ export async function acceptDisplayNameSuggestion(): Promise<string | null> {
     displayNameSet?: boolean;
     displayName?: string;
   }>(API_ENDPOINTS.settings.displayNameSuggestion(), {
-    action: "accept",
+    action: 'accept',
   });
   const saved = res.data?.success === true && res.data?.displayNameSet === true;
-  const name = saved ? String(res.data.displayName || "") : null;
-  if (name) notify({ kind: "accepted", displayName: name });
-  else notify({ kind: "dismissed" });
+  const name = saved ? String(res.data.displayName || '') : null;
+  if (name) notify({ kind: 'accepted', displayName: name });
+  else notify({ kind: 'dismissed' });
   return name;
 }
 
 /** Stop offering the provider name. */
 export async function dismissDisplayNameSuggestion(): Promise<void> {
-  await callMobileApi(API_ENDPOINTS.settings.displayNameSuggestion(), { action: "dismiss" });
-  notify({ kind: "dismissed" });
+  await callMobileApi(API_ENDPOINTS.settings.displayNameSuggestion(), { action: 'dismiss' });
+  notify({ kind: 'dismissed' });
 }
 
 /**
@@ -68,29 +66,32 @@ export async function dismissDisplayNameSuggestion(): Promise<void> {
  * Leaving the dialog without choosing asks again on the next app start.
  */
 export function maybePromptDisplayNameSuggestion(suggestion: unknown): void {
-  if (typeof suggestion !== "string" || !suggestion.trim()) return;
+  if (typeof suggestion !== 'string' || !suggestion.trim()) return;
   if (promptedThisSession || promptOpen) return;
   promptedThisSession = true;
   promptOpen = true;
   const name = suggestion.trim();
   showAppAlert(
-    "Display name",
+    'Display name',
     suggestionMessage(name),
     [
       {
-        text: "No thanks",
-        style: "cancel",
+        text: 'No thanks',
+        style: 'cancel',
         onPress: () => {
           promptOpen = false;
           dismissDisplayNameSuggestion().catch(() => {});
         },
       },
       {
-        text: "Use this name",
+        text: 'Use this name',
         onPress: () => {
           promptOpen = false;
           acceptDisplayNameSuggestion().catch(() => {
-            showAppAlert("Couldn't save display name", "Check your connection and try again from Settings.");
+            showAppAlert(
+              "Couldn't save display name",
+              'Check your connection and try again from Settings.',
+            );
           });
         },
       },
@@ -100,7 +101,7 @@ export function maybePromptDisplayNameSuggestion(suggestion: unknown): void {
       onDismiss: () => {
         promptOpen = false;
       },
-    }
+    },
   );
 }
 

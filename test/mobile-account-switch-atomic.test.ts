@@ -1,8 +1,8 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import settingsScreenSource from "../mobile/src/screens/SettingsScreen.tsx?raw";
-import useAccountSettingsSource from "../mobile/src/hooks/settings/useAccountSettings.ts?raw";
-import authGatesSource from "../mobile/src/navigation/AuthGates.tsx?raw";
-import { findFirst, collectText } from "./helpers/jsxTree";
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import settingsScreenSource from '../mobile/src/screens/SettingsScreen.tsx?raw';
+import useAccountSettingsSource from '../mobile/src/hooks/settings/useAccountSettings.ts?raw';
+import authGatesSource from '../mobile/src/navigation/AuthGates.tsx?raw';
+import { findFirst, collectText } from './helpers/jsxTree';
 
 const harness = vi.hoisted(() => {
   (globalThis as unknown as { __DEV__?: boolean }).__DEV__ = false;
@@ -12,7 +12,7 @@ const harness = vi.hoisted(() => {
   };
   const instances = new Map<string, HookState>();
   const mountedPaths = new Set<string>();
-  let currentPath = "";
+  let currentPath = '';
   let hookIdx = 0;
   const pendingEffects: { path: string; idx: number }[] = [];
   let rootRenderFn: (() => void) | null = null;
@@ -41,9 +41,9 @@ const harness = vi.hoisted(() => {
   const ContextStack = new Map<symbol, any[]>();
 
   function createContext<T>(defaultValue: T) {
-    const id = Symbol("Context");
+    const id = Symbol('Context');
     const Provider = ({ value, children }: { value: T; children?: any }) => ({
-      $$typeof: Symbol.for("react.context.provider"),
+      $$typeof: Symbol.for('react.context.provider'),
       id,
       value,
       children,
@@ -62,11 +62,11 @@ const harness = vi.hoisted(() => {
     const idx = hookIdx++;
     const inst = getInstance(path);
     if (!(idx in inst.hooks)) {
-      inst.hooks[idx] = typeof initial === "function" ? (initial as () => T)() : initial;
+      inst.hooks[idx] = typeof initial === 'function' ? (initial as () => T)() : initial;
     }
     const setState = (next: T | ((prev: T) => T)) => {
       const prev = inst.hooks[idx];
-      const val = typeof next === "function" ? (next as (p: T) => T)(prev) : next;
+      const val = typeof next === 'function' ? (next as (p: T) => T)(prev) : next;
       if (!Object.is(prev, val)) {
         inst.hooks[idx] = val;
         scheduleRender();
@@ -112,13 +112,13 @@ const harness = vi.hoisted(() => {
     }
   }
 
-  const Fragment = Symbol.for("react.fragment");
+  const Fragment = Symbol.for('react.fragment');
 
   function createElement(type: any, props: any, ...children: any[]) {
     const flatChildren =
       children.length === 0 ? props?.children : children.length === 1 ? children[0] : children;
     return {
-      $$typeof: Symbol.for("react.transitional.element"),
+      $$typeof: Symbol.for('react.transitional.element'),
       type,
       key: props?.key ?? null,
       props: { ...(props || {}), children: flatChildren },
@@ -127,7 +127,7 @@ const harness = vi.hoisted(() => {
 
   function jsx(type: any, props: any, key?: any) {
     return {
-      $$typeof: Symbol.for("react.transitional.element"),
+      $$typeof: Symbol.for('react.transitional.element'),
       type,
       key: key ?? null,
       props: props || {},
@@ -152,18 +152,18 @@ const harness = vi.hoisted(() => {
   const jsxRuntimeMock = { Fragment, jsx, jsxs: jsx, jsxDEV: jsx };
 
   function renderNode(node: any, path: string, nextMounted: Set<string>): any {
-    if (node == null || typeof node === "boolean") return null;
-    if (typeof node === "string" || typeof node === "number") return String(node);
+    if (node == null || typeof node === 'boolean') return null;
+    if (typeof node === 'string' || typeof node === 'number') return String(node);
     if (Array.isArray(node)) {
       return node.map((child, i) => {
         const keyPart =
-          child && typeof child === "object" && child.key != null ? `k:${child.key}` : `i:${i}`;
+          child && typeof child === 'object' && child.key != null ? `k:${child.key}` : `i:${i}`;
         return renderNode(child, `${path}/${keyPart}`, nextMounted);
       });
     }
-    if (typeof node !== "object") return null;
+    if (typeof node !== 'object') return null;
 
-    if (node.$$typeof === Symbol.for("react.context.provider")) {
+    if (node.$$typeof === Symbol.for('react.context.provider')) {
       let stack = ContextStack.get(node.id);
       if (!stack) {
         stack = [];
@@ -181,9 +181,9 @@ const harness = vi.hoisted(() => {
       return renderNode(node.props?.children, `${path}/frag`, nextMounted);
     }
 
-    if (typeof node.type === "function") {
-      const compName = node.type.name || "Fn";
-      const compPath = `${path}/${compName}${node.key != null ? `#${node.key}` : ""}`;
+    if (typeof node.type === 'function') {
+      const compName = node.type.name || 'Fn';
+      const compPath = `${path}/${compName}${node.key != null ? `#${node.key}` : ''}`;
       nextMounted.add(compPath);
       const prevPath = currentPath;
       const prevIdx = hookIdx;
@@ -197,7 +197,7 @@ const harness = vi.hoisted(() => {
         hookIdx = prevIdx;
       }
       return {
-        kind: "component",
+        kind: 'component',
         name: compName,
         props: node.props,
         child: renderNode(out, compPath, nextMounted),
@@ -214,11 +214,11 @@ const harness = vi.hoisted(() => {
         const inst = instances.get(path);
         const eff = inst?.effects[idx];
         if (!eff) continue;
-        if (typeof eff.cleanup === "function") {
+        if (typeof eff.cleanup === 'function') {
           eff.cleanup();
         }
         const cleanup = eff.fn();
-        eff.cleanup = typeof cleanup === "function" ? cleanup : undefined;
+        eff.cleanup = typeof cleanup === 'function' ? cleanup : undefined;
         if (inst.hooks[idx]) {
           inst.hooks[idx].cleanup = eff.cleanup;
         }
@@ -255,7 +255,7 @@ const harness = vi.hoisted(() => {
         do {
           rerenderQueued = false;
           const nextMounted = new Set<string>();
-          renderNode(elementFactory(), "root", nextMounted);
+          renderNode(elementFactory(), 'root', nextMounted);
           unmountMissing(nextMounted);
           flushEffects();
         } while (rerenderQueued);
@@ -300,16 +300,16 @@ const mocks = vi.hoisted(() => {
     const fn = function Primitive() {
       return null;
     };
-    Object.defineProperty(fn, "name", { value: name });
+    Object.defineProperty(fn, 'name', { value: name });
     return fn;
   };
-  const View = makePrimitive("View");
-  const Text = makePrimitive("Text");
-  const TextInput = makePrimitive("TextInput");
-  const TouchableOpacity = makePrimitive("TouchableOpacity");
-  const ActivityIndicator = makePrimitive("ActivityIndicator");
-  const Image = makePrimitive("Image");
-  const Switch = makePrimitive("Switch");
+  const View = makePrimitive('View');
+  const Text = makePrimitive('Text');
+  const TextInput = makePrimitive('TextInput');
+  const TouchableOpacity = makePrimitive('TouchableOpacity');
+  const ActivityIndicator = makePrimitive('ActivityIndicator');
+  const Image = makePrimitive('Image');
+  const Switch = makePrimitive('Switch');
 
   const reactNative = {
     View,
@@ -322,9 +322,9 @@ const mocks = vi.hoisted(() => {
     StyleSheet: {
       create: <T>(styles: T) => styles,
     },
-    Platform: { OS: "android" },
+    Platform: { OS: 'android' },
     AppState: {
-      currentState: "active",
+      currentState: 'active',
       addEventListener: vi.fn((_ev: string, cb: (s: string) => void) => {
         appStateListeners.push(cb);
         return { remove: vi.fn() };
@@ -337,15 +337,15 @@ const mocks = vi.hoisted(() => {
 
   const clearSignedOutDeviceData = vi.fn(async () => {
     await Promise.resolve();
-    secureStoreMap.delete("synx_access_token");
-    secureStoreMap.delete("synx_refresh_token");
-    secureStoreMap.delete("synx_session_id");
+    secureStoreMap.delete('synx_access_token');
+    secureStoreMap.delete('synx_refresh_token');
+    secureStoreMap.delete('synx_session_id');
   });
 
   const clearWidgetPreferences = vi.fn(async () => {});
   const resetWidgetsLoggedOut = vi.fn();
   const syncAllWidgets = vi.fn(async () => {});
-  const promptAuthAsync = vi.fn(async () => ({ type: "cancel" } as any));
+  const promptAuthAsync = vi.fn(async () => ({ type: 'cancel' }) as any);
   const resetTimeZoneSync = vi.fn();
   const resetDisplayNameSuggestion = vi.fn();
   const showToast = vi.fn();
@@ -380,45 +380,45 @@ const mocks = vi.hoisted(() => {
   };
 });
 
-vi.mock("react", () => harness.reactMock);
-vi.mock("../node_modules/react", () => harness.reactMock);
-vi.mock("../node_modules/react/index.js", () => harness.reactMock);
-vi.mock("react/jsx-runtime", () => harness.jsxRuntimeMock);
-vi.mock("../node_modules/react/jsx-runtime", () => harness.jsxRuntimeMock);
-vi.mock("../node_modules/react/jsx-runtime.js", () => harness.jsxRuntimeMock);
-vi.mock("react/jsx-dev-runtime", () => harness.jsxRuntimeMock);
-vi.mock("../node_modules/react/jsx-dev-runtime", () => harness.jsxRuntimeMock);
-vi.mock("../node_modules/react/jsx-dev-runtime.js", () => harness.jsxRuntimeMock);
-vi.mock("react-native", () => mocks.reactNative);
-vi.mock("../node_modules/react-native", () => mocks.reactNative);
-vi.mock("../node_modules/react-native/index.js", () => mocks.reactNative);
-vi.mock("lucide-react-native", () => ({
+vi.mock('react', () => harness.reactMock);
+vi.mock('../node_modules/react', () => harness.reactMock);
+vi.mock('../node_modules/react/index.js', () => harness.reactMock);
+vi.mock('react/jsx-runtime', () => harness.jsxRuntimeMock);
+vi.mock('../node_modules/react/jsx-runtime', () => harness.jsxRuntimeMock);
+vi.mock('../node_modules/react/jsx-runtime.js', () => harness.jsxRuntimeMock);
+vi.mock('react/jsx-dev-runtime', () => harness.jsxRuntimeMock);
+vi.mock('../node_modules/react/jsx-dev-runtime', () => harness.jsxRuntimeMock);
+vi.mock('../node_modules/react/jsx-dev-runtime.js', () => harness.jsxRuntimeMock);
+vi.mock('react-native', () => mocks.reactNative);
+vi.mock('../node_modules/react-native', () => mocks.reactNative);
+vi.mock('../node_modules/react-native/index.js', () => mocks.reactNative);
+vi.mock('lucide-react-native', () => ({
   Globe: mocks.View,
   LogOut: mocks.View,
   User: mocks.View,
 }));
-vi.mock("../mobile/src/context/ThemeContext", () => ({
+vi.mock('../mobile/src/context/ThemeContext', () => ({
   useTheme: () => ({
     theme: {
-      bg: "#0F172A",
-      surface: "#1E293B",
-      cardBg: "#1E293B",
-      cardBorder: "#334155",
-      inputBg: "#0F172A",
-      inputBorder: "#334155",
-      inputPlaceholder: "#64748B",
-      textPrimary: "#F8FAFC",
-      textSecondary: "#CBD5E1",
-      textMuted: "#94A3B8",
-      accent: "#6366F1",
-      accentLight: "rgba(99, 102, 241, 0.15)",
-      onAccent: "#FFFFFF",
-      danger: "#EF4444",
-      success: "#22C55E",
+      bg: '#0F172A',
+      surface: '#1E293B',
+      cardBg: '#1E293B',
+      cardBorder: '#334155',
+      inputBg: '#0F172A',
+      inputBorder: '#334155',
+      inputPlaceholder: '#64748B',
+      textPrimary: '#F8FAFC',
+      textSecondary: '#CBD5E1',
+      textMuted: '#94A3B8',
+      accent: '#6366F1',
+      accentLight: 'rgba(99, 102, 241, 0.15)',
+      onAccent: '#FFFFFF',
+      danger: '#EF4444',
+      success: '#22C55E',
     },
   }),
 }));
-vi.mock("../mobile/src/context/ToastContext", () => ({
+vi.mock('../mobile/src/context/ToastContext', () => ({
   useToast: () => ({
     showToast: mocks.showToast,
     showError: mocks.showError,
@@ -426,29 +426,29 @@ vi.mock("../mobile/src/context/ToastContext", () => ({
     dismissToast: mocks.dismissToast,
   }),
 }));
-vi.mock("../mobile/src/services/displayNameSuggestion", () => ({
+vi.mock('../mobile/src/services/displayNameSuggestion', () => ({
   suggestionMessage: (name: string) => `Use ${name}?`,
   maybePromptDisplayNameSuggestion: vi.fn(),
   resetDisplayNameSuggestion: mocks.resetDisplayNameSuggestion,
 }));
-vi.mock("../mobile/src/hooks/settings/useAccountSettings", () => ({
+vi.mock('../mobile/src/hooks/settings/useAccountSettings', () => ({
   useAccountSettings: () => ({
-    user: { userId: "user-1", email: "user1@example.com" },
+    user: { userId: 'user-1', email: 'user1@example.com' },
     accounts: [
-      { userId: "user-1", email: "user1@example.com", displayName: "Alice" },
-      { userId: "user-2", email: "user2@example.com", displayName: "Bob" },
+      { userId: 'user-1', email: 'user1@example.com', displayName: 'Alice' },
+      { userId: 'user-2', email: 'user2@example.com', displayName: 'Bob' },
     ],
-    displayName: "Alice",
+    displayName: 'Alice',
     handleChangeDisplayName: mocks.handleChangeDisplayName,
     avatarUrl: null,
     failedAvatarUrl: null,
     setFailedAvatarUrl: vi.fn(),
-    accountInitials: "AL",
+    accountInitials: 'AL',
     suggestedName: null,
     suggestionBusy: false,
     handleSuggestion: vi.fn(),
-    homeTimeZone: "UTC",
-    deviceTimeZone: "UTC",
+    homeTimeZone: 'UTC',
+    deviceTimeZone: 'UTC',
     homeTimeZoneBusy: false,
     handleUseDeviceTimeZone: vi.fn(),
     switchingUserId: null,
@@ -459,73 +459,76 @@ vi.mock("../mobile/src/hooks/settings/useAccountSettings", () => ({
     confirmLogoutAll: vi.fn(),
   }),
 }));
-vi.mock("expo-secure-store", () => mocks.secureStoreMod);
-vi.mock("../node_modules/expo-secure-store", () => mocks.secureStoreMod);
-vi.mock("../node_modules/expo-secure-store/build/SecureStore.js", () => mocks.secureStoreMod);
-vi.mock("expo-web-browser", () => ({ maybeCompleteAuthSession: vi.fn(), openAuthSessionAsync: vi.fn() }));
-vi.mock("../node_modules/expo-web-browser", () => ({
+vi.mock('expo-secure-store', () => mocks.secureStoreMod);
+vi.mock('../node_modules/expo-secure-store', () => mocks.secureStoreMod);
+vi.mock('../node_modules/expo-secure-store/build/SecureStore.js', () => mocks.secureStoreMod);
+vi.mock('expo-web-browser', () => ({
   maybeCompleteAuthSession: vi.fn(),
   openAuthSessionAsync: vi.fn(),
 }));
-vi.mock("expo-auth-session", () => ({
-  useAuthRequest: () => [{ codeVerifier: "pkce-verifier-1" }, null, mocks.promptAuthAsync],
+vi.mock('../node_modules/expo-web-browser', () => ({
+  maybeCompleteAuthSession: vi.fn(),
+  openAuthSessionAsync: vi.fn(),
 }));
-vi.mock("expo-local-authentication", () => ({
+vi.mock('expo-auth-session', () => ({
+  useAuthRequest: () => [{ codeVerifier: 'pkce-verifier-1' }, null, mocks.promptAuthAsync],
+}));
+vi.mock('expo-local-authentication', () => ({
   SecurityLevel: { NONE: 0, SECRET: 1, BIOMETRIC_WEAK: 2, BIOMETRIC_STRONG: 3 },
   hasHardwareAsync: vi.fn(async () => false),
   isEnrolledAsync: vi.fn(async () => false),
   getEnrolledLevelAsync: vi.fn(async () => 0),
   authenticateAsync: vi.fn(async () => ({ success: false })),
 }));
-vi.mock("../node_modules/expo-local-authentication", () => ({
+vi.mock('../node_modules/expo-local-authentication', () => ({
   SecurityLevel: { NONE: 0, SECRET: 1, BIOMETRIC_WEAK: 2, BIOMETRIC_STRONG: 3 },
   hasHardwareAsync: vi.fn(async () => false),
   isEnrolledAsync: vi.fn(async () => false),
   getEnrolledLevelAsync: vi.fn(async () => 0),
   authenticateAsync: vi.fn(async () => ({ success: false })),
 }));
-vi.mock("../node_modules/expo-local-authentication/build/LocalAuthentication.js", () => ({
+vi.mock('../node_modules/expo-local-authentication/build/LocalAuthentication.js', () => ({
   SecurityLevel: { NONE: 0, SECRET: 1, BIOMETRIC_WEAK: 2, BIOMETRIC_STRONG: 3 },
   hasHardwareAsync: vi.fn(async () => false),
   isEnrolledAsync: vi.fn(async () => false),
   getEnrolledLevelAsync: vi.fn(async () => 0),
   authenticateAsync: vi.fn(async () => ({ success: false })),
 }));
-vi.mock("../node_modules/expo-auth-session", () => ({
-  useAuthRequest: () => [{ codeVerifier: "pkce-verifier-1" }, null, mocks.promptAuthAsync],
+vi.mock('../node_modules/expo-auth-session', () => ({
+  useAuthRequest: () => [{ codeVerifier: 'pkce-verifier-1' }, null, mocks.promptAuthAsync],
 }));
-vi.mock("expo-updates", () => ({
-  runtimeVersion: "1.0.0",
-  channel: "preview",
-  updateId: "upd-1",
+vi.mock('expo-updates', () => ({
+  runtimeVersion: '1.0.0',
+  channel: 'preview',
+  updateId: 'upd-1',
   isEmergencyLaunch: false,
 }));
-vi.mock("expo-application", () => ({
-  nativeApplicationVersion: "5.0.0",
-  nativeBuildVersion: "42",
+vi.mock('expo-application', () => ({
+  nativeApplicationVersion: '5.0.0',
+  nativeBuildVersion: '42',
 }));
-vi.mock("expo-constants", () => ({
-  default: { expoConfig: { version: "5.0.0" } },
+vi.mock('expo-constants', () => ({
+  default: { expoConfig: { version: '5.0.0' } },
 }));
-vi.mock("../mobile/src/api/devTestAuth", () => ({
+vi.mock('../mobile/src/api/devTestAuth', () => ({
   DEV_TEST_AUTH_ENABLED: false,
-  getRuntimeDevTestAuthConfig: () => ({ enabled: false, apiBaseUrl: "https://api.example" }),
+  getRuntimeDevTestAuthConfig: () => ({ enabled: false, apiBaseUrl: 'https://api.example' }),
 }));
-vi.mock("../mobile/src/services/timeZoneSync", () => ({
+vi.mock('../mobile/src/services/timeZoneSync', () => ({
   checkHomeTimeZone: vi.fn(async () => {}),
   resetTimeZoneSync: mocks.resetTimeZoneSync,
 }));
-vi.mock("../mobile/src/services/snoozePreferences", () => ({
+vi.mock('../mobile/src/services/snoozePreferences', () => ({
   setSnoozeMinutesLocal: vi.fn(async () => {}),
 }));
-vi.mock("../mobile/src/services/signOutCleanup", () => ({
+vi.mock('../mobile/src/services/signOutCleanup', () => ({
   clearSignedOutDeviceData: mocks.clearSignedOutDeviceData,
 }));
-vi.mock("../mobile/src/services/widgetPreferences", () => ({
+vi.mock('../mobile/src/services/widgetPreferences', () => ({
   clearWidgetPreferences: mocks.clearWidgetPreferences,
-  getPinnedWidgetConfigState: vi.fn(async () => ({ status: "missing" })),
+  getPinnedWidgetConfigState: vi.fn(async () => ({ status: 'missing' })),
 }));
-vi.mock("../mobile/src/services/widgetSync", () => ({
+vi.mock('../mobile/src/services/widgetSync', () => ({
   resetWidgetsLoggedOut: mocks.resetWidgetsLoggedOut,
   syncAllWidgets: mocks.syncAllWidgets,
 }));
@@ -539,17 +542,13 @@ import {
   parseMobileAccountStore,
   serializeMobileAccountStore,
   tryDecodeMobileJwtUser,
-} from "../shared/mobile-session";
-import {
-  apiClient,
-  sessionRefresh,
-  syncActiveAccountTokenPatch,
-} from "../mobile/src/api/client";
-import { AuthProvider, useAuth } from "../mobile/src/context/AuthContext";
-import { AccountSettingsSection } from "../mobile/src/components/settings/AccountSettingsSection";
+} from '../shared/mobile-session';
+import { apiClient, sessionRefresh, syncActiveAccountTokenPatch } from '../mobile/src/api/client';
+import { AuthProvider, useAuth } from '../mobile/src/context/AuthContext';
+import { AccountSettingsSection } from '../mobile/src/components/settings/AccountSettingsSection';
 
 function makeJwt(sub: string, email: string) {
-  const header = btoa(JSON.stringify({ alg: "none", typ: "JWT" }));
+  const header = btoa(JSON.stringify({ alg: 'none', typ: 'JWT' }));
   const payload = btoa(JSON.stringify({ sub, email }));
   return `${header}.${payload}.sig`;
 }
@@ -557,7 +556,7 @@ function makeJwt(sub: string, email: string) {
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { "Content-Type": "application/json" },
+    headers: { 'Content-Type': 'application/json' },
   });
 }
 
@@ -568,7 +567,7 @@ async function flushAsync(turns = 10) {
   }
 }
 
-describe("mobile atomic account switch & stale refresh protection (#341)", () => {
+describe('mobile atomic account switch & stale refresh protection (#341)', () => {
   const originalAdapter = apiClient.defaults.adapter;
 
   beforeEach(() => {
@@ -578,33 +577,33 @@ describe("mobile atomic account switch & stale refresh protection (#341)", () =>
     vi.clearAllMocks();
 
     apiClient.defaults.adapter = async (config) => {
-      const authHeader = String(config.headers?.Authorization ?? "");
-      const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7) : "";
+      const authHeader = String(config.headers?.Authorization ?? '');
+      const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '';
       const decoded = token ? tryDecodeMobileJwtUser(token) : null;
-      if (config.url === "/api/v1/settings") {
+      if (config.url === '/api/v1/settings') {
         return {
           status: 200,
-          statusText: "OK",
+          statusText: 'OK',
           headers: {},
           config,
           data: {
             settings: {
-              userId: decoded?.userId ?? "user-a",
-              email: decoded?.email ?? "a@example.com",
+              userId: decoded?.userId ?? 'user-a',
+              email: decoded?.email ?? 'a@example.com',
             },
           },
         };
       }
-      if (config.url === "/api/v1/sessions") {
+      if (config.url === '/api/v1/sessions') {
         return {
           status: 200,
-          statusText: "OK",
+          statusText: 'OK',
           headers: {},
           config,
-          data: { ok: true, sessionId: `sess-${decoded?.userId ?? "a"}` },
+          data: { ok: true, sessionId: `sess-${decoded?.userId ?? 'a'}` },
         };
       }
-      return { status: 200, statusText: "OK", headers: {}, config, data: {} };
+      return { status: 200, statusText: 'OK', headers: {}, config, data: {} };
     };
   });
 
@@ -629,11 +628,11 @@ describe("mobile atomic account switch & stale refresh protection (#341)", () =>
     return () => latestAuth;
   }
 
-  function seedTwoAccounts(activeUserId: "user-a" | "user-b" = "user-a") {
-    const tokA = makeJwt("user-a", "a@example.com");
-    const tokB = makeJwt("user-b", "b@example.com");
-    const activeTok = activeUserId === "user-a" ? tokA : tokB;
-    const activeRefresh = activeUserId === "user-a" ? "rt-a" : "rt-b";
+  function seedTwoAccounts(activeUserId: 'user-a' | 'user-b' = 'user-a') {
+    const tokA = makeJwt('user-a', 'a@example.com');
+    const tokB = makeJwt('user-b', 'b@example.com');
+    const activeTok = activeUserId === 'user-a' ? tokA : tokB;
+    const activeRefresh = activeUserId === 'user-a' ? 'rt-a' : 'rt-b';
 
     mocks.secureStoreMap.set(MOBILE_ACCESS_TOKEN_KEY, activeTok);
     mocks.secureStoreMap.set(MOBILE_REFRESH_TOKEN_KEY, activeRefresh);
@@ -643,17 +642,17 @@ describe("mobile atomic account switch & stale refresh protection (#341)", () =>
         activeUserId,
         accounts: [
           {
-            userId: "user-a",
-            email: "a@example.com",
+            userId: 'user-a',
+            email: 'a@example.com',
             accessToken: tokA,
-            refreshToken: "rt-a",
+            refreshToken: 'rt-a',
             updatedAt: 2000,
           },
           {
-            userId: "user-b",
-            email: "b@example.com",
+            userId: 'user-b',
+            email: 'b@example.com',
             accessToken: tokB,
-            refreshToken: "rt-b",
+            refreshToken: 'rt-b',
             updatedAt: 1000,
           },
         ],
@@ -663,62 +662,62 @@ describe("mobile atomic account switch & stale refresh protection (#341)", () =>
     return { tokA, tokB };
   }
 
-  it("keeps the current account and returns a typed error when target account refresh fails", async () => {
-    const { tokA, tokB } = seedTwoAccounts("user-a");
-    const tokAFresh = `${makeJwt("user-a", "a@example.com")}-fresh`;
+  it('keeps the current account and returns a typed error when target account refresh fails', async () => {
+    const { tokA, tokB } = seedTwoAccounts('user-a');
+    const tokAFresh = `${makeJwt('user-a', 'a@example.com')}-fresh`;
 
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(
-      async (_input: RequestInfo | URL, init?: RequestInit) => {
-        const body = String(init?.body ?? "");
-        if (body.includes("refresh_token=rt-a")) {
-          return jsonResponse({ access_token: tokAFresh, refresh_token: "rt-a-2" });
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async (_input: RequestInfo | URL, init?: RequestInit) => {
+        const body = String(init?.body ?? '');
+        if (body.includes('refresh_token=rt-a')) {
+          return jsonResponse({ access_token: tokAFresh, refresh_token: 'rt-a-2' });
         }
-        if (body.includes("refresh_token=rt-b")) {
-          return jsonResponse({ error: "invalid_grant" }, 400);
+        if (body.includes('refresh_token=rt-b')) {
+          return jsonResponse({ error: 'invalid_grant' }, 400);
         }
-        return jsonResponse({ error: "unexpected" }, 500);
-      },
-    );
+        return jsonResponse({ error: 'unexpected' }, 500);
+      });
 
     const getAuth = mountAuth();
     await flushAsync();
-    expect(getAuth().user?.userId).toBe("user-a");
+    expect(getAuth().user?.userId).toBe('user-a');
     expect(getAuth().token).toBe(tokAFresh);
 
-    const switchResult = await getAuth().switchAccount("user-b");
+    const switchResult = await getAuth().switchAccount('user-b');
     expect(switchResult.ok).toBe(false);
     if (!switchResult.ok) {
-      expect(switchResult.error).toBe("session_expired");
-      expect(switchResult.reason).toBe("invalid_grant");
-      expect(switchResult.message).toContain("expired");
+      expect(switchResult.error).toBe('session_expired');
+      expect(switchResult.reason).toBe('invalid_grant');
+      expect(switchResult.message).toContain('expired');
     }
 
     // Current account A and its fresh tokens remain untouched.
-    expect(getAuth().user?.userId).toBe("user-a");
+    expect(getAuth().user?.userId).toBe('user-a');
     expect(getAuth().token).toBe(tokAFresh);
     expect(mocks.secureStoreMap.get(MOBILE_ACCESS_TOKEN_KEY)).toBe(tokAFresh);
-    expect(mocks.secureStoreMap.get(MOBILE_REFRESH_TOKEN_KEY)).toBe("rt-a-2");
+    expect(mocks.secureStoreMap.get(MOBILE_REFRESH_TOKEN_KEY)).toBe('rt-a-2');
     const storeAfter = parseMobileAccountStore(mocks.secureStoreMap.get(MOBILE_ACCOUNTS_STORE_KEY));
-    expect(storeAfter.activeUserId).toBe("user-a");
-    expect(storeAfter.accounts.find((a) => a.userId === "user-b")?.accessToken).toBe(tokB);
+    expect(storeAfter.activeUserId).toBe('user-a');
+    expect(storeAfter.accounts.find((a) => a.userId === 'user-b')?.accessToken).toBe(tokB);
     expect(mocks.clearWidgetPreferences).not.toHaveBeenCalled();
 
     // Also verify network failure returns typed "network" error and preserves Account A.
-    fetchSpy.mockRejectedValueOnce(new TypeError("Network request failed"));
-    const networkResult = await getAuth().switchAccount("user-b");
+    fetchSpy.mockRejectedValueOnce(new TypeError('Network request failed'));
+    const networkResult = await getAuth().switchAccount('user-b');
     expect(networkResult.ok).toBe(false);
     if (!networkResult.ok) {
-      expect(networkResult.error).toBe("network");
+      expect(networkResult.error).toBe('network');
     }
-    expect(getAuth().user?.userId).toBe("user-a");
+    expect(getAuth().user?.userId).toBe('user-a');
     expect(tokA).not.toBe(tokB);
   });
 
-  it("drops a late old-account refresh and stale token patches after switching accounts", async () => {
-    seedTwoAccounts("user-a");
-    const tokAFresh = `${makeJwt("user-a", "a@example.com")}-initial`;
-    const tokALate = `${makeJwt("user-a", "a@example.com")}-late`;
-    const tokBFresh = `${makeJwt("user-b", "b@example.com")}-fresh`;
+  it('drops a late old-account refresh and stale token patches after switching accounts', async () => {
+    seedTwoAccounts('user-a');
+    const tokAFresh = `${makeJwt('user-a', 'a@example.com')}-initial`;
+    const tokALate = `${makeJwt('user-a', 'a@example.com')}-late`;
+    const tokBFresh = `${makeJwt('user-b', 'b@example.com')}-fresh`;
 
     let resolveLateRefreshA!: (res: Response) => void;
     let markLateRefreshAStarted!: () => void;
@@ -727,90 +726,90 @@ describe("mobile atomic account switch & stale refresh protection (#341)", () =>
     });
     let rtACalls = 0;
 
-    vi.spyOn(globalThis, "fetch").mockImplementation(
+    vi.spyOn(globalThis, 'fetch').mockImplementation(
       async (_input: RequestInfo | URL, init?: RequestInit) => {
-        const body = String(init?.body ?? "");
-        if (body.includes("refresh_token=rt-a")) {
+        const body = String(init?.body ?? '');
+        if (body.includes('refresh_token=rt-a')) {
           rtACalls += 1;
           if (rtACalls === 1) {
-            return jsonResponse({ access_token: tokAFresh, refresh_token: "rt-a" });
+            return jsonResponse({ access_token: tokAFresh, refresh_token: 'rt-a' });
           }
           return new Promise<Response>((resolve) => {
             resolveLateRefreshA = resolve;
             markLateRefreshAStarted();
           });
         }
-        if (body.includes("refresh_token=rt-b")) {
-          return jsonResponse({ access_token: tokBFresh, refresh_token: "rt-b-fresh" });
+        if (body.includes('refresh_token=rt-b')) {
+          return jsonResponse({ access_token: tokBFresh, refresh_token: 'rt-b-fresh' });
         }
-        return jsonResponse({ error: "unexpected" }, 500);
+        return jsonResponse({ error: 'unexpected' }, 500);
       },
     );
 
     const getAuth = mountAuth();
     await flushAsync();
-    expect(getAuth().user?.userId).toBe("user-a");
+    expect(getAuth().user?.userId).toBe('user-a');
 
     // Start an active-account foreground refresh for Account A (will hang in flight).
-    mocks.triggerAppState("background");
-    mocks.triggerAppState("active");
+    mocks.triggerAppState('background');
+    mocks.triggerAppState('active');
     await lateRefreshAStarted;
 
     // Switch to Account B while Account A's refresh is still in flight.
-    const switchResult = await getAuth().switchAccount("user-b");
+    const switchResult = await getAuth().switchAccount('user-b');
     expect(switchResult.ok).toBe(true);
     await flushAsync();
-    expect(getAuth().user?.userId).toBe("user-b");
+    expect(getAuth().user?.userId).toBe('user-b');
     expect(getAuth().token).toBe(tokBFresh);
 
     // Now Account A's old refresh resolves late + a stale token patch arrives for Account A.
-    resolveLateRefreshA(jsonResponse({ access_token: tokALate, refresh_token: "rt-a-late" }));
-    const patchApplied = await syncActiveAccountTokenPatch({ accessToken: tokALate }, "user-a");
+    resolveLateRefreshA(jsonResponse({ access_token: tokALate, refresh_token: 'rt-a-late' }));
+    const patchApplied = await syncActiveAccountTokenPatch({ accessToken: tokALate }, 'user-a');
     expect(patchApplied).toBe(false);
     await flushAsync();
 
     // Account B MUST remain active with its own tokens intact, while A's rotated token is saved on A's record.
-    expect(getAuth().user?.userId).toBe("user-b");
+    expect(getAuth().user?.userId).toBe('user-b');
     expect(getAuth().token).toBe(tokBFresh);
     expect(mocks.secureStoreMap.get(MOBILE_ACCESS_TOKEN_KEY)).toBe(tokBFresh);
-    expect(mocks.secureStoreMap.get(MOBILE_REFRESH_TOKEN_KEY)).toBe("rt-b-fresh");
+    expect(mocks.secureStoreMap.get(MOBILE_REFRESH_TOKEN_KEY)).toBe('rt-b-fresh');
     const storeAfter = parseMobileAccountStore(mocks.secureStoreMap.get(MOBILE_ACCOUNTS_STORE_KEY));
-    expect(storeAfter.activeUserId).toBe("user-b");
-    expect(storeAfter.accounts.find((a) => a.userId === "user-b")?.accessToken).toBe(tokBFresh);
-    expect(storeAfter.accounts.find((a) => a.userId === "user-a")?.refreshToken).toBe("rt-a-late");
+    expect(storeAfter.activeUserId).toBe('user-b');
+    expect(storeAfter.accounts.find((a) => a.userId === 'user-b')?.accessToken).toBe(tokBFresh);
+    expect(storeAfter.accounts.find((a) => a.userId === 'user-a')?.refreshToken).toBe('rt-a-late');
   });
 
-  it("drops a 401 retry when the active account changed while the request was in flight", async () => {
-    seedTwoAccounts("user-a");
-    const fetchSpy = vi.spyOn(globalThis, "fetch");
+  it('drops a 401 retry when the active account changed while the request was in flight', async () => {
+    seedTwoAccounts('user-a');
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
     let retried = false;
     let release401!: () => void;
 
     apiClient.defaults.adapter = async (config) => {
-      if (config.url === "/api/v1/todos") {
-        const authHeader = String(config.headers?.Authorization ?? "");
-        const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7) : "";
+      if (config.url === '/api/v1/todos') {
+        const authHeader = String(config.headers?.Authorization ?? '');
+        const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '';
         const decoded = token ? tryDecodeMobileJwtUser(token) : null;
-        if (decoded?.userId === "user-a") {
+        if (decoded?.userId === 'user-a') {
           // Wait until we've switched to user-b before returning 401.
           await new Promise<void>((resolve) => {
             release401 = resolve;
           });
           return {
             status: 401,
-            statusText: "Unauthorized",
+            statusText: 'Unauthorized',
             headers: {},
             config,
-            data: { error: "Unauthorized" },
+            data: { error: 'Unauthorized' },
           };
         }
         retried = true;
       }
-      return { status: 200, statusText: "OK", headers: {}, config, data: {} };
+      return { status: 200, statusText: 'OK', headers: {}, config, data: {} };
     };
 
     const reqRejected = apiClient
-      .get("/api/v1/todos", {
+      .get('/api/v1/todos', {
         transformResponse: [
           function (this: any, data: unknown, _headers: unknown, status?: number) {
             if (status === 401) {
@@ -831,26 +830,26 @@ describe("mobile atomic account switch & stale refresh protection (#341)", () =>
     await flushAsync(3);
 
     // Switch active account to user-b before the 401 arrives.
-    const tokB = makeJwt("user-b", "b@example.com");
+    const tokB = makeJwt('user-b', 'b@example.com');
     mocks.secureStoreMap.set(MOBILE_ACCESS_TOKEN_KEY, tokB);
-    mocks.secureStoreMap.set(MOBILE_REFRESH_TOKEN_KEY, "rt-b");
+    mocks.secureStoreMap.set(MOBILE_REFRESH_TOKEN_KEY, 'rt-b');
     mocks.secureStoreMap.set(
       MOBILE_ACCOUNTS_STORE_KEY,
       serializeMobileAccountStore({
-        activeUserId: "user-b",
+        activeUserId: 'user-b',
         accounts: [
           {
-            userId: "user-b",
-            email: "b@example.com",
+            userId: 'user-b',
+            email: 'b@example.com',
             accessToken: tokB,
-            refreshToken: "rt-b",
+            refreshToken: 'rt-b',
             updatedAt: 3000,
           },
           {
-            userId: "user-a",
-            email: "a@example.com",
-            accessToken: makeJwt("user-a", "a@example.com"),
-            refreshToken: "rt-a",
+            userId: 'user-a',
+            email: 'a@example.com',
+            accessToken: makeJwt('user-a', 'a@example.com'),
+            refreshToken: 'rt-a',
             updatedAt: 2000,
           },
         ],
@@ -863,40 +862,43 @@ describe("mobile atomic account switch & stale refresh protection (#341)", () =>
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it("deduplicates clearLocalSessionState so one refresh failure cannot run cleanup twice", async () => {
-    seedTwoAccounts("user-a");
-    const tokAFresh = `${makeJwt("user-a", "a@example.com")}-initial`;
+  it('deduplicates clearLocalSessionState so one refresh failure cannot run cleanup twice', async () => {
+    seedTwoAccounts('user-a');
+    const tokAFresh = `${makeJwt('user-a', 'a@example.com')}-initial`;
     let rtACalls = 0;
 
-    vi.spyOn(globalThis, "fetch").mockImplementation(
+    vi.spyOn(globalThis, 'fetch').mockImplementation(
       async (_input: RequestInfo | URL, init?: RequestInit) => {
-        const body = String(init?.body ?? "");
-        if (body.includes("refresh_token=rt-a")) {
+        const body = String(init?.body ?? '');
+        if (body.includes('refresh_token=rt-a')) {
           rtACalls += 1;
           if (rtACalls === 1) {
-            return jsonResponse({ access_token: tokAFresh, refresh_token: "rt-a" });
+            return jsonResponse({ access_token: tokAFresh, refresh_token: 'rt-a' });
           }
-          return jsonResponse({ error: "invalid_grant" }, 400);
+          return jsonResponse({ error: 'invalid_grant' }, 400);
         }
-        return jsonResponse({ access_token: makeJwt("user-b", "b@example.com"), refresh_token: "rt-b" });
+        return jsonResponse({
+          access_token: makeJwt('user-b', 'b@example.com'),
+          refresh_token: 'rt-b',
+        });
       },
     );
 
     const getAuth = mountAuth();
     await flushAsync();
-    expect(getAuth().user?.userId).toBe("user-a");
+    expect(getAuth().user?.userId).toBe('user-a');
 
     apiClient.defaults.adapter = async (config) => {
-      if (config.url === "/api/v1/todos") {
+      if (config.url === '/api/v1/todos') {
         return {
           status: 401,
-          statusText: "Unauthorized",
+          statusText: 'Unauthorized',
           headers: {},
           config,
-          data: { error: "Unauthorized" },
+          data: { error: 'Unauthorized' },
         };
       }
-      return { status: 200, statusText: "OK", headers: {}, config, data: {} };
+      return { status: 200, statusText: 'OK', headers: {}, config, data: {} };
     };
 
     const rejectOn401 = [
@@ -914,11 +916,11 @@ describe("mobile atomic account switch & stale refresh protection (#341)", () =>
 
     // Simulate two concurrent paths hitting permanent refresh failure for Account A
     // (foreground silentRefresh + Axios 401 interceptor).
-    const refreshSpy = vi.spyOn(sessionRefresh, "refresh");
-    const req1 = apiClient.get("/api/v1/todos", { transformResponse: rejectOn401 }).catch(() => {});
-    const req2 = apiClient.get("/api/v1/todos", { transformResponse: rejectOn401 }).catch(() => {});
-    mocks.triggerAppState("background");
-    mocks.triggerAppState("active");
+    const refreshSpy = vi.spyOn(sessionRefresh, 'refresh');
+    const req1 = apiClient.get('/api/v1/todos', { transformResponse: rejectOn401 }).catch(() => {});
+    const req2 = apiClient.get('/api/v1/todos', { transformResponse: rejectOn401 }).catch(() => {});
+    mocks.triggerAppState('background');
+    mocks.triggerAppState('active');
     await Promise.all([req1, req2]);
     await flushAsync();
     expect(refreshSpy).toHaveBeenCalled();
@@ -929,47 +931,45 @@ describe("mobile atomic account switch & stale refresh protection (#341)", () =>
     expect(mocks.clearSignedOutDeviceData).toHaveBeenCalledTimes(1);
     expect(mocks.showToast).toHaveBeenCalledTimes(1);
     expect(mocks.showToast).toHaveBeenCalledWith(
-      "Session expired for a@example.com. Please sign in again.",
-      "error",
+      'Session expired for a@example.com. Please sign in again.',
+      'error',
     );
     const storeAfter = parseMobileAccountStore(mocks.secureStoreMap.get(MOBILE_ACCOUNTS_STORE_KEY));
-    expect(storeAfter.activeUserId).toBe("user-b");
-    expect(storeAfter.accounts.map((a) => a.userId)).toEqual(["user-b"]);
-    expect(getAuth().user?.userId).toBe("user-b");
+    expect(storeAfter.activeUserId).toBe('user-b');
+    expect(storeAfter.accounts.map((a) => a.userId)).toEqual(['user-b']);
+    expect(getAuth().user?.userId).toBe('user-b');
   });
 
-  it("shows a session-expired toast on cleared and select_account outcomes, but never on logout or skipped (#457)", async () => {
+  it('shows a session-expired toast on cleared and select_account outcomes, but never on logout or skipped (#457)', async () => {
     // 1) Single-account store -> "cleared" outcome shows toast with email
-    const tokSingle = makeJwt("user-a", "a@example.com");
+    const tokSingle = makeJwt('user-a', 'a@example.com');
     mocks.secureStoreMap.set(MOBILE_ACCESS_TOKEN_KEY, tokSingle);
-    mocks.secureStoreMap.set(MOBILE_REFRESH_TOKEN_KEY, "rt-a");
+    mocks.secureStoreMap.set(MOBILE_REFRESH_TOKEN_KEY, 'rt-a');
     mocks.secureStoreMap.set(
       MOBILE_ACCOUNTS_STORE_KEY,
       serializeMobileAccountStore({
-        activeUserId: "user-a",
+        activeUserId: 'user-a',
         accounts: [
           {
-            userId: "user-a",
-            email: "a@example.com",
+            userId: 'user-a',
+            email: 'a@example.com',
             accessToken: tokSingle,
-            refreshToken: "rt-a",
+            refreshToken: 'rt-a',
             updatedAt: 1000,
           },
         ],
       }),
     );
 
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      jsonResponse({ error: "invalid_grant" }, 400),
-    );
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse({ error: 'invalid_grant' }, 400));
 
     const getAuthCleared = mountAuth();
     await flushAsync();
     expect(getAuthCleared().user).toBeNull();
     expect(mocks.showToast).toHaveBeenCalledTimes(1);
     expect(mocks.showToast).toHaveBeenCalledWith(
-      "Session expired for a@example.com. Please sign in again.",
-      "error",
+      'Session expired for a@example.com. Please sign in again.',
+      'error',
     );
 
     // 2) 3-account store -> permanent refresh failure removes active account ("select_account") and shows toast
@@ -977,58 +977,76 @@ describe("mobile atomic account switch & stale refresh protection (#341)", () =>
     mocks.secureStoreMap.clear();
     vi.clearAllMocks();
 
-    const tokA = makeJwt("user-a", "a@example.com");
-    const tokB = makeJwt("user-b", "b@example.com");
-    const tokC = makeJwt("user-c", "c@example.com");
+    const tokA = makeJwt('user-a', 'a@example.com');
+    const tokB = makeJwt('user-b', 'b@example.com');
+    const tokC = makeJwt('user-c', 'c@example.com');
     mocks.secureStoreMap.set(MOBILE_ACCESS_TOKEN_KEY, tokA);
-    mocks.secureStoreMap.set(MOBILE_REFRESH_TOKEN_KEY, "rt-a");
+    mocks.secureStoreMap.set(MOBILE_REFRESH_TOKEN_KEY, 'rt-a');
     mocks.secureStoreMap.set(
       MOBILE_ACCOUNTS_STORE_KEY,
       serializeMobileAccountStore({
-        activeUserId: "user-a",
+        activeUserId: 'user-a',
         accounts: [
-          { userId: "user-a", email: "a@example.com", accessToken: tokA, refreshToken: "rt-a", updatedAt: 3000 },
-          { userId: "user-b", email: "b@example.com", accessToken: tokB, refreshToken: "rt-b", updatedAt: 2000 },
-          { userId: "user-c", email: "c@example.com", accessToken: tokC, refreshToken: "rt-c", updatedAt: 1000 },
+          {
+            userId: 'user-a',
+            email: 'a@example.com',
+            accessToken: tokA,
+            refreshToken: 'rt-a',
+            updatedAt: 3000,
+          },
+          {
+            userId: 'user-b',
+            email: 'b@example.com',
+            accessToken: tokB,
+            refreshToken: 'rt-b',
+            updatedAt: 2000,
+          },
+          {
+            userId: 'user-c',
+            email: 'c@example.com',
+            accessToken: tokC,
+            refreshToken: 'rt-c',
+            updatedAt: 1000,
+          },
         ],
       }),
     );
 
     let rtACalls = 0;
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
-      const body = String(init?.body ?? "");
-      if (body.includes("refresh_token=rt-a")) {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+      const body = String(init?.body ?? '');
+      if (body.includes('refresh_token=rt-a')) {
         rtACalls += 1;
         if (rtACalls === 1) {
-          return jsonResponse({ access_token: `${tokA}-fresh`, refresh_token: "rt-a" });
+          return jsonResponse({ access_token: `${tokA}-fresh`, refresh_token: 'rt-a' });
         }
-        return jsonResponse({ error: "invalid_grant" }, 400);
+        return jsonResponse({ error: 'invalid_grant' }, 400);
       }
-      return jsonResponse({ error: "unexpected" }, 500);
+      return jsonResponse({ error: 'unexpected' }, 500);
     });
 
     const getAuthSelect = mountAuth();
     await flushAsync();
-    expect(getAuthSelect().user?.userId).toBe("user-a");
+    expect(getAuthSelect().user?.userId).toBe('user-a');
     expect(mocks.showToast).not.toHaveBeenCalled();
 
     // Trigger foreground refresh failure on user-a -> select_account
-    mocks.triggerAppState("background");
-    mocks.triggerAppState("active");
+    mocks.triggerAppState('background');
+    mocks.triggerAppState('active');
     await flushAsync();
 
     expect(getAuthSelect().user).toBeNull();
-    expect(getAuthSelect().accounts.map((a) => a.userId)).toEqual(["user-b", "user-c"]);
+    expect(getAuthSelect().accounts.map((a) => a.userId)).toEqual(['user-b', 'user-c']);
     expect(mocks.showToast).toHaveBeenCalledTimes(1);
     expect(mocks.showToast).toHaveBeenCalledWith(
-      "Session expired for a@example.com. Please sign in again.",
-      "error",
+      'Session expired for a@example.com. Please sign in again.',
+      'error',
     );
 
     // 3) Repeated foreground refresh when no account is active ("skipped") does NOT re-toast
     mocks.showToast.mockClear();
-    mocks.triggerAppState("background");
-    mocks.triggerAppState("active");
+    mocks.triggerAppState('background');
+    mocks.triggerAppState('active');
     await flushAsync();
     expect(mocks.showToast).not.toHaveBeenCalled();
 
@@ -1036,9 +1054,9 @@ describe("mobile atomic account switch & stale refresh protection (#341)", () =>
     harness.resetTree();
     mocks.secureStoreMap.clear();
     vi.clearAllMocks();
-    seedTwoAccounts("user-a");
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      jsonResponse({ access_token: makeJwt("user-a", "a@example.com"), refresh_token: "rt-a" }),
+    seedTwoAccounts('user-a');
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      jsonResponse({ access_token: makeJwt('user-a', 'a@example.com'), refresh_token: 'rt-a' }),
     );
     const getAuthLogout = mountAuth();
     await flushAsync();
@@ -1051,8 +1069,8 @@ describe("mobile atomic account switch & stale refresh protection (#341)", () =>
     expect(mocks.showToast).not.toHaveBeenCalled();
   });
 
-  it("drops stale controller refresh and avoids cross-account inflight coalescing", async () => {
-    let activeId: string | null = "user-a";
+  it('drops stale controller refresh and avoids cross-account inflight coalescing', async () => {
+    let activeId: string | null = 'user-a';
     const committed: string[] = [];
     let releaseA!: (r: Response) => void;
     let markAStarted!: () => void;
@@ -1063,13 +1081,13 @@ describe("mobile atomic account switch & stale refresh protection (#341)", () =>
     const controller = createSessionRefreshController({
       store: {
         getAccessToken: async () => `tok-${activeId}`,
-        getRefreshToken: async () => (activeId === "user-a" ? "rt-a" : "rt-b"),
+        getRefreshToken: async () => (activeId === 'user-a' ? 'rt-a' : 'rt-b'),
         setAccessToken: async () => {},
         setRefreshToken: async () => {},
         clearSessionTokens: async () => {},
       },
-      tokenEndpoint: "https://auth.example/token",
-      clientId: "synx",
+      tokenEndpoint: 'https://auth.example/token',
+      clientId: 'synx',
       getAccountId: async () => activeId,
       commitTokens: async (tokens, _rotated, accountId) => {
         if (accountId !== activeId) return false;
@@ -1077,112 +1095,112 @@ describe("mobile atomic account switch & stale refresh protection (#341)", () =>
         return true;
       },
       fetchImpl: (async (_url: RequestInfo | URL, init?: RequestInit) => {
-        const body = String(init?.body ?? "");
-        if (body.includes("refresh_token=rt-a")) {
+        const body = String(init?.body ?? '');
+        if (body.includes('refresh_token=rt-a')) {
           return new Promise<Response>((resolve) => {
             releaseA = resolve;
             markAStarted();
           });
         }
-        return jsonResponse({ access_token: "b-fresh", refresh_token: "rt-b-fresh" });
+        return jsonResponse({ access_token: 'b-fresh', refresh_token: 'rt-b-fresh' });
       }) as unknown as typeof fetch,
     });
 
-    const pA = controller.refresh("user-a");
+    const pA = controller.refresh('user-a');
     await aStarted;
-    activeId = "user-b";
+    activeId = 'user-b';
 
     // Refresh for user-b must NOT coalesce onto user-a's inflight promise.
-    const pB = controller.refresh("user-b");
+    const pB = controller.refresh('user-b');
     const resB = await pB;
     expect(resB).toEqual({
       ok: true,
-      tokens: { accessToken: "b-fresh", refreshToken: "rt-b-fresh" },
+      tokens: { accessToken: 'b-fresh', refreshToken: 'rt-b-fresh' },
       rotatedRefreshToken: true,
-      accountId: "user-b",
+      accountId: 'user-b',
     });
 
-    releaseA(jsonResponse({ access_token: "a-stale", refresh_token: "rt-a-stale" }));
+    releaseA(jsonResponse({ access_token: 'a-stale', refresh_token: 'rt-a-stale' }));
     const resA = await pA;
     expect(resA).toEqual({
       ok: false,
-      reason: "stale_account",
-      accountId: "user-a",
+      reason: 'stale_account',
+      accountId: 'user-a',
     });
-    expect(committed).toEqual(["user-b:b-fresh"]);
+    expect(committed).toEqual(['user-b:b-fresh']);
   });
 
-  it("syncs Android widgets with isAccountSwitch when exchangeCodeForToken adds a new account while another is active (#459)", async () => {
-    const tokA = makeJwt("user-a", "a@example.com");
-    const tokB = makeJwt("user-b", "b@example.com");
+  it('syncs Android widgets with isAccountSwitch when exchangeCodeForToken adds a new account while another is active (#459)', async () => {
+    const tokA = makeJwt('user-a', 'a@example.com');
+    const tokB = makeJwt('user-b', 'b@example.com');
     mocks.secureStoreMap.set(MOBILE_ACCESS_TOKEN_KEY, tokA);
-    mocks.secureStoreMap.set(MOBILE_REFRESH_TOKEN_KEY, "rt-a");
+    mocks.secureStoreMap.set(MOBILE_REFRESH_TOKEN_KEY, 'rt-a');
     mocks.secureStoreMap.set(
       MOBILE_ACCOUNTS_STORE_KEY,
       serializeMobileAccountStore({
-        activeUserId: "user-a",
+        activeUserId: 'user-a',
         accounts: [
           {
-            userId: "user-a",
-            email: "a@example.com",
+            userId: 'user-a',
+            email: 'a@example.com',
             accessToken: tokA,
-            refreshToken: "rt-a",
+            refreshToken: 'rt-a',
             updatedAt: 1000,
           },
         ],
       }),
     );
 
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
-      const body = String(init?.body ?? "");
-      if (body.includes("grant_type=refresh_token")) {
-        return jsonResponse({ access_token: tokA, refresh_token: "rt-a" });
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+      const body = String(init?.body ?? '');
+      if (body.includes('grant_type=refresh_token')) {
+        return jsonResponse({ access_token: tokA, refresh_token: 'rt-a' });
       }
-      if (body.includes("grant_type=authorization_code") && body.includes("code=code-user-b")) {
-        return jsonResponse({ access_token: tokB, refresh_token: "rt-b" });
+      if (body.includes('grant_type=authorization_code') && body.includes('code=code-user-b')) {
+        return jsonResponse({ access_token: tokB, refresh_token: 'rt-b' });
       }
-      return jsonResponse({ error: "unexpected" }, 500);
+      return jsonResponse({ error: 'unexpected' }, 500);
     });
 
     const getAuth = mountAuth();
     await flushAsync();
-    expect(getAuth().user?.userId).toBe("user-a");
+    expect(getAuth().user?.userId).toBe('user-a');
     mocks.syncAllWidgets.mockClear();
 
-    mocks.reactNative.Platform.OS = "android";
+    mocks.reactNative.Platform.OS = 'android';
     mocks.promptAuthAsync.mockResolvedValueOnce({
-      type: "success",
-      params: { code: "code-user-b" },
+      type: 'success',
+      params: { code: 'code-user-b' },
     });
 
     await getAuth().addAccount();
     await flushAsync();
 
-    expect(getAuth().user?.userId).toBe("user-b");
-    expect(getAuth().accounts.map((a) => a.userId)).toEqual(["user-b", "user-a"]);
+    expect(getAuth().user?.userId).toBe('user-b');
+    expect(getAuth().accounts.map((a) => a.userId)).toEqual(['user-b', 'user-a']);
     expect(mocks.syncAllWidgets).toHaveBeenCalledTimes(1);
     expect(mocks.syncAllWidgets).toHaveBeenCalledWith(
       undefined,
       { isAccountSwitch: true },
-      "user-b",
+      'user-b',
     );
   });
 
-  it("formats short account ids and renders AccountSettingsSection display name & account switching controls", () => {
-    expect(formatShortAccountId(null)).toBe("none");
-    expect(formatShortAccountId("user-1")).toBe("user-1");
-    expect(formatShortAccountId("user_mobile_e2e_2")).toBe("user_m...2e_2");
+  it('formats short account ids and renders AccountSettingsSection display name & account switching controls', () => {
+    expect(formatShortAccountId(null)).toBe('none');
+    expect(formatShortAccountId('user-1')).toBe('user-1');
+    expect(formatShortAccountId('user_mobile_e2e_2')).toBe('user_m...2e_2');
 
     expect(settingsScreenSource).toContain('keyboardShouldPersistTaps="handled"');
-    expect(useAccountSettingsSource).toContain("await switchAccount(userId)");
-    expect(useAccountSettingsSource).toContain("showError(result.message)");
-    expect(authGatesSource).toContain("await onSwitchAccount(userId)");
-    expect(authGatesSource).toContain("onError(result.message)");
+    expect(useAccountSettingsSource).toContain('await switchAccount(userId)');
+    expect(useAccountSettingsSource).toContain('showError(result.message)');
+    expect(authGatesSource).toContain('await onSwitchAccount(userId)');
+    expect(authGatesSource).toContain('onError(result.message)');
 
     const tree = AccountSettingsSection({
       initialAccount: {
-        displayName: "Alice",
-        homeTimeZone: "UTC",
+        displayName: 'Alice',
+        homeTimeZone: 'UTC',
         avatarUrl: null,
         suggestedName: null,
       },
@@ -1191,20 +1209,19 @@ describe("mobile atomic account switch & stale refresh protection (#341)", () =>
       triggerImpact: vi.fn(),
     });
 
-    expect(collectText(tree)).toContain("user-1");
+    expect(collectText(tree)).toContain('user-1');
     const displayNameInput = findFirst(
       tree,
-      (el) => el.type === mocks.TextInput && el.props.value === "Alice"
+      (el) => el.type === mocks.TextInput && el.props.value === 'Alice',
     );
     expect(displayNameInput).not.toBeNull();
-    (displayNameInput!.props.onChangeText as (v: string) => void)("Alice Updated");
-    expect(mocks.handleChangeDisplayName).toHaveBeenCalledWith("Alice Updated");
+    (displayNameInput!.props.onChangeText as (v: string) => void)('Alice Updated');
+    expect(mocks.handleChangeDisplayName).toHaveBeenCalledWith('Alice Updated');
 
     const activeRow = findFirst(
       tree,
       (el) =>
-        el.type === mocks.TouchableOpacity &&
-        el.props.testID === "settings-active-account-row"
+        el.type === mocks.TouchableOpacity && el.props.testID === 'settings-active-account-row',
     );
     expect(activeRow).not.toBeNull();
     expect(activeRow!.props.disabled).toBe(true);
@@ -1212,11 +1229,10 @@ describe("mobile atomic account switch & stale refresh protection (#341)", () =>
     const switchRow = findFirst(
       tree,
       (el) =>
-        el.type === mocks.TouchableOpacity &&
-        el.props.testID === "settings-switch-account-user-2"
+        el.type === mocks.TouchableOpacity && el.props.testID === 'settings-switch-account-user-2',
     );
     expect(switchRow).not.toBeNull();
     (switchRow!.props.onPress as () => void)();
-    expect(mocks.handleSwitchAccount).toHaveBeenCalledWith("user-2");
+    expect(mocks.handleSwitchAccount).toHaveBeenCalledWith('user-2');
   });
 });

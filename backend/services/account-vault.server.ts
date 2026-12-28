@@ -1,4 +1,4 @@
-import { resolveDisplayName } from "./user-profile.server";
+import { resolveDisplayName } from './user-profile.server';
 
 export const MAX_WEB_ACCOUNTS = 5;
 
@@ -87,10 +87,7 @@ export async function listVaultAccounts(
   }));
 }
 
-export async function listVaultSlots(
-  db: D1Database,
-  vaultId: string,
-): Promise<WebAccountSlot[]> {
+export async function listVaultSlots(db: D1Database, vaultId: string): Promise<WebAccountSlot[]> {
   if (!vaultId) return [];
   const { results } = await db
     .prepare(
@@ -121,13 +118,10 @@ export async function getVaultAccount(
   return row ? mapSlotRow(row) : null;
 }
 
-export async function countVaultAccounts(
-  db: D1Database,
-  vaultId: string,
-): Promise<number> {
+export async function countVaultAccounts(db: D1Database, vaultId: string): Promise<number> {
   if (!vaultId) return 0;
   const row = await db
-    .prepare("SELECT COUNT(*) AS count FROM web_account_slots WHERE vault_id = ?")
+    .prepare('SELECT COUNT(*) AS count FROM web_account_slots WHERE vault_id = ?')
     .bind(vaultId)
     .first<{ count: number }>();
   return Number(row?.count ?? 0);
@@ -141,16 +135,16 @@ export async function countVaultAccounts(
 export async function upsertVaultAccount(
   db: D1Database,
   slot: WebAccountSlot,
-): Promise<{ ok: true } | { ok: false; reason: "limit_reached" }> {
+): Promise<{ ok: true } | { ok: false; reason: 'limit_reached' }> {
   const existing = await db
-    .prepare("SELECT user_id FROM web_account_slots WHERE vault_id = ? AND user_id = ?")
+    .prepare('SELECT user_id FROM web_account_slots WHERE vault_id = ? AND user_id = ?')
     .bind(slot.vaultId, slot.userId)
     .first<{ user_id: string }>();
 
   if (!existing) {
     const count = await countVaultAccounts(db, slot.vaultId);
     if (count >= MAX_WEB_ACCOUNTS) {
-      return { ok: false, reason: "limit_reached" };
+      return { ok: false, reason: 'limit_reached' };
     }
   }
 
@@ -222,16 +216,13 @@ export async function removeVaultAccount(
 ): Promise<WebAccountSlot[]> {
   if (!vaultId) return [];
   await db
-    .prepare("DELETE FROM web_account_slots WHERE vault_id = ? AND user_id = ?")
+    .prepare('DELETE FROM web_account_slots WHERE vault_id = ? AND user_id = ?')
     .bind(vaultId, userId)
     .run();
   return listVaultSlots(db, vaultId);
 }
 
-export async function clearVault(
-  db: D1Database,
-  vaultId: string,
-): Promise<void> {
+export async function clearVault(db: D1Database, vaultId: string): Promise<void> {
   if (!vaultId) return;
-  await db.prepare("DELETE FROM web_account_slots WHERE vault_id = ?").bind(vaultId).run();
+  await db.prepare('DELETE FROM web_account_slots WHERE vault_id = ?').bind(vaultId).run();
 }

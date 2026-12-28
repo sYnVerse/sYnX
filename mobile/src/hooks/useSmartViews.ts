@@ -1,12 +1,12 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { AppState, Platform } from "react-native";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import * as Haptics from "expo-haptics";
-import { callMobileApi } from "../api/callMobileApi";
-import { getMobileOnlineStatus, rescheduleOverdue as apiRescheduleOverdue } from "../api/client";
-import { useAuth } from "../context/AuthContext";
-import { useTheme } from "../context/ThemeContext";
-import { useToast } from "../context/ToastContext";
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { AppState, Platform } from 'react-native';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import * as Haptics from 'expo-haptics';
+import { callMobileApi } from '../api/callMobileApi';
+import { getMobileOnlineStatus, rescheduleOverdue as apiRescheduleOverdue } from '../api/client';
+import { useAuth } from '../context/AuthContext';
+import { useTheme } from '../context/ThemeContext';
+import { useToast } from '../context/ToastContext';
 import {
   API_ENDPOINTS,
   applySetCompletedLocal,
@@ -28,20 +28,16 @@ import {
   type SmartViewTask,
   type SubtaskCompletionAction,
   type TodoItem,
-} from "../shared";
-import {
-  getErrorMessage,
-  triggerErrorHaptic,
-  triggerImpactHaptic,
-} from "../utils/feedback";
-import { promptForgottenTimerAdjustment } from "../utils/forgottenTimerPrompt";
+} from '../shared';
+import { getErrorMessage, triggerErrorHaptic, triggerImpactHaptic } from '../utils/feedback';
+import { promptForgottenTimerAdjustment } from '../utils/forgottenTimerPrompt';
 import {
   findTodoInCache,
   parseOpenSubtasksConflict,
   patchTodosCache,
   promptOpenSubtasksAlert,
   restoreTodoInCache,
-} from "./useSetTodoCompleted";
+} from './useSetTodoCompleted';
 
 // Shared across hook instances (e.g. ListsScreen Smart View pane and BottomTabNavigator sticky timer bar).
 const inFlightToggleCompleteIds = new Set<string>();
@@ -58,15 +54,13 @@ export function resetSmartViewLocksForTest(): void {
 
 async function cancelTodoQueries(
   queryClient: ReturnType<typeof useQueryClient>,
-  listIds: readonly string[]
+  listIds: readonly string[],
 ): Promise<void> {
-  if (typeof queryClient.cancelQueries !== "function") return;
+  if (typeof queryClient.cancelQueries !== 'function') return;
   const uniqueListIds = Array.from(new Set(listIds));
   await Promise.all([
-    queryClient.cancelQueries({ queryKey: ["todos", "all"] }),
-    ...uniqueListIds.map((id) =>
-      queryClient.cancelQueries({ queryKey: ["todos", id] })
-    ),
+    queryClient.cancelQueries({ queryKey: ['todos', 'all'] }),
+    ...uniqueListIds.map((id) => queryClient.cancelQueries({ queryKey: ['todos', id] })),
   ]);
 }
 
@@ -74,18 +68,15 @@ function restoreSmartViewTaskItem(
   queryClient: ReturnType<typeof useQueryClient>,
   taskId: string,
   prevAllTodos: SmartViewTask[] | undefined,
-  prevAllItem: SmartViewTask | undefined
+  prevAllItem: SmartViewTask | undefined,
 ): void {
-  if (typeof queryClient.setQueryData !== "function") return;
+  if (typeof queryClient.setQueryData !== 'function') return;
   if (prevAllTodos === undefined) {
-    queryClient.setQueryData<SmartViewTask[] | undefined>(
-      ["todos", "all"],
-      undefined
-    );
+    queryClient.setQueryData<SmartViewTask[] | undefined>(['todos', 'all'], undefined);
     return;
   }
   if (!prevAllItem) return;
-  queryClient.setQueryData<SmartViewTask[]>(["todos", "all"], (old) => {
+  queryClient.setQueryData<SmartViewTask[]>(['todos', 'all'], (old) => {
     if (!old) return prevAllTodos;
     if (!old.some((t) => t.id === taskId)) {
       const origIdx = prevAllTodos.findIndex((t) => t.id === taskId);
@@ -101,26 +92,20 @@ function restoreListTodoItem(
   listId: string,
   taskId: string,
   prevListTodos: TodoItem[] | undefined,
-  prevListItem: TodoItem | undefined
+  prevListItem: TodoItem | undefined,
 ): void {
-  if (typeof queryClient.setQueryData !== "function") return;
+  if (typeof queryClient.setQueryData !== 'function') return;
   if (prevListTodos !== undefined || prevListItem !== undefined) {
     restoreTodoInCache(queryClient, listId, taskId, {
       listSnapshot: prevListTodos,
       itemSnapshot: prevListItem,
     });
   } else {
-    queryClient.setQueryData<TodoItem[] | undefined>(
-      ["todos", listId],
-      undefined
-    );
+    queryClient.setQueryData<TodoItem[] | undefined>(['todos', listId], undefined);
   }
 }
 
-function mergeConfirmedSmartViewTask(
-  existing: SmartViewTask,
-  confirmed: TodoItem
-): SmartViewTask {
+function mergeConfirmedSmartViewTask(existing: SmartViewTask, confirmed: TodoItem): SmartViewTask {
   return {
     ...existing,
     ...confirmed,
@@ -132,8 +117,7 @@ function mergeConfirmedSmartViewTask(
     canEdit: existing.canEdit,
     isOwner: existing.isOwner,
     shareMode: existing.shareMode,
-    canDeleteDirectly:
-      confirmed.canDeleteDirectly ?? existing.canDeleteDirectly,
+    canDeleteDirectly: confirmed.canDeleteDirectly ?? existing.canDeleteDirectly,
     pendingDelete: confirmed.pendingDelete ?? existing.pendingDelete,
   };
 }
@@ -153,15 +137,13 @@ export function useSmartViews(options?: {
   const queryClient = useQueryClient();
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [isReschedulingOverdue, setIsReschedulingOverdue] = useState(false);
-  const [quickSchedulingIds, setQuickSchedulingIds] = useState<Set<string>>(
-    () => new Set()
-  );
+  const [quickSchedulingIds, setQuickSchedulingIds] = useState<Set<string>>(() => new Set());
 
   useEffect(() => {
     const updateNow = () => setNowMs(Date.now());
     const intervalId = setInterval(updateNow, 60_000);
-    const subscription = AppState.addEventListener("change", (nextState) => {
-      if (nextState === "active") {
+    const subscription = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
         updateNow();
       }
     });
@@ -176,7 +158,7 @@ export function useSmartViews(options?: {
     isLoading,
     refetch,
   } = useQuery<SmartViewTask[]>({
-    queryKey: ["todos", "all"],
+    queryKey: ['todos', 'all'],
     queryFn: async () => {
       const res = await callMobileApi<{ todos?: SmartViewTask[] }>(API_ENDPOINTS.todos.listAll());
       return res.data.todos ?? [];
@@ -188,9 +170,7 @@ export function useSmartViews(options?: {
     if (allTodosData !== undefined) {
       return allTodosData;
     }
-    const activeLists = (options?.fallbackLists ?? []).filter(
-      (l) => !l.isArchived
-    );
+    const activeLists = (options?.fallbackLists ?? []).filter((l) => !l.isArchived);
     const cached: SmartViewTask[] = [];
     for (const list of activeLists) {
       const listTodos =
@@ -207,7 +187,7 @@ export function useSmartViews(options?: {
             parentId?: string;
             createdAt?: number;
           }[]
-        >(["todos", list.id]) ?? [];
+        >(['todos', list.id]) ?? [];
       for (const t of listTodos) {
         cached.push({
           id: t.id,
@@ -222,9 +202,7 @@ export function useSmartViews(options?: {
           startedAt: t.startedAt ?? null,
           parentId: t.parentId ?? null,
           createdAt: t.createdAt,
-          canEdit:
-            list.ownerId === user?.userId ||
-            list.shareMode === "public_edit",
+          canEdit: list.ownerId === user?.userId || list.shareMode === 'public_edit',
           isOwner: list.ownerId === user?.userId,
         });
       }
@@ -235,22 +213,16 @@ export function useSmartViews(options?: {
   const timeZone = getLocalTimeZone();
   const counts = useMemo(
     () => getSmartViewCounts(sourceTodos, nowMs, timeZone),
-    [nowMs, sourceTodos, timeZone]
+    [nowMs, sourceTodos, timeZone],
   );
   const groups = useMemo(
     () => groupSmartViewTasks(sourceTodos, nowMs, timeZone),
-    [nowMs, sourceTodos, timeZone]
+    [nowMs, sourceTodos, timeZone],
   );
-  const subtasksByParentId = useMemo(
-    () => groupSubtasksByParentId(sourceTodos),
-    [sourceTodos]
-  );
+  const subtasksByParentId = useMemo(() => groupSubtasksByParentId(sourceTodos), [sourceTodos]);
 
   const syncCachesAndWidgets = useCallback(
-    async (
-      listIds: string[],
-      syncOptions?: { skipAllTodos?: boolean }
-    ) => {
+    async (listIds: string[], syncOptions?: { skipAllTodos?: boolean }) => {
       const skipAllTodos = Boolean(syncOptions?.skipAllTodos);
       if (skipAllTodos) {
         deferredAllTodosInvalidation = true;
@@ -258,19 +230,15 @@ export function useSmartViews(options?: {
         deferredAllTodosInvalidation = false;
       }
       await Promise.all([
-        ...listIds.map((id) =>
-          queryClient.invalidateQueries({ queryKey: ["todos", id] })
-        ),
-        ...(skipAllTodos
-          ? []
-          : [queryClient.invalidateQueries({ queryKey: ["todos", "all"] })]),
-        queryClient.invalidateQueries({ queryKey: ["time-stats"] }),
+        ...listIds.map((id) => queryClient.invalidateQueries({ queryKey: ['todos', id] })),
+        ...(skipAllTodos ? [] : [queryClient.invalidateQueries({ queryKey: ['todos', 'all'] })]),
+        queryClient.invalidateQueries({ queryKey: ['time-stats'] }),
       ]);
-      void import("../services/widgetSync")
+      void import('../services/widgetSync')
         .then(({ syncAllWidgets }) => syncAllWidgets(queryClient))
         .catch(() => {});
     },
-    [queryClient]
+    [queryClient],
   );
 
   const submitToggleComplete = useCallback(
@@ -284,19 +252,19 @@ export function useSmartViews(options?: {
 
       const targetCompleted = !task.completed;
       const prevAllTodos =
-        typeof queryClient.getQueryData === "function"
-          ? queryClient.getQueryData<SmartViewTask[]>(["todos", "all"])
+        typeof queryClient.getQueryData === 'function'
+          ? queryClient.getQueryData<SmartViewTask[]>(['todos', 'all'])
           : undefined;
       const prevAllItem = prevAllTodos?.find((t) => t.id === task.id);
       const prevListTodos =
-        typeof queryClient.getQueryData === "function"
-          ? queryClient.getQueryData<TodoItem[]>(["todos", task.listId])
+        typeof queryClient.getQueryData === 'function'
+          ? queryClient.getQueryData<TodoItem[]>(['todos', task.listId])
           : undefined;
       const prevListItem = findTodoInCache(prevListTodos, task.id);
 
       const applyOptimistic = () => {
-        if (typeof queryClient.setQueryData !== "function") return;
-        queryClient.setQueryData<SmartViewTask[]>(["todos", "all"], (old) => {
+        if (typeof queryClient.setQueryData !== 'function') return;
+        queryClient.setQueryData<SmartViewTask[]>(['todos', 'all'], (old) => {
           if (!old) return old;
           return subtaskAction
             ? applySetCompletedWithSubtasksLocal(
@@ -304,15 +272,15 @@ export function useSmartViews(options?: {
                 task.id,
                 targetCompleted,
                 subtaskAction,
-                timeZone
+                timeZone,
               )
             : old.map((item) =>
                 item.id === task.id
                   ? applySetCompletedLocal(item, targetCompleted, timeZone).todo
-                  : item
+                  : item,
               );
         });
-        queryClient.setQueryData<TodoItem[]>(["todos", task.listId], (old) => {
+        queryClient.setQueryData<TodoItem[]>(['todos', task.listId], (old) => {
           if (!old) return old;
           return subtaskAction
             ? applySetCompletedWithSubtasksLocal(
@@ -320,47 +288,33 @@ export function useSmartViews(options?: {
                 task.id,
                 targetCompleted,
                 subtaskAction,
-                timeZone
+                timeZone,
               )
             : patchTodosCache(
                 old,
                 task.id,
-                (item) => applySetCompletedLocal(item, targetCompleted, timeZone).todo
+                (item) => applySetCompletedLocal(item, targetCompleted, timeZone).todo,
               );
         });
       };
 
       const rollbackCaches = () => {
-        if (typeof queryClient.setQueryData !== "function") return;
+        if (typeof queryClient.setQueryData !== 'function') return;
         if (subtaskAction) {
-          queryClient.setQueryData<SmartViewTask[] | undefined>(
-            ["todos", "all"],
-            prevAllTodos
-          );
-          queryClient.setQueryData<TodoItem[] | undefined>(
-            ["todos", task.listId],
-            prevListTodos
-          );
+          queryClient.setQueryData<SmartViewTask[] | undefined>(['todos', 'all'], prevAllTodos);
+          queryClient.setQueryData<TodoItem[] | undefined>(['todos', task.listId], prevListTodos);
           return;
         }
         restoreSmartViewTaskItem(queryClient, task.id, prevAllTodos, prevAllItem);
-        restoreListTodoItem(
-          queryClient,
-          task.listId,
-          task.id,
-          prevListTodos,
-          prevListItem
-        );
+        restoreListTodoItem(queryClient, task.listId, task.id, prevListTodos, prevListItem);
       };
 
       try {
         if (targetCompleted) {
           notifyTaskCompleted?.();
         }
-        if (hapticsEnabled && Platform.OS !== "web") {
-          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(
-            () => {}
-          );
+        if (hapticsEnabled && Platform.OS !== 'web') {
+          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
         }
         applyOptimistic();
         await cancelTodoQueries(queryClient, [task.listId]);
@@ -374,19 +328,19 @@ export function useSmartViews(options?: {
           completion?: { id?: string; durationSeconds?: number | null } | null;
         }>(API_ENDPOINTS.todos.setCompleted(task.id), {
           completed: targetCompleted,
-          ...(task.recurrence && task.recurrence !== "none"
+          ...(task.recurrence && task.recurrence !== 'none'
             ? { expectedReminderAt: task.reminderAt ?? null }
             : {}),
           ...(subtaskAction ? { subtaskAction } : {}),
-          source: "app",
+          source: 'app',
         });
 
         const confirmedTodo = res.data?.todo;
         const updatedSubtasks = res.data?.updatedSubtasks ?? [];
-        if (typeof queryClient.setQueryData === "function") {
+        if (typeof queryClient.setQueryData === 'function') {
           const subtaskMap = new Map(updatedSubtasks.map((st) => [st.id, st]));
           if (confirmedTodo || updatedSubtasks.length > 0) {
-            queryClient.setQueryData<SmartViewTask[]>(["todos", "all"], (old) => {
+            queryClient.setQueryData<SmartViewTask[]>(['todos', 'all'], (old) => {
               if (!old) return old;
               return old.map((item) => {
                 if (confirmedTodo && item.id === confirmedTodo.id) {
@@ -402,7 +356,7 @@ export function useSmartViews(options?: {
           }
           if (confirmedTodo) {
             if (updatedSubtasks.length > 0 || subtaskAction) {
-              queryClient.setQueryData<TodoItem[]>(["todos", task.listId], (old) => {
+              queryClient.setQueryData<TodoItem[]>(['todos', task.listId], (old) => {
                 if (!old) return old;
                 return old.map((item) => {
                   const updatedSub = subtaskMap.get(item.id);
@@ -417,16 +371,12 @@ export function useSmartViews(options?: {
                       ...item,
                       ...confirmedTodo,
                       subtasks: item.subtasks
-                        ?.filter(
-                          (s) => !(subtaskAction === "promote" && subtaskMap.has(s.id))
-                        )
+                        ?.filter((s) => !(subtaskAction === 'promote' && subtaskMap.has(s.id)))
                         .map((s) => subtaskMap.get(s.id) ?? s),
                     };
                   }
                   if (
-                    item.subtasks?.some(
-                      (s) => s.id === confirmedTodo.id || subtaskMap.has(s.id)
-                    )
+                    item.subtasks?.some((s) => s.id === confirmedTodo.id || subtaskMap.has(s.id))
                   ) {
                     return {
                       ...item,
@@ -442,12 +392,12 @@ export function useSmartViews(options?: {
                 });
               });
             } else {
-              queryClient.setQueryData<TodoItem[]>(["todos", task.listId], (old) =>
+              queryClient.setQueryData<TodoItem[]>(['todos', task.listId], (old) =>
                 patchTodosCache(old, confirmedTodo.id, (item) => ({
                   ...item,
                   ...confirmedTodo,
                   subtasks: item.subtasks ?? confirmedTodo.subtasks,
-                }))
+                })),
               );
             }
           }
@@ -488,12 +438,12 @@ export function useSmartViews(options?: {
           inFlightToggleCompleteIds.delete(task.id);
           if (deferredAllTodosInvalidation && inFlightToggleCompleteIds.size === 0) {
             deferredAllTodosInvalidation = false;
-            void queryClient.invalidateQueries({ queryKey: ["todos", "all"] });
+            void queryClient.invalidateQueries({ queryKey: ['todos', 'all'] });
           }
         }
       }
     },
-    [hapticsEnabled, notifyTaskCompleted, queryClient, showError, syncCachesAndWidgets, timeZone]
+    [hapticsEnabled, notifyTaskCompleted, queryClient, showError, syncCachesAndWidgets, timeZone],
   );
 
   const toggleComplete = useCallback(
@@ -503,10 +453,7 @@ export function useSmartViews(options?: {
       inFlightToggleCompleteIds.add(task.id);
       let keepLockUntilPromptSettles = false;
 
-      const openSubtasksPrompt = (
-        openCount: number,
-        pendingDeleteCount: number
-      ) => {
+      const openSubtasksPrompt = (openCount: number, pendingDeleteCount: number) => {
         keepLockUntilPromptSettles = true;
         let settled = false;
         const releasePromptLock = () => {
@@ -522,7 +469,7 @@ export function useSmartViews(options?: {
               void submitToggleComplete(task, selectedAction);
             },
             pendingDeleteCount,
-            releasePromptLock
+            releasePromptLock,
           );
         } catch (err) {
           keepLockUntilPromptSettles = false;
@@ -535,40 +482,29 @@ export function useSmartViews(options?: {
         const desiredCompleted = !task.completed;
         if (shouldPromptSubtaskCompletion(task, desiredCompleted, sourceTodos)) {
           const incompleteSubtasks = getIncompleteSubtasks(task, sourceTodos);
-          const pendingDeleteCount = incompleteSubtasks.filter(
-            (st) => st.pendingDelete
-          ).length;
+          const pendingDeleteCount = incompleteSubtasks.filter((st) => st.pendingDelete).length;
           openSubtasksPrompt(incompleteSubtasks.length, pendingDeleteCount);
           return;
         }
         const cachedListTodos =
-          typeof queryClient.getQueryData === "function"
-            ? queryClient.getQueryData<TodoItem[]>(["todos", task.listId])
+          typeof queryClient.getQueryData === 'function'
+            ? queryClient.getQueryData<TodoItem[]>(['todos', task.listId])
             : undefined;
         if (
           cachedListTodos &&
           shouldPromptSubtaskCompletion(task, desiredCompleted, cachedListTodos)
         ) {
           const incompleteSubtasks = getIncompleteSubtasks(task, cachedListTodos);
-          const pendingDeleteCount = incompleteSubtasks.filter(
-            (st) => st.pendingDelete
-          ).length;
+          const pendingDeleteCount = incompleteSubtasks.filter((st) => st.pendingDelete).length;
           openSubtasksPrompt(incompleteSubtasks.length, pendingDeleteCount);
           return;
         }
         await submitToggleComplete(task);
       } catch (err) {
         if (!task.completed) {
-          const conflict = parseOpenSubtasksConflict(
-            err,
-            queryClient,
-            task.listId,
-            task.id
-          );
+          const conflict = parseOpenSubtasksConflict(err, queryClient, task.listId, task.id);
           if (conflict) {
-            queryClient
-              .invalidateQueries({ queryKey: ["todos", task.listId] })
-              .catch(() => {});
+            queryClient.invalidateQueries({ queryKey: ['todos', task.listId] }).catch(() => {});
             openSubtasksPrompt(conflict.openCount, conflict.pendingDeleteCount);
             return;
           }
@@ -580,12 +516,12 @@ export function useSmartViews(options?: {
           inFlightToggleCompleteIds.delete(task.id);
           if (deferredAllTodosInvalidation && inFlightToggleCompleteIds.size === 0) {
             deferredAllTodosInvalidation = false;
-            void queryClient.invalidateQueries({ queryKey: ["todos", "all"] });
+            void queryClient.invalidateQueries({ queryKey: ['todos', 'all'] });
           }
         }
       }
     },
-    [hapticsEnabled, queryClient, showError, sourceTodos, submitToggleComplete]
+    [hapticsEnabled, queryClient, showError, sourceTodos, submitToggleComplete],
   );
 
   const toggleTimer = useCallback(
@@ -597,30 +533,30 @@ export function useSmartViews(options?: {
       const isStopping = task.startedAt != null;
       const nextStartedAt = isStopping ? null : Date.now();
       const prevAllTodos =
-        typeof queryClient.getQueryData === "function"
-          ? queryClient.getQueryData<SmartViewTask[]>(["todos", "all"])
+        typeof queryClient.getQueryData === 'function'
+          ? queryClient.getQueryData<SmartViewTask[]>(['todos', 'all'])
           : undefined;
       const prevAllItem = prevAllTodos?.find((t) => t.id === task.id);
       const prevListTodos =
-        typeof queryClient.getQueryData === "function"
-          ? queryClient.getQueryData<TodoItem[]>(["todos", task.listId])
+        typeof queryClient.getQueryData === 'function'
+          ? queryClient.getQueryData<TodoItem[]>(['todos', task.listId])
           : undefined;
       const prevListItem = findTodoInCache(prevListTodos, task.id);
 
       const applyOptimistic = () => {
-        if (typeof queryClient.setQueryData !== "function") return;
-        queryClient.setQueryData<SmartViewTask[]>(["todos", "all"], (old) =>
+        if (typeof queryClient.setQueryData !== 'function') return;
+        queryClient.setQueryData<SmartViewTask[]>(['todos', 'all'], (old) =>
           old
             ? old.map((item) =>
-                item.id === task.id ? { ...item, startedAt: nextStartedAt } : item
+                item.id === task.id ? { ...item, startedAt: nextStartedAt } : item,
               )
-            : old
+            : old,
         );
-        queryClient.setQueryData<TodoItem[]>(["todos", task.listId], (old) =>
+        queryClient.setQueryData<TodoItem[]>(['todos', task.listId], (old) =>
           patchTodosCache(old, task.id, (item) => ({
             ...item,
             startedAt: nextStartedAt,
-          }))
+          })),
         );
       };
 
@@ -631,144 +567,123 @@ export function useSmartViews(options?: {
         applyOptimistic();
 
         const res = isStopping
-          ? await callMobileApi<{ todo?: TodoItem }>(
-              API_ENDPOINTS.todos.cancelStart(task.id)
-            )
-          : await callMobileApi<{ todo?: TodoItem }>(
-              API_ENDPOINTS.todos.start(task.id),
-              { startedAt: nextStartedAt }
-            );
+          ? await callMobileApi<{ todo?: TodoItem }>(API_ENDPOINTS.todos.cancelStart(task.id))
+          : await callMobileApi<{ todo?: TodoItem }>(API_ENDPOINTS.todos.start(task.id), {
+              startedAt: nextStartedAt,
+            });
 
         const confirmedTodo = res.data?.todo;
-        if (confirmedTodo && typeof queryClient.setQueryData === "function") {
-          queryClient.setQueryData<SmartViewTask[]>(["todos", "all"], (old) =>
+        if (confirmedTodo && typeof queryClient.setQueryData === 'function') {
+          queryClient.setQueryData<SmartViewTask[]>(['todos', 'all'], (old) =>
             old
               ? old.map((item) =>
                   item.id === confirmedTodo.id
                     ? mergeConfirmedSmartViewTask(item, confirmedTodo)
-                    : item
+                    : item,
                 )
-              : old
+              : old,
           );
-          queryClient.setQueryData<TodoItem[]>(["todos", task.listId], (old) =>
+          queryClient.setQueryData<TodoItem[]>(['todos', task.listId], (old) =>
             patchTodosCache(old, confirmedTodo.id, (item) => ({
               ...item,
               ...confirmedTodo,
               subtasks: item.subtasks ?? confirmedTodo.subtasks,
-            }))
+            })),
           );
         }
 
         void syncCachesAndWidgets([task.listId]);
       } catch (err) {
         restoreSmartViewTaskItem(queryClient, task.id, prevAllTodos, prevAllItem);
-        restoreListTodoItem(
-          queryClient,
-          task.listId,
-          task.id,
-          prevListTodos,
-          prevListItem
-        );
+        restoreListTodoItem(queryClient, task.listId, task.id, prevListTodos, prevListItem);
         triggerErrorHaptic(hapticsEnabled);
         showError(getErrorMessage(err, "Couldn't update timer"));
       } finally {
         inFlightToggleTimerIds.delete(task.id);
       }
     },
-    [hapticsEnabled, queryClient, showError, syncCachesAndWidgets]
+    [hapticsEnabled, queryClient, showError, syncCachesAndWidgets],
   );
 
   const saveEditedTask = useCallback(
     async (task: SmartViewTask, payload: Record<string, unknown>) => {
       const targetListId =
-        typeof payload.listId === "string" && payload.listId !== task.listId
+        typeof payload.listId === 'string' && payload.listId !== task.listId
           ? payload.listId
           : null;
       const destListId = targetListId ?? task.listId;
-      const affectedListIds = targetListId
-        ? [task.listId, targetListId]
-        : [task.listId];
+      const affectedListIds = targetListId ? [task.listId, targetListId] : [task.listId];
 
       const prevAllTodos =
-        typeof queryClient.getQueryData === "function"
-          ? queryClient.getQueryData<SmartViewTask[]>(["todos", "all"])
+        typeof queryClient.getQueryData === 'function'
+          ? queryClient.getQueryData<SmartViewTask[]>(['todos', 'all'])
           : undefined;
       const prevSourceListTodos =
-        typeof queryClient.getQueryData === "function"
-          ? queryClient.getQueryData<TodoItem[]>(["todos", task.listId])
+        typeof queryClient.getQueryData === 'function'
+          ? queryClient.getQueryData<TodoItem[]>(['todos', task.listId])
           : undefined;
       const prevTargetListTodos =
-        targetListId && typeof queryClient.getQueryData === "function"
-          ? queryClient.getQueryData<TodoItem[]>(["todos", targetListId])
+        targetListId && typeof queryClient.getQueryData === 'function'
+          ? queryClient.getQueryData<TodoItem[]>(['todos', targetListId])
           : undefined;
 
       const resolvedTargetListName = targetListId
-        ? options?.fallbackLists?.find((l) => l.id === targetListId)?.name ??
-          (typeof queryClient.getQueryData === "function"
+        ? (options?.fallbackLists?.find((l) => l.id === targetListId)?.name ??
+          (typeof queryClient.getQueryData === 'function'
             ? queryClient
-                .getQueryData<{ id: string; name: string }[]>(["lists"])
+                .getQueryData<{ id: string; name: string }[]>(['lists'])
                 ?.find((l) => l.id === targetListId)?.name
-            : undefined)
+            : undefined))
         : undefined;
 
       const buildSmartPatch = (item: SmartViewTask): SmartViewTask => ({
         ...item,
-        ...(typeof payload.text === "string" ? { text: payload.text } : {}),
-        ...(typeof payload.priority === "string"
-          ? { priority: payload.priority }
-          : {}),
-        ...(typeof payload.recurrence === "string"
-          ? { recurrence: payload.recurrence }
-          : {}),
-        ...("reminderAt" in payload
+        ...(typeof payload.text === 'string' ? { text: payload.text } : {}),
+        ...(typeof payload.priority === 'string' ? { priority: payload.priority } : {}),
+        ...(typeof payload.recurrence === 'string' ? { recurrence: payload.recurrence } : {}),
+        ...('reminderAt' in payload
           ? {
-              reminderAt:
-                (payload.reminderAt as number | null | undefined) ?? null,
+              reminderAt: (payload.reminderAt as number | null | undefined) ?? null,
             }
           : {}),
-        ...("durationMinutes" in payload
+        ...('durationMinutes' in payload
           ? {
-              durationMinutes:
-                (payload.durationMinutes as number | null | undefined) ?? null,
+              durationMinutes: (payload.durationMinutes as number | null | undefined) ?? null,
             }
           : {}),
         ...(targetListId
           ? {
               listId: targetListId,
-              ...(resolvedTargetListName
-                ? { listName: resolvedTargetListName }
-                : {}),
+              ...(resolvedTargetListName ? { listName: resolvedTargetListName } : {}),
             }
           : {}),
       });
 
       const buildListPatch = (item: TodoItem): TodoItem => ({
         ...item,
-        ...(typeof payload.text === "string" ? { text: payload.text } : {}),
-        ...(typeof payload.priority === "string"
+        ...(typeof payload.text === 'string' ? { text: payload.text } : {}),
+        ...(typeof payload.priority === 'string'
           ? { priority: payload.priority as PriorityLevel }
           : {}),
-        ...(typeof payload.recurrence === "string"
+        ...(typeof payload.recurrence === 'string'
           ? { recurrence: payload.recurrence as RecurrencePattern }
           : {}),
-        ...("reminderAt" in payload
+        ...('reminderAt' in payload
           ? {
-              reminderAt:
-                (payload.reminderAt as number | null | undefined) ?? undefined,
+              reminderAt: (payload.reminderAt as number | null | undefined) ?? undefined,
             }
           : {}),
-        ...("durationMinutes" in payload
+        ...('durationMinutes' in payload
           ? {
-              durationMinutes:
-                (payload.durationMinutes as number | null | undefined) ?? null,
+              durationMinutes: (payload.durationMinutes as number | null | undefined) ?? null,
             }
           : {}),
         ...(targetListId ? { listId: targetListId } : {}),
       });
 
       const applyOptimistic = () => {
-        if (typeof queryClient.setQueryData !== "function") return;
-        queryClient.setQueryData<SmartViewTask[]>(["todos", "all"], (old) =>
+        if (typeof queryClient.setQueryData !== 'function') return;
+        queryClient.setQueryData<SmartViewTask[]>(['todos', 'all'], (old) =>
           old
             ? old.map((item) => {
                 if (item.id === task.id) return buildSmartPatch(item);
@@ -776,25 +691,23 @@ export function useSmartViews(options?: {
                   return {
                     ...item,
                     listId: targetListId,
-                    ...(resolvedTargetListName
-                      ? { listName: resolvedTargetListName }
-                      : {}),
+                    ...(resolvedTargetListName ? { listName: resolvedTargetListName } : {}),
                   };
                 }
                 return item;
               })
-            : old
+            : old,
         );
 
         if (!targetListId) {
-          queryClient.setQueryData<TodoItem[]>(["todos", task.listId], (old) =>
-            patchTodosCache(old, task.id, buildListPatch)
+          queryClient.setQueryData<TodoItem[]>(['todos', task.listId], (old) =>
+            patchTodosCache(old, task.id, buildListPatch),
           );
           return;
         }
 
         const movedFromSource: TodoItem[] = [];
-        queryClient.setQueryData<TodoItem[]>(["todos", task.listId], (old) => {
+        queryClient.setQueryData<TodoItem[]>(['todos', task.listId], (old) => {
           if (!old) return old;
           const remaining: TodoItem[] = [];
           for (const item of old) {
@@ -811,37 +724,33 @@ export function useSmartViews(options?: {
           return remaining;
         });
 
-        queryClient.setQueryData<TodoItem[]>(["todos", targetListId], (old) => {
+        queryClient.setQueryData<TodoItem[]>(['todos', targetListId], (old) => {
           if (!old) return old;
           const fallbackItem: TodoItem = {
             id: task.id,
             listId: targetListId,
-            text:
-              typeof payload.text === "string" ? payload.text : task.text,
+            text: typeof payload.text === 'string' ? payload.text : task.text,
             completed: task.completed,
             createdAt: task.createdAt ?? Date.now(),
             priority: ((payload.priority as PriorityLevel | undefined) ??
               (task.priority as PriorityLevel | undefined) ??
-              "none") as PriorityLevel,
+              'none') as PriorityLevel,
             reminderAt:
-              "reminderAt" in payload
-                ? ((payload.reminderAt as number | null | undefined) ??
-                  undefined)
+              'reminderAt' in payload
+                ? ((payload.reminderAt as number | null | undefined) ?? undefined)
                 : (task.reminderAt ?? undefined),
             reminderSent: false,
             parentId: task.parentId ?? null,
             recurrence: ((payload.recurrence as RecurrencePattern | undefined) ??
               (task.recurrence as RecurrencePattern | undefined) ??
-              "none") as RecurrencePattern,
+              'none') as RecurrencePattern,
             durationMinutes:
-              "durationMinutes" in payload
-                ? ((payload.durationMinutes as number | null | undefined) ??
-                  null)
+              'durationMinutes' in payload
+                ? ((payload.durationMinutes as number | null | undefined) ?? null)
                 : (task.durationMinutes ?? null),
             startedAt: task.startedAt ?? null,
           };
-          const toInsert =
-            movedFromSource.length > 0 ? movedFromSource : [fallbackItem];
+          const toInsert = movedFromSource.length > 0 ? movedFromSource : [fallbackItem];
           const existingIds = new Set(old.map((t) => t.id));
           const deduped = toInsert.filter((t) => !existingIds.has(t.id));
           return deduped.length > 0 ? [...old, ...deduped] : old;
@@ -849,19 +758,16 @@ export function useSmartViews(options?: {
       };
 
       const rollbackCaches = () => {
-        if (typeof queryClient.setQueryData !== "function") return;
-        queryClient.setQueryData<SmartViewTask[] | undefined>(
-          ["todos", "all"],
-          prevAllTodos
-        );
+        if (typeof queryClient.setQueryData !== 'function') return;
+        queryClient.setQueryData<SmartViewTask[] | undefined>(['todos', 'all'], prevAllTodos);
         queryClient.setQueryData<TodoItem[] | undefined>(
-          ["todos", task.listId],
-          prevSourceListTodos
+          ['todos', task.listId],
+          prevSourceListTodos,
         );
         if (targetListId) {
           queryClient.setQueryData<TodoItem[] | undefined>(
-            ["todos", targetListId],
-            prevTargetListTodos
+            ['todos', targetListId],
+            prevTargetListTodos,
           );
         }
       };
@@ -873,11 +779,11 @@ export function useSmartViews(options?: {
 
         const res = await callMobileApi<{ todo?: TodoItem }>(
           API_ENDPOINTS.todos.update(task.id),
-          payload
+          payload,
         );
         const confirmedTodo = res.data?.todo;
-        if (confirmedTodo && typeof queryClient.setQueryData === "function") {
-          queryClient.setQueryData<SmartViewTask[]>(["todos", "all"], (old) =>
+        if (confirmedTodo && typeof queryClient.setQueryData === 'function') {
+          queryClient.setQueryData<SmartViewTask[]>(['todos', 'all'], (old) =>
             old
               ? old.map((item) =>
                   item.id === confirmedTodo.id
@@ -887,16 +793,16 @@ export function useSmartViews(options?: {
                           ? { listName: resolvedTargetListName }
                           : {}),
                       }
-                    : item
+                    : item,
                 )
-              : old
+              : old,
           );
-          queryClient.setQueryData<TodoItem[]>(["todos", destListId], (old) =>
+          queryClient.setQueryData<TodoItem[]>(['todos', destListId], (old) =>
             patchTodosCache(old, confirmedTodo.id, (item) => ({
               ...item,
               ...confirmedTodo,
               subtasks: item.subtasks ?? confirmedTodo.subtasks,
-            }))
+            })),
           );
         }
         void syncCachesAndWidgets(affectedListIds);
@@ -907,13 +813,7 @@ export function useSmartViews(options?: {
         throw err;
       }
     },
-    [
-      hapticsEnabled,
-      options?.fallbackLists,
-      queryClient,
-      showError,
-      syncCachesAndWidgets,
-    ]
+    [hapticsEnabled, options?.fallbackLists, queryClient, showError, syncCachesAndWidgets],
   );
 
   const rescheduleOverdue = useCallback(
@@ -932,68 +832,52 @@ export function useSmartViews(options?: {
         if (task.canEdit === false || task.reminderAt == null) continue;
         nextReminderById.set(
           task.id,
-          computeRescheduledReminderAt(task.reminderAt, target, now, timeZone)
+          computeRescheduledReminderAt(task.reminderAt, target, now, timeZone),
         );
         affectedListIds.add(task.listId);
       }
       const affectedListIdList = Array.from(affectedListIds);
 
       const prevAllTodos =
-        typeof queryClient.getQueryData === "function"
-          ? queryClient.getQueryData<SmartViewTask[]>(["todos", "all"])
+        typeof queryClient.getQueryData === 'function'
+          ? queryClient.getQueryData<SmartViewTask[]>(['todos', 'all'])
           : undefined;
       const prevListSnapshots = new Map<string, TodoItem[] | undefined>();
-      if (typeof queryClient.getQueryData === "function") {
+      if (typeof queryClient.getQueryData === 'function') {
         for (const listId of affectedListIdList) {
-          prevListSnapshots.set(
-            listId,
-            queryClient.getQueryData<TodoItem[]>(["todos", listId])
-          );
+          prevListSnapshots.set(listId, queryClient.getQueryData<TodoItem[]>(['todos', listId]));
         }
       }
 
       const applyOptimistic = () => {
-        if (
-          typeof queryClient.setQueryData !== "function" ||
-          nextReminderById.size === 0
-        ) {
+        if (typeof queryClient.setQueryData !== 'function' || nextReminderById.size === 0) {
           return;
         }
-        queryClient.setQueryData<SmartViewTask[]>(["todos", "all"], (old) =>
+        queryClient.setQueryData<SmartViewTask[]>(['todos', 'all'], (old) =>
           old
             ? old.map((item) => {
                 const nextAt = nextReminderById.get(item.id);
-                return nextAt !== undefined
-                  ? { ...item, reminderAt: nextAt }
-                  : item;
+                return nextAt !== undefined ? { ...item, reminderAt: nextAt } : item;
               })
-            : old
+            : old,
         );
         for (const listId of affectedListIdList) {
-          queryClient.setQueryData<TodoItem[]>(["todos", listId], (old) =>
+          queryClient.setQueryData<TodoItem[]>(['todos', listId], (old) =>
             old
               ? old.map((item) => {
                   const nextAt = nextReminderById.get(item.id);
-                  return nextAt !== undefined
-                    ? { ...item, reminderAt: nextAt }
-                    : item;
+                  return nextAt !== undefined ? { ...item, reminderAt: nextAt } : item;
                 })
-              : old
+              : old,
           );
         }
       };
 
       const rollbackCaches = () => {
-        if (typeof queryClient.setQueryData !== "function") return;
-        queryClient.setQueryData<SmartViewTask[] | undefined>(
-          ["todos", "all"],
-          prevAllTodos
-        );
+        if (typeof queryClient.setQueryData !== 'function') return;
+        queryClient.setQueryData<SmartViewTask[] | undefined>(['todos', 'all'], prevAllTodos);
         for (const [listId, snapshot] of prevListSnapshots) {
-          queryClient.setQueryData<TodoItem[] | undefined>(
-            ["todos", listId],
-            snapshot
-          );
+          queryClient.setQueryData<TodoItem[] | undefined>(['todos', listId], snapshot);
         }
       };
 
@@ -1006,23 +890,23 @@ export function useSmartViews(options?: {
         const result = await apiRescheduleOverdue({ target, timeZone });
         const count = result?.updatedCount ?? 0;
         void Promise.all([
-          queryClient.invalidateQueries({ queryKey: ["todos"] }),
-          queryClient.invalidateQueries({ queryKey: ["smart-views"] }),
-          queryClient.invalidateQueries({ queryKey: ["lists"] }),
+          queryClient.invalidateQueries({ queryKey: ['todos'] }),
+          queryClient.invalidateQueries({ queryKey: ['smart-views'] }),
+          queryClient.invalidateQueries({ queryKey: ['lists'] }),
         ])
           .then(() =>
-            import("../services/widgetSync").then(({ syncAllWidgets }) =>
-              syncAllWidgets(queryClient)
-            )
+            import('../services/widgetSync').then(({ syncAllWidgets }) =>
+              syncAllWidgets(queryClient),
+            ),
           )
           .catch(() => {});
-        const targetLabel = target === "today" ? "Today" : "Tomorrow";
+        const targetLabel = target === 'today' ? 'Today' : 'Tomorrow';
         if (count > 0) {
           showSuccess(
-            `Rescheduled ${count} overdue task${count === 1 ? "" : "s"} to ${targetLabel}`
+            `Rescheduled ${count} overdue task${count === 1 ? '' : 's'} to ${targetLabel}`,
           );
         } else {
-          showToast("No overdue tasks to reschedule", "info");
+          showToast('No overdue tasks to reschedule', 'info');
         }
       } catch (err) {
         rollbackCaches();
@@ -1041,7 +925,7 @@ export function useSmartViews(options?: {
       showSuccess,
       showToast,
       timeZone,
-    ]
+    ],
   );
 
   const quickScheduleTask = useCallback(
@@ -1059,31 +943,25 @@ export function useSmartViews(options?: {
         return next;
       });
 
-      const reminderAt = computeQuickScheduleReminderAt(
-        target,
-        Date.now(),
-        timeZone
-      );
+      const reminderAt = computeQuickScheduleReminderAt(target, Date.now(), timeZone);
       const prevAllTodos =
-        typeof queryClient.getQueryData === "function"
-          ? queryClient.getQueryData<SmartViewTask[]>(["todos", "all"])
+        typeof queryClient.getQueryData === 'function'
+          ? queryClient.getQueryData<SmartViewTask[]>(['todos', 'all'])
           : undefined;
       const prevAllItem = prevAllTodos?.find((t) => t.id === task.id);
       const prevListTodos =
-        typeof queryClient.getQueryData === "function"
-          ? queryClient.getQueryData<TodoItem[]>(["todos", task.listId])
+        typeof queryClient.getQueryData === 'function'
+          ? queryClient.getQueryData<TodoItem[]>(['todos', task.listId])
           : undefined;
       const prevListItem = findTodoInCache(prevListTodos, task.id);
 
       const applyOptimistic = () => {
-        if (typeof queryClient.setQueryData !== "function") return;
-        queryClient.setQueryData<SmartViewTask[]>(["todos", "all"], (prev) =>
-          prev
-            ? prev.map((t) => (t.id === task.id ? { ...t, reminderAt } : t))
-            : prev
+        if (typeof queryClient.setQueryData !== 'function') return;
+        queryClient.setQueryData<SmartViewTask[]>(['todos', 'all'], (prev) =>
+          prev ? prev.map((t) => (t.id === task.id ? { ...t, reminderAt } : t)) : prev,
         );
-        queryClient.setQueryData<TodoItem[]>(["todos", task.listId], (prev) =>
-          patchTodosCache(prev, task.id, (item) => ({ ...item, reminderAt }))
+        queryClient.setQueryData<TodoItem[]>(['todos', task.listId], (prev) =>
+          patchTodosCache(prev, task.id, (item) => ({ ...item, reminderAt })),
         );
       };
 
@@ -1093,36 +971,33 @@ export function useSmartViews(options?: {
         await cancelTodoQueries(queryClient, [task.listId]);
         applyOptimistic();
 
-        const res = await callMobileApi<{ todo?: TodoItem }>(
-          API_ENDPOINTS.todos.update(task.id),
-          { reminderAt }
-        );
+        const res = await callMobileApi<{ todo?: TodoItem }>(API_ENDPOINTS.todos.update(task.id), {
+          reminderAt,
+        });
         const confirmedTodo = res.data?.todo;
-        if (confirmedTodo && typeof queryClient.setQueryData === "function") {
-          queryClient.setQueryData<SmartViewTask[]>(["todos", "all"], (prev) =>
+        if (confirmedTodo && typeof queryClient.setQueryData === 'function') {
+          queryClient.setQueryData<SmartViewTask[]>(['todos', 'all'], (prev) =>
             prev
               ? prev.map((t) =>
-                  t.id === confirmedTodo.id
-                    ? mergeConfirmedSmartViewTask(t, confirmedTodo)
-                    : t
+                  t.id === confirmedTodo.id ? mergeConfirmedSmartViewTask(t, confirmedTodo) : t,
                 )
-              : prev
+              : prev,
           );
-          queryClient.setQueryData<TodoItem[]>(["todos", task.listId], (prev) =>
+          queryClient.setQueryData<TodoItem[]>(['todos', task.listId], (prev) =>
             patchTodosCache(prev, confirmedTodo.id, (item) => ({
               ...item,
               ...confirmedTodo,
               subtasks: item.subtasks ?? confirmedTodo.subtasks,
-            }))
+            })),
           );
         }
 
         if (reminderAt > Date.now()) {
-          void import("../services/notifications")
+          void import('../services/notifications')
             .then(({ scheduleLocalNotification }) =>
               scheduleLocalNotification(
                 reminderNotificationIdentifier(task.id),
-                task.listName || "Reminder",
+                task.listName || 'Reminder',
                 task.text,
                 reminderAt,
                 {
@@ -1131,41 +1006,31 @@ export function useSmartViews(options?: {
                   accountUserId: user?.userId,
                   recurrence: task.recurrence,
                   expectedReminderAt: reminderAt,
-                }
-              )
+                },
+              ),
             )
             .catch(() => {});
         }
 
         void Promise.all([
-          queryClient.invalidateQueries({ queryKey: ["todos", task.listId] }),
-          queryClient.invalidateQueries({ queryKey: ["todos", "all"] }),
-          queryClient.invalidateQueries({ queryKey: ["lists"] }),
-          queryClient.invalidateQueries({ queryKey: ["smart-views"] }),
+          queryClient.invalidateQueries({ queryKey: ['todos', task.listId] }),
+          queryClient.invalidateQueries({ queryKey: ['todos', 'all'] }),
+          queryClient.invalidateQueries({ queryKey: ['lists'] }),
+          queryClient.invalidateQueries({ queryKey: ['smart-views'] }),
         ])
           .then(() =>
-            import("../services/widgetSync").then(({ syncAllWidgets }) =>
-              syncAllWidgets(queryClient)
-            )
+            import('../services/widgetSync').then(({ syncAllWidgets }) =>
+              syncAllWidgets(queryClient),
+            ),
           )
           .catch(() => {});
 
         const targetLabel =
-          target === "today"
-            ? "Today"
-            : target === "tomorrow"
-              ? "Tomorrow"
-              : "Next Week";
+          target === 'today' ? 'Today' : target === 'tomorrow' ? 'Tomorrow' : 'Next Week';
         showSuccess(`Scheduled for ${targetLabel}`);
       } catch (err) {
         restoreSmartViewTaskItem(queryClient, task.id, prevAllTodos, prevAllItem);
-        restoreListTodoItem(
-          queryClient,
-          task.listId,
-          task.id,
-          prevListTodos,
-          prevListItem
-        );
+        restoreListTodoItem(queryClient, task.listId, task.id, prevListTodos, prevListItem);
         triggerErrorHaptic(hapticsEnabled);
         showError(getErrorMessage(err, "Couldn't schedule task"));
       } finally {
@@ -1185,7 +1050,7 @@ export function useSmartViews(options?: {
       showSuccess,
       timeZone,
       user?.userId,
-    ]
+    ],
   );
 
   return {

@@ -1,8 +1,8 @@
-import { Suspense, useState } from "react";
-import { Await, type FetcherWithComponents } from "react-router";
-import { describeListActivityAction, type ListActivityEntry } from "@synx/shared";
-import { WebModal } from "~/components/WebModal";
-import { formatActivityWhen } from "../format";
+import { Suspense, useState } from 'react';
+import { Await, type FetcherWithComponents } from 'react-router';
+import { describeListActivityAction, type ListActivityEntry } from '@synx/shared';
+import { WebModal } from '~/components/WebModal';
+import { formatActivityWhen } from '../format';
 
 interface ActivityLogModalProps {
   showActivityModal: boolean;
@@ -39,7 +39,13 @@ export function ActivityLogModal({
           className="text-slate-400 hover:text-slate-200 transition-colors bg-transparent cursor-pointer"
           aria-label="Close activity"
         >
-          <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+          <svg
+            className="w-5 h-5"
+            fill="none"
+            viewBox="0 0 24 24"
+            stroke="currentColor"
+            strokeWidth="2"
+          >
             <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
           </svg>
         </button>
@@ -76,7 +82,10 @@ function ActivityLogLoadingSkeleton() {
       aria-label="Loading activity"
     >
       {[1, 2, 3].map((i) => (
-        <div key={i} className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-3 space-y-2">
+        <div
+          key={i}
+          className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-3 space-y-2"
+        >
           <div className="flex items-start justify-between gap-3">
             <div className="h-3.5 bg-white/10 rounded w-28" />
             <div className="h-2.5 bg-white/5 rounded w-16" />
@@ -108,9 +117,11 @@ function ActivityLogContent({
   }
 
   const [syncedFetcherData, setSyncedFetcherData] = useState(activityFetcher.data);
-  if (activityFetcher.state === "idle" && activityFetcher.data !== syncedFetcherData) {
+  if (activityFetcher.state === 'idle' && activityFetcher.data !== syncedFetcherData) {
     setSyncedFetcherData(activityFetcher.data);
-    const data = activityFetcher.data as { success?: boolean; entries?: ListActivityEntry[] } | undefined;
+    const data = activityFetcher.data as
+      | { success?: boolean; entries?: ListActivityEntry[] }
+      | undefined;
     if (data?.success && Array.isArray(data.entries)) {
       const seen = new Set(entries.map((e) => e.id));
       setEntries([...entries, ...data.entries.filter((e) => !seen.has(e.id))]);
@@ -122,9 +133,7 @@ function ActivityLogContent({
     <>
       <div className="max-h-[60vh] overflow-y-auto pr-1 space-y-3 custom-scrollbar mb-4">
         {entries.length === 0 ? (
-          <p className="text-xs text-slate-500 py-6 text-center">
-            No activity yet on this list.
-          </p>
+          <p className="text-xs text-slate-500 py-6 text-center">No activity yet on this list.</p>
         ) : (
           entries.map((entry) => (
             <div
@@ -138,7 +147,7 @@ function ActivityLogContent({
                   </p>
                   <p className="text-[11px] text-slate-400 truncate">
                     {entry.actorLabel}
-                    {entry.actorType !== "owner" ? (
+                    {entry.actorType !== 'owner' ? (
                       <span className="text-slate-500"> · {entry.actorType}</span>
                     ) : null}
                   </p>
@@ -161,22 +170,22 @@ function ActivityLogContent({
       {hasMore && entries.length > 0 && (
         <button
           type="button"
-          disabled={activityFetcher.state !== "idle"}
+          disabled={activityFetcher.state !== 'idle'}
           onClick={() => {
             const oldest = entries[entries.length - 1]?.createdAt;
             if (oldest == null) return;
             activityFetcher.submit(
               {
-                intent: "listActivity",
-                listId: activeListId || "",
+                intent: 'listActivity',
+                listId: activeListId || '',
                 before: String(oldest),
               },
-              { method: "post" }
+              { method: 'post' },
             );
           }}
           className="w-full text-center text-xs font-semibold text-slate-200 bg-white/[0.06] hover:bg-white/[0.1] rounded-xl py-2.5 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed mb-2"
         >
-          {activityFetcher.state !== "idle" ? "Loading…" : "Load more"}
+          {activityFetcher.state !== 'idle' ? 'Loading…' : 'Load more'}
         </button>
       )}
     </>

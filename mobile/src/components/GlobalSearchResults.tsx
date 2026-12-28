@@ -1,4 +1,4 @@
-import React from "react";
+import React from 'react';
 import {
   ActivityIndicator,
   ScrollView,
@@ -6,17 +6,17 @@ import {
   Text,
   TouchableOpacity,
   View,
-} from "react-native";
-import { FolderKanban } from "lucide-react-native";
-import { useTheme } from "../context/ThemeContext";
+} from 'react-native';
+import { FolderKanban } from 'lucide-react-native';
+import { useTheme } from '../context/ThemeContext';
 import {
   splitHighlightSegments,
   type GlobalSearchList,
   type GlobalSearchResults as GlobalSearchResultsData,
   type GlobalSearchTodo,
   type TextMatchRange,
-} from "../shared";
-import { MIN_TOUCH_TARGET, spacing, typography } from "../theme/theme";
+} from '../shared';
+import { MIN_TOUCH_TARGET, spacing, typography } from '../theme/theme';
 
 export interface GlobalSearchResultsProps {
   query: string;
@@ -44,11 +44,7 @@ function HighlightedText({
   const segments = splitHighlightSegments(text, ranges);
   return (
     <Text
-      style={[
-        styles.rowText,
-        { color: baseColor },
-        completed && styles.completedText,
-      ]}
+      style={[styles.rowText, { color: baseColor }, completed && styles.completedText]}
       numberOfLines={2}
       maxFontSizeMultiplier={1.3}
     >
@@ -59,14 +55,14 @@ function HighlightedText({
             style={{
               backgroundColor: highlightBg,
               color: highlightColor,
-              fontWeight: "700",
+              fontWeight: '700',
             }}
           >
             {seg.text}
           </Text>
         ) : (
           seg.text
-        )
+        ),
       )}
     </Text>
   );
@@ -81,16 +77,13 @@ export const GlobalSearchResults: React.FC<GlobalSearchResultsProps> = ({
 }) => {
   const { theme } = useTheme();
   const trimmed = query.trim();
-  const hasMatches =
-    results.lists.length > 0 || results.taskGroups.length > 0;
+  const hasMatches = results.lists.length > 0 || results.taskGroups.length > 0;
 
   if (isLoading && !hasMatches) {
     return (
       <View style={styles.centerState} testID="global-search-loading">
         <ActivityIndicator size="small" color={theme.accent} />
-        <Text style={[styles.emptyText, { color: theme.textMuted }]}>
-          Searching tasks...
-        </Text>
+        <Text style={[styles.emptyText, { color: theme.textMuted }]}>Searching tasks...</Text>
       </View>
     );
   }
@@ -114,9 +107,7 @@ export const GlobalSearchResults: React.FC<GlobalSearchResultsProps> = ({
     >
       {results.lists.length > 0 ? (
         <View style={styles.section}>
-          <Text style={[styles.sectionHeader, { color: theme.textMuted }]}>
-            LISTS
-          </Text>
+          <Text style={[styles.sectionHeader, { color: theme.textMuted }]}>LISTS</Text>
           {results.lists.map((entry) => (
             <TouchableOpacity
               key={entry.list.id}
@@ -147,10 +138,7 @@ export const GlobalSearchResults: React.FC<GlobalSearchResultsProps> = ({
       {results.taskGroups.map((group) => (
         <View key={group.listId} style={styles.section}>
           <View style={styles.groupHeaderRow}>
-            <Text
-              style={[styles.sectionHeader, { color: theme.textMuted }]}
-              numberOfLines={1}
-            >
+            <Text style={[styles.sectionHeader, { color: theme.textMuted }]} numberOfLines={1}>
               {group.listName}
             </Text>
             <View
@@ -179,11 +167,7 @@ export const GlobalSearchResults: React.FC<GlobalSearchResultsProps> = ({
             >
               <View style={styles.rowBody}>
                 <HighlightedText
-                  text={
-                    taskMatch.isSubtask
-                      ? `↳ ${taskMatch.item.text}`
-                      : taskMatch.item.text
-                  }
+                  text={taskMatch.isSubtask ? `↳ ${taskMatch.item.text}` : taskMatch.item.text}
                   ranges={
                     taskMatch.isSubtask
                       ? taskMatch.matchRanges.map((r) => ({
@@ -192,11 +176,7 @@ export const GlobalSearchResults: React.FC<GlobalSearchResultsProps> = ({
                         }))
                       : taskMatch.matchRanges
                   }
-                  baseColor={
-                    taskMatch.item.completed
-                      ? theme.textMuted
-                      : theme.textPrimary
-                  }
+                  baseColor={taskMatch.item.completed ? theme.textMuted : theme.textPrimary}
                   highlightBg={theme.accentLight}
                   highlightColor={theme.accent}
                   completed={taskMatch.item.completed}
@@ -223,16 +203,16 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   groupHeaderRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     gap: 8,
   },
   sectionHeader: {
     fontSize: typography.xs,
-    fontWeight: "700",
+    fontWeight: '700',
     letterSpacing: 0.6,
-    textTransform: "uppercase",
+    textTransform: 'uppercase',
     flex: 1,
   },
   listBadge: {
@@ -243,11 +223,11 @@ const styles = StyleSheet.create({
   },
   listBadgeText: {
     fontSize: 11,
-    fontWeight: "700",
+    fontWeight: '700',
   },
   rowCard: {
-    flexDirection: "row",
-    alignItems: "center",
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 10,
     paddingHorizontal: spacing.sm,
     paddingVertical: 10,
@@ -261,19 +241,19 @@ const styles = StyleSheet.create({
   },
   rowText: {
     fontSize: typography.sm,
-    fontWeight: "500",
+    fontWeight: '500',
   },
   completedText: {
-    textDecorationLine: "line-through",
+    textDecorationLine: 'line-through',
   },
   centerState: {
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.xl,
-    alignItems: "center",
+    alignItems: 'center',
     gap: 8,
   },
   emptyText: {
     fontSize: typography.sm,
-    textAlign: "center",
+    textAlign: 'center',
   },
 });

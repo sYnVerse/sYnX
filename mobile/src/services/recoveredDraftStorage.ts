@@ -1,4 +1,4 @@
-import AsyncStorage from "@react-native-async-storage/async-storage";
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   RECOVERED_DRAFT_SCOPES_KEY,
   RECOVERED_DRAFT_TTL_MS,
@@ -10,7 +10,7 @@ import {
   parseRecoveredTaskDraftMap,
   serializeRecoveredTaskDraftMap,
   type RecoveredTaskDraft,
-} from "../shared";
+} from '../shared';
 
 const scopeQueue = new Map<string, Promise<void>>();
 
@@ -27,7 +27,7 @@ function enqueueScopeOp<T>(scope: string, fn: () => Promise<T>): Promise<T> {
       if (scopeQueue.get(scope) === tail) {
         scopeQueue.delete(scope);
       }
-    }
+    },
   );
   scopeQueue.set(scope, tail);
   return next;
@@ -35,7 +35,7 @@ function enqueueScopeOp<T>(scope: string, fn: () => Promise<T>): Promise<T> {
 
 function pruneExpiredMap(
   drafts: Record<string, RecoveredTaskDraft>,
-  now: number = Date.now()
+  now: number = Date.now(),
 ): Record<string, RecoveredTaskDraft> {
   const next: Record<string, RecoveredTaskDraft> = {};
   for (const [id, draft] of Object.entries(drafts)) {
@@ -52,7 +52,7 @@ async function readTrackedScopes(): Promise<string[]> {
     if (!raw) return [];
     const parsed = JSON.parse(raw) as unknown;
     return Array.isArray(parsed)
-      ? parsed.filter((s): s is string => typeof s === "string" && s.length > 0)
+      ? parsed.filter((s): s is string => typeof s === 'string' && s.length > 0)
       : [];
   } catch {
     return [];
@@ -87,16 +87,12 @@ async function unregisterScope(scope: string): Promise<void> {
 
 async function readScopeMapUnsafe(
   scope: string,
-  now: number = Date.now()
+  now: number = Date.now(),
 ): Promise<Record<string, RecoveredTaskDraft>> {
   const key = getRecoveredDraftStorageKey(scope);
   try {
     const raw = await AsyncStorage.getItem(key);
-    const { drafts, pruned } = parseRecoveredTaskDraftMap(
-      raw,
-      now,
-      RECOVERED_DRAFT_TTL_MS
-    );
+    const { drafts, pruned } = parseRecoveredTaskDraftMap(raw, now, RECOVERED_DRAFT_TTL_MS);
     if (pruned) {
       const serialized = serializeRecoveredTaskDraftMap(drafts);
       if (serialized === null) {
@@ -114,7 +110,7 @@ async function readScopeMapUnsafe(
 
 export function loadRecoveredDrafts(
   userId?: string,
-  now: number = Date.now()
+  now: number = Date.now(),
 ): Promise<Record<string, RecoveredTaskDraft>> {
   const scope = getRecoveredDraftScope({ isGuest: false, userId });
   return enqueueScopeOp(scope, () => readScopeMapUnsafe(scope, now));
@@ -150,12 +146,12 @@ export async function countNonExpiredRecoveredDrafts(options?: {
     const storageWithKeys = AsyncStorage as typeof AsyncStorage & {
       getAllKeys?: () => Promise<readonly string[]>;
     };
-    if (typeof storageWithKeys.getAllKeys === "function") {
+    if (typeof storageWithKeys.getAllKeys === 'function') {
       const allKeys = await storageWithKeys.getAllKeys();
       for (const k of allKeys) {
         if (isRecoveredDraftStorageKey(k)) {
-          const scope = k.slice("synx_edit_task_recovered_draft:".length);
-          if (scope && scope !== "guest") {
+          const scope = k.slice('synx_edit_task_recovered_draft:'.length);
+          if (scope && scope !== 'guest') {
             scopes.add(scope);
           }
         }
@@ -164,7 +160,7 @@ export async function countNonExpiredRecoveredDrafts(options?: {
 
     let total = 0;
     for (const scope of scopes) {
-      if (scope === "guest") continue;
+      if (scope === 'guest') continue;
       const drafts = await enqueueScopeOp(scope, () => readScopeMapUnsafe(scope, now));
       total += Object.keys(drafts).length;
     }
@@ -186,15 +182,12 @@ export function saveRecoveredDraft(draft: RecoveredTaskDraft): Promise<void> {
       await AsyncStorage.setItem(key, serialized);
       await registerScope(scope);
     } catch (e) {
-      console.warn("[recoveredDraftStorage] Failed to save recovered draft:", e);
+      console.warn('[recoveredDraftStorage] Failed to save recovered draft:', e);
     }
   });
 }
 
-export function removeRecoveredDraft(
-  todoId: string,
-  userId?: string
-): Promise<void> {
+export function removeRecoveredDraft(todoId: string, userId?: string): Promise<void> {
   const scope = getRecoveredDraftScope({ isGuest: false, userId });
   const key = getRecoveredDraftStorageKey(scope);
   return enqueueScopeOp(scope, async () => {
@@ -211,7 +204,7 @@ export function removeRecoveredDraft(
         await AsyncStorage.setItem(key, serialized);
       }
     } catch (e) {
-      console.warn("[recoveredDraftStorage] Failed to remove recovered draft:", e);
+      console.warn('[recoveredDraftStorage] Failed to remove recovered draft:', e);
     }
   });
 }
@@ -224,7 +217,7 @@ export async function clearRecoveredDraftsForUser(userId?: string): Promise<void
         await AsyncStorage.removeItem(getRecoveredDraftStorageKey(scope));
         await unregisterScope(scope);
       } catch (e) {
-        console.warn("[recoveredDraftStorage] Failed to clear recovered drafts:", e);
+        console.warn('[recoveredDraftStorage] Failed to clear recovered drafts:', e);
       }
     });
   }
@@ -246,7 +239,7 @@ export async function clearRecoveredDraftsForUser(userId?: string): Promise<void
     const storageWithKeys = AsyncStorage as typeof AsyncStorage & {
       getAllKeys?: () => Promise<readonly string[]>;
     };
-    if (typeof storageWithKeys.getAllKeys === "function") {
+    if (typeof storageWithKeys.getAllKeys === 'function') {
       const allKeys = await storageWithKeys.getAllKeys();
       for (const k of allKeys) {
         if (isRecoveredDraftStorageKey(k)) {
@@ -260,6 +253,6 @@ export async function clearRecoveredDraftsForUser(userId?: string): Promise<void
       await AsyncStorage.multiRemove(keys);
     }
   } catch (e) {
-    console.warn("[recoveredDraftStorage] Failed to clear recovered drafts:", e);
+    console.warn('[recoveredDraftStorage] Failed to clear recovered drafts:', e);
   }
 }

@@ -1,33 +1,33 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { env } from "cloudflare:test";
-import { action as completedApiAction } from "../backend/api/v1/todos.$id.completed";
-import { TodoManager, getTodoCompletions } from "../backend/services/to-do-manager";
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { env } from 'cloudflare:test';
+import { action as completedApiAction } from '../backend/api/v1/todos.$id.completed';
+import { TodoManager, getTodoCompletions } from '../backend/services/to-do-manager';
 
-const OWNER_ID = "owner-widget-idempotency-test";
+const OWNER_ID = 'owner-widget-idempotency-test';
 
-vi.mock("../backend/services/auth.server", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../backend/services/auth.server")>();
+vi.mock('../backend/services/auth.server', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../backend/services/auth.server')>();
   return {
     ...actual,
     verifyBearerToken: vi.fn(async () => ({
       userId: OWNER_ID,
-      email: "owner@example.com",
-      token: "test-token",
+      email: 'owner@example.com',
+      token: 'test-token',
     })),
   };
 });
 
 async function replayCompleted(
   todoId: string,
-  body: { completed: boolean; completedAt: number; source: "widget"; opId: string }
+  body: { completed: boolean; completedAt: number; source: 'widget'; opId: string },
 ): Promise<Response> {
   const pending: Promise<unknown>[] = [];
   const res = await completedApiAction({
     request: new Request(`http://localhost/api/v1/todos/${todoId}/completed`, {
-      method: "POST",
+      method: 'POST',
       headers: {
-        "Content-Type": "application/json",
-        Authorization: "Bearer test-token",
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer test-token',
       },
       body: JSON.stringify(body),
     }),
@@ -43,7 +43,7 @@ async function replayCompleted(
   return res;
 }
 
-describe("widget replay idempotency (#254)", () => {
+describe('widget replay idempotency (#254)', () => {
   let db: D1Database;
 
   beforeEach(() => {
@@ -51,38 +51,38 @@ describe("widget replay idempotency (#254)", () => {
   });
 
   afterEach(async () => {
-    await db.exec("DELETE FROM list_activity");
-    await db.exec("DELETE FROM task_completions");
-    await db.exec("DELETE FROM todos");
-    await db.exec("DELETE FROM lists");
+    await db.exec('DELETE FROM list_activity');
+    await db.exec('DELETE FROM task_completions');
+    await db.exec('DELETE FROM todos');
+    await db.exec('DELETE FROM lists');
   });
 
-  it("draining the same one-time op twice gives one completion", async () => {
+  it('draining the same one-time op twice gives one completion', async () => {
     const listId = `list-once-${crypto.randomUUID()}`;
     await db
       .prepare(
-        "INSERT INTO lists (id, name, owner_id, created_at, share_mode) VALUES (?, ?, ?, ?, 'private')"
+        "INSERT INTO lists (id, name, owner_id, created_at, share_mode) VALUES (?, ?, ?, ?, 'private')",
       )
-      .bind(listId, "One-Time List", OWNER_ID, Date.now())
+      .bind(listId, 'One-Time List', OWNER_ID, Date.now())
       .run();
 
     const manager = new TodoManager(db, listId);
     const created = await manager.create(
-      "Buy stamps",
-      "medium",
+      'Buy stamps',
+      'medium',
       undefined,
       undefined,
-      "none",
+      'none',
       undefined,
       OWNER_ID,
-      OWNER_ID
+      OWNER_ID,
     );
     const tapAt = Date.now() - 5_000;
     const payload = {
       completed: true,
       completedAt: tapAt,
-      source: "widget" as const,
-      opId: "w_once_op_1",
+      source: 'widget' as const,
+      opId: 'w_once_op_1',
     };
 
     const res1 = await replayCompleted(created.id, payload);
@@ -95,37 +95,37 @@ describe("widget replay idempotency (#254)", () => {
 
     const stats = await getTodoCompletions(db, created.id, listId, OWNER_ID);
     expect(stats.count).toBe(1);
-    expect(stats.entries[0]?.source).toBe("widget");
+    expect(stats.entries[0]?.source).toBe('widget');
     expect(stats.entries[0]?.completedAt).toBe(tapAt);
   });
 
-  it("draining the same repeating op twice creates one completion and advances the reminder only once", async () => {
+  it('draining the same repeating op twice creates one completion and advances the reminder only once', async () => {
     const listId = `list-repeat-${crypto.randomUUID()}`;
     await db
       .prepare(
-        "INSERT INTO lists (id, name, owner_id, created_at, share_mode) VALUES (?, ?, ?, ?, 'private')"
+        "INSERT INTO lists (id, name, owner_id, created_at, share_mode) VALUES (?, ?, ?, ?, 'private')",
       )
-      .bind(listId, "Repeating List", OWNER_ID, Date.now())
+      .bind(listId, 'Repeating List', OWNER_ID, Date.now())
       .run();
 
     const initialReminder = Date.now() - 60_000;
     const manager = new TodoManager(db, listId);
     const created = await manager.create(
-      "Water plants",
-      "low",
+      'Water plants',
+      'low',
       initialReminder,
       undefined,
-      "daily",
+      'daily',
       undefined,
       OWNER_ID,
-      OWNER_ID
+      OWNER_ID,
     );
     const tapAt = initialReminder + 60_000;
     const payload = {
       completed: true,
       completedAt: tapAt,
-      source: "widget" as const,
-      opId: "w_repeat_op_1",
+      source: 'widget' as const,
+      opId: 'w_repeat_op_1',
     };
 
     const res1 = await replayCompleted(created.id, payload);
@@ -153,6 +153,6 @@ describe("widget replay idempotency (#254)", () => {
 
     const stats = await getTodoCompletions(db, created.id, listId, OWNER_ID);
     expect(stats.count).toBe(1);
-    expect(stats.entries[0]?.source).toBe("widget");
+    expect(stats.entries[0]?.source).toBe('widget');
   });
 });

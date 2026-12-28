@@ -14,20 +14,20 @@
  *   - R2_APK_PREFIX (default: synx/)
  *   - BUILD_ARTIFACT_URL / R2_DOWNLOAD_URL (override derived per-build R2 URL)
  */
-const { buildApkObjectKey, buildPublicApkUrl } = require("./r2-apk-storage");
-const { isValidHttpUrl } = require("./update-android-download-url");
+const { buildApkObjectKey, buildPublicApkUrl } = require('./r2-apk-storage');
+const { isValidHttpUrl } = require('./update-android-download-url');
 
-const DEFAULT_NOTIFY_URL = "https://synx.christran.io/api/v1/mobile/update-notify";
-const DEFAULT_ANDROID_DOWNLOAD_URL = "https://synx.christran.io/download/android";
+const DEFAULT_NOTIFY_URL = 'https://synx.christran.io/api/v1/mobile/update-notify';
+const DEFAULT_ANDROID_DOWNLOAD_URL = 'https://synx.christran.io/download/android';
 
 function parseUpdateRuntimeVersion(updatesJson) {
   if (!updatesJson) return null;
   try {
-    const parsed = typeof updatesJson === "string" ? JSON.parse(updatesJson) : updatesJson;
+    const parsed = typeof updatesJson === 'string' ? JSON.parse(updatesJson) : updatesJson;
     if (Array.isArray(parsed) && parsed.length > 0) {
       return parsed[0].runtimeVersion || null;
     }
-    if (parsed && typeof parsed === "object" && parsed.runtimeVersion) {
+    if (parsed && typeof parsed === 'object' && parsed.runtimeVersion) {
       return parsed.runtimeVersion;
     }
   } catch {
@@ -37,10 +37,10 @@ function parseUpdateRuntimeVersion(updatesJson) {
 }
 
 function parsePositiveInt(value) {
-  if (typeof value === "number" && Number.isInteger(value) && value > 0) {
+  if (typeof value === 'number' && Number.isInteger(value) && value > 0) {
     return value;
   }
-  if (typeof value === "string") {
+  if (typeof value === 'string') {
     const trimmed = value.trim();
     if (/^\d+$/.test(trimmed)) {
       const parsed = Number(trimmed);
@@ -53,22 +53,24 @@ function parsePositiveInt(value) {
 }
 
 function parseBooleanEnv(value) {
-  const normalized = String(value || "").trim().toLowerCase();
-  return normalized === "true" || normalized === "1";
+  const normalized = String(value || '')
+    .trim()
+    .toLowerCase();
+  return normalized === 'true' || normalized === '1';
 }
 
 function resolveOtaNotifyPayload(env, channel, urgent) {
-  const updateId = (env.UPDATE_ID || "").trim();
+  const updateId = (env.UPDATE_ID || '').trim();
   if (!updateId) return null;
   const runtimeVersion =
     parseUpdateRuntimeVersion(env.UPDATES_JSON) ||
-    (env.MATCHED_RUNTIME_VERSION || env.FINGERPRINT_HASH || env.RUNTIME_VERSION || "").trim() ||
+    (env.MATCHED_RUNTIME_VERSION || env.FINGERPRINT_HASH || env.RUNTIME_VERSION || '').trim() ||
     null;
   if (!runtimeVersion) return null;
 
   return {
-    kind: "ota",
-    platform: "android",
+    kind: 'ota',
+    platform: 'android',
     channel,
     runtimeVersion,
     updateId,
@@ -77,25 +79,25 @@ function resolveOtaNotifyPayload(env, channel, urgent) {
 }
 
 function resolveNativeBuildNotifyPayload(env, channel, otaRuntimeVersion, urgent) {
-  const buildId = (env.BUILD_ID || "").trim();
-  const isSuccess = (env.BUILD_STATUS || "").trim() === "success";
+  const buildId = (env.BUILD_ID || '').trim();
+  const isSuccess = (env.BUILD_STATUS || '').trim() === 'success';
   if (!isSuccess || !buildId) return null;
-  const runtimeVersion = (env.RUNTIME_VERSION || env.FINGERPRINT_HASH || "").trim() || null;
-  const appVersion = (env.APP_VERSION || "").trim() || null;
+  const runtimeVersion = (env.RUNTIME_VERSION || env.FINGERPRINT_HASH || '').trim() || null;
+  const appVersion = (env.APP_VERSION || '').trim() || null;
   const buildVersion = parsePositiveInt(env.APP_BUILD_VERSION);
   if (buildVersion == null && !runtimeVersion) return null;
 
-  const explicitUrl = (env.BUILD_ARTIFACT_URL || env.R2_DOWNLOAD_URL || "").trim();
+  const explicitUrl = (env.BUILD_ARTIFACT_URL || env.R2_DOWNLOAD_URL || '').trim();
   const downloadUrl = isValidHttpUrl(explicitUrl)
     ? explicitUrl
     : buildPublicApkUrl(
         buildApkObjectKey({ appVersion, buildId, prefix: env.R2_APK_PREFIX }),
-        env.R2_APK_PUBLIC_BASE_URL
+        env.R2_APK_PUBLIC_BASE_URL,
       );
 
   return {
-    kind: "native_build",
-    platform: "android",
+    kind: 'native_build',
+    platform: 'android',
     channel,
     ...(runtimeVersion ? { runtimeVersion } : {}),
     ...(appVersion ? { appVersion } : {}),
@@ -114,7 +116,7 @@ function resolveNativeBuildNotifyPayload(env, channel, otaRuntimeVersion, urgent
  * that can simply apply the OTA update is not also sent the APK push.
  */
 async function buildNotifyRequestPayloads(env = process.env) {
-  const channel = (env.UPDATE_CHANNEL || "preview").trim().toLowerCase() || "preview";
+  const channel = (env.UPDATE_CHANNEL || 'preview').trim().toLowerCase() || 'preview';
   const urgent = parseBooleanEnv(env.UPDATE_NOTIFY_URGENT);
   const payloads = [];
 
@@ -125,7 +127,7 @@ async function buildNotifyRequestPayloads(env = process.env) {
     env,
     channel,
     otaPayload ? otaPayload.runtimeVersion : null,
-    urgent
+    urgent,
   );
   if (nativePayload) payloads.push(nativePayload);
 
@@ -140,9 +142,9 @@ async function buildNotifyRequestPayload(env = process.env, fetchImpl = globalTh
 
 async function postNotifyPayload(notifyUrl, secret, payload, fetchImpl) {
   return fetchImpl(notifyUrl, {
-    method: "POST",
+    method: 'POST',
     headers: {
-      "Content-Type": "application/json",
+      'Content-Type': 'application/json',
       Authorization: `Bearer ${secret}`,
     },
     body: JSON.stringify(payload),
@@ -151,11 +153,15 @@ async function postNotifyPayload(notifyUrl, secret, payload, fetchImpl) {
 
 function logNotifyResult(kindLabel, result) {
   if (result.duplicate) {
-    console.log(`Skipped duplicate ${kindLabel} notification (status=${result.status || "unknown"}).`);
+    console.log(
+      `Skipped duplicate ${kindLabel} notification (status=${result.status || 'unknown'}).`,
+    );
     return;
   }
   if (result.deferred) {
-    const when = result.scheduledFor ? new Date(result.scheduledFor).toISOString() : "next delivery window";
+    const when = result.scheduledFor
+      ? new Date(result.scheduledFor).toISOString()
+      : 'next delivery window';
     console.log(`Deferred ${kindLabel} notification until ${when}.`);
     return;
   }
@@ -171,11 +177,11 @@ async function sendNotifyPayload(notifyUrl, secret, payload, fetchImpl) {
   // instead of losing the whole native build notification.
   if (
     res.status === 400 &&
-    payload.kind === "native_build" &&
+    payload.kind === 'native_build' &&
     payload.downloadUrl !== DEFAULT_ANDROID_DOWNLOAD_URL
   ) {
     console.warn(
-      `Notify endpoint rejected the APK link; retrying with ${DEFAULT_ANDROID_DOWNLOAD_URL}.`
+      `Notify endpoint rejected the APK link; retrying with ${DEFAULT_ANDROID_DOWNLOAD_URL}.`,
     );
     sentPayload = { ...payload, downloadUrl: DEFAULT_ANDROID_DOWNLOAD_URL };
     res = await postNotifyPayload(notifyUrl, secret, sentPayload, fetchImpl);
@@ -186,21 +192,23 @@ async function sendNotifyPayload(notifyUrl, secret, payload, fetchImpl) {
   }
 
   const result = await res.json();
-  logNotifyResult(sentPayload.kind === "ota" ? "ota" : "native_build", result);
+  logNotifyResult(sentPayload.kind === 'ota' ? 'ota' : 'native_build', result);
   return { payload: sentPayload, result };
 }
 
 async function main(env = process.env, fetchImpl = globalThis.fetch) {
-  const secret = (env.MOBILE_UPDATE_NOTIFY_SECRET || "").trim();
+  const secret = (env.MOBILE_UPDATE_NOTIFY_SECRET || '').trim();
   if (!secret) {
-    console.warn("MOBILE_UPDATE_NOTIFY_SECRET not set; skipping device push notification.");
-    return { skipped: true, reason: "missing_secret" };
+    console.warn('MOBILE_UPDATE_NOTIFY_SECRET not set; skipping device push notification.');
+    return { skipped: true, reason: 'missing_secret' };
   }
 
   const payloads = await buildNotifyRequestPayloads(env, fetchImpl);
   if (payloads.length === 0) {
-    console.warn("No eligible OTA update or native build outputs; skipping device push notification.");
-    return { skipped: true, reason: "no_eligible_update" };
+    console.warn(
+      'No eligible OTA update or native build outputs; skipping device push notification.',
+    );
+    return { skipped: true, reason: 'no_eligible_update' };
   }
 
   const notifyUrl = (env.MOBILE_UPDATE_NOTIFY_URL || DEFAULT_NOTIFY_URL).trim();
@@ -217,7 +225,7 @@ async function main(env = process.env, fetchImpl = globalThis.fetch) {
   if (errors.length > 0) {
     throw errors.length === 1
       ? errors[0]
-      : new Error(errors.map((e) => (e instanceof Error ? e.message : String(e))).join("; "));
+      : new Error(errors.map((e) => (e instanceof Error ? e.message : String(e))).join('; '));
   }
 
   return {
@@ -232,7 +240,7 @@ async function main(env = process.env, fetchImpl = globalThis.fetch) {
 if (require.main === module) {
   main().catch((err) => {
     // Soft-fail warning so push delivery issues don't mask successful builds/comments.
-    console.warn("Failed to notify mobile devices:", err);
+    console.warn('Failed to notify mobile devices:', err);
   });
 }
 

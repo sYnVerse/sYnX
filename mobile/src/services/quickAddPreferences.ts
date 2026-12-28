@@ -1,7 +1,7 @@
-import AsyncStorage from "@react-native-async-storage/async-storage";
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 /** App-wide Smart Quick Add preference, saved on this device only (defaults to on). */
-export const STORAGE_KEY_SMART_QUICK_ADD = "SYNX_SMART_QUICK_ADD_ENABLED";
+export const STORAGE_KEY_SMART_QUICK_ADD = 'SYNX_SMART_QUICK_ADD_ENABLED';
 
 let currentEnabled = true;
 let loadPromise: Promise<void> | null = null;
@@ -18,11 +18,11 @@ export function loadQuickAddPreferences(): Promise<void> {
     loadPromise = (async () => {
       try {
         const saved = await AsyncStorage.getItem(STORAGE_KEY_SMART_QUICK_ADD);
-        if (saved === "false" || saved === "true") {
-          emit(saved !== "false");
+        if (saved === 'false' || saved === 'true') {
+          emit(saved !== 'false');
         }
       } catch (e) {
-        console.warn("[quickAddPreferences] Failed to read smart quick add setting:", e);
+        console.warn('[quickAddPreferences] Failed to read smart quick add setting:', e);
       }
     })();
   }
@@ -48,9 +48,9 @@ export async function setSmartQuickAddEnabled(enabled: boolean): Promise<void> {
   await loadQuickAddPreferences();
   emit(enabled);
   try {
-    await AsyncStorage.setItem(STORAGE_KEY_SMART_QUICK_ADD, enabled ? "true" : "false");
+    await AsyncStorage.setItem(STORAGE_KEY_SMART_QUICK_ADD, enabled ? 'true' : 'false');
   } catch (e) {
-    console.warn("[quickAddPreferences] Failed to save smart quick add setting:", e);
+    console.warn('[quickAddPreferences] Failed to save smart quick add setting:', e);
   }
 }
 

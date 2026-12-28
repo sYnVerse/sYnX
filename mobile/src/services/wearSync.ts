@@ -1,5 +1,5 @@
-import { AppState, Platform } from "react-native";
-import type { QueryClient } from "@tanstack/react-query";
+import { AppState, Platform } from 'react-native';
+import type { QueryClient } from '@tanstack/react-query';
 import {
   API_ENDPOINTS,
   WEAR_SCHEMA_VERSION,
@@ -12,9 +12,9 @@ import {
   type TodoItem,
   type TodoList,
   type WearTodaySnapshot,
-} from "../shared";
-import { callMobileApi } from "../api/callMobileApi";
-import { getActiveAccountId, secureSessionStore } from "../api/client";
+} from '../shared';
+import { callMobileApi } from '../api/callMobileApi';
+import { getActiveAccountId, secureSessionStore } from '../api/client';
 import {
   addWatchCompleteListener,
   addWatchRefreshListener,
@@ -23,18 +23,14 @@ import {
   drainPendingWatchCompletionsNative,
   isWearBridgeAvailable,
   pushTodayTasksToWatch,
-} from "../../modules/synx-wear/src";
-import {
-  enqueueOfflineOutboxOp,
-  reconcileOutboxOutcomes,
-  replayOutboxOp,
-} from "./offlineOutbox";
-import { getAgendaIncludeSharedLists } from "./widgetPreferences";
-import { resolveListTodos, syncAllWidgets } from "./widgetSync";
+} from '../../modules/synx-wear/src';
+import { enqueueOfflineOutboxOp, reconcileOutboxOutcomes, replayOutboxOp } from './offlineOutbox';
+import { getAgendaIncludeSharedLists } from './widgetPreferences';
+import { resolveListTodos, syncAllWidgets } from './widgetSync';
 
 const WEAR_SYNC_DEBOUNCE_MS = 500;
 const WATCH_OP_DEDUPE_LIMIT = 200;
-const WEAR_QUERY_KEYS = new Set(["todos", "list_meta", "lists", "active_list_todos_preview"]);
+const WEAR_QUERY_KEYS = new Set(['todos', 'list_meta', 'lists', 'active_list_todos_preview']);
 
 let wearSyncDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 let lastPushedSignature: string | null = null;
@@ -50,7 +46,7 @@ export interface WearSyncOptions {
 }
 
 function isAndroidWearAvailable(): boolean {
-  return Platform.OS === "android" && isWearBridgeAvailable();
+  return Platform.OS === 'android' && isWearBridgeAvailable();
 }
 
 function buildPayloadSignature(snapshot: WearTodaySnapshot): string {
@@ -71,18 +67,18 @@ function isWearRelevantQueryEvent(event: {
   type?: string;
   query?: { queryKey?: unknown };
 }): boolean {
-  if (event?.type !== "updated") return false;
+  if (event?.type !== 'updated') return false;
   const key = event.query?.queryKey;
   return Array.isArray(key) && WEAR_QUERY_KEYS.has(String(key[0]));
 }
 
 async function resolveListsForWear(
   queryClient: QueryClient | undefined,
-  includeSharedLists: boolean
+  includeSharedLists: boolean,
 ): Promise<TodoList[] | null> {
   const cached =
-    queryClient?.getQueryData<TodoList[]>(["lists", "all"]) ??
-    queryClient?.getQueryData<TodoList[]>(["lists"]);
+    queryClient?.getQueryData<TodoList[]>(['lists', 'all']) ??
+    queryClient?.getQueryData<TodoList[]>(['lists']);
   let lists = cached;
   if (!lists) {
     const res = await callMobileApi<{ lists?: TodoList[] }>(API_ENDPOINTS.lists.list());
@@ -93,13 +89,13 @@ async function resolveListsForWear(
 
 async function loadEntriesForWear(
   activeLists: readonly TodoList[],
-  queryClient?: QueryClient
+  queryClient?: QueryClient,
 ): Promise<AgendaListEntry[]> {
   return await Promise.all(
     activeLists.map(async (list) => ({
       list,
       todos: await resolveListTodos(list.id, queryClient),
-    }))
+    })),
   );
 }
 
@@ -129,7 +125,7 @@ export async function clearWearTasksLoggedOut(now = Date.now()): Promise<boolean
   try {
     return await clearTodayTasksOnWatch(signedOutPayload);
   } catch (err) {
-    console.warn("[wearSync] Failed to clear Wear OS tasks on sign-out:", err);
+    console.warn('[wearSync] Failed to clear Wear OS tasks on sign-out:', err);
     return false;
   }
 }
@@ -138,7 +134,7 @@ async function buildSignedInWearSnapshot(
   queryClient: QueryClient | undefined,
   options: WearSyncOptions | undefined,
   userId: string | null | undefined,
-  now: number
+  now: number,
 ): Promise<WearTodaySnapshot | null> {
   const accountId = userId === undefined ? await getActiveAccountId() : userId;
   const includeSharedLists = await getAgendaIncludeSharedLists(accountId ?? undefined);
@@ -154,10 +150,7 @@ async function buildSignedInWearSnapshot(
   });
 }
 
-async function pushIfChanged(
-  snapshot: WearTodaySnapshot,
-  force?: boolean
-): Promise<boolean> {
+async function pushIfChanged(snapshot: WearTodaySnapshot, force?: boolean): Promise<boolean> {
   const signature = buildPayloadSignature(snapshot);
   if (!force && signature === lastPushedSignature) return false;
   const pushed = await pushTodayTasksToWatch(serializeWearTodaySnapshot(snapshot));
@@ -172,7 +165,7 @@ async function pushIfChanged(
 export async function syncWearTodayTasks(
   queryClient?: QueryClient,
   options?: WearSyncOptions,
-  userId?: string | null
+  userId?: string | null,
 ): Promise<boolean> {
   if (!isAndroidWearAvailable()) return false;
 
@@ -185,7 +178,7 @@ export async function syncWearTodayTasks(
     if (!snapshot) return false;
     return await pushIfChanged(snapshot, options?.force);
   } catch (err) {
-    console.warn("[wearSync] Error pushing tasks to Wear OS:", err);
+    console.warn('[wearSync] Error pushing tasks to Wear OS:', err);
     return false;
   }
 }
@@ -200,7 +193,7 @@ export async function syncWearTodayTasks(
 export async function handleWatchCompleteMessage(
   rawPayload: string,
   queryClient?: QueryClient,
-  options?: WearSyncOptions
+  options?: WearSyncOptions,
 ): Promise<boolean> {
   const msg = parseWearCompleteMessage(rawPayload);
   if (!msg) return false;
@@ -210,16 +203,16 @@ export async function handleWatchCompleteMessage(
   if (!rememberHandledOpId(op.opId)) return false;
 
   if (queryClient) {
-    queryClient.setQueryData<TodoItem[]>(["todos", msg.listId], (old) =>
-      applyWearCompletionLocally(old, msg)
+    queryClient.setQueryData<TodoItem[]>(['todos', msg.listId], (old) =>
+      applyWearCompletionLocally(old, msg),
     );
-    queryClient.setQueryData<TodoItem[]>(["active_list_todos_preview", msg.listId], (old) =>
-      applyWearCompletionLocally(old, msg)
+    queryClient.setQueryData<TodoItem[]>(['active_list_todos_preview', msg.listId], (old) =>
+      applyWearCompletionLocally(old, msg),
     );
   }
 
   const outcome = await replayOutboxOp(op);
-  if (outcome.status === "retry") {
+  if (outcome.status === 'retry') {
     await enqueueOfflineOutboxOp(op);
     return true;
   }
@@ -239,7 +232,7 @@ export async function handleWatchCompleteMessage(
  */
 export async function drainPendingWatchCompletions(
   queryClient?: QueryClient,
-  options?: WearSyncOptions
+  options?: WearSyncOptions,
 ): Promise<number> {
   if (!isAndroidWearAvailable()) return 0;
 
@@ -269,7 +262,7 @@ function runDrainAndSync(queryClient: QueryClient): void {
   void drainPendingWatchCompletions(queryClient)
     .then(() => syncWearTodayTasks(queryClient))
     .catch((err) => {
-      console.warn("[wearSync] drainAndSync failed:", err);
+      console.warn('[wearSync] drainAndSync failed:', err);
     });
 }
 
@@ -294,18 +287,18 @@ export function startWearSyncService(queryClient: QueryClient): () => void {
   const completeSub = addWatchCompleteListener((event) => {
     if (!event?.payload) return;
     void handleWatchCompleteMessage(event.payload, queryClient).catch((err) => {
-      console.warn("[wearSync] Failed to handle watch completion:", err);
+      console.warn('[wearSync] Failed to handle watch completion:', err);
     });
   });
 
   const refreshSub = addWatchRefreshListener(() => {
     void syncWearTodayTasks(queryClient, { force: true }).catch((err) => {
-      console.warn("[wearSync] Failed to handle watch refresh request:", err);
+      console.warn('[wearSync] Failed to handle watch refresh request:', err);
     });
   });
 
-  const appStateSub = AppState.addEventListener("change", (nextState) => {
-    if (nextState === "active") runDrainAndSync(queryClient);
+  const appStateSub = AppState.addEventListener('change', (nextState) => {
+    if (nextState === 'active') runDrainAndSync(queryClient);
   });
 
   const queryCacheUnsub = queryClient.getQueryCache().subscribe((event) => {

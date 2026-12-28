@@ -1,7 +1,4 @@
-import {
-  REMINDER_NOTIFICATION_CATEGORY,
-  reminderNotificationIdentifier,
-} from "@synx/shared";
+import { REMINDER_NOTIFICATION_CATEGORY, reminderNotificationIdentifier } from '@synx/shared';
 
 /** A due reminder joined with the settings of the user it goes to. */
 export interface DueReminderRow {
@@ -86,8 +83,12 @@ export async function suppressDueRemindersForArchivedRecipients(
  * owner and all non-muted collaborators in shared_list_access (deduped).
  * Reminders are excluded only for recipients who archived that list.
  */
-export async function getDueReminderRecipients(db: D1Database, now: number): Promise<DueReminderRow[]> {
-  const { results } = await db.prepare(`
+export async function getDueReminderRecipients(
+  db: D1Database,
+  now: number,
+): Promise<DueReminderRow[]> {
+  const { results } = await db
+    .prepare(`
     WITH due_todos AS (
       SELECT
         t.id, t.list_id, t.text, t.reminder_at, t.recurrence, t.reminder_user_id,
@@ -126,15 +127,17 @@ export async function getDueReminderRecipients(db: D1Database, now: number): Pro
     LEFT JOIN shared_list_access sla_mute ON sla_mute.list_id = dt.list_id AND sla_mute.user_id = r.user_id
     WHERE la.list_id IS NULL
       AND (r.user_id = dt.owner_id OR COALESCE(sla_mute.notifications_muted, 0) = 0)
-  `).bind(now).all<DueReminderRow>();
+  `)
+    .bind(now)
+    .all<DueReminderRow>();
   return results || [];
 }
 
 /** Builds the FCM notification payload dispatched by the reminder cron. */
 export function buildDueReminderFcmPayload(
-  reminder: Pick<DueReminderRow, "id" | "listId" | "userId" | "text" | "reminderAt" | "recurrence">,
+  reminder: Pick<DueReminderRow, 'id' | 'listId' | 'userId' | 'text' | 'reminderAt' | 'recurrence'>,
   listTitle: string,
-  categoryId: string = REMINDER_NOTIFICATION_CATEGORY
+  categoryId: string = REMINDER_NOTIFICATION_CATEGORY,
 ) {
   return {
     title: listTitle,
@@ -146,7 +149,7 @@ export function buildDueReminderFcmPayload(
       accountUserId: reminder.userId,
       reminderAt: String(reminder.reminderAt),
       tag: reminderNotificationIdentifier(reminder.id),
-      ...(reminder.recurrence && reminder.recurrence !== "none"
+      ...(reminder.recurrence && reminder.recurrence !== 'none'
         ? { recurrence: reminder.recurrence }
         : {}),
     },

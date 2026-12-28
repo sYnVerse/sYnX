@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { type QueryClient, useMutation, useQueryClient } from "@tanstack/react-query";
-import axios from "axios";
-import * as Haptics from "expo-haptics";
-import { Platform } from "react-native";
-import { callMobileApi } from "../api/callMobileApi";
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { type QueryClient, useMutation, useQueryClient } from '@tanstack/react-query';
+import axios from 'axios';
+import * as Haptics from 'expo-haptics';
+import { Platform } from 'react-native';
+import { callMobileApi } from '../api/callMobileApi';
 import {
   ALREADY_COMPLETED_OCCURRENCE_MESSAGE,
   API_ENDPOINTS,
@@ -23,15 +23,15 @@ import {
   shouldPromptSubtaskCompletion,
   type SetTodoCompletedBaseFields,
   type UndoRepeatBaseFields,
-} from "../shared";
-import { type ToastAction, type ToastOptions, useToast } from "../context/ToastContext";
-import { useTheme } from "../context/ThemeContext";
-import { syncTaskToNativeCalendar } from "../services/calendar";
-import { getCachedListName } from "../services/listNames";
-import { getErrorMessage, triggerErrorHaptic } from "../utils/feedback";
-import { promptForgottenTimerAdjustment } from "../utils/forgottenTimerPrompt";
-import { showAppAlert } from "../utils/appAlert";
-import { isTempTodoId } from "../utils/optimisticIds";
+} from '../shared';
+import { type ToastAction, type ToastOptions, useToast } from '../context/ToastContext';
+import { useTheme } from '../context/ThemeContext';
+import { syncTaskToNativeCalendar } from '../services/calendar';
+import { getCachedListName } from '../services/listNames';
+import { getErrorMessage, triggerErrorHaptic } from '../utils/feedback';
+import { promptForgottenTimerAdjustment } from '../utils/forgottenTimerPrompt';
+import { showAppAlert } from '../utils/appAlert';
+import { isTempTodoId } from '../utils/optimisticIds';
 
 export const SLOW_MUTATION_THRESHOLD_MS = 10_000;
 
@@ -39,7 +39,7 @@ export function promptOpenSubtasksAlert(
   openCount: number,
   onSelectAction: (action: SubtaskCompletionAction) => void,
   pendingDeleteCount = 0,
-  onCancel?: () => void
+  onCancel?: () => void,
 ): void {
   const prompt = formatSubtaskCompletionPrompt(Math.max(1, openCount), pendingDeleteCount);
   showAppAlert(
@@ -48,23 +48,23 @@ export function promptOpenSubtasksAlert(
     [
       {
         text: prompt.cancelLabel,
-        style: "cancel",
+        style: 'cancel',
         ...(onCancel ? { onPress: onCancel } : {}),
       },
-      { text: prompt.promoteLabel, onPress: () => onSelectAction("promote") },
-      { text: prompt.completeLabel, onPress: () => onSelectAction("complete") },
+      { text: prompt.promoteLabel, onPress: () => onSelectAction('promote') },
+      { text: prompt.completeLabel, onPress: () => onSelectAction('complete') },
     ],
     {
       cancelable: true,
       ...(onCancel ? { onDismiss: onCancel } : {}),
-    }
+    },
   );
 }
 
 export function promptParentCompletionAlert(
   parentTitle: string | undefined,
   onConfirmCompleteParent: () => void,
-  onKeepOpen?: () => void
+  onKeepOpen?: () => void,
 ): void {
   const prompt = formatParentCompletionPrompt(parentTitle);
   showAppAlert(
@@ -73,7 +73,7 @@ export function promptParentCompletionAlert(
     [
       {
         text: prompt.keepOpenLabel,
-        style: "cancel",
+        style: 'cancel',
         ...(onKeepOpen ? { onPress: onKeepOpen } : {}),
       },
       {
@@ -84,7 +84,7 @@ export function promptParentCompletionAlert(
     {
       cancelable: true,
       ...(onKeepOpen ? { onDismiss: onKeepOpen } : {}),
-    }
+    },
   );
 }
 
@@ -96,12 +96,12 @@ export function parseOpenSubtasksConflict(
   error: unknown,
   queryClient?: QueryClient,
   listId?: string,
-  todoId?: string
+  todoId?: string,
 ): { openCount: number; pendingDeleteCount: number } | null {
   if (
     !axios.isAxiosError(error) ||
     error.response?.status !== 409 ||
-    (error.response?.data as { code?: unknown } | undefined)?.code !== "open_subtasks"
+    (error.response?.data as { code?: unknown } | undefined)?.code !== 'open_subtasks'
   ) {
     return null;
   }
@@ -109,14 +109,14 @@ export function parseOpenSubtasksConflict(
     | { openSubtaskCount?: unknown; pendingDeleteCount?: unknown }
     | undefined;
   const openCount =
-    typeof errData?.openSubtaskCount === "number" && errData.openSubtaskCount > 0
+    typeof errData?.openSubtaskCount === 'number' && errData.openSubtaskCount > 0
       ? errData.openSubtaskCount
       : 1;
   let pendingDeleteCount: number;
-  if (typeof errData?.pendingDeleteCount === "number" && errData.pendingDeleteCount >= 0) {
+  if (typeof errData?.pendingDeleteCount === 'number' && errData.pendingDeleteCount >= 0) {
     pendingDeleteCount = errData.pendingDeleteCount;
-  } else if (queryClient && listId && todoId && typeof queryClient.getQueryData === "function") {
-    const cachedTodos = queryClient.getQueryData<TodoItem[]>(["todos", listId]);
+  } else if (queryClient && listId && todoId && typeof queryClient.getQueryData === 'function') {
+    const cachedTodos = queryClient.getQueryData<TodoItem[]>(['todos', listId]);
     const cachedParent = findTodoInCache(cachedTodos, todoId);
     pendingDeleteCount = cachedParent
       ? getIncompleteSubtasks(cachedParent, cachedTodos).filter((st) => st.pendingDelete).length
@@ -135,13 +135,13 @@ export interface TaskBaselineSnapshot {
 const completionEpochsByClient = new WeakMap<QueryClient, Map<string, number>>();
 
 function completionEpochKey(listId: string | undefined, todoId: string): string {
-  return `${listId ?? ""}::${todoId}`;
+  return `${listId ?? ''}::${todoId}`;
 }
 
 export function getTaskCompletionEpoch(
   queryClient: QueryClient,
   listId: string | undefined,
-  todoId: string
+  todoId: string,
 ): number {
   return completionEpochsByClient.get(queryClient)?.get(completionEpochKey(listId, todoId)) ?? 0;
 }
@@ -149,7 +149,7 @@ export function getTaskCompletionEpoch(
 export function bumpTaskCompletionEpoch(
   queryClient: QueryClient,
   listId: string | undefined,
-  todoId: string
+  todoId: string,
 ): number {
   let map = completionEpochsByClient.get(queryClient);
   if (!map) {
@@ -164,17 +164,14 @@ export function bumpTaskCompletionEpoch(
 
 export function formatRollbackError(
   error: unknown,
-  fallback = "Couldn't save, change undone"
+  fallback = "Couldn't save, change undone",
 ): string {
-  const detail = getErrorMessage(error, "").trim();
+  const detail = getErrorMessage(error, '').trim();
   if (!detail || detail === fallback) return fallback;
   return `${fallback}: ${detail}`;
 }
 
-export function findTodoInCache(
-  list: TodoItem[] | undefined,
-  id: string
-): TodoItem | undefined {
+export function findTodoInCache(list: TodoItem[] | undefined, id: string): TodoItem | undefined {
   if (!list) return undefined;
   for (const t of list) {
     if (t.id === id) return t;
@@ -187,7 +184,7 @@ export function findTodoInCache(
 export function patchTodosCache(
   old: TodoItem[] | undefined,
   id: string,
-  patch: (item: TodoItem) => TodoItem
+  patch: (item: TodoItem) => TodoItem,
 ): TodoItem[] | undefined {
   if (!old) return old;
   return old.map((t) => {
@@ -206,11 +203,11 @@ export function restoreTodoInCache(
   queryClient: QueryClient,
   listId: string,
   id: string,
-  baseline: TaskBaselineSnapshot
+  baseline: TaskBaselineSnapshot,
 ): void {
   if (baseline.itemSnapshot) {
     const saved = baseline.itemSnapshot;
-    queryClient.setQueryData<TodoItem[]>(["todos", listId], (old) => {
+    queryClient.setQueryData<TodoItem[]>(['todos', listId], (old) => {
       if (!old) return baseline.listSnapshot;
       if (!findTodoInCache(old, id) && !saved.parentId) {
         const origIdx = baseline.listSnapshot?.findIndex((t) => t.id === id) ?? -1;
@@ -221,10 +218,7 @@ export function restoreTodoInCache(
     });
     return;
   }
-  queryClient.setQueryData<TodoItem[] | undefined>(
-    ["todos", listId],
-    baseline.listSnapshot
-  );
+  queryClient.setQueryData<TodoItem[] | undefined>(['todos', listId], baseline.listSnapshot);
 }
 
 /**
@@ -234,7 +228,7 @@ export function restoreTodoInCache(
 export function advanceTaskBaseline(
   baselineMap: Map<string, TaskBaselineSnapshot>,
   id: string,
-  confirmedTodo: TodoItem
+  confirmedTodo: TodoItem,
 ): void {
   const existing = baselineMap.get(id);
   if (!existing) return;
@@ -277,7 +271,7 @@ export function useSlowPendingTracker() {
       }, SLOW_MUTATION_THRESHOLD_MS);
       timersRef.current.set(id, timer);
     },
-    [clearSlowTimer]
+    [clearSlowTimer],
   );
 
   const finishSlowTracking = useCallback(
@@ -290,7 +284,7 @@ export function useSlowPendingTracker() {
         return next;
       });
     },
-    [clearSlowTimer]
+    [clearSlowTimer],
   );
 
   useEffect(() => {
@@ -303,10 +297,7 @@ export function useSlowPendingTracker() {
     };
   }, []);
 
-  const isSlowPendingId = useCallback(
-    (id: string) => slowPendingIds.has(id),
-    [slowPendingIds]
-  );
+  const isSlowPendingId = useCallback((id: string) => slowPendingIds.has(id), [slowPendingIds]);
 
   return { slowPendingIds, isSlowPendingId, startSlowTimer, finishSlowTracking };
 }
@@ -330,18 +321,18 @@ type SetCompletedContext = { seq: number };
 type PendingParentPrompt = { parentId: string; parentText: string; subtaskId: string };
 type ShowToastFn = (
   message: string,
-  tone?: "error" | "success" | "info",
-  options?: ToastOptions
+  tone?: 'error' | 'success' | 'info',
+  options?: ToastOptions,
 ) => void;
 type ShowSuccessFn = (message: string, options?: ToastOptions) => void;
 
 function bumpSubtaskCompletionEpochs(
   queryClient: QueryClient,
   listId: string | undefined,
-  parentId: string
+  parentId: string,
 ): void {
   if (!listId) return;
-  const currentList = queryClient.getQueryData<TodoItem[]>(["todos", listId]);
+  const currentList = queryClient.getQueryData<TodoItem[]>(['todos', listId]);
   if (!currentList) return;
   for (const item of currentList) {
     if (item.parentId === parentId) {
@@ -356,7 +347,7 @@ function bumpSubtaskCompletionEpochs(
 function bumpNestedSubtaskEpochs(
   queryClient: QueryClient,
   listId: string,
-  subtasks: TodoItem[] | undefined
+  subtasks: TodoItem[] | undefined,
 ): void {
   if (!subtasks) return;
   for (const sub of subtasks) {
@@ -368,7 +359,7 @@ function findPendingParentPrompt(
   itemSnapshot: TodoItem | undefined,
   completed: boolean,
   listSnapshot: TodoItem[] | undefined,
-  subtaskId: string
+  subtaskId: string,
 ): PendingParentPrompt | null {
   if (!completed || !itemSnapshot) return null;
   if (itemSnapshot.completed || itemSnapshot.pendingDelete || !itemSnapshot.parentId) return null;
@@ -376,7 +367,7 @@ function findPendingParentPrompt(
   if (!parentCandidate) return null;
   return {
     parentId: parentCandidate.id,
-    parentText: (parentCandidate as TodoItem).text ?? "",
+    parentText: (parentCandidate as TodoItem).text ?? '',
     subtaskId,
   };
 }
@@ -386,10 +377,10 @@ function captureTaskBaseline(
   listId: string | undefined,
   id: string,
   completed: boolean,
-  baselineMap: Map<string, TaskBaselineSnapshot>
+  baselineMap: Map<string, TaskBaselineSnapshot>,
 ): PendingParentPrompt | null {
   if (!listId || baselineMap.has(id)) return null;
-  const listSnapshot = queryClient.getQueryData<TodoItem[]>(["todos", listId]);
+  const listSnapshot = queryClient.getQueryData<TodoItem[]>(['todos', listId]);
   const itemSnapshot = findTodoInCache(listSnapshot, id);
   baselineMap.set(id, { listSnapshot, itemSnapshot });
   return findPendingParentPrompt(itemSnapshot, completed, listSnapshot, id);
@@ -407,20 +398,20 @@ function applyOptimisticCompletion(
   listId: string | undefined,
   id: string,
   completed: boolean,
-  subtaskAction: SubtaskCompletionAction | undefined
+  subtaskAction: SubtaskCompletionAction | undefined,
 ): void {
   if (!listId) return;
-  queryClient.setQueryData<TodoItem[]>(["todos", listId], (old) =>
+  queryClient.setQueryData<TodoItem[]>(['todos', listId], (old) =>
     subtaskAction
       ? applySetCompletedWithSubtasksLocal(old, id, completed, subtaskAction)
-      : patchTodosCache(old, id, (item) => applySetCompletedLocal(item, completed).todo)
+      : patchTodosCache(old, id, (item) => applySetCompletedLocal(item, completed).todo),
   );
 }
 
 function mergeSubtaskItem(
   subtask: TodoItem,
   completedTodo: TodoItem,
-  subtaskMap: Map<string, TodoItem>
+  subtaskMap: Map<string, TodoItem>,
 ): TodoItem {
   if (subtask.id === completedTodo.id) {
     return { ...subtask, ...completedTodo };
@@ -432,7 +423,7 @@ function mergeCompletedTodoItem(
   item: TodoItem,
   completedTodo: TodoItem,
   subtaskMap: Map<string, TodoItem>,
-  subtaskAction?: SubtaskCompletionAction
+  subtaskAction?: SubtaskCompletionAction,
 ): TodoItem {
   const updatedSub = subtaskMap.get(item.id);
   if (updatedSub) {
@@ -446,7 +437,7 @@ function mergeCompletedTodoItem(
       ...item,
       ...completedTodo,
       subtasks: item.subtasks
-        ?.filter((s) => !(subtaskAction === "promote" && subtaskMap.has(s.id)))
+        ?.filter((s) => !(subtaskAction === 'promote' && subtaskMap.has(s.id)))
         .map((s) => subtaskMap.get(s.id) ?? s),
     };
   }
@@ -463,22 +454,22 @@ function syncCompletedTodoToCache(
   queryClient: QueryClient,
   listId: string,
   data: SetCompletedResult,
-  subtaskAction: SubtaskCompletionAction | undefined
+  subtaskAction: SubtaskCompletionAction | undefined,
 ): void {
-  queryClient.invalidateQueries({ queryKey: ["todo-completions", data.todo.id] }).catch(() => {});
+  queryClient.invalidateQueries({ queryKey: ['todo-completions', data.todo.id] }).catch(() => {});
   const updatedSubtasks = data.updatedSubtasks ?? [];
   if (updatedSubtasks.length > 0 || subtaskAction) {
     const subtaskMap = new Map(updatedSubtasks.map((st) => [st.id, st]));
-    queryClient.setQueryData<TodoItem[]>(["todos", listId], (old) =>
-      old?.map((item) => mergeCompletedTodoItem(item, data.todo, subtaskMap, subtaskAction))
+    queryClient.setQueryData<TodoItem[]>(['todos', listId], (old) =>
+      old?.map((item) => mergeCompletedTodoItem(item, data.todo, subtaskMap, subtaskAction)),
     );
   } else {
-    queryClient.setQueryData<TodoItem[]>(["todos", listId], (old) =>
+    queryClient.setQueryData<TodoItem[]>(['todos', listId], (old) =>
       patchTodosCache(old, data.todo.id, (item) => ({
         ...item,
         ...data.todo,
         subtasks: item.subtasks ?? data.todo.subtasks,
-      }))
+      })),
     );
   }
   const listName = getCachedListName(queryClient, data.todo.listId);
@@ -490,7 +481,7 @@ function syncCompletedTodoToCache(
 
 function isLastSubtaskParentCompletion(
   vars: SetCompletedVars,
-  data: SetCompletedResult | undefined
+  data: SetCompletedResult | undefined,
 ): data is SetCompletedResult {
   if (!vars.fromLastSubtaskPrompt || !vars.completed) return false;
   return Boolean(data?.todo?.completed) && !data?.rescheduled;
@@ -500,7 +491,7 @@ function queueCompletionIfChanged(
   inFlightDesired: Map<string, boolean>,
   mutate: (vars: SetCompletedVars) => void,
   vars: SetCompletedVars,
-  onQueued?: () => void
+  onQueued?: () => void,
 ): void {
   if (inFlightDesired.get(vars.id) === vars.completed) return;
   inFlightDesired.set(vars.id, vars.completed);
@@ -511,17 +502,17 @@ function queueCompletionIfChanged(
 function showParentCompletedUndoToast(
   completedParent: TodoItem,
   showSuccess: ShowSuccessFn,
-  onUndo: () => void
+  onUndo: () => void,
 ): void {
   const undoAction: ToastAction = {
-    label: "Undo",
-    testID: "toast-undo-parent-complete",
-    variant: "primary",
+    label: 'Undo',
+    testID: 'toast-undo-parent-complete',
+    variant: 'primary',
     onPress: onUndo,
   };
   showSuccess(
-    completedParent.text ? `Completed "${completedParent.text}"` : "Completed parent task",
-    { durationMs: 5000, actions: [undoAction] }
+    completedParent.text ? `Completed "${completedParent.text}"` : 'Completed parent task',
+    { durationMs: 5000, actions: [undoAction] },
   );
 }
 
@@ -529,18 +520,18 @@ function consumeEligibleParentPrompt(
   pendingMap: Map<number, PendingParentPrompt>,
   seq: number | undefined,
   queryClient: QueryClient,
-  listId: string | undefined
+  listId: string | undefined,
 ): TodoItem | null {
   if (seq === undefined) return null;
   const pendingParentPrompt = pendingMap.get(seq);
   if (!pendingParentPrompt) return null;
   pendingMap.delete(seq);
-  const liveTodos = listId ? queryClient.getQueryData<TodoItem[]>(["todos", listId]) : undefined;
+  const liveTodos = listId ? queryClient.getQueryData<TodoItem[]>(['todos', listId]) : undefined;
   const liveParent = liveTodos?.find((t) => t.id === pendingParentPrompt.parentId);
   if (!liveParent || liveParent.completed || liveParent.pendingDelete) return null;
   if (isRecurring(liveParent.recurrence)) return null;
   const onlySubtaskLeft = getIncompleteSubtasks(liveParent, liveTodos).every(
-    (st) => st.id === pendingParentPrompt.subtaskId
+    (st) => st.id === pendingParentPrompt.subtaskId,
   );
   return onlySubtaskLeft ? liveParent : null;
 }
@@ -548,7 +539,7 @@ function consumeEligibleParentPrompt(
 function maybePromptForgottenTimer(
   completed: boolean,
   data: SetCompletedResult,
-  queryClient: QueryClient
+  queryClient: QueryClient,
 ): void {
   const completion = data?.completion;
   if (!completed || !completion || completion.durationSeconds == null) return;
@@ -569,23 +560,23 @@ function buildQuickPickDurationActions(
   recordQuickPickDuration: (
     todoId: string,
     completionId: string,
-    durationMinutes: number
-  ) => Promise<void>
+    durationMinutes: number,
+  ) => Promise<void>,
 ): ToastAction[] {
   const completion = data?.completion;
   if (!completed || !completion || completion.durationSeconds !== null) return [];
   const actions: ToastAction[] = QUICK_PICK_DURATION_MINUTES.map((mins) => ({
-    label: mins === 60 ? "1h" : `${mins}m`,
+    label: mins === 60 ? '1h' : `${mins}m`,
     testID: `toast-duration-${mins}`,
-    variant: "primary",
+    variant: 'primary',
     onPress: () => {
       void recordQuickPickDuration(data.todo.id, completion.id, mins);
     },
   }));
   actions.push({
-    label: "Skip",
-    testID: "toast-duration-skip",
-    variant: "ghost",
+    label: 'Skip',
+    testID: 'toast-duration-skip',
+    variant: 'ghost',
     onPress: () => {},
   });
   return actions;
@@ -597,10 +588,10 @@ function showCompletionFeedbackToast(
   undoRepeat: (
     todoId: string,
     completionId?: string,
-    explicitBaseFields?: UndoRepeatBaseFields
+    explicitBaseFields?: UndoRepeatBaseFields,
   ) => Promise<void>,
   showSuccess: ShowSuccessFn,
-  showToast: ShowToastFn | undefined
+  showToast: ShowToastFn | undefined,
 ): void {
   if (data?.rescheduled && data.todo?.reminderAt) {
     const actions: ToastAction[] = [...quickPickActions];
@@ -613,9 +604,9 @@ function showCompletionFeedbackToast(
         startedAt: data.todo.startedAt ?? null,
       };
       actions.push({
-        label: "Undo",
-        testID: "toast-undo-repeat",
-        variant: "ghost",
+        label: 'Undo',
+        testID: 'toast-undo-repeat',
+        variant: 'ghost',
         onPress: () => {
           void undoRepeat(data.todo.id, completion.id, undoBase);
         },
@@ -628,7 +619,7 @@ function showCompletionFeedbackToast(
     return;
   }
   if (quickPickActions.length > 0) {
-    showToast?.("How long did it take?", "info", {
+    showToast?.('How long did it take?', 'info', {
       actions: quickPickActions,
       durationMs: 6500,
     });
@@ -663,15 +654,15 @@ export function useSetTodoCompleted(listId: string | undefined) {
         await callMobileApi(API_ENDPOINTS.completions.setDuration(completionId), {
           durationMinutes,
         });
-        await queryClient.invalidateQueries({ queryKey: ["todo-completions", todoId] });
-        await queryClient.invalidateQueries({ queryKey: ["time-stats"] });
-        const label = durationMinutes === 60 ? "1h" : `${durationMinutes}m`;
+        await queryClient.invalidateQueries({ queryKey: ['todo-completions', todoId] });
+        await queryClient.invalidateQueries({ queryKey: ['time-stats'] });
+        const label = durationMinutes === 60 ? '1h' : `${durationMinutes}m`;
         showSuccess(`Logged ${label}`);
       } catch (err) {
         showError(formatRollbackError(err));
       }
     },
-    [queryClient, showError, showSuccess]
+    [queryClient, showError, showSuccess],
   );
 
   const undoRepeat = useCallback(
@@ -680,8 +671,8 @@ export function useSetTodoCompleted(listId: string | undefined) {
         let baseFields = explicitBaseFields;
         if (!baseFields && listId) {
           const cached = findTodoInCache(
-            queryClient.getQueryData<TodoItem[]>(["todos", listId]),
-            todoId
+            queryClient.getQueryData<TodoItem[]>(['todos', listId]),
+            todoId,
           );
           if (cached) {
             baseFields = {
@@ -700,55 +691,50 @@ export function useSetTodoCompleted(listId: string | undefined) {
         const data = res.data as { todo?: TodoItem; undone?: boolean } | undefined;
         const restored = data?.todo;
         if (listId && restored) {
-          queryClient.setQueryData<TodoItem[]>(["todos", listId], (old) =>
+          queryClient.setQueryData<TodoItem[]>(['todos', listId], (old) =>
             patchTodosCache(old, restored.id, (item) => ({
               ...item,
               ...restored,
               subtasks: item.subtasks ?? restored.subtasks,
-            }))
+            })),
           );
-          await queryClient.invalidateQueries({ queryKey: ["todo-completions", restored.id] });
+          await queryClient.invalidateQueries({ queryKey: ['todo-completions', restored.id] });
           const listName = getCachedListName(queryClient, restored.listId);
           syncTaskToNativeCalendar(restored, { listName }).catch(() => {});
         }
         if (data?.undone !== false) {
-          showSuccess("Undid repeat completion");
+          showSuccess('Undid repeat completion');
         }
       } catch (err) {
         if (
           axios.isAxiosError(err) &&
           err.response?.status === 409 &&
-          (err.response?.data as { code?: unknown } | undefined)?.code === "version_conflict"
+          (err.response?.data as { code?: unknown } | undefined)?.code === 'version_conflict'
         ) {
           const serverTodo = (err.response?.data as { todo?: TodoItem } | undefined)?.todo;
           if (listId && serverTodo) {
-            queryClient.setQueryData<TodoItem[]>(["todos", listId], (old) =>
+            queryClient.setQueryData<TodoItem[]>(['todos', listId], (old) =>
               patchTodosCache(old, serverTodo.id, (item) => ({
                 ...item,
                 ...serverTodo,
                 subtasks: item.subtasks ?? serverTodo.subtasks,
-              }))
+              })),
             );
             const listName = getCachedListName(queryClient, serverTodo.listId);
             syncTaskToNativeCalendar(serverTodo, { listName }).catch(() => {});
           } else if (listId) {
-            queryClient.invalidateQueries({ queryKey: ["todos", listId] }).catch(() => {});
+            queryClient.invalidateQueries({ queryKey: ['todos', listId] }).catch(() => {});
           }
-          showToast?.(UPDATED_ON_ANOTHER_DEVICE_MESSAGE, "info");
+          showToast?.(UPDATED_ON_ANOTHER_DEVICE_MESSAGE, 'info');
           return;
         }
         showError(formatRollbackError(err));
       }
     },
-    [listId, queryClient, showError, showSuccess, showToast]
+    [listId, queryClient, showError, showSuccess, showToast],
   );
 
-  const mutation = useMutation<
-    SetCompletedResult,
-    unknown,
-    SetCompletedVars,
-    SetCompletedContext
-  >({
+  const mutation = useMutation<SetCompletedResult, unknown, SetCompletedVars, SetCompletedContext>({
     mutationFn: async ({
       id,
       completed,
@@ -767,7 +753,7 @@ export function useSetTodoCompleted(listId: string | undefined) {
     },
     onMutate: async ({ id, completed, subtaskAction }) => {
       bumpTaskCompletionEpoch(queryClient, listId, id);
-      if (subtaskAction === "complete") {
+      if (subtaskAction === 'complete') {
         bumpSubtaskCompletionEpochs(queryClient, listId, id);
       }
       const seq = (seqByIdRef.current.get(id) ?? 0) + 1;
@@ -783,7 +769,7 @@ export function useSetTodoCompleted(listId: string | undefined) {
         listId,
         id,
         completed,
-        baselineByIdRef.current
+        baselineByIdRef.current,
       );
       if (pendingPrompt) {
         pendingParentPromptBySeqRef.current.set(seq, pendingPrompt);
@@ -793,13 +779,13 @@ export function useSetTodoCompleted(listId: string | undefined) {
       setPendingIds((prev) => addPendingId(prev, id));
       startSlowTimer(id);
 
-      if (hapticsEnabled && Platform.OS !== "web") {
+      if (hapticsEnabled && Platform.OS !== 'web') {
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
       }
       applyOptimisticCompletion(queryClient, listId, id, completed, subtaskAction);
       if (!listId) return { seq };
 
-      await queryClient.cancelQueries({ queryKey: ["todos", listId] });
+      await queryClient.cancelQueries({ queryKey: ['todos', listId] });
       if (seqByIdRef.current.get(id) === seq) {
         applyOptimisticCompletion(queryClient, listId, id, completed, subtaskAction);
       }
@@ -812,8 +798,8 @@ export function useSetTodoCompleted(listId: string | undefined) {
         if (vars.subtaskAction && baseline.listSnapshot) {
           // Restore the whole list so promoted or bulk-completed subtasks revert with the parent.
           queryClient.setQueryData<TodoItem[] | undefined>(
-            ["todos", listId],
-            baseline.listSnapshot
+            ['todos', listId],
+            baseline.listSnapshot,
           );
           needsReconcileRef.current = true;
         } else {
@@ -831,29 +817,29 @@ export function useSetTodoCompleted(listId: string | undefined) {
       if (
         axios.isAxiosError(error) &&
         error.response?.status === 409 &&
-        (error.response?.data as { code?: unknown } | undefined)?.code === "version_conflict"
+        (error.response?.data as { code?: unknown } | undefined)?.code === 'version_conflict'
       ) {
         const serverTodo = (error.response?.data as { todo?: TodoItem } | undefined)?.todo;
         if (listId && serverTodo) {
-          queryClient.setQueryData<TodoItem[]>(["todos", listId], (old) =>
+          queryClient.setQueryData<TodoItem[]>(['todos', listId], (old) =>
             patchTodosCache(old, serverTodo.id, (item) => ({
               ...item,
               ...serverTodo,
               subtasks: item.subtasks ?? serverTodo.subtasks,
-            }))
+            })),
           );
           const listName = getCachedListName(queryClient, serverTodo.listId);
           syncTaskToNativeCalendar(serverTodo, { listName }).catch(() => {});
         } else if (listId) {
           needsReconcileRef.current = true;
         }
-        showToast?.(UPDATED_ON_ANOTHER_DEVICE_MESSAGE, "info");
+        showToast?.(UPDATED_ON_ANOTHER_DEVICE_MESSAGE, 'info');
         return;
       }
       const openSubtasksConflict = parseOpenSubtasksConflict(error, queryClient, listId, vars.id);
       if (openSubtasksConflict) {
         if (listId) {
-          queryClient.invalidateQueries({ queryKey: ["todos", listId] }).catch(() => {});
+          queryClient.invalidateQueries({ queryKey: ['todos', listId] }).catch(() => {});
         }
         promptOpenSubtasksAlert(
           openSubtasksConflict.openCount,
@@ -862,7 +848,7 @@ export function useSetTodoCompleted(listId: string | undefined) {
             inFlightDesiredByIdRef.current.set(vars.id, true);
             mutation.mutate({ id: vars.id, completed: true, subtaskAction });
           },
-          openSubtasksConflict.pendingDeleteCount
+          openSubtasksConflict.pendingDeleteCount,
         );
         return;
       }
@@ -878,7 +864,7 @@ export function useSetTodoCompleted(listId: string | undefined) {
         syncCompletedTodoToCache(queryClient, listId, data, vars.subtaskAction);
       }
       if (data?.alreadyCompleted) {
-        showToast?.(ALREADY_COMPLETED_OCCURRENCE_MESSAGE, "info");
+        showToast?.(ALREADY_COMPLETED_OCCURRENCE_MESSAGE, 'info');
         return;
       }
       if (isLastSubtaskParentCompletion(vars, data)) {
@@ -888,7 +874,7 @@ export function useSetTodoCompleted(listId: string | undefined) {
             id: completedParent.id,
             completed: false,
             baseFields: { completed: true },
-          })
+          }),
         );
         return;
       }
@@ -896,7 +882,7 @@ export function useSetTodoCompleted(listId: string | undefined) {
         pendingParentPromptBySeqRef.current,
         context?.seq,
         queryClient,
-        listId
+        listId,
       );
       if (liveParent) {
         promptParentCompletionAlert(liveParent.text, () =>
@@ -906,22 +892,22 @@ export function useSetTodoCompleted(listId: string | undefined) {
             {
               id: liveParent.id,
               completed: true,
-              subtaskAction: "complete",
+              subtaskAction: 'complete',
               baseFields: { completed: false },
               fromLastSubtaskPrompt: true,
             },
-            notifyTaskCompleted
-          )
+            notifyTaskCompleted,
+          ),
         );
       }
       if (vars.completed) {
-        void queryClient.invalidateQueries({ queryKey: ["time-stats"] });
+        void queryClient.invalidateQueries({ queryKey: ['time-stats'] });
       }
       maybePromptForgottenTimer(vars.completed, data, queryClient);
       const quickPickActions = buildQuickPickDurationActions(
         vars.completed,
         data,
-        recordQuickPickDuration
+        recordQuickPickDuration,
       );
       showCompletionFeedbackToast(data, quickPickActions, undoRepeat, showSuccess, showToast);
       // Intentionally skip invalidateQueries so a refetch cannot undo an in-flight sibling toggle.
@@ -941,7 +927,7 @@ export function useSetTodoCompleted(listId: string | undefined) {
 
       if (needsReconcileRef.current && listId && inFlightCountByIdRef.current.size === 0) {
         needsReconcileRef.current = false;
-        queryClient.invalidateQueries({ queryKey: ["todos", listId] });
+        queryClient.invalidateQueries({ queryKey: ['todos', listId] });
       }
 
       if (context?.seq !== seqByIdRef.current.get(vars.id)) return;
@@ -959,14 +945,14 @@ export function useSetTodoCompleted(listId: string | undefined) {
 
   const setCompleted = useCallback(
     (
-      todo: Pick<TodoItem, "id" | "completed"> &
+      todo: Pick<TodoItem, 'id' | 'completed'> &
         Partial<
           Pick<
             TodoItem,
-            "parentId" | "pendingDelete" | "recurrence" | "reminderAt" | "startedAt" | "subtasks"
+            'parentId' | 'pendingDelete' | 'recurrence' | 'reminderAt' | 'startedAt' | 'subtasks'
           >
         >,
-      completed?: boolean
+      completed?: boolean,
     ) => {
       if (isTempTodoId(todo.id)) return;
       const desired = completed ?? !todo.completed;
@@ -984,14 +970,14 @@ export function useSetTodoCompleted(listId: string | undefined) {
       }
 
       const cachedTodos = listId
-        ? queryClient.getQueryData<TodoItem[]>(["todos", listId])
+        ? queryClient.getQueryData<TodoItem[]>(['todos', listId])
         : undefined;
 
       if (!desired && todo.parentId && cachedTodos) {
         const parent = cachedTodos.find((t) => t.id === todo.parentId);
         if (parent?.completed) {
           triggerErrorHaptic(hapticsEnabled);
-          showError("Reopen the parent task first.");
+          showError('Reopen the parent task first.');
           return;
         }
       }
@@ -1003,7 +989,7 @@ export function useSetTodoCompleted(listId: string | undefined) {
           ...(repeating
             ? {
                 reminderAt: todo.reminderAt ?? null,
-                recurrence: todo.recurrence ?? "none",
+                recurrence: todo.recurrence ?? 'none',
               }
             : {}),
         };
@@ -1025,7 +1011,7 @@ export function useSetTodoCompleted(listId: string | undefined) {
             });
             notifyTaskCompleted?.();
           },
-          pendingDeleteCount
+          pendingDeleteCount,
         );
         return;
       }
@@ -1043,7 +1029,7 @@ export function useSetTodoCompleted(listId: string | undefined) {
         notifyTaskCompleted?.();
       }
     },
-    [hapticsEnabled, listId, mutation, notifyTaskCompleted, queryClient, showError]
+    [hapticsEnabled, listId, mutation, notifyTaskCompleted, queryClient, showError],
   );
 
   const isPendingId = useCallback((id: string) => pendingIds.has(id), [pendingIds]);
@@ -1059,7 +1045,7 @@ export function useSetTodoCompleted(listId: string | undefined) {
 }
 
 /** What happened to a `completeTask` request from a widget or reminder. */
-export type CompleteTaskRequestOutcome = "prompted" | "completed" | "already-done" | "not-found";
+export type CompleteTaskRequestOutcome = 'prompted' | 'completed' | 'already-done' | 'not-found';
 
 /**
  * Handles a "check off this task" request that came from a home screen widget
@@ -1084,11 +1070,11 @@ export async function completeTaskFromRequest(options: {
   } catch {
     // Offline or failed refresh: decide from the cached list.
   }
-  const todos = queryClient.getQueryData<TodoItem[]>(["todos", listId]);
+  const todos = queryClient.getQueryData<TodoItem[]>(['todos', listId]);
   const task = todos?.find((t) => t.id === taskId);
-  if (!task) return "not-found";
-  if (task.completed) return "already-done";
+  if (!task) return 'not-found';
+  if (task.completed) return 'already-done';
   const willPrompt = shouldPromptSubtaskCompletion(task, true, todos);
   setCompleted(task, true);
-  return willPrompt ? "prompted" : "completed";
+  return willPrompt ? 'prompted' : 'completed';
 }

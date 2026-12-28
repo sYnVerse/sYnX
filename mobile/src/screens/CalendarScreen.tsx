@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   ActivityIndicator,
   View,
@@ -8,33 +8,44 @@ import {
   StyleSheet,
   TouchableOpacity,
   RefreshControl,
-} from "react-native";
-import { Calendar, DateData } from "react-native-calendars";
-import { useQuery } from "@tanstack/react-query";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Clock, Check, Calendar as CalendarIcon, Plus, Bell, Flag } from "lucide-react-native";
-import { callMobileApi } from "../api/callMobileApi";
-import { API_ENDPOINTS, TodoItem, TodoList, type PriorityLevel } from "../shared";
-import { useAuth } from "../context/AuthContext";
-import { useTheme } from "../context/ThemeContext";
-import { useTimeStats } from "../hooks/useTimeStats";
-import { useTimeFormatPreference } from "../hooks/useTimeFormatPreference";
-import { formatLoggedTodayBadge } from "../shared";
-import { TaskModal } from "../components/TaskModal";
-import { ListPermissionBanner } from "../components/ListPermissionBanner";
-import { typography, spacing, MIN_TOUCH_TARGET, getFabBottomOffset, getListBottomPadding } from "../theme/theme";
-import { formatFriendlyDate, formatReminderTime, priorityColor, priorityLabel } from "../utils/format";
-import { getErrorMessage, triggerImpactHaptic } from "../utils/feedback";
-import { isTempTodoId } from "../utils/optimisticIds";
-import { useSetTodoCompleted } from "../hooks/useSetTodoCompleted";
-import { useTaskMutations } from "../hooks/useTaskMutations";
-import { useResponsiveLayout } from "../hooks/useResponsiveLayout";
+} from 'react-native';
+import { Calendar, DateData } from 'react-native-calendars';
+import { useQuery } from '@tanstack/react-query';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Clock, Check, Calendar as CalendarIcon, Plus, Bell, Flag } from 'lucide-react-native';
+import { callMobileApi } from '../api/callMobileApi';
+import { API_ENDPOINTS, TodoItem, TodoList, type PriorityLevel } from '../shared';
+import { useAuth } from '../context/AuthContext';
+import { useTheme } from '../context/ThemeContext';
+import { useTimeStats } from '../hooks/useTimeStats';
+import { useTimeFormatPreference } from '../hooks/useTimeFormatPreference';
+import { formatLoggedTodayBadge } from '../shared';
+import { TaskModal } from '../components/TaskModal';
+import { ListPermissionBanner } from '../components/ListPermissionBanner';
+import {
+  typography,
+  spacing,
+  MIN_TOUCH_TARGET,
+  getFabBottomOffset,
+  getListBottomPadding,
+} from '../theme/theme';
+import {
+  formatFriendlyDate,
+  formatReminderTime,
+  priorityColor,
+  priorityLabel,
+} from '../utils/format';
+import { getErrorMessage, triggerImpactHaptic } from '../utils/feedback';
+import { isTempTodoId } from '../utils/optimisticIds';
+import { useSetTodoCompleted } from '../hooks/useSetTodoCompleted';
+import { useTaskMutations } from '../hooks/useTaskMutations';
+import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
 
 const getLocalDateString = (dateInput: Date | number = new Date()) => {
-  const d = typeof dateInput === "number" ? new Date(dateInput) : dateInput;
+  const d = typeof dateInput === 'number' ? new Date(dateInput) : dateInput;
   const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
   return `${y}-${m}-${day}`;
 };
 
@@ -55,11 +66,11 @@ export const CalendarScreen: React.FC<{
   const { use24Hour } = useTimeFormatPreference();
   const { user } = useAuth();
   const { data: timeStats } = useTimeStats({
-    range: "7d",
+    range: '7d',
     enabled: Boolean(user?.userId),
   });
   const todaySeconds = timeStats?.dailySeries?.length
-    ? timeStats.dailySeries[timeStats.dailySeries.length - 1]?.totalSeconds ?? 0
+    ? (timeStats.dailySeries[timeStats.dailySeries.length - 1]?.totalSeconds ?? 0)
     : 0;
   const loggedTodayBadge = formatLoggedTodayBadge(todaySeconds);
   const insets = useSafeAreaInsets();
@@ -80,7 +91,7 @@ export const CalendarScreen: React.FC<{
   const [modalVisible, setModalVisible] = useState(false);
 
   const { data: listMeta } = useQuery({
-    queryKey: ["list_meta", listId],
+    queryKey: ['list_meta', listId],
     queryFn: async () => {
       const res = await callMobileApi<{ list: TodoList }>(API_ENDPOINTS.lists.get(listId!));
       return res.data.list as TodoList;
@@ -95,12 +106,17 @@ export const CalendarScreen: React.FC<{
 
   const canEdit = listMeta?.canEdit === true;
   const isOwner = listMeta?.isOwner === true;
-  const shareMode = listMeta?.shareMode ?? "private";
+  const shareMode = listMeta?.shareMode ?? 'private';
   const ownerDisplayName = listMeta?.owner?.displayName ?? null;
 
   const [isManualRefreshing, setIsManualRefreshing] = useState(false);
-  const { data: todos, refetch, isError, error } = useQuery({
-    queryKey: ["todos", listId],
+  const {
+    data: todos,
+    refetch,
+    isError,
+    error,
+  } = useQuery({
+    queryKey: ['todos', listId],
     queryFn: async () => {
       const res = await callMobileApi<{ todos: TodoItem[] }>(API_ENDPOINTS.todos.list(listId!));
       return res.data.todos as TodoItem[];
@@ -141,7 +157,7 @@ export const CalendarScreen: React.FC<{
     ...markedDates[selectedDate],
     selected: true,
     selectedColor: theme.accent,
-    selectedTextColor: "#FFFFFF",
+    selectedTextColor: '#FFFFFF',
   };
 
   const selectedDateTodos = (todos || []).filter((t) => {
@@ -153,7 +169,7 @@ export const CalendarScreen: React.FC<{
   // 9:00 AM on the selected day, for the add-task sheet. Pure (no Date.now()), so
   // the sheet's initial reminder doesn't change on every render.
   const selectedDate9AMTimestamp = useMemo(() => {
-    const [y, m, d] = selectedDate.split("-").map(Number);
+    const [y, m, d] = selectedDate.split('-').map(Number);
     const time = new Date(y, m - 1, d, 9, 0, 0, 0).getTime();
     return Number.isNaN(time) ? undefined : time;
   }, [selectedDate]);
@@ -181,25 +197,25 @@ export const CalendarScreen: React.FC<{
           calendarBackground: theme.surface,
           textSectionTitleColor: theme.textMuted,
           selectedDayBackgroundColor: theme.accent,
-          selectedDayTextColor: "#FFFFFF",
+          selectedDayTextColor: '#FFFFFF',
           todayTextColor: theme.accent,
           dayTextColor: theme.textPrimary,
-          textDisabledColor: theme.textMuted + "50",
+          textDisabledColor: theme.textMuted + '50',
           dotColor: theme.accent,
-          selectedDotColor: "#FFFFFF",
+          selectedDotColor: '#FFFFFF',
           arrowColor: theme.accent,
           monthTextColor: theme.textPrimary,
           indicatorColor: theme.accent,
-          textDayFontWeight: "600",
-          textMonthFontWeight: "700",
-          textDayHeaderFontWeight: "600",
+          textDayFontWeight: '600',
+          textMonthFontWeight: '700',
+          textDayHeaderFontWeight: '600',
           textDayFontSize: 14,
           textMonthFontSize: 16,
           textDayHeaderFontSize: 12,
         }}
         style={{
           borderRadius: 20,
-          overflow: "hidden",
+          overflow: 'hidden',
         }}
       />
     </View>
@@ -209,7 +225,10 @@ export const CalendarScreen: React.FC<{
     <>
       <View style={styles.scheduleHeader}>
         <CalendarIcon size={16} color={theme.accent} />
-        <Text style={[styles.scheduleTitle, { color: theme.textPrimary }]} maxFontSizeMultiplier={1.35}>
+        <Text
+          style={[styles.scheduleTitle, { color: theme.textPrimary }]}
+          maxFontSizeMultiplier={1.35}
+        >
           Schedule for {formatFriendlyDate(selectedDate)}
         </Text>
         {loggedTodayBadge ? (
@@ -239,7 +258,7 @@ export const CalendarScreen: React.FC<{
             accessibilityLabel={
               unscheduledCount != null
                 ? `Unscheduled tasks, ${unscheduledCount}`
-                : "Unscheduled tasks"
+                : 'Unscheduled tasks'
             }
             hitSlop={6}
           >
@@ -248,9 +267,7 @@ export const CalendarScreen: React.FC<{
               numberOfLines={1}
               maxFontSizeMultiplier={1.25}
             >
-              {unscheduledCount != null
-                ? `Unscheduled (${unscheduledCount})`
-                : "Unscheduled"}
+              {unscheduledCount != null ? `Unscheduled (${unscheduledCount})` : 'Unscheduled'}
             </Text>
           </TouchableOpacity>
         ) : null}
@@ -293,7 +310,7 @@ export const CalendarScreen: React.FC<{
             </View>
           }
           renderItem={({ item }) => {
-            const prio = (item.priority || "none") as PriorityLevel;
+            const prio = (item.priority || 'none') as PriorityLevel;
             return (
               <View
                 style={[
@@ -322,7 +339,7 @@ export const CalendarScreen: React.FC<{
                     checked: item.completed,
                     disabled: !canEdit || isTempTodoId(item.id),
                   }}
-                  accessibilityLabel={`Mark ${item.text} ${item.completed ? "incomplete" : "complete"}`}
+                  accessibilityLabel={`Mark ${item.text} ${item.completed ? 'incomplete' : 'complete'}`}
                 >
                   <View
                     style={[
@@ -345,18 +362,21 @@ export const CalendarScreen: React.FC<{
                     style={[
                       styles.todoText,
                       { color: theme.textPrimary },
-                      item.completed && { textDecorationLine: "line-through", color: theme.textMuted },
+                      item.completed && {
+                        textDecorationLine: 'line-through',
+                        color: theme.textMuted,
+                      },
                     ]}
                     maxFontSizeMultiplier={1.4}
                   >
                     {item.text}
                   </Text>
                   <View style={styles.badgeRow}>
-                    {prio !== "none" && (
+                    {prio !== 'none' && (
                       <View
                         style={[
                           styles.pillBadge,
-                          { backgroundColor: priorityColor(prio, theme) + "22" },
+                          { backgroundColor: priorityColor(prio, theme) + '22' },
                         ]}
                       >
                         <Flag size={11} color={priorityColor(prio, theme)} />
@@ -376,9 +396,7 @@ export const CalendarScreen: React.FC<{
                     {isSlowPendingId(item.id) ? (
                       <View style={[styles.pillBadge, { backgroundColor: theme.accentLight }]}>
                         <ActivityIndicator size="small" color={theme.accent} />
-                        <Text style={[styles.pillBadgeText, { color: theme.accent }]}>
-                          Saving…
-                        </Text>
+                        <Text style={[styles.pillBadgeText, { color: theme.accent }]}>Saving…</Text>
                       </View>
                     ) : null}
                   </View>
@@ -457,7 +475,7 @@ export const CalendarScreen: React.FC<{
   if (isTwoPane) {
     const calendarPaneWidth = Math.min(
       400,
-      Math.max(260, Math.floor((width - spacing.md * 2 - paneGap) * 0.48))
+      Math.max(260, Math.floor((width - spacing.md * 2 - paneGap) * 0.48)),
     );
     return (
       <View style={[styles.container, { backgroundColor: theme.bg }]}>
@@ -506,7 +524,7 @@ const styles = StyleSheet.create({
   },
   twoPaneRow: {
     flex: 1,
-    flexDirection: "row",
+    flexDirection: 'row',
   },
   twoPaneCalendarPane: {
     flexGrow: 0,
@@ -524,7 +542,7 @@ const styles = StyleSheet.create({
   },
   calendarCard: {
     borderRadius: 20,
-    overflow: "hidden",
+    overflow: 'hidden',
     marginBottom: spacing.md,
     elevation: 4,
     shadowOffset: { width: 0, height: 4 },
@@ -532,14 +550,14 @@ const styles = StyleSheet.create({
     shadowRadius: 10,
   },
   scheduleHeader: {
-    flexDirection: "row",
-    alignItems: "center",
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 8,
     marginBottom: 12,
   },
   scheduleTitle: {
     fontSize: typography.md,
-    fontWeight: "700",
+    fontWeight: '700',
     flex: 1,
   },
   loggedTodayBadge: {
@@ -550,7 +568,7 @@ const styles = StyleSheet.create({
   },
   loggedTodayBadgeText: {
     fontSize: typography.xs,
-    fontWeight: "700",
+    fontWeight: '700',
   },
   unscheduledPill: {
     paddingHorizontal: 10,
@@ -558,16 +576,16 @@ const styles = StyleSheet.create({
     borderRadius: 999,
     borderWidth: 1,
     minHeight: 28,
-    alignItems: "center",
-    justifyContent: "center",
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   unscheduledPillText: {
     fontSize: typography.xs,
-    fontWeight: "700",
+    fontWeight: '700',
   },
   emptyContainer: {
     paddingVertical: 30,
-    alignItems: "center",
+    alignItems: 'center',
   },
   emptyText: {
     fontSize: typography.sm,
@@ -578,15 +596,15 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     borderRadius: 12,
     minHeight: MIN_TOUCH_TARGET,
-    justifyContent: "center",
+    justifyContent: 'center',
   },
   retryText: {
-    color: "#FFFFFF",
-    fontWeight: "700",
+    color: '#FFFFFF',
+    fontWeight: '700',
   },
   todoCard: {
-    flexDirection: "row",
-    alignItems: "center",
+    flexDirection: 'row',
+    alignItems: 'center',
     padding: 14,
     borderRadius: 16,
     borderWidth: 1,
@@ -596,30 +614,30 @@ const styles = StyleSheet.create({
   checkboxHit: {
     width: MIN_TOUCH_TARGET,
     height: MIN_TOUCH_TARGET,
-    alignItems: "center",
-    justifyContent: "center",
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   checkbox: {
     width: 20,
     height: 20,
     borderRadius: 6,
     borderWidth: 2,
-    alignItems: "center",
-    justifyContent: "center",
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   todoText: {
     fontSize: typography.sm,
-    fontWeight: "500",
+    fontWeight: '500',
   },
   badgeRow: {
-    flexDirection: "row",
-    flexWrap: "wrap",
+    flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 6,
     marginTop: 4,
   },
   pillBadge: {
-    flexDirection: "row",
-    alignItems: "center",
+    flexDirection: 'row',
+    alignItems: 'center',
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: 8,
@@ -627,11 +645,11 @@ const styles = StyleSheet.create({
   },
   pillBadgeText: {
     fontSize: typography.xs,
-    fontWeight: "600",
+    fontWeight: '600',
   },
   durationBadge: {
-    flexDirection: "row",
-    alignItems: "center",
+    flexDirection: 'row',
+    alignItems: 'center',
     paddingHorizontal: 8,
     paddingVertical: 4,
     borderRadius: 8,
@@ -639,17 +657,17 @@ const styles = StyleSheet.create({
   },
   durationText: {
     fontSize: typography.xs,
-    fontWeight: "700",
+    fontWeight: '700',
   },
   fab: {
-    position: "absolute",
+    position: 'absolute',
     right: 20,
     bottom: getFabBottomOffset(0),
     width: 56,
     height: 56,
     borderRadius: 28,
-    alignItems: "center",
-    justifyContent: "center",
+    alignItems: 'center',
+    justifyContent: 'center',
     elevation: 6,
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.3,

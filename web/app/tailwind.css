@@ -6,28 +6,29 @@
  * render-blocking requests and prevents Cloudflare Fonts from rewriting <head>
  * (which causes React 19 hydration error #418 on the live edge). */
 @font-face {
-  font-family: "Inter";
+  font-family: 'Inter';
   font-style: normal;
   font-weight: 400 800;
   font-display: swap;
-  src: url("/fonts/inter-latin.woff2") format("woff2");
-  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA,
-    U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193,
-    U+2212, U+2215, U+FEFF, U+FFFD;
+  src: url('/fonts/inter-latin.woff2') format('woff2');
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 
 @font-face {
-  font-family: "Outfit";
+  font-family: 'Outfit';
   font-style: normal;
   font-weight: 400 800;
   font-display: swap;
-  src: url("/fonts/outfit-latin.woff2") format("woff2");
-  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA,
-    U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193,
-    U+2212, U+2215, U+FEFF, U+FFFD;
+  src: url('/fonts/outfit-latin.woff2') format('woff2');
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 
-:root, [data-theme="midnight"] {
+:root,
+[data-theme='midnight'] {
   --bg-main: #020617; /* slate-950 */
   --bg-sidebar: #0f172a; /* slate-900 */
   --bg-card: rgba(255, 255, 255, 0.02);
@@ -44,7 +45,7 @@
   --scrollbar-thumb-hover: rgba(99, 102, 241, 0.5);
 }
 
-[data-theme="emerald"] {
+[data-theme='emerald'] {
   --bg-main: #022c22; /* forest dark */
   --bg-sidebar: #064e3b; /* deep emerald */
   --bg-card: rgba(255, 255, 255, 0.02);
@@ -61,7 +62,7 @@
   --scrollbar-thumb-hover: rgba(16, 185, 129, 0.5);
 }
 
-[data-theme="sunset"] {
+[data-theme='sunset'] {
   --bg-main: #1c0d12; /* burgundy-gray dark */
   --bg-sidebar: #2d1319; /* dark sunset */
   --bg-card: rgba(255, 255, 255, 0.02);
@@ -78,7 +79,7 @@
   --scrollbar-thumb-hover: rgba(236, 72, 153, 0.5);
 }
 
-[data-theme="cyberpunk"] {
+[data-theme='cyberpunk'] {
   --bg-main: #000000; /* pitch black */
   --bg-sidebar: #0a0a0a; /* near black */
   --bg-card: rgba(255, 255, 255, 0.04);
@@ -95,49 +96,50 @@
   --scrollbar-thumb-hover: rgba(240, 171, 252, 0.6);
 }
 
-[data-theme="pastel"] {
-  --bg-main: #FAF7F2; /* warm cream background */
-  --bg-sidebar: #F3EFEA; /* soft cream sidebar */
-  --bg-card: #FFFFFF;
+[data-theme='pastel'] {
+  --bg-main: #faf7f2; /* warm cream background */
+  --bg-sidebar: #f3efea; /* soft cream sidebar */
+  --bg-card: #ffffff;
   --bg-card-hover: rgba(79, 70, 229, 0.04);
   --border-color: rgba(0, 0, 0, 0.07);
   --border-color-strong: rgba(0, 0, 0, 0.12);
-  --color-accent-from: #4F46E5; /* indigo-600 */
-  --color-accent-to: #7C3AED; /* violet-600 */
+  --color-accent-from: #4f46e5; /* indigo-600 */
+  --color-accent-to: #7c3aed; /* violet-600 */
   --color-accent-bg: rgba(79, 70, 229, 0.1);
-  --color-accent-text: #4F46E5; /* indigo-600 */
+  --color-accent-text: #4f46e5; /* indigo-600 */
   --color-accent-ring: rgba(79, 70, 229, 0.4);
   --scrollbar-track: rgba(0, 0, 0, 0.05);
   --scrollbar-thumb: rgba(0, 0, 0, 0.15);
   --scrollbar-thumb-hover: rgba(79, 70, 229, 0.4);
 }
 
-[data-theme="christmas"] {
-  --bg-main: #09141C; /* deep midnight pine */
+[data-theme='christmas'] {
+  --bg-main: #09141c; /* deep midnight pine */
   --bg-sidebar: rgba(14, 31, 44, 0.84); /* frosted midnight pine */
   --bg-card: #122533; /* frosted slate card */
   --bg-card-hover: rgba(24, 49, 68, 0.9);
   --border-color: rgba(186, 230, 253, 0.16); /* icy frost border */
   --border-color-strong: rgba(186, 230, 253, 0.28);
   --theme-accent-rgb: 225, 29, 72; /* cranberry / holly red */
-  --color-accent-from: #E11D48; /* cranberry red */
-  --color-accent-to: #DC2626; /* holly red */
+  --color-accent-from: #e11d48; /* cranberry red */
+  --color-accent-to: #dc2626; /* holly red */
   --color-accent-bg: rgba(225, 29, 72, 0.16);
-  --color-accent-text: #FDA4AF; /* rose-300: WCAG AA on #09141C & #122533 */
+  --color-accent-text: #fda4af; /* rose-300: WCAG AA on #09141C & #122533 */
   --color-accent-ring: rgba(225, 29, 72, 0.5);
-  --color-christmas-success: #16A34A; /* evergreen checkmark */
-  --color-christmas-gold: #F59E0B; /* warm gold highlight */
+  --color-christmas-success: #16a34a; /* evergreen checkmark */
+  --color-christmas-gold: #f59e0b; /* warm gold highlight */
   --scrollbar-track: rgba(9, 20, 28, 0.65);
   --scrollbar-thumb: rgba(186, 230, 253, 0.22);
   --scrollbar-thumb-hover: rgba(225, 29, 72, 0.55);
 }
 
-
 html,
 body {
   background-color: var(--bg-main);
   color: #f1f5f9;
-  transition: background-color 0.3s ease, color 0.3s ease;
+  transition:
+    background-color 0.3s ease,
+    color 0.3s ease;
   overflow-x: hidden;
   max-width: 100%;
 }
@@ -199,7 +201,9 @@ body {
   background: var(--scrollbar-thumb);
   border-radius: 9999px;
   border: 1px solid rgba(255, 255, 255, 0.05);
-  transition: background-color 0.2s ease, border-color 0.2s ease;
+  transition:
+    background-color 0.2s ease,
+    border-color 0.2s ease;
 }
 
 ::-webkit-scrollbar-thumb:hover {
@@ -244,131 +248,131 @@ body {
  * alone. The dark toast (`bg-slate-900/95`) and its text also stay dark.
  */
 
-html[data-theme="pastel"],
-[data-theme="pastel"] body {
+html[data-theme='pastel'],
+[data-theme='pastel'] body {
   color: #1e293b;
 }
 
 /* Primary text: 13.7:1 on the page */
-[data-theme="pastel"] .text-slate-50,
-[data-theme="pastel"] .text-slate-100,
-[data-theme="pastel"] .text-slate-200 {
+[data-theme='pastel'] .text-slate-50,
+[data-theme='pastel'] .text-slate-100,
+[data-theme='pastel'] .text-slate-200 {
   color: #1e293b;
 }
 /* Secondary text: 9.7:1 */
-[data-theme="pastel"] .text-slate-300,
-[data-theme="pastel"] .text-slate-350,
-[data-theme="pastel"] .text-slate-355 {
+[data-theme='pastel'] .text-slate-300,
+[data-theme='pastel'] .text-slate-350,
+[data-theme='pastel'] .text-slate-355 {
   color: #334155;
 }
 /* Muted text: 7.1:1, 6.0:1 and 5.4:1 */
-[data-theme="pastel"] .text-slate-400 {
+[data-theme='pastel'] .text-slate-400 {
   color: #475569;
 }
-[data-theme="pastel"] .text-slate-500 {
+[data-theme='pastel'] .text-slate-500 {
   color: #526075;
 }
-[data-theme="pastel"] .text-slate-600,
-[data-theme="pastel"] .text-slate-650 {
+[data-theme='pastel'] .text-slate-600,
+[data-theme='pastel'] .text-slate-650 {
   color: #5b677b;
 }
-[data-theme="pastel"] .placeholder-slate-500::placeholder {
+[data-theme='pastel'] .placeholder-slate-500::placeholder {
   color: #5b677b;
 }
 
 /* Hover states that brighten to white in dark themes darken instead */
-[data-theme="pastel"] .hover\:text-white:hover,
-[data-theme="pastel"] .hover\:text-slate-200:hover,
-[data-theme="pastel"] .hover\:text-slate-300:hover,
-[data-theme="pastel"] .hover\:text-slate-350:hover,
-[data-theme="pastel"] .group:hover .group-hover\:text-white,
-[data-theme="pastel"] .group\/task:hover .group-hover\/task\:text-white {
+[data-theme='pastel'] .hover\:text-white:hover,
+[data-theme='pastel'] .hover\:text-slate-200:hover,
+[data-theme='pastel'] .hover\:text-slate-300:hover,
+[data-theme='pastel'] .hover\:text-slate-350:hover,
+[data-theme='pastel'] .group:hover .group-hover\:text-white,
+[data-theme='pastel'] .group\/task:hover .group-hover\/task\:text-white {
   color: #0f172a;
 }
 
 /* Gradient headings (logo, list title) */
-[data-theme="pastel"] .bg-clip-text.from-white {
+[data-theme='pastel'] .bg-clip-text.from-white {
   background-image: linear-gradient(to right, #0f172a, #1e293b 50%, #334155);
 }
 
 /* Status colors: the dark-theme 200-400 shades are too light on cream */
-[data-theme="pastel"] .text-rose-300,
-[data-theme="pastel"] .text-rose-400,
-[data-theme="pastel"] .text-rose-400\/80,
-[data-theme="pastel"] .text-rose-450,
-[data-theme="pastel"] .text-rose-500,
-[data-theme="pastel"] .hover\:text-rose-300:hover,
-[data-theme="pastel"] .hover\:text-rose-400:hover {
+[data-theme='pastel'] .text-rose-300,
+[data-theme='pastel'] .text-rose-400,
+[data-theme='pastel'] .text-rose-400\/80,
+[data-theme='pastel'] .text-rose-450,
+[data-theme='pastel'] .text-rose-500,
+[data-theme='pastel'] .hover\:text-rose-300:hover,
+[data-theme='pastel'] .hover\:text-rose-400:hover {
   color: #be123c;
 }
-[data-theme="pastel"] .text-emerald-400 {
+[data-theme='pastel'] .text-emerald-400 {
   color: #065f46;
 }
-[data-theme="pastel"] .text-amber-400 {
+[data-theme='pastel'] .text-amber-400 {
   color: #92400e;
 }
-[data-theme="pastel"] .text-indigo-300,
-[data-theme="pastel"] .text-indigo-400,
-[data-theme="pastel"] .text-indigo-400\/70 {
+[data-theme='pastel'] .text-indigo-300,
+[data-theme='pastel'] .text-indigo-400,
+[data-theme='pastel'] .text-indigo-400\/70 {
   color: #4338ca;
 }
-[data-theme="pastel"] .text-violet-300 {
+[data-theme='pastel'] .text-violet-300 {
   color: #6d28d9;
 }
-[data-theme="pastel"] .text-sky-400 {
+[data-theme='pastel'] .text-sky-400 {
   color: #0369a1;
 }
 
 /* Dark panels (modals, dropdowns, popovers, inputs) become light */
-[data-theme="pastel"] .bg-slate-900,
-[data-theme="pastel"] .bg-slate-900\/80,
-[data-theme="pastel"] .bg-slate-900\/60 {
+[data-theme='pastel'] .bg-slate-900,
+[data-theme='pastel'] .bg-slate-900\/80,
+[data-theme='pastel'] .bg-slate-900\/60 {
   background-color: #ffffff;
 }
-[data-theme="pastel"] .bg-slate-950,
-[data-theme="pastel"] .bg-slate-955 {
+[data-theme='pastel'] .bg-slate-950,
+[data-theme='pastel'] .bg-slate-955 {
   background-color: #f6f3ee;
 }
-[data-theme="pastel"] .bg-slate-800 {
+[data-theme='pastel'] .bg-slate-800 {
   background-color: #cbd5e1;
 }
-[data-theme="pastel"] .bg-slate-800\/80 {
+[data-theme='pastel'] .bg-slate-800\/80 {
   background-color: #e2e8f0;
 }
-[data-theme="pastel"] .bg-slate-950\/80 {
+[data-theme='pastel'] .bg-slate-950\/80 {
   background-color: rgba(15, 23, 42, 0.35);
 }
 
 /* Calendar day cells: dark tints turn grey on the light grid */
-[data-theme="pastel"] .bg-slate-900\/\[0\.1\]:not([class*="bg-themeAccentBg"]) {
+[data-theme='pastel'] .bg-slate-900\/\[0\.1\]:not([class*='bg-themeAccentBg']) {
   background-color: #ffffff;
 }
-[data-theme="pastel"] .bg-slate-950\/\[0\.3\]:not([class*="bg-themeAccentBg"]) {
+[data-theme='pastel'] .bg-slate-950\/\[0\.3\]:not([class*='bg-themeAccentBg']) {
   background-color: #f3efea;
 }
-[data-theme="pastel"] .bg-slate-900\/\[0\.1\][class*="bg-themeAccentBg"] {
+[data-theme='pastel'] .bg-slate-900\/\[0\.1\][class*='bg-themeAccentBg'] {
   background-color: #f1f0fd; /* today / drop target */
 }
-[data-theme="pastel"] .bg-slate-900\/\[0\.05\] {
+[data-theme='pastel'] .bg-slate-900\/\[0\.05\] {
   background-color: rgba(255, 255, 255, 0.6);
 }
 
 /* White hairlines and white tints are invisible on cream: use dark ones */
-[data-theme="pastel"] [class^="border-white"],
-[data-theme="pastel"] [class*=" border-white"] {
+[data-theme='pastel'] [class^='border-white'],
+[data-theme='pastel'] [class*=' border-white'] {
   border-color: rgba(15, 23, 42, 0.1);
 }
-[data-theme="pastel"] [class^="bg-white/"],
-[data-theme="pastel"] [class*=" bg-white/"] {
+[data-theme='pastel'] [class^='bg-white/'],
+[data-theme='pastel'] [class*=' bg-white/'] {
   background-color: rgba(255, 255, 255, 0.7);
 }
-[data-theme="pastel"] [class*="hover:bg-white/"]:hover {
+[data-theme='pastel'] [class*='hover:bg-white/']:hover {
   background-color: rgba(15, 23, 42, 0.04);
 }
 
 /* The dark toast keeps its dark-theme look */
-[data-theme="pastel"] .bg-slate-900\/95 .text-indigo-200,
-[data-theme="pastel"] .bg-slate-900\/95.text-indigo-200 {
+[data-theme='pastel'] .bg-slate-900\/95 .text-indigo-200,
+[data-theme='pastel'] .bg-slate-900\/95.text-indigo-200 {
   color: #c7d2fe;
 }
 
@@ -377,51 +381,51 @@ html[data-theme="pastel"],
 /* evergreen completion checks, warm gold accents, and festive keyframes      */
 /* -------------------------------------------------------------------------- */
 
-html[data-theme="christmas"],
-[data-theme="christmas"] body {
+html[data-theme='christmas'],
+[data-theme='christmas'] body {
   color: #f1f5f9;
 }
 
 /* Frosted-slate cards & panels (#122533) with icy borders */
-[data-theme="christmas"] .bg-slate-900 {
+[data-theme='christmas'] .bg-slate-900 {
   background-color: #122533;
 }
-[data-theme="christmas"] .bg-slate-900\/95 {
+[data-theme='christmas'] .bg-slate-900\/95 {
   background-color: rgba(18, 37, 51, 0.95);
 }
-[data-theme="christmas"] .bg-white\/\[0\.02\] {
+[data-theme='christmas'] .bg-white\/\[0\.02\] {
   background-color: rgba(18, 37, 51, 0.72);
 }
-[data-theme="christmas"] .hover\:bg-white\/\[0\.05\]:hover,
-[data-theme="christmas"] .hover\:bg-white\/\[0\.04\]:hover {
+[data-theme='christmas'] .hover\:bg-white\/\[0\.05\]:hover,
+[data-theme='christmas'] .hover\:bg-white\/\[0\.04\]:hover {
   background-color: rgba(24, 49, 68, 0.88);
 }
-[data-theme="christmas"] .border-white\/\[0\.04\],
-[data-theme="christmas"] .border-white\/\[0\.06\],
-[data-theme="christmas"] .border-white\/\[0\.08\],
-[data-theme="christmas"] .border-white\/10 {
+[data-theme='christmas'] .border-white\/\[0\.04\],
+[data-theme='christmas'] .border-white\/\[0\.06\],
+[data-theme='christmas'] .border-white\/\[0\.08\],
+[data-theme='christmas'] .border-white\/10 {
   border-color: rgba(186, 230, 253, 0.16);
 }
 
 /* Ensure muted text meets WCAG AA on #09141C and #122533 */
-[data-theme="christmas"] .text-slate-500,
-[data-theme="christmas"] .text-slate-600 {
+[data-theme='christmas'] .text-slate-500,
+[data-theme='christmas'] .text-slate-600 {
   color: #94a3b8;
 }
 
 /* Evergreen completion checkmarks & progress ring */
-[data-theme="christmas"] [data-checked="true"],
-[data-theme="christmas"] .christmas-check-done {
+[data-theme='christmas'] [data-checked='true'],
+[data-theme='christmas'] .christmas-check-done {
   background-color: #16a34a;
   border-color: #16a34a;
 }
-[data-theme="christmas"] .progress-ring-track {
+[data-theme='christmas'] .progress-ring-track {
   stroke: rgba(186, 230, 253, 0.18);
 }
-[data-theme="christmas"] .progress-ring-fill {
+[data-theme='christmas'] .progress-ring-fill {
   stroke: #16a34a;
 }
-[data-theme="christmas"] .progress-ring-label {
+[data-theme='christmas'] .progress-ring-label {
   color: #fbbf24;
 }
 
@@ -499,7 +503,8 @@ html[data-theme="christmas"],
   }
   25% {
     opacity: 1;
-    transform: translate(calc(var(--sparkle-x, 10px) * 0.6), calc(var(--sparkle-y, -10px) * 0.6)) scale(1.1) rotate(35deg);
+    transform: translate(calc(var(--sparkle-x, 10px) * 0.6), calc(var(--sparkle-y, -10px) * 0.6))
+      scale(1.1) rotate(35deg);
   }
   100% {
     opacity: 0;

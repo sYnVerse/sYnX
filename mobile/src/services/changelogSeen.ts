@@ -1,8 +1,8 @@
-import AsyncStorage from "@react-native-async-storage/async-storage";
-import { MOBILE_VERSION } from "../constants/changelog";
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { MOBILE_VERSION } from '../constants/changelog';
 
 /** Same key What's New uses to record the last version the user has dismissed. */
-export const CHANGELOG_KEY = "last_seen_changelog_version";
+export const CHANGELOG_KEY = 'last_seen_changelog_version';
 
 type ChangelogSettledListener = () => void;
 const settledListeners = new Set<ChangelogSettledListener>();

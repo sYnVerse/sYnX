@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from "react";
-import { Animated, Easing, StyleSheet, View } from "react-native";
+import React, { useEffect, useState } from 'react';
+import { Animated, Easing, StyleSheet, View } from 'react-native';
 
 interface SparkleParticleSpec {
   id: number;
@@ -10,10 +10,10 @@ interface SparkleParticleSpec {
 }
 
 const SPARKLES: readonly SparkleParticleSpec[] = [
-  { id: 0, x: -14, y: -13, color: "#F59E0B", size: 8 },
-  { id: 1, x: 15, y: -12, color: "#BAE6FD", size: 7 },
-  { id: 2, x: -13, y: 14, color: "#E0F2FE", size: 7 },
-  { id: 3, x: 14, y: 13, color: "#FBBF24", size: 8 },
+  { id: 0, x: -14, y: -13, color: '#F59E0B', size: 8 },
+  { id: 1, x: 15, y: -12, color: '#BAE6FD', size: 7 },
+  { id: 2, x: -13, y: 14, color: '#E0F2FE', size: 7 },
+  { id: 3, x: 14, y: 13, color: '#FBBF24', size: 8 },
 ];
 
 export interface ChristmasSparkleBurstProps {
@@ -37,7 +37,7 @@ export const ChristmasSparkleBurst: React.FC<ChristmasSparkleBurstProps> = ({
     const anim = Animated.timing(progress, {
       toValue: 1,
       duration: 520,
-      easing: Easing.out(Easing.quad),
+      easing: Easing.out((t) => Easing.quad(t)),
       useNativeDriver: true,
     });
     anim.start();
@@ -85,7 +85,7 @@ export const ChristmasSparkleBurst: React.FC<ChristmasSparkleBurstProps> = ({
                 width: sparkle.size,
                 height: sparkle.size,
                 opacity,
-                transform: [{ translateX }, { translateY }, { scale }, { rotate: "45deg" }],
+                transform: [{ translateX }, { translateY }, { scale }, { rotate: '45deg' }],
               },
             ]}
           >
@@ -118,23 +118,23 @@ export const ChristmasSparkleBurst: React.FC<ChristmasSparkleBurstProps> = ({
 
 const styles = StyleSheet.create({
   container: {
-    position: "absolute",
+    position: 'absolute',
     top: 0,
     left: 0,
     right: 0,
     bottom: 0,
-    alignItems: "center",
-    justifyContent: "center",
-    overflow: "visible",
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'visible',
     zIndex: 20,
   },
   particle: {
-    position: "absolute",
-    alignItems: "center",
-    justifyContent: "center",
+    position: 'absolute',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   starArm: {
-    position: "absolute",
+    position: 'absolute',
     borderRadius: 1,
   },
 });

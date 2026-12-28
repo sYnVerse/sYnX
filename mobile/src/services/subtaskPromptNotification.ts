@@ -1,12 +1,12 @@
-import { AppState, Platform } from "react-native";
+import { AppState, Platform } from 'react-native';
 import {
   SUBTASK_CONFIRM_NOTIFICATION_CATEGORY,
   SUBTASK_PROMPT_NOTIFICATION_KIND,
   buildCompleteTaskDeepLink,
   formatSubtaskPromptNotification,
   subtaskPromptNotificationIdentifier,
-} from "../shared";
-import { requestTaskCompletePrompt } from "./taskCompleteRequests";
+} from '../shared';
+import { requestTaskCompletePrompt } from './taskCompleteRequests';
 
 export interface NotifyOpenSubtasksParams {
   todoId: string;
@@ -31,14 +31,14 @@ export async function notifyOpenSubtasksForTask({
   openCount,
   openInAppIfActive = true,
 }: NotifyOpenSubtasksParams): Promise<void> {
-  if (openInAppIfActive && AppState.currentState === "active" && listId) {
+  if (openInAppIfActive && AppState.currentState === 'active' && listId) {
     requestTaskCompletePrompt(buildCompleteTaskDeepLink(listId, todoId));
     return;
   }
   const copy = formatSubtaskPromptNotification(taskText, openCount);
   try {
-    const Notifications = await import("expo-notifications");
-    if (typeof Notifications.scheduleNotificationAsync !== "function") return;
+    const Notifications = await import('expo-notifications');
+    if (typeof Notifications.scheduleNotificationAsync !== 'function') return;
     await Notifications.scheduleNotificationAsync({
       identifier: subtaskPromptNotificationIdentifier(todoId),
       content: {
@@ -53,7 +53,7 @@ export async function notifyOpenSubtasksForTask({
           ...(accountUserId ? { accountUserId } : {}),
         },
       },
-      trigger: Platform.OS === "android" ? { channelId: "task_reminders" } : null,
+      trigger: Platform.OS === 'android' ? { channelId: 'task_reminders' } : null,
     }).catch(() => {});
   } catch {
     // Notifications module may be unavailable in non-native environments.

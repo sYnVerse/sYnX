@@ -1,11 +1,11 @@
-import type { GuestList } from "./guest-lists";
+import type { GuestList } from './guest-lists';
 
-export const GUEST_IMPORT_DISMISSED_KEY = "synx_guest_import_dismissed_v1";
+export const GUEST_IMPORT_DISMISSED_KEY = 'synx_guest_import_dismissed_v1';
 
 function isDefaultEmptyList(gList: { name?: unknown; todos?: unknown }): boolean {
-  const listName = (typeof gList.name === "string" ? gList.name : "My Tasks").trim() || "My Tasks";
+  const listName = (typeof gList.name === 'string' ? gList.name : 'My Tasks').trim() || 'My Tasks';
   const hasTodos = Array.isArray(gList.todos) && gList.todos.length > 0;
-  return listName === "My Tasks" && !hasTodos;
+  return listName === 'My Tasks' && !hasTodos;
 }
 
 /**
@@ -18,9 +18,8 @@ export function parseImportableGuestLists(raw: string | null | undefined): Guest
   try {
     const parsed = JSON.parse(raw) as unknown;
     if (!Array.isArray(parsed) || parsed.length === 0) return [];
-    return parsed.filter(
-      (item): item is GuestList =>
-        Boolean(item && typeof item === "object" && !isDefaultEmptyList(item as GuestList))
+    return parsed.filter((item): item is GuestList =>
+      Boolean(item && typeof item === 'object' && !isDefaultEmptyList(item as GuestList)),
     );
   } catch {
     return [];
@@ -36,11 +35,11 @@ export function computeGuestListsSignature(lists: readonly GuestList[]): string 
   return [...lists]
     .map((l) => {
       const todos = Array.isArray(l.todos) ? l.todos : [];
-      const todoSummary = todos.map((t) => `${t.id}:${t.text}:${t.completed ? 1 : 0}`).join(",");
-      return `${l.id}|${(l.name || "").trim()}|${todos.length}|${todoSummary}`;
+      const todoSummary = todos.map((t) => `${t.id}:${t.text}:${t.completed ? 1 : 0}`).join(',');
+      return `${l.id}|${(l.name || '').trim()}|${todos.length}|${todoSummary}`;
     })
     .sort()
-    .join("||");
+    .join('||');
 }
 
 /**
@@ -49,7 +48,7 @@ export function computeGuestListsSignature(lists: readonly GuestList[]): string 
  */
 export function removeImportedGuestLists(
   raw: string | null | undefined,
-  importedIds: Iterable<string>
+  importedIds: Iterable<string>,
 ): string | null {
   if (!raw) return null;
   const importedSet = new Set(importedIds);
@@ -57,9 +56,8 @@ export function removeImportedGuestLists(
   try {
     const parsed = JSON.parse(raw) as unknown;
     if (!Array.isArray(parsed)) return null;
-    const remaining = parsed.filter(
-      (item): item is GuestList =>
-        Boolean(item && typeof item === "object" && !importedSet.has(String((item as GuestList).id)))
+    const remaining = parsed.filter((item): item is GuestList =>
+      Boolean(item && typeof item === 'object' && !importedSet.has(String((item as GuestList).id))),
     );
     const stillImportable = remaining.filter((item) => !isDefaultEmptyList(item));
     return stillImportable.length > 0 ? JSON.stringify(remaining) : null;
@@ -68,14 +66,16 @@ export function removeImportedGuestLists(
   }
 }
 
-export function parseDismissedImportSignatures(raw: string | null | undefined): Record<string, string> {
+export function parseDismissedImportSignatures(
+  raw: string | null | undefined,
+): Record<string, string> {
   if (!raw) return {};
   try {
     const parsed = JSON.parse(raw) as unknown;
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
     const out: Record<string, string> = {};
     for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
-      if (typeof v === "string" && v) out[k] = v;
+      if (typeof v === 'string' && v) out[k] = v;
     }
     return out;
   } catch {
@@ -85,7 +85,7 @@ export function parseDismissedImportSignatures(raw: string | null | undefined): 
 
 export function getDismissedImportSignature(
   raw: string | null | undefined,
-  userId: string
+  userId: string,
 ): string | null {
   if (!userId) return null;
   return parseDismissedImportSignatures(raw)[userId] ?? null;
@@ -94,7 +94,7 @@ export function getDismissedImportSignature(
 export function withDismissedImportSignature(
   raw: string | null | undefined,
   userId: string,
-  signature: string
+  signature: string,
 ): string {
   const map = parseDismissedImportSignatures(raw);
   if (userId) {
@@ -105,7 +105,7 @@ export function withDismissedImportSignature(
 
 export function shouldSuppressGuestImportPromptForSearch(search: string): boolean {
   try {
-    return new URLSearchParams(search).get("switched") === "1";
+    return new URLSearchParams(search).get('switched') === '1';
   } catch {
     return false;
   }

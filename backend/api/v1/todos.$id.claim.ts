@@ -1,15 +1,15 @@
-import type { ApiRouteArgs } from "../types";
-import { getCloudflareContext } from "../../services/context.server";
-import { getRequestApiAuth } from "../../services/auth-context.server";
-import { serializeWishlistClaimerCookie } from "../../services/auth-cookies.server";
-import { ClaimWishlistItemSchema } from "@synx/shared";
-import { internalServerError, parseJsonBody } from "../../services/request-body.server";
-import { logListActivity } from "../../services/list-activity.server";
+import type { ApiRouteArgs } from '../types';
+import { getCloudflareContext } from '../../services/context.server';
+import { getRequestApiAuth } from '../../services/auth-context.server';
+import { serializeWishlistClaimerCookie } from '../../services/auth-cookies.server';
+import { ClaimWishlistItemSchema } from '@synx/shared';
+import { internalServerError, parseJsonBody } from '../../services/request-body.server';
+import { logListActivity } from '../../services/list-activity.server';
 import {
   broadcastListUpdate,
   getRequestClientId,
   getRequestDeviceId,
-} from "../../services/list-sync-broadcast.server";
+} from '../../services/list-sync-broadcast.server';
 import {
   getWishlistClaimerToken,
   isListWishlist,
@@ -17,7 +17,7 @@ import {
   normalizeClaimerName,
   sha256Hex,
   timingSafeEqualStrings,
-} from "../../services/wishlist.server";
+} from '../../services/wishlist.server';
 
 interface TodoClaimLookupRow {
   id: string;
@@ -36,8 +36,7 @@ interface TodoClaimLookupRow {
 
 function isPublicWishlist(row: TodoClaimLookupRow): boolean {
   return (
-    isListWishlist(row) &&
-    (row.share_mode === "public_read" || row.share_mode === "public_edit")
+    isListWishlist(row) && (row.share_mode === 'public_read' || row.share_mode === 'public_edit')
   );
 }
 
@@ -46,13 +45,13 @@ function isPublicWishlist(row: TodoClaimLookupRow): boolean {
  * DELETE /api/v1/todos/:id/claim — undo a claim (matching signed-in user or guest cookie)
  */
 export async function action({ request, params, context }: ApiRouteArgs<{ id: string }>) {
-  if (request.method !== "POST" && request.method !== "DELETE") {
-    return Response.json({ error: "Method not allowed" }, { status: 405 });
+  if (request.method !== 'POST' && request.method !== 'DELETE') {
+    return Response.json({ error: 'Method not allowed' }, { status: 405 });
   }
 
   const todoId = params.id;
   if (!todoId) {
-    return Response.json({ error: "Todo ID is required" }, { status: 400 });
+    return Response.json({ error: 'Todo ID is required' }, { status: 400 });
   }
 
   const env = getCloudflareContext(context).env;
@@ -68,29 +67,29 @@ export async function action({ request, params, context }: ApiRouteArgs<{ id: st
                 l.owner_id, l.share_mode, l.is_wishlist, l.hide_claims_from_owner, l.revision
          FROM todos t
          JOIN lists l ON l.id = t.list_id
-         WHERE t.id = ?`
+         WHERE t.id = ?`,
       )
       .bind(todoId)
       .first<TodoClaimLookupRow>();
   } catch (err: unknown) {
-    return internalServerError("todos.$id.claim", "Failed to load wishlist item", err);
+    return internalServerError('todos.$id.claim', 'Failed to load wishlist item', err);
   }
 
   if (!row) {
-    return Response.json({ error: "Item not found" }, { status: 404 });
+    return Response.json({ error: 'Item not found' }, { status: 404 });
   }
 
   if (!isPublicWishlist(row)) {
     return Response.json(
-      { error: "This item is not on a publicly shared wishlist" },
-      { status: 403 }
+      { error: 'This item is not on a publicly shared wishlist' },
+      { status: 403 },
     );
   }
 
   if (user && user.userId === row.owner_id) {
     return Response.json(
-      { error: "List owners cannot claim items on their own wishlist" },
-      { status: 403 }
+      { error: 'List owners cannot claim items on their own wishlist' },
+      { status: 403 },
     );
   }
 
@@ -98,11 +97,11 @@ export async function action({ request, params, context }: ApiRouteArgs<{ id: st
   const cfCtx = getCloudflareContext(context).ctx;
   const waitUntil = cfCtx?.waitUntil?.bind(cfCtx);
 
-  if (request.method === "POST") {
+  if (request.method === 'POST') {
     let rawName: string | null | undefined;
-    const contentLength = Number(request.headers.get("Content-Length") || "0");
-    const contentType = request.headers.get("Content-Type") || "";
-    if (contentLength > 0 || contentType.toLowerCase().includes("application/json")) {
+    const contentLength = Number(request.headers.get('Content-Length') || '0');
+    const contentType = request.headers.get('Content-Type') || '';
+    if (contentLength > 0 || contentType.toLowerCase().includes('application/json')) {
       const bodyResult = await parseJsonBody(request, ClaimWishlistItemSchema, {
         allowEmpty: true,
       });
@@ -116,7 +115,7 @@ export async function action({ request, params, context }: ApiRouteArgs<{ id: st
     if (!claimedByName && user) {
       try {
         const settings = await db
-          .prepare("SELECT display_name FROM user_settings WHERE user_id = ?")
+          .prepare('SELECT display_name FROM user_settings WHERE user_id = ?')
           .bind(user.userId)
           .first<{ display_name?: string | null }>();
         claimedByName = normalizeClaimerName(settings?.display_name ?? null);
@@ -146,7 +145,7 @@ export async function action({ request, params, context }: ApiRouteArgs<{ id: st
         .prepare(
           `UPDATE todos
            SET claimed_at = ?, claimed_by_user_id = ?, claimed_by_name = ?, claimer_token_hash = ?
-           WHERE id = ? AND list_id = ? AND claimed_at IS NULL`
+           WHERE id = ? AND list_id = ? AND claimed_at IS NULL`,
         )
         .bind(claimedAt, claimedByUserId, claimedByName, claimerTokenHash, row.id, row.list_id)
         .run();
@@ -154,20 +153,20 @@ export async function action({ request, params, context }: ApiRouteArgs<{ id: st
       const changes = Number((result as { meta?: { changes?: number } })?.meta?.changes ?? 0);
       if (changes === 0) {
         return Response.json(
-          { error: "This item has already been claimed", code: "ALREADY_CLAIMED" },
-          { status: 409 }
+          { error: 'This item has already been claimed', code: 'ALREADY_CLAIMED' },
+          { status: 409 },
         );
       }
     } catch (err: unknown) {
-      return internalServerError("todos.$id.claim", "Failed to claim wishlist item", err);
+      return internalServerError('todos.$id.claim', 'Failed to claim wishlist item', err);
     }
 
     if (!surpriseMode) {
       const logPromise = logListActivity(db, {
         listId: row.list_id,
         taskId: row.id,
-        action: "gift_claimed",
-        actorId: user ? user.userId : "guest_claimer",
+        action: 'gift_claimed',
+        actorId: user ? user.userId : 'guest_claimer',
         isOwner: false,
         shareMode: row.share_mode,
         request,
@@ -184,15 +183,15 @@ export async function action({ request, params, context }: ApiRouteArgs<{ id: st
       shareMode: row.share_mode,
       actorClientId: getRequestClientId(request),
       actorDeviceId: getRequestDeviceId(request),
-      reason: "gift_claimed",
-      pushUrgency: "none",
+      reason: 'gift_claimed',
+      pushUrgency: 'none',
       skipUserBroadcast: surpriseMode,
       excludeUserId: surpriseMode ? row.owner_id : null,
     });
 
     const headers = new Headers();
     if (newCookieHeader) {
-      headers.append("Set-Cookie", newCookieHeader);
+      headers.append('Set-Cookie', newCookieHeader);
     }
 
     return Response.json(
@@ -204,16 +203,13 @@ export async function action({ request, params, context }: ApiRouteArgs<{ id: st
         claimedByName,
         claimedByMe: true,
       },
-      { status: 200, headers }
+      { status: 200, headers },
     );
   }
 
   // DELETE /api/v1/todos/:id/claim
   if (row.claimed_at == null) {
-    return Response.json(
-      { error: "This item is not currently claimed" },
-      { status: 404 }
-    );
+    return Response.json({ error: 'This item is not currently claimed' }, { status: 404 });
   }
 
   const cookieToken = getWishlistClaimerToken(request);
@@ -227,8 +223,8 @@ export async function action({ request, params, context }: ApiRouteArgs<{ id: st
 
   if (!matchedUser && !matchedCookie) {
     return Response.json(
-      { error: "Only the person who claimed this gift can unclaim it" },
-      { status: 403 }
+      { error: 'Only the person who claimed this gift can unclaim it' },
+      { status: 403 },
     );
   }
 
@@ -238,7 +234,7 @@ export async function action({ request, params, context }: ApiRouteArgs<{ id: st
           .prepare(
             `UPDATE todos
              SET claimed_at = NULL, claimed_by_user_id = NULL, claimed_by_name = NULL, claimer_token_hash = NULL
-             WHERE id = ? AND list_id = ? AND claimed_by_user_id = ?`
+             WHERE id = ? AND list_id = ? AND claimed_by_user_id = ?`,
           )
           .bind(row.id, row.list_id, user!.userId)
           .run()
@@ -246,7 +242,7 @@ export async function action({ request, params, context }: ApiRouteArgs<{ id: st
           .prepare(
             `UPDATE todos
              SET claimed_at = NULL, claimed_by_user_id = NULL, claimed_by_name = NULL, claimer_token_hash = NULL
-             WHERE id = ? AND list_id = ? AND claimer_token_hash = ?`
+             WHERE id = ? AND list_id = ? AND claimer_token_hash = ?`,
           )
           .bind(row.id, row.list_id, cookieTokenHash!)
           .run();
@@ -254,20 +250,20 @@ export async function action({ request, params, context }: ApiRouteArgs<{ id: st
     const changes = Number((result as { meta?: { changes?: number } })?.meta?.changes ?? 0);
     if (changes === 0) {
       return Response.json(
-        { error: "Only the person who claimed this gift can unclaim it" },
-        { status: 403 }
+        { error: 'Only the person who claimed this gift can unclaim it' },
+        { status: 403 },
       );
     }
   } catch (err: unknown) {
-    return internalServerError("todos.$id.claim", "Failed to unclaim wishlist item", err);
+    return internalServerError('todos.$id.claim', 'Failed to unclaim wishlist item', err);
   }
 
   if (!surpriseMode) {
     const logPromise = logListActivity(db, {
       listId: row.list_id,
       taskId: row.id,
-      action: "gift_unclaimed",
-      actorId: user ? user.userId : "guest_claimer",
+      action: 'gift_unclaimed',
+      actorId: user ? user.userId : 'guest_claimer',
       isOwner: false,
       shareMode: row.share_mode,
       request,
@@ -284,8 +280,8 @@ export async function action({ request, params, context }: ApiRouteArgs<{ id: st
     shareMode: row.share_mode,
     actorClientId: getRequestClientId(request),
     actorDeviceId: getRequestDeviceId(request),
-    reason: "gift_unclaimed",
-    pushUrgency: "none",
+    reason: 'gift_unclaimed',
+    pushUrgency: 'none',
     skipUserBroadcast: surpriseMode,
     excludeUserId: surpriseMode ? row.owner_id : null,
   });

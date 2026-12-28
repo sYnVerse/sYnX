@@ -1,27 +1,27 @@
-import React, { useEffect, useState } from "react";
-import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
-import { callMobileApi } from "../api/callMobileApi";
-import { useTheme } from "../context/ThemeContext";
-import { useToast } from "../context/ToastContext";
+import React, { useEffect, useState } from 'react';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { callMobileApi } from '../api/callMobileApi';
+import { useTheme } from '../context/ThemeContext';
+import { useToast } from '../context/ToastContext';
 import {
   API_ENDPOINTS,
   formatCompletionDurationLabel,
   QUICK_PICK_DURATION_MINUTES,
-} from "../shared";
+} from '../shared';
 import {
   closeForgottenTimerPrompt,
   getForgottenTimerPrompt,
   subscribeForgottenTimerPrompt,
   type ForgottenTimerPromptInput,
-} from "../utils/forgottenTimerPrompt";
-import { spacing, typography } from "../theme/theme";
-import { MobileModal } from "./MobileModal";
+} from '../utils/forgottenTimerPrompt';
+import { spacing, typography } from '../theme/theme';
+import { MobileModal } from './MobileModal';
 
 export const ForgottenTimerModal: React.FC = () => {
   const { theme } = useTheme();
   const { showError } = useToast();
   const [prompt, setPrompt] = useState<ForgottenTimerPromptInput | null>(() =>
-    getForgottenTimerPrompt()
+    getForgottenTimerPrompt(),
   );
   const [saving, setSaving] = useState(false);
 
@@ -36,13 +36,12 @@ export const ForgottenTimerModal: React.FC = () => {
     if (!prompt || saving) return;
     setSaving(true);
     try {
-      await callMobileApi(
-        API_ENDPOINTS.completions.updateDuration(prompt.completionId),
-        { durationMinutes }
-      );
-      void prompt.queryClient.invalidateQueries({ queryKey: ["time-stats"] });
+      await callMobileApi(API_ENDPOINTS.completions.updateDuration(prompt.completionId), {
+        durationMinutes,
+      });
+      void prompt.queryClient.invalidateQueries({ queryKey: ['time-stats'] });
       void prompt.queryClient.invalidateQueries({
-        queryKey: ["todo-completions", prompt.todoId],
+        queryKey: ['todo-completions', prompt.todoId],
       });
       setSaving(false);
       closeForgottenTimerPrompt();
@@ -61,10 +60,7 @@ export const ForgottenTimerModal: React.FC = () => {
     >
       {prompt ? (
         <View
-          style={[
-            styles.card,
-            { backgroundColor: theme.cardBg, borderColor: theme.cardBorder },
-          ]}
+          style={[styles.card, { backgroundColor: theme.cardBg, borderColor: theme.cardBorder }]}
           testID="forgotten-timer-modal"
         >
           <Text style={[styles.title, { color: theme.textPrimary }]}>
@@ -124,7 +120,7 @@ export const ForgottenTimerModal: React.FC = () => {
                   testID={`forgotten-timer-pick-${mins}`}
                 >
                   <Text style={[styles.optionText, { color: theme.textPrimary }]}>
-                    {mins === 60 ? "1h" : `${mins}m`}
+                    {mins === 60 ? '1h' : `${mins}m`}
                   </Text>
                 </TouchableOpacity>
               ))}
@@ -143,9 +139,7 @@ export const ForgottenTimerModal: React.FC = () => {
               accessibilityRole="button"
               testID="forgotten-timer-clear"
             >
-              <Text style={[styles.optionText, { color: theme.danger }]}>
-                Clear duration
-              </Text>
+              <Text style={[styles.optionText, { color: theme.danger }]}>Clear duration</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -160,12 +154,12 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     padding: spacing.lg,
     gap: spacing.sm,
-    width: "100%",
+    width: '100%',
     maxWidth: 400,
   },
   title: {
     fontSize: typography.lg,
-    fontWeight: "700",
+    fontWeight: '700',
   },
   body: {
     fontSize: typography.sm,
@@ -180,10 +174,10 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     paddingVertical: 10,
     paddingHorizontal: 14,
-    alignItems: "center",
+    alignItems: 'center',
   },
   quickPickRow: {
-    flexDirection: "row",
+    flexDirection: 'row',
     gap: spacing.xs,
   },
   quickPickBtn: {
@@ -191,10 +185,10 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     borderWidth: 1,
     paddingVertical: 10,
-    alignItems: "center",
+    alignItems: 'center',
   },
   optionText: {
     fontSize: typography.sm,
-    fontWeight: "700",
+    fontWeight: '700',
   },
 });

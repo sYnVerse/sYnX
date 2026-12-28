@@ -1,16 +1,10 @@
-import type { ApiRouteArgs } from "../types";
-import { DecideDeleteRequestSchema } from "@synx/shared";
-import { getCloudflareContext } from "../../services/context.server";
-import { getRequestApiAuth } from "../../services/auth-context.server";
-import { internalServerError, parseJsonBody } from "../../services/request-body.server";
-import {
-  deleteRequestActivitySummary,
-  logListActivity,
-} from "../../services/list-activity.server";
-import {
-  approvePendingDelete,
-  declinePendingDelete,
-} from "../../services/pending-deletes.server";
+import type { ApiRouteArgs } from '../types';
+import { DecideDeleteRequestSchema } from '@synx/shared';
+import { getCloudflareContext } from '../../services/context.server';
+import { getRequestApiAuth } from '../../services/auth-context.server';
+import { internalServerError, parseJsonBody } from '../../services/request-body.server';
+import { deleteRequestActivitySummary, logListActivity } from '../../services/list-activity.server';
+import { approvePendingDelete, declinePendingDelete } from '../../services/pending-deletes.server';
 import {
   broadcastListDeleted,
   broadcastListUpdate,
@@ -18,16 +12,16 @@ import {
   getListCollaboratorUserIds,
   getRequestClientId,
   getRequestDeviceId,
-} from "../../services/list-sync-broadcast.server";
+} from '../../services/list-sync-broadcast.server';
 
 /**
  * POST /api/v1/delete-requests/:id
  * Body: { decision: "approve" | "decline" }
  * Owner only. Approve performs the delete; decline clears the request.
  */
-export async function action({  request, params, context  }: ApiRouteArgs<{ id: string }>) {
-  if (request.method !== "POST") {
-    return Response.json({ error: "Method not allowed" }, { status: 405 });
+export async function action({ request, params, context }: ApiRouteArgs<{ id: string }>) {
+  if (request.method !== 'POST') {
+    return Response.json({ error: 'Method not allowed' }, { status: 405 });
   }
 
   const env = getCloudflareContext(context).env;
@@ -35,12 +29,12 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
   const user = await getRequestApiAuth(request, context);
 
   if (!user) {
-    return Response.json({ error: "Unauthorized" }, { status: 401 });
+    return Response.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
   const requestId = params.id;
   if (!requestId) {
-    return Response.json({ error: "Request ID is required" }, { status: 400 });
+    return Response.json({ error: 'Request ID is required' }, { status: 400 });
   }
 
   const bodyResult = await parseJsonBody(request, DecideDeleteRequestSchema);
@@ -62,46 +56,41 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
         `SELECT p.list_id, p.target_type, l.share_mode, l.owner_id
          FROM pending_delete_requests p
          JOIN lists l ON l.id = p.list_id
-         WHERE p.id = ?`
+         WHERE p.id = ?`,
       )
       .bind(requestId)
       .first<{
         list_id: string;
-        target_type: "task" | "list" | "clear_completed";
+        target_type: 'task' | 'list' | 'clear_completed';
         share_mode: string | null;
         owner_id: string;
       }>();
 
-    if (decision === "approve") {
+    if (decision === 'approve') {
       const collaboratorUserIds =
-        pendingMeta?.target_type === "list" && pendingMeta.owner_id === user.userId
+        pendingMeta?.target_type === 'list' && pendingMeta.owner_id === user.userId
           ? await getListCollaboratorUserIds(db, pendingMeta.list_id, pendingMeta.share_mode)
           : [];
-      const result = await approvePendingDelete(
-        db,
-        requestId,
-        user.userId,
-        env,
-        waitUntil
-      );
-      if (result.kind === "not_found") {
+      const result = await approvePendingDelete(db, requestId, user.userId, env, waitUntil);
+      if (result.kind === 'not_found') {
         return Response.json({ error: result.error }, { status: 404 });
       }
-      if (result.kind === "forbidden") {
+      if (result.kind === 'forbidden') {
         return Response.json({ error: result.error }, { status: 403 });
       }
       const logPromise = logListActivity(db, {
         listId: result.listId,
-        action: "delete_approved",
+        action: 'delete_approved',
         actorId: user.userId,
         isOwner: true,
         shareMode: pendingMeta?.share_mode,
         request,
         summary: deleteRequestActivitySummary(result.targetType),
       });
-      if (waitUntil) waitUntil(logPromise); else await logPromise;
+      if (waitUntil) waitUntil(logPromise);
+      else await logPromise;
 
-      if (result.targetType === "list") {
+      if (result.targetType === 'list') {
         broadcastListDeleted(cfCtx, env, {
           listId: result.listId,
           ownerId: user.userId,
@@ -116,33 +105,33 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
           shareMode: pendingMeta?.share_mode,
           actorClientId,
           actorDeviceId,
-          reason: "delete_approved",
+          reason: 'delete_approved',
         });
       }
       broadcastUserEvent(cfCtx, env, user.userId, {
-        type: "delete_requests_changed",
+        type: 'delete_requests_changed',
         listId: result.listId,
         actorClientId,
       });
 
       return Response.json({
         success: true,
-        decision: "approve",
+        decision: 'approve',
         listId: result.listId,
         targetType: result.targetType,
       });
     }
 
     const result = await declinePendingDelete(db, requestId, user.userId);
-    if (result.kind === "not_found") {
+    if (result.kind === 'not_found') {
       return Response.json({ error: result.error }, { status: 404 });
     }
-    if (result.kind === "forbidden") {
+    if (result.kind === 'forbidden') {
       return Response.json({ error: result.error }, { status: 403 });
     }
     const logPromise = logListActivity(db, {
       listId: result.listId,
-      action: "delete_declined",
+      action: 'delete_declined',
       actorId: user.userId,
       isOwner: true,
       shareMode: pendingMeta?.share_mode,
@@ -151,7 +140,8 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
         ? deleteRequestActivitySummary(pendingMeta.target_type)
         : undefined,
     });
-    if (waitUntil) waitUntil(logPromise); else await logPromise;
+    if (waitUntil) waitUntil(logPromise);
+    else await logPromise;
 
     broadcastListUpdate(cfCtx, env, {
       listId: result.listId,
@@ -159,19 +149,19 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
       shareMode: pendingMeta?.share_mode,
       actorClientId,
       actorDeviceId,
-      reason: "delete_declined",
+      reason: 'delete_declined',
     });
     broadcastUserEvent(cfCtx, env, user.userId, {
-      type: "delete_requests_changed",
+      type: 'delete_requests_changed',
       listId: result.listId,
       actorClientId,
     });
     return Response.json({
       success: true,
-      decision: "decline",
+      decision: 'decline',
       listId: result.listId,
     });
   } catch (err: unknown) {
-    return internalServerError("delete-requests.$id", "Failed to process delete request", err);
+    return internalServerError('delete-requests.$id', 'Failed to process delete request', err);
   }
 }

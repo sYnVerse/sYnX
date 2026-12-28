@@ -22,7 +22,7 @@ import type { ProgressWidgetSnapshot } from '../shared/widget-snapshot';
 
 export function ListProgressWidget(
   props: ProgressWidgetSnapshot,
-  environment: { colorScheme?: 'light' | 'dark'; width?: number; height?: number }
+  environment: { colorScheme?: 'light' | 'dark'; width?: number; height?: number },
 ) {
   'widget';
   const isDark = environment?.colorScheme !== 'light';
@@ -92,7 +92,11 @@ export function ListProgressWidget(
         {props.canEdit ? (
           <Button
             colors={{ containerColor: accent, contentColor: '#FFFFFF' }}
-            modifiers={[padding(8, 4, 8, 4), cornerRadius(8), openURL(`synx://list/${props.listId}?action=newTask`)]}
+            modifiers={[
+              padding(8, 4, 8, 4),
+              cornerRadius(8),
+              openURL(`synx://list/${props.listId}?action=newTask`),
+            ]}
           >
             <Text style={{ fontSize: 11, fontWeight: 'bold' }} color="#FFFFFF">
               + Add
@@ -135,11 +139,7 @@ export function ListProgressWidget(
           contentDescription={`${progressPercent}% complete`}
           modifiers={[size(ringSize, ringSize)]}
         />
-        <Text
-          style={{ fontSize: ringFontSize, fontWeight: 'bold' }}
-          color={ringLabel}
-          maxLines={1}
-        >
+        <Text style={{ fontSize: ringFontSize, fontWeight: 'bold' }} color={ringLabel} maxLines={1}>
           {`${progressPercent}%`}
         </Text>
       </Box>

@@ -1,14 +1,14 @@
-import { useCallback, useEffect, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
-import * as apiClientModule from "../api/client";
+import { useCallback, useEffect, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import * as apiClientModule from '../api/client';
 import {
   drainOfflineOutbox,
   getOfflineOutboxStatus,
   hydrateOfflineOutboxStatus,
   subscribeOfflineOutboxStatus,
   type OfflineOutboxStatus,
-} from "../services/offlineOutbox";
-import { syncAllWidgets } from "../services/widgetSync";
+} from '../services/offlineOutbox';
+import { syncAllWidgets } from '../services/widgetSync';
 
 export interface OfflineQueueBannerState {
   isOnline: boolean;
@@ -31,16 +31,14 @@ export function formatOfflineQueueBanner({
     return null;
   }
 
-  const changeWord = pendingCount === 1 ? "change" : "changes";
+  const changeWord = pendingCount === 1 ? 'change' : 'changes';
 
   if (isDraining) {
-    return pendingCount > 0
-      ? `Syncing ${pendingCount} ${changeWord}...`
-      : "Syncing changes...";
+    return pendingCount > 0 ? `Syncing ${pendingCount} ${changeWord}...` : 'Syncing changes...';
   }
 
   if (isOnline && hasReplayError && pendingCount > 0) {
-    return "Sync failed · Tap to retry";
+    return 'Sync failed · Tap to retry';
   }
 
   if (!isOnline && pendingCount > 0) {
@@ -48,7 +46,7 @@ export function formatOfflineQueueBanner({
   }
 
   if (!isOnline) {
-    return "Offline · Changes will sync when reconnected";
+    return 'Offline · Changes will sync when reconnected';
   }
 
   return `${pendingCount} ${changeWord} waiting to sync`;
@@ -67,7 +65,7 @@ export function useOfflineQueueStatus() {
     }
   });
   const [outboxStatus, setOutboxStatus] = useState<OfflineOutboxStatus>(() =>
-    getOfflineOutboxStatus()
+    getOfflineOutboxStatus(),
   );
 
   useEffect(() => {

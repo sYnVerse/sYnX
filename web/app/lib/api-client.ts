@@ -1,4 +1,4 @@
-import type { ApiEndpoint } from "@synx/shared";
+import type { ApiEndpoint } from '@synx/shared';
 
 export interface CallWebApiOptions {
   body?: unknown;
@@ -12,16 +12,13 @@ export interface CallWebApiOptions {
  * Centralized typed wrapper around `fetch` for Web `/api/v1/*` requests.
  * Ensures the HTTP method and path always come from `API_ENDPOINTS`.
  */
-export function callWebApi(
-  endpoint: ApiEndpoint,
-  options?: CallWebApiOptions
-): Promise<Response> {
+export function callWebApi(endpoint: ApiEndpoint, options?: CallWebApiOptions): Promise<Response> {
   const init: RequestInit = { method: endpoint.method };
 
   if (options?.headers !== undefined || options?.body !== undefined) {
     const headers = new Headers(options?.headers);
-    if (options?.body !== undefined && !headers.has("Content-Type")) {
-      headers.set("Content-Type", "application/json");
+    if (options?.body !== undefined && !headers.has('Content-Type')) {
+      headers.set('Content-Type', 'application/json');
     }
     init.headers = headers;
   }

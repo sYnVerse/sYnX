@@ -1,10 +1,10 @@
-import type { ReactNode } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { collectText, findFirst } from "./helpers/jsxTree";
-import { contrastRatio, resolveThemeMode } from "../shared/mobile-ux";
-import { christmasAccents, christmasTheme } from "../mobile/src/theme/theme";
-import bottomTabNavigatorRaw from "../mobile/src/navigation/BottomTabNavigator.tsx?raw";
-import mobilePkgJson from "../mobile/package.json";
+import type { ReactNode } from 'react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { collectText, findFirst } from './helpers/jsxTree';
+import { contrastRatio, resolveThemeMode } from '../shared/mobile-ux';
+import { christmasAccents, christmasTheme } from '../mobile/src/theme/theme';
+import bottomTabNavigatorRaw from '../mobile/src/navigation/BottomTabNavigator.tsx?raw';
+import mobilePkgJson from '../mobile/package.json';
 
 const mocks = vi.hoisted(() => {
   (globalThis as unknown as { __DEV__?: boolean }).__DEV__ = false;
@@ -25,8 +25,8 @@ const mocks = vi.hoisted(() => {
 
   const themeState = {
     theme: null as unknown,
-    themeMode: "system" as "dark" | "light" | "system" | "christmas",
-    resolvedMode: "dark" as "dark" | "light",
+    themeMode: 'system' as 'dark' | 'light' | 'system' | 'christmas',
+    resolvedMode: 'dark' as 'dark' | 'light',
     setThemeMode: vi.fn(),
     hapticsEnabled: true,
     setHapticsEnabled: vi.fn(),
@@ -40,9 +40,7 @@ const mocks = vi.hoisted(() => {
     notifyTaskCompleted: vi.fn(),
   };
 
-  const animStartMock = vi.fn((cb?: (res: { finished: boolean }) => void) => {
-    void cb;
-  });
+  const animStartMock = vi.fn((_cb?: (res: { finished: boolean }) => void) => {});
   const animStopMock = vi.fn();
   const timingMock = vi.fn(() => ({ start: animStartMock, stop: animStopMock }));
   const springMock = vi.fn(() => ({ start: animStartMock, stop: animStopMock }));
@@ -132,26 +130,26 @@ const mocks = vi.hoisted(() => {
     ScrollView,
     Modal,
     KeyboardAvoidingView,
-    Platform: { OS: "android" },
+    Platform: { OS: 'android' },
     AppState: {
-      currentState: "active",
+      currentState: 'active',
       addEventListener: vi.fn((event: string, cb: (next: string) => void) => {
-        if (event === "change") appStateListeners.push(cb);
+        if (event === 'change') appStateListeners.push(cb);
         return { remove: vi.fn() };
       }),
     },
     Appearance: {
-      getColorScheme: vi.fn(() => "dark"),
+      getColorScheme: vi.fn(() => 'dark'),
       addChangeListener: vi.fn(() => ({ remove: vi.fn() })),
     },
     AccessibilityInfo: {
       isReduceMotionEnabled: vi.fn(async () => reduceMotionInitial),
       addEventListener: vi.fn((event: string, cb: (enabled: boolean) => void) => {
-        if (event === "reduceMotionChanged") reduceMotionListeners.push(cb);
+        if (event === 'reduceMotionChanged') reduceMotionListeners.push(cb);
         return { remove: vi.fn() };
       }),
     },
-    useColorScheme: vi.fn(() => "dark"),
+    useColorScheme: vi.fn(() => 'dark'),
     useWindowDimensions: () => ({ width: 390, height: 844, scale: 2, fontScale: 1 }),
     Easing: {
       linear: (t: number) => t,
@@ -170,10 +168,10 @@ const mocks = vi.hoisted(() => {
     },
     StyleSheet: {
       create: <T>(s: T) => s,
-      absoluteFillObject: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0 },
-      absoluteFill: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0 },
+      absoluteFillObject: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 },
+      absoluteFill: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 },
       flatten: (s: unknown) =>
-        Array.isArray(s) ? Object.assign({}, ...s.filter(Boolean)) : s ?? {},
+        Array.isArray(s) ? Object.assign({}, ...s.filter(Boolean)) : (s ?? {}),
     },
   };
 
@@ -182,13 +180,13 @@ const mocks = vi.hoisted(() => {
     props: props ?? {},
     key: key ?? null,
   });
-  const jsxRuntime = { jsx, jsxs: jsx, jsxDEV: jsx, Fragment: Symbol.for("react.fragment") };
+  const jsxRuntime = { jsx, jsxs: jsx, jsxDEV: jsx, Fragment: Symbol.for('react.fragment') };
   const createContext = <T>(defaultValue: T) => {
     const ctx = {
       _currentValue: defaultValue,
       Provider: ({ value, children }: { value?: T; children?: ReactNode }) => {
         if (value !== undefined) ctx._currentValue = value;
-        return { type: "Provider", props: { value, children }, key: null };
+        return { type: 'Provider', props: { value, children }, key: null };
       },
     };
     return ctx;
@@ -198,11 +196,11 @@ const mocks = vi.hoisted(() => {
     useState: <T>(initial: T | (() => T)) => {
       const idx = hookIndex++;
       if (!(idx in hookStates)) {
-        hookStates[idx] = typeof initial === "function" ? (initial as () => T)() : initial;
+        hookStates[idx] = typeof initial === 'function' ? (initial as () => T)() : initial;
       }
       const setState = (next: T | ((prev: T) => T)) => {
         hookStates[idx] =
-          typeof next === "function" ? (next as (prev: T) => T)(hookStates[idx] as T) : next;
+          typeof next === 'function' ? (next as (prev: T) => T)(hookStates[idx] as T) : next;
       };
       return [hookStates[idx] as T, setState] as const;
     },
@@ -217,8 +215,10 @@ const mocks = vi.hoisted(() => {
     useMemo: <T>(factory: () => T) => factory(),
     useCallback: <T extends (...args: never[]) => unknown>(fn: T) => fn,
     useContext: (ctx: { _currentValue?: unknown }) => ctx?._currentValue,
-    useSyncExternalStore: <T>(_subscribe: (onStoreChange: () => void) => () => void, getSnapshot: () => T) =>
-      getSnapshot(),
+    useSyncExternalStore: <T>(
+      _subscribe: (onStoreChange: () => void) => () => void,
+      getSnapshot: () => T,
+    ) => getSnapshot(),
     createContext,
   };
   react.default = react;
@@ -254,32 +254,32 @@ const mocks = vi.hoisted(() => {
   };
 });
 
-vi.mock("react", () => mocks.react);
-vi.mock("../node_modules/react", () => mocks.react);
-vi.mock("../node_modules/react/index.js", () => mocks.react);
-vi.mock("react/jsx-runtime", () => mocks.jsxRuntime);
-vi.mock("../node_modules/react/jsx-runtime", () => mocks.jsxRuntime);
-vi.mock("../node_modules/react/jsx-runtime.js", () => mocks.jsxRuntime);
-vi.mock("react/jsx-dev-runtime", () => mocks.jsxRuntime);
-vi.mock("../node_modules/react/jsx-dev-runtime", () => mocks.jsxRuntime);
-vi.mock("../node_modules/react/jsx-dev-runtime.js", () => mocks.jsxRuntime);
-vi.mock("react-native", () => mocks.reactNative);
-vi.mock("expo-localization", () => ({
+vi.mock('react', () => mocks.react);
+vi.mock('../node_modules/react', () => mocks.react);
+vi.mock('../node_modules/react/index.js', () => mocks.react);
+vi.mock('react/jsx-runtime', () => mocks.jsxRuntime);
+vi.mock('../node_modules/react/jsx-runtime', () => mocks.jsxRuntime);
+vi.mock('../node_modules/react/jsx-runtime.js', () => mocks.jsxRuntime);
+vi.mock('react/jsx-dev-runtime', () => mocks.jsxRuntime);
+vi.mock('../node_modules/react/jsx-dev-runtime', () => mocks.jsxRuntime);
+vi.mock('../node_modules/react/jsx-dev-runtime.js', () => mocks.jsxRuntime);
+vi.mock('react-native', () => mocks.reactNative);
+vi.mock('expo-localization', () => ({
   getCalendars: () => [{ uses24hourClock: null }],
 }));
-vi.mock("@react-native-async-storage/async-storage", () => ({
+vi.mock('@react-native-async-storage/async-storage', () => ({
   default: mocks.asyncStorage,
 }));
-vi.mock("expo-status-bar", () => ({ StatusBar: () => null }));
-vi.mock("expo-blur", () => ({ BlurView: mocks.BlurView }));
-vi.mock("expo-haptics", () => ({
-  ImpactFeedbackStyle: { Light: "light" },
+vi.mock('expo-status-bar', () => ({ StatusBar: () => null }));
+vi.mock('expo-blur', () => ({ BlurView: mocks.BlurView }));
+vi.mock('expo-haptics', () => ({
+  ImpactFeedbackStyle: { Light: 'light' },
   impactAsync: vi.fn().mockResolvedValue(undefined),
 }));
-vi.mock("react-native-safe-area-context", () => ({
+vi.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 24, bottom: 16, left: 0, right: 0 }),
 }));
-vi.mock("react-native-svg", () => ({
+vi.mock('react-native-svg', () => ({
   default: mocks.Svg,
   Svg: mocks.Svg,
   Path: mocks.Path,
@@ -287,7 +287,7 @@ vi.mock("react-native-svg", () => ({
   Ellipse: mocks.Ellipse,
   Rect: mocks.Rect,
 }));
-vi.mock("lucide-react-native", () => ({
+vi.mock('lucide-react-native', () => ({
   Check: () => null,
   Palette: () => null,
   Snowflake: () => null,
@@ -299,23 +299,23 @@ vi.mock("lucide-react-native", () => ({
   X: () => null,
   Sparkles: () => null,
 }));
-vi.mock("../mobile/src/context/ThemeContext", () => ({
+vi.mock('../mobile/src/context/ThemeContext', () => ({
   useTheme: () => mocks.themeState,
 }));
 
 import {
   ChristmasSnowOverlay,
   MOBILE_SNOWFLAKES,
-} from "../mobile/src/components/ChristmasSnowOverlay";
+} from '../mobile/src/components/ChristmasSnowOverlay';
 import {
   ChristmasFrostTrim,
   ChristmasSleighGlide,
   ChristmasSnowman,
-} from "../mobile/src/components/ChristmasNavDecorations";
-import { ChristmasSparkleBurst } from "../mobile/src/components/ChristmasSparkleBurst";
-import { FloatingTabBar } from "../mobile/src/components/FloatingTabBar";
-import { AppearanceSettingsSection } from "../mobile/src/components/settings/AppearanceSettingsSection";
-import { ChangelogModal } from "../mobile/src/components/ChangelogModal";
+} from '../mobile/src/components/ChristmasNavDecorations';
+import { ChristmasSparkleBurst } from '../mobile/src/components/ChristmasSparkleBurst';
+import { FloatingTabBar } from '../mobile/src/components/FloatingTabBar';
+import { AppearanceSettingsSection } from '../mobile/src/components/settings/AppearanceSettingsSection';
+import { ChangelogModal } from '../mobile/src/components/ChangelogModal';
 
 describe("Mobile Christmas ('Winter Night') theme (#467)", () => {
   beforeEach(() => {
@@ -325,8 +325,8 @@ describe("Mobile Christmas ('Winter Night') theme (#467)", () => {
     mocks.sequenceMock.mockClear();
     mocks.stopAnimationMock.mockClear();
     mocks.themeState.theme = christmasTheme;
-    mocks.themeState.themeMode = "system";
-    mocks.themeState.resolvedMode = "dark";
+    mocks.themeState.themeMode = 'system';
+    mocks.themeState.resolvedMode = 'dark';
     mocks.themeState.isChristmasTheme = false;
     mocks.themeState.festiveAnimationsEnabled = true;
     mocks.themeState.reduceMotionEnabled = false;
@@ -338,37 +338,49 @@ describe("Mobile Christmas ('Winter Night') theme (#467)", () => {
     mocks.themeState.notifyTaskCompleted.mockReset();
   });
 
-  it("meets WCAG AA contrast for Winter Night palette and resolves christmas to dark mode", () => {
-    expect(christmasTheme.bg).toBe("#09141C");
-    expect(christmasTheme.cardBg).toBe("#122533");
-    expect(christmasTheme.cardBorder).toBe("rgba(186, 230, 253, 0.16)");
-    expect(christmasTheme.accent).toBe("#E11D48");
-    expect(christmasTheme.danger).toBe("#DC2626");
-    expect(christmasTheme.success).toBe("#16A34A");
-    expect(christmasTheme.warning).toBe("#F59E0B");
-    expect(christmasAccents.gold).toBe("#F59E0B");
+  it('meets WCAG AA contrast for Winter Night palette and resolves christmas to dark mode', () => {
+    expect(christmasTheme.bg).toBe('#09141C');
+    expect(christmasTheme.cardBg).toBe('#122533');
+    expect(christmasTheme.cardBorder).toBe('rgba(186, 230, 253, 0.16)');
+    expect(christmasTheme.accent).toBe('#E11D48');
+    expect(christmasTheme.danger).toBe('#DC2626');
+    expect(christmasTheme.success).toBe('#16A34A');
+    expect(christmasTheme.warning).toBe('#F59E0B');
+    expect(christmasAccents.gold).toBe('#F59E0B');
 
-    expect(contrastRatio(christmasTheme.textPrimary, christmasTheme.bg)).toBeGreaterThanOrEqual(4.5);
-    expect(contrastRatio(christmasTheme.textPrimary, christmasTheme.cardBg)).toBeGreaterThanOrEqual(4.5);
-    expect(contrastRatio(christmasTheme.textSecondary, christmasTheme.cardBg)).toBeGreaterThanOrEqual(4.5);
-    expect(contrastRatio(christmasTheme.textMuted, christmasTheme.cardBg)).toBeGreaterThanOrEqual(4.5);
-    expect(contrastRatio(christmasTheme.onAccent, christmasTheme.accent)).toBeGreaterThanOrEqual(4.5);
-    expect(contrastRatio(christmasTheme.onAccent, christmasTheme.danger)).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(christmasTheme.textPrimary, christmasTheme.bg)).toBeGreaterThanOrEqual(
+      4.5,
+    );
+    expect(contrastRatio(christmasTheme.textPrimary, christmasTheme.cardBg)).toBeGreaterThanOrEqual(
+      4.5,
+    );
+    expect(
+      contrastRatio(christmasTheme.textSecondary, christmasTheme.cardBg),
+    ).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(christmasTheme.textMuted, christmasTheme.cardBg)).toBeGreaterThanOrEqual(
+      4.5,
+    );
+    expect(contrastRatio(christmasTheme.onAccent, christmasTheme.accent)).toBeGreaterThanOrEqual(
+      4.5,
+    );
+    expect(contrastRatio(christmasTheme.onAccent, christmasTheme.danger)).toBeGreaterThanOrEqual(
+      4.5,
+    );
 
-    expect(resolveThemeMode("christmas", "light")).toBe("dark");
-    expect(resolveThemeMode("christmas", "dark")).toBe("dark");
+    expect(resolveThemeMode('christmas', 'light')).toBe('dark');
+    expect(resolveThemeMode('christmas', 'dark')).toBe('dark');
   });
 
-  it("defaults to christmas mode when storage is empty and preserves explicit saved modes", async () => {
+  it('defaults to christmas mode when storage is empty and preserves explicit saved modes', async () => {
     mocks.storage.clear();
     mocks.appStateListeners.length = 0;
     mocks.reduceMotionListeners.length = 0;
     mocks.setReduceMotionInitial(false);
 
     const { DEFAULT_THEME_MODE, ThemeProvider } = await vi.importActual<
-      typeof import("../mobile/src/context/ThemeContext")
-    >("../mobile/src/context/ThemeContext");
-    expect(DEFAULT_THEME_MODE).toBe("christmas");
+      typeof import('../mobile/src/context/ThemeContext')
+    >('../mobile/src/context/ThemeContext');
+    expect(DEFAULT_THEME_MODE).toBe('christmas');
 
     const renderProvider = () => {
       mocks.beginRender();
@@ -377,7 +389,7 @@ describe("Mobile Christmas ('Winter Night') theme (#467)", () => {
           value: {
             themeMode: string;
             isChristmasTheme: boolean;
-            setThemeMode: (m: "dark" | "light" | "system" | "christmas") => Promise<void> | void;
+            setThemeMode: (m: 'dark' | 'light' | 'system' | 'christmas') => Promise<void> | void;
           };
         };
       };
@@ -385,45 +397,45 @@ describe("Mobile Christmas ('Winter Night') theme (#467)", () => {
     };
 
     let ctx = renderProvider();
-    expect(ctx.themeMode).toBe("christmas");
+    expect(ctx.themeMode).toBe('christmas');
     expect(ctx.isChristmasTheme).toBe(true);
     for (let i = 0; i < 6; i++) {
       await Promise.resolve();
     }
     ctx = renderProvider();
-    expect(ctx.themeMode).toBe("christmas");
+    expect(ctx.themeMode).toBe('christmas');
     expect(ctx.isChristmasTheme).toBe(true);
 
     // Switching away persists cleanly
-    await ctx.setThemeMode("light");
-    expect(mocks.storage.get("SYNX_THEME_MODE")).toBe("light");
+    await ctx.setThemeMode('light');
+    expect(mocks.storage.get('SYNX_THEME_MODE')).toBe('light');
     ctx = renderProvider();
-    expect(ctx.themeMode).toBe("light");
+    expect(ctx.themeMode).toBe('light');
     expect(ctx.isChristmasTheme).toBe(false);
 
     // Explicitly saved "system" preference overrides the seasonal default
     mocks.resetHooks();
-    mocks.storage.set("SYNX_THEME_MODE", "system");
+    mocks.storage.set('SYNX_THEME_MODE', 'system');
     renderProvider();
     for (let i = 0; i < 6; i++) {
       await Promise.resolve();
     }
     ctx = renderProvider();
-    expect(ctx.themeMode).toBe("system");
+    expect(ctx.themeMode).toBe('system');
     expect(ctx.isChristmasTheme).toBe(false);
   });
 
-  it("persists christmas mode & festive animations and respects AccessibilityInfo reduceMotion + AppState", async () => {
+  it('persists christmas mode & festive animations and respects AccessibilityInfo reduceMotion + AppState', async () => {
     mocks.storage.clear();
     mocks.appStateListeners.length = 0;
     mocks.reduceMotionListeners.length = 0;
     mocks.setReduceMotionInitial(false);
-    mocks.storage.set("SYNX_THEME_MODE", "christmas");
-    mocks.storage.set("SYNX_FESTIVE_ANIMATIONS", "false");
+    mocks.storage.set('SYNX_THEME_MODE', 'christmas');
+    mocks.storage.set('SYNX_FESTIVE_ANIMATIONS', 'false');
 
     const { ThemeProvider } = await vi.importActual<
-      typeof import("../mobile/src/context/ThemeContext")
-    >("../mobile/src/context/ThemeContext");
+      typeof import('../mobile/src/context/ThemeContext')
+    >('../mobile/src/context/ThemeContext');
 
     const renderProvider = () => {
       mocks.beginRender();
@@ -433,7 +445,7 @@ describe("Mobile Christmas ('Winter Night') theme (#467)", () => {
             themeMode: string;
             isChristmasTheme: boolean;
             festiveAnimationsEnabled: boolean;
-            setThemeMode: (m: "dark" | "light" | "system" | "christmas") => Promise<void> | void;
+            setThemeMode: (m: 'dark' | 'light' | 'system' | 'christmas') => Promise<void> | void;
             setFestiveAnimationsEnabled: (enabled: boolean) => Promise<void> | void;
             reduceMotionEnabled: boolean;
             festiveAnimationsActive: boolean;
@@ -452,13 +464,13 @@ describe("Mobile Christmas ('Winter Night') theme (#467)", () => {
     }
 
     let ctx = renderProvider();
-    expect(ctx.themeMode).toBe("christmas");
+    expect(ctx.themeMode).toBe('christmas');
     expect(ctx.isChristmasTheme).toBe(true);
     expect(ctx.festiveAnimationsEnabled).toBe(false);
     expect(ctx.festiveAnimationsActive).toBe(false);
 
     await ctx.setFestiveAnimationsEnabled(true);
-    expect(mocks.storage.get("SYNX_FESTIVE_ANIMATIONS")).toBe("true");
+    expect(mocks.storage.get('SYNX_FESTIVE_ANIMATIONS')).toBe('true');
     ctx = renderProvider();
     expect(ctx.festiveAnimationsActive).toBe(true);
 
@@ -478,31 +490,28 @@ describe("Mobile Christmas ('Winter Night') theme (#467)", () => {
     expect(ctx.taskCompletedSeq).toBe(1);
 
     // AppState change updates isAppActive
-    mocks.appStateListeners[0]?.("background");
+    mocks.appStateListeners[0]?.('background');
     ctx = renderProvider();
     expect(ctx.isAppActive).toBe(false);
 
-    await ctx.setThemeMode("dark");
-    expect(mocks.storage.get("SYNX_THEME_MODE")).toBe("dark");
+    await ctx.setThemeMode('dark');
+    expect(mocks.storage.get('SYNX_THEME_MODE')).toBe('dark');
     ctx = renderProvider();
     expect(ctx.isChristmasTheme).toBe(false);
 
-    expect(bottomTabNavigatorRaw).toContain("ChristmasSnowOverlay");
-    expect(bottomTabNavigatorRaw).toContain("paused={!isAppActive}");
-    expect(mobilePkgJson.dependencies).toHaveProperty("expo-blur");
-    expect(mobilePkgJson.dependencies).toHaveProperty("react-native-svg");
+    expect(bottomTabNavigatorRaw).toContain('ChristmasSnowOverlay');
+    expect(bottomTabNavigatorRaw).toContain('paused={!isAppActive}');
+    expect(mobilePkgJson.dependencies).toHaveProperty('expo-blur');
+    expect(mobilePkgJson.dependencies).toHaveProperty('react-native-svg');
   });
 
-  it("renders ChristmasSnowOverlay with 24 native-driver flakes and pauses when AppState is inactive", () => {
+  it('renders ChristmasSnowOverlay with 24 native-driver flakes and pauses when AppState is inactive', () => {
     expect(ChristmasSnowOverlay({ active: false, paused: false })).toBeNull();
 
     const activeTree = ChristmasSnowOverlay({ active: true, paused: false });
-    const overlay = findFirst(
-      activeTree,
-      (el) => el.props.testID === "christmas-snow-overlay"
-    )!;
+    const overlay = findFirst(activeTree, (el) => el.props.testID === 'christmas-snow-overlay')!;
     expect(overlay).toBeDefined();
-    expect(overlay.props.pointerEvents).toBe("none");
+    expect(overlay.props.pointerEvents).toBe('none');
     expect(MOBILE_SNOWFLAKES).toHaveLength(24);
     const flakeNodes = overlay.props.children as Array<{
       type: (p: Record<string, unknown>) => unknown;
@@ -511,9 +520,9 @@ describe("Mobile Christmas ('Winter Night') theme (#467)", () => {
     expect(flakeNodes).toHaveLength(24);
     flakeNodes[0].type(flakeNodes[0].props);
     expect(mocks.timingMock).toHaveBeenCalled();
-    expect(
-      (mocks.timingMock.mock.calls[0] as unknown[])[1]
-    ).toMatchObject({ useNativeDriver: true });
+    expect((mocks.timingMock.mock.calls[0] as unknown[])[1]).toMatchObject({
+      useNativeDriver: true,
+    });
 
     // Pause when backgrounded
     mocks.stopAnimationMock.mockClear();
@@ -531,16 +540,13 @@ describe("Mobile Christmas ('Winter Night') theme (#467)", () => {
     expect(mocks.stopAnimationMock).toHaveBeenCalled();
   });
 
-  it("renders nav bar sleigh (gated on active) and snowman (bouncing on taskCompletedSeq)", () => {
+  it('renders nav bar sleigh (gated on active) and snowman (bouncing on taskCompletedSeq)', () => {
     expect(ChristmasSleighGlide({ active: false })).toBeNull();
 
     const sleighTree = ChristmasSleighGlide({ active: true, paused: false });
-    const sleigh = findFirst(
-      sleighTree,
-      (el) => el.props.testID === "christmas-nav-sleigh"
-    )!;
+    const sleigh = findFirst(sleighTree, (el) => el.props.testID === 'christmas-nav-sleigh')!;
     expect(sleigh).toBeDefined();
-    expect(sleigh.props.pointerEvents).toBe("none");
+    expect(sleigh.props.pointerEvents).toBe('none');
 
     // Snowman does not bounce when animate is false
     mocks.sequenceMock.mockClear();
@@ -550,32 +556,26 @@ describe("Mobile Christmas ('Winter Night') theme (#467)", () => {
     // Snowman bounces with useNativeDriver: true when animate is true and bounceSeq > 0
     mocks.resetHooks();
     const snowmanTree = ChristmasSnowman({ bounceSeq: 1, animate: true });
-    const snowman = findFirst(
-      snowmanTree,
-      (el) => el.props.testID === "christmas-nav-snowman"
-    )!;
+    const snowman = findFirst(snowmanTree, (el) => el.props.testID === 'christmas-nav-snowman')!;
     expect(snowman).toBeDefined();
-    expect(snowman.props.pointerEvents).toBe("none");
+    expect(snowman.props.pointerEvents).toBe('none');
     expect(mocks.sequenceMock).toHaveBeenCalled();
     expect(mocks.springMock).toHaveBeenCalled();
   });
 
-  it("renders ChristmasSparkleBurst only when enabled and triggerSeq > 0", () => {
+  it('renders ChristmasSparkleBurst only when enabled and triggerSeq > 0', () => {
     expect(ChristmasSparkleBurst({ triggerSeq: 0, enabled: true })).toBeNull();
     expect(ChristmasSparkleBurst({ triggerSeq: 1, enabled: false })).toBeNull();
 
     const tree = ChristmasSparkleBurst({ triggerSeq: 1, enabled: true });
-    const container = findFirst(
-      tree,
-      (el) => el.props.testID === "christmas-sparkle-burst"
-    )!;
+    const container = findFirst(tree, (el) => el.props.testID === 'christmas-sparkle-burst')!;
     expect(container).toBeDefined();
-    expect(container.props.pointerEvents).toBe("none");
+    expect(container.props.pointerEvents).toBe('none');
     expect(container.props.children as unknown[]).toHaveLength(4);
   });
 
-  it("renders frosted BlurView + frost trim + sleigh + snowman in FloatingTabBar when Christmas is active", () => {
-    const defaultTree = FloatingTabBar({ activeTab: "tasks", onTabChange: vi.fn() });
+  it('renders frosted BlurView + frost trim + sleigh + snowman in FloatingTabBar when Christmas is active', () => {
+    const defaultTree = FloatingTabBar({ activeTab: 'tasks', onTabChange: vi.fn() });
     expect(findFirst(defaultTree, (el) => el.type === ChristmasFrostTrim)).toBeNull();
     expect(findFirst(defaultTree, (el) => el.type === ChristmasSleighGlide)).toBeNull();
     expect(findFirst(defaultTree, (el) => el.type === ChristmasSnowman)).toBeNull();
@@ -584,7 +584,7 @@ describe("Mobile Christmas ('Winter Night') theme (#467)", () => {
     mocks.themeState.festiveAnimationsActive = true;
     mocks.themeState.taskCompletedSeq = 2;
 
-    const christmasTree = FloatingTabBar({ activeTab: "tasks", onTabChange: vi.fn() });
+    const christmasTree = FloatingTabBar({ activeTab: 'tasks', onTabChange: vi.fn() });
     expect(findFirst(christmasTree, (el) => el.type === mocks.BlurView)).toBeDefined();
     expect(findFirst(christmasTree, (el) => el.type === ChristmasFrostTrim)).toBeDefined();
     expect(findFirst(christmasTree, (el) => el.type === ChristmasSleighGlide)).toBeDefined();
@@ -594,24 +594,24 @@ describe("Mobile Christmas ('Winter Night') theme (#467)", () => {
     expect(snowman.props.animate).toBe(true);
   });
 
-  it("renders Christmas theme option and Festive animations switch in AppearanceSettingsSection", () => {
+  it('renders Christmas theme option and Festive animations switch in AppearanceSettingsSection', () => {
     const triggerImpact = vi.fn();
     const defaultTree = AppearanceSettingsSection({ triggerImpact });
     const christmasRadio = findFirst(
       defaultTree,
       (el) =>
         el.type === mocks.TouchableOpacity &&
-        el.props.accessibilityLabel === "Theme Christmas (Winter Night)"
+        el.props.accessibilityLabel === 'Theme Christmas (Winter Night)',
     )!;
     expect(christmasRadio).toBeDefined();
     expect(
-      findFirst(defaultTree, (el) => el.props.testID === "festive-animations-switch")
+      findFirst(defaultTree, (el) => el.props.testID === 'festive-animations-switch'),
     ).toBeNull();
 
     (christmasRadio.props.onPress as () => void)();
-    expect(mocks.themeState.setThemeMode).toHaveBeenCalledWith("christmas");
+    expect(mocks.themeState.setThemeMode).toHaveBeenCalledWith('christmas');
 
-    mocks.themeState.themeMode = "christmas";
+    mocks.themeState.themeMode = 'christmas';
     mocks.themeState.isChristmasTheme = true;
     mocks.themeState.festiveAnimationsEnabled = true;
     mocks.themeState.reduceMotionEnabled = true;
@@ -619,29 +619,29 @@ describe("Mobile Christmas ('Winter Night') theme (#467)", () => {
     const christmasTree = AppearanceSettingsSection({ triggerImpact });
     const festiveSwitch = findFirst(
       christmasTree,
-      (el) => el.props.testID === "festive-animations-switch"
+      (el) => el.props.testID === 'festive-animations-switch',
     )!;
     expect(festiveSwitch).toBeDefined();
     expect(festiveSwitch.props.value).toBe(true);
-    expect(collectText(christmasTree)).toContain("OS Reduce Motion is enabled");
+    expect(collectText(christmasTree)).toContain('OS Reduce Motion is enabled');
 
     (festiveSwitch.props.onValueChange as (val: boolean) => void)(false);
     expect(mocks.themeState.setFestiveAnimationsEnabled).toHaveBeenCalledWith(false);
   });
 
-  it("renders one-tap Enable Christmas Theme CTA and active badge in ChangelogModal", () => {
+  it('renders one-tap Enable Christmas Theme CTA and active badge in ChangelogModal', () => {
     const inactiveTree = ChangelogModal({
       visible: true,
       onClose: vi.fn(),
     });
     const enableBtn = findFirst(
       inactiveTree,
-      (el) => el.props.testID === "changelog-enable-christmas"
+      (el) => el.props.testID === 'changelog-enable-christmas',
     )!;
     expect(enableBtn).toBeDefined();
-    expect(collectText(enableBtn)).toContain("Enable Christmas Theme");
+    expect(collectText(enableBtn)).toContain('Enable Christmas Theme');
     (enableBtn.props.onPress as () => void)();
-    expect(mocks.themeState.setThemeMode).toHaveBeenCalledWith("christmas");
+    expect(mocks.themeState.setThemeMode).toHaveBeenCalledWith('christmas');
 
     mocks.themeState.isChristmasTheme = true;
     const activeTree = ChangelogModal({
@@ -649,13 +649,13 @@ describe("Mobile Christmas ('Winter Night') theme (#467)", () => {
       onClose: vi.fn(),
     });
     expect(
-      findFirst(activeTree, (el) => el.props.testID === "changelog-enable-christmas")
+      findFirst(activeTree, (el) => el.props.testID === 'changelog-enable-christmas'),
     ).toBeNull();
     const activeBadge = findFirst(
       activeTree,
-      (el) => el.props.testID === "changelog-christmas-active"
+      (el) => el.props.testID === 'changelog-christmas-active',
     )!;
     expect(activeBadge).toBeDefined();
-    expect(collectText(activeBadge)).toContain("Christmas Theme Active");
+    expect(collectText(activeBadge)).toContain('Christmas Theme Active');
   });
 });

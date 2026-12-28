@@ -1,26 +1,26 @@
-import type { ApiRouteArgs } from "../types";
-import { getCloudflareContext } from "../../services/context.server";
-import { getRequestApiAuth } from "../../services/auth-context.server";
-import { TodoManager } from "../../services/to-do-manager";
-import { getTodoWithListAccess, mapTodoConcurrencyError } from "../../services/api-helpers.server";
-import { logListActivity } from "../../services/list-activity.server";
-import { getUserTimeZone } from "../../services/user-profile.server";
-import { SetTodoCompletedSchema } from "@synx/shared";
-import { internalServerError, parseJsonBody } from "../../services/request-body.server";
+import type { ApiRouteArgs } from '../types';
+import { getCloudflareContext } from '../../services/context.server';
+import { getRequestApiAuth } from '../../services/auth-context.server';
+import { TodoManager } from '../../services/to-do-manager';
+import { getTodoWithListAccess, mapTodoConcurrencyError } from '../../services/api-helpers.server';
+import { logListActivity } from '../../services/list-activity.server';
+import { getUserTimeZone } from '../../services/user-profile.server';
+import { SetTodoCompletedSchema } from '@synx/shared';
+import { internalServerError, parseJsonBody } from '../../services/request-body.server';
 import {
   broadcastListUpdate,
   getRequestClientId,
   getRequestDeviceId,
-} from "../../services/list-sync-broadcast.server";
+} from '../../services/list-sync-broadcast.server';
 
 /**
  * POST /api/v1/todos/:id/completed
  * Idempotent explicit done-state. Body: { completed: boolean, completedAt?, source?, opId? }
  * Recurring tasks marked done are rescheduled and left uncompleted (rescheduled: true).
  */
-export async function action({  request, params, context  }: ApiRouteArgs<{ id: string }>) {
-  if (request.method !== "POST") {
-    return Response.json({ error: "Method not allowed" }, { status: 405 });
+export async function action({ request, params, context }: ApiRouteArgs<{ id: string }>) {
+  if (request.method !== 'POST') {
+    return Response.json({ error: 'Method not allowed' }, { status: 405 });
   }
 
   const env = getCloudflareContext(context).env;
@@ -28,56 +28,47 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
   const user = await getRequestApiAuth(request, context);
 
   if (!user) {
-    return Response.json({ error: "Unauthorized" }, { status: 401 });
+    return Response.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
   const todoId = params.id;
   if (!todoId) {
-    return Response.json({ error: "Todo ID is required" }, { status: 400 });
+    return Response.json({ error: 'Todo ID is required' }, { status: 400 });
   }
 
   let todoRow: { list_id: string; reminder_user_id: string | null } | null;
-  let access: Awaited<ReturnType<typeof getTodoWithListAccess>>["access"];
+  let access: Awaited<ReturnType<typeof getTodoWithListAccess>>['access'];
   try {
-    const loaded = await getTodoWithListAccess<{ list_id: string; reminder_user_id: string | null }>(
-      db,
-      todoId,
-      user.userId,
-      "t.list_id, t.reminder_user_id"
-    );
+    const loaded = await getTodoWithListAccess<{
+      list_id: string;
+      reminder_user_id: string | null;
+    }>(db, todoId, user.userId, 't.list_id, t.reminder_user_id');
     if (!loaded.todo) {
-      return Response.json({ error: "Todo not found" }, { status: 404 });
+      return Response.json({ error: 'Todo not found' }, { status: 404 });
     }
     todoRow = loaded.todo;
     access = loaded.access;
   } catch (err: unknown) {
-    return internalServerError("todos.$id.completed", "Failed to load todo", err);
+    return internalServerError('todos.$id.completed', 'Failed to load todo', err);
   }
   if (!access.canEdit) {
-    return Response.json({ error: "Edit permission denied for list" }, { status: 403 });
+    return Response.json({ error: 'Edit permission denied for list' }, { status: 403 });
   }
 
   const bodyResult = await parseJsonBody(request, SetTodoCompletedSchema);
   if (!bodyResult.ok) {
     return bodyResult.response;
   }
-  const {
-    completed,
-    subtaskAction,
-    completedAt,
-    expectedReminderAt,
-    source,
-    opId,
-    baseFields,
-  } = bodyResult.data;
+  const { completed, subtaskAction, completedAt, expectedReminderAt, source, opId, baseFields } =
+    bodyResult.data;
 
   const manager = new TodoManager(db, todoRow.list_id);
   const reminderOwnerId = todoRow.reminder_user_id || user.userId;
-  let todo: Awaited<ReturnType<TodoManager["setCompleted"]>>["todo"];
+  let todo: Awaited<ReturnType<TodoManager['setCompleted']>>['todo'];
   let rescheduled = false;
   let alreadyCompleted = false;
-  let updatedSubtasks: Awaited<ReturnType<TodoManager["setCompleted"]>>["updatedSubtasks"];
-  let completion: Awaited<ReturnType<TodoManager["setCompleted"]>>["completion"];
+  let updatedSubtasks: Awaited<ReturnType<TodoManager['setCompleted']>>['updatedSubtasks'];
+  let completion: Awaited<ReturnType<TodoManager['setCompleted']>>['completion'];
   try {
     // Repeats keep their local clock time in the reminder owner's (or caller's) stored time zone,
     // while the completion row records the caller's own stored time zone.
@@ -93,7 +84,7 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
       isOwner: access.isOwner,
       completedAt,
       expectedReminderAt,
-      source: source ?? "app",
+      source: source ?? 'app',
       opId,
       baseFields,
     });
@@ -109,14 +100,15 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
       const logPromise = logListActivity(db, {
         listId: todoRow.list_id,
         taskId: todoId,
-        action: completed ? "task_completed" : "task_uncompleted",
+        action: completed ? 'task_completed' : 'task_uncompleted',
         actorId: user.userId,
         isOwner: access.isOwner,
         shareMode: access.list?.share_mode,
         request,
         summary: todo?.text,
       });
-      if (waitUntil) waitUntil(logPromise); else await logPromise;
+      if (waitUntil) waitUntil(logPromise);
+      else await logPromise;
 
       broadcastListUpdate(cfCtx, env, {
         listId: todoRow.list_id,
@@ -124,8 +116,8 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
         shareMode: access.list?.share_mode,
         actorClientId: getRequestClientId(request),
         actorDeviceId: getRequestDeviceId(request),
-        reason: completed ? "task_completed" : "task_uncompleted",
-        pushUrgency: todo?.reminderAt != null || rescheduled ? "high" : "normal",
+        reason: completed ? 'task_completed' : 'task_uncompleted',
+        pushUrgency: todo?.reminderAt != null || rescheduled ? 'high' : 'normal',
       });
     }
 
@@ -140,6 +132,6 @@ export async function action({  request, params, context  }: ApiRouteArgs<{ id: 
   } catch (err) {
     const mapped = mapTodoConcurrencyError(err);
     if (mapped) return mapped;
-    return internalServerError("todos.$id.completed", "Failed to update todo completion", err);
+    return internalServerError('todos.$id.completed', 'Failed to update todo completion', err);
   }
 }

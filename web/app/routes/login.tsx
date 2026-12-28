@@ -1,6 +1,6 @@
-import type { Route } from "./+types/login";
-import { href, redirect } from "react-router";
-import { RouteErrorBoundary } from "~/components/RouteErrorBoundary";
+import type { Route } from './+types/login';
+import { href, redirect } from 'react-router';
+import { RouteErrorBoundary } from '~/components/RouteErrorBoundary';
 import {
   getAuthClient,
   parseAccountVaultCookie,
@@ -14,23 +14,26 @@ import {
   serializePkceCookie,
   verifyAccessToken,
   type AuthEnv,
-} from "@synx/backend/services/auth.server";
-import { clearAuthRefreshCookie, clearAuthSessionIdCookie } from "@synx/backend/services/auth-cookies.server";
+} from '@synx/backend/services/auth.server';
+import {
+  clearAuthRefreshCookie,
+  clearAuthSessionIdCookie,
+} from '@synx/backend/services/auth-cookies.server';
 import {
   MAX_WEB_ACCOUNTS,
   countVaultAccounts,
   generateVaultId,
   upsertVaultAccount,
-} from "@synx/backend/services/account-vault.server";
-import { syncUserProfileOnSignIn } from "@synx/backend/services/user-profile.server";
-import { getCloudflareContext } from "@synx/backend/services/context.server";
+} from '@synx/backend/services/account-vault.server';
+import { syncUserProfileOnSignIn } from '@synx/backend/services/user-profile.server';
+import { getCloudflareContext } from '@synx/backend/services/context.server';
 
 type LoginEnv = AuthEnv & { DB?: D1Database };
-type TestLoginSession = NonNullable<ReturnType<typeof parseTestLoginRequest>["session"]>;
+type TestLoginSession = NonNullable<ReturnType<typeof parseTestLoginRequest>['session']>;
 
 function isAddAccountRequested(urlObj: URL): boolean {
-  const param = urlObj.searchParams.get("addAccount");
-  return param === "1" || param === "true";
+  const param = urlObj.searchParams.get('addAccount');
+  return param === '1' || param === 'true';
 }
 
 async function ensureVaultWithCurrentAccount(
@@ -89,7 +92,7 @@ async function syncTestLoginUserSettings(db: D1Database, session: TestLoginSessi
         .run();
     }
   } catch (e) {
-    console.error("Local test auth user sync failed:", e);
+    console.error('Local test auth user sync failed:', e);
   }
 }
 
@@ -120,15 +123,15 @@ async function handleTestLoginSession(
         status: 400,
       });
     }
-    headers.append("Set-Cookie", serializeAccountVaultCookie(request.url, vaultId));
+    headers.append('Set-Cookie', serializeAccountVaultCookie(request.url, vaultId));
   }
 
-  headers.append("Set-Cookie", serializeAuthSessionCookie(request.url, session.token));
-  headers.append("Set-Cookie", clearAuthRefreshCookie(request.url));
-  headers.append("Set-Cookie", clearAuthSessionIdCookie(request.url));
+  headers.append('Set-Cookie', serializeAuthSessionCookie(request.url, session.token));
+  headers.append('Set-Cookie', clearAuthRefreshCookie(request.url));
+  headers.append('Set-Cookie', clearAuthSessionIdCookie(request.url));
 
   const destination =
-    addAccount && session.redirectTo === "/" ? "/?switched=1" : session.redirectTo;
+    addAccount && session.redirectTo === '/' ? '/?switched=1' : session.redirectTo;
   return redirect(destination, { headers });
 }
 
@@ -137,10 +140,10 @@ function resolveLoginRedirectTo(
   urlObj: URL,
   addAccount: boolean,
 ): string | undefined {
-  const explicit = parseSafeRedirectTo(urlObj.searchParams.get("redirectTo"));
+  const explicit = parseSafeRedirectTo(urlObj.searchParams.get('redirectTo'));
   if (explicit || addAccount) return explicit;
 
-  const referer = request.headers.get("Referer");
+  const referer = request.headers.get('Referer');
   if (!referer) return undefined;
 
   try {
@@ -166,9 +169,9 @@ async function resolveVaultForOAuth(
   if (count >= MAX_WEB_ACCOUNTS) {
     return {
       vaultId,
-      limitResponse: redirect("/?accountLimit=1", {
+      limitResponse: redirect('/?accountLimit=1', {
         headers: {
-          "Set-Cookie": serializeAccountVaultCookie(request.url, vaultId),
+          'Set-Cookie': serializeAccountVaultCookie(request.url, vaultId),
         },
       }),
     };
@@ -193,27 +196,27 @@ export const loader = async ({ request, context }: Route.LoaderArgs) => {
   if (limitResponse) return limitResponse;
 
   const client = getAuthClient(request, env);
-  const callbackUrl = urlObj.origin + href("/callback");
+  const callbackUrl = urlObj.origin + href('/callback');
 
   // PKCE S256 is required by sYnID (REQUIRE_PKCE). OpenAuth returns challenge.state + verifier.
-  const { url, challenge } = await client.authorize(callbackUrl, "code", {
+  const { url, challenge } = await client.authorize(callbackUrl, 'code', {
     pkce: true,
   });
 
   if (!challenge?.state || !challenge?.verifier) {
-    console.error("OpenAuth authorize did not return a PKCE challenge");
-    return redirect(href("/"));
+    console.error('OpenAuth authorize did not return a PKCE challenge');
+    return redirect(href('/'));
   }
 
   const redirectTo = resolveLoginRedirectTo(request, urlObj, addAccount);
   const authUrl = new URL(url);
   if (addAccount) {
-    authUrl.searchParams.set("prompt", "login");
+    authUrl.searchParams.set('prompt', 'login');
   }
 
   const headers = new Headers();
   headers.append(
-    "Set-Cookie",
+    'Set-Cookie',
     serializePkceCookie(request.url, {
       state: challenge.state,
       verifier: challenge.verifier,
@@ -222,7 +225,7 @@ export const loader = async ({ request, context }: Route.LoaderArgs) => {
     }),
   );
   if (vaultId) {
-    headers.append("Set-Cookie", serializeAccountVaultCookie(request.url, vaultId));
+    headers.append('Set-Cookie', serializeAccountVaultCookie(request.url, vaultId));
   }
 
   return redirect(authUrl.toString(), { headers });
