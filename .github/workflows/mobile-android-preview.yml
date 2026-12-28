@@ -5,10 +5,12 @@ name: Mobile Android Preview Release
 # Workflows so pure-JS OTA updates consume 0 EAS Workflows minutes and 0 EAS
 # Build credits.
 #
-# Skip automatic runs on `main` by including `[eas skip]` or `[skip eas]`
-# (case-insensitive) in the head commit message. Manual `workflow_dispatch`
-# runs always execute regardless of the commit message. When `release` is
-# skipped, `post_publish` is also skipped automatically.
+# Automatic pushes to `main` only release when `MOBILE_APP_VERSION` in
+# `shared/mobile-version.ts` increments (checked by the `gate` job). Include
+# `[eas skip]` or `[skip eas]` (case-insensitive) in the head commit message
+# as a manual override to skip automatic runs. Manual `workflow_dispatch`
+# runs always execute regardless of version or commit message. When `gate`
+# or `release` is skipped, `post_publish` is also skipped automatically.
 #
 # Required repository secrets:
 #   - EXPO_TOKEN: queries EAS builds, publishes OTA updates, and triggers builds
@@ -25,16 +27,7 @@ on:
     branches:
       - main
     paths:
-      - 'mobile/**'
-      - 'shared/**'
-      - '!**/*.md'
-      - '!mobile/.eas/**'
-      - '!mobile/scripts/post-build-comment.js'
-      - '!mobile/scripts/qrcode.js'
-      - '!mobile/scripts/notify-mobile-update.js'
-      - '!mobile/scripts/r2-apk-storage.js'
-      - '!mobile/scripts/resolve-eas-release.js'
-      - '!mobile/scripts/update-android-download-url.js'
+      - 'shared/mobile-version.ts'
   workflow_dispatch:
     inputs:
       mode:
@@ -62,9 +55,77 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  gate:
+    name: Check mobile version increment
+    if: github.event_name != 'push' || (!contains(github.event.head_commit.message, '[eas skip]') && !contains(github.event.head_commit.message, '[skip eas]'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      should_release: ${{ steps.check.outputs.should_release }}
+    steps:
+      - name: Checkout repository with history
+        if: github.event_name == 'push'
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - id: check
+        name: Check if MOBILE_APP_VERSION incremented
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          if [ "$EVENT_NAME" != "push" ]; then
+            echo "Manual trigger ($EVENT_NAME) -> releasing."
+            echo "should_release=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          node --input-type=module <<'EOF'
+          import { execFileSync } from "node:child_process";
+          import fs from "node:fs";
+          import {
+            isVersionIncrement,
+            parseMobileAppVersion,
+          } from "./.github/scripts/mobile-eas-release-helpers.mjs";
+
+          const VERSION_FILE = "shared/mobile-version.ts";
+          const ZERO_SHA = /^0+$/;
+
+          function readFileAtRef(ref) {
+            try {
+              return execFileSync("git", ["show", `${ref}:${VERSION_FILE}`], {
+                encoding: "utf8",
+                stdio: ["ignore", "pipe", "pipe"],
+              });
+            } catch {
+              return null;
+            }
+          }
+
+          const rawBefore = String(process.env.BEFORE_SHA ?? "").trim();
+          const prevRef = rawBefore && !ZERO_SHA.test(rawBefore) ? rawBefore : "HEAD~1";
+
+          const prevSource = readFileAtRef(prevRef);
+          const currSource = readFileAtRef("HEAD");
+
+          const previousVersion = parseMobileAppVersion(prevSource);
+          const currentVersion = parseMobileAppVersion(currSource);
+          const shouldRelease = isVersionIncrement(previousVersion, currentVersion);
+
+          console.log(
+            `MOBILE_APP_VERSION check (${prevRef} -> HEAD): ${previousVersion ?? "<missing>"} -> ${currentVersion ?? "<missing>"} => should_release=${shouldRelease}`
+          );
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, `should_release=${shouldRelease}\n`);
+          EOF
+
   release:
     name: Fingerprint and publish (OTA or APK)
-    if: github.event_name != 'push' || (!contains(github.event.head_commit.message, '[eas skip]') && !contains(github.event.head_commit.message, '[skip eas]'))
+    needs:
+      - gate
+    if: needs.gate.outputs.should_release == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:

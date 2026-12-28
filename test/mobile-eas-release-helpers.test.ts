@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest';
 import workflowYaml from '../.github/workflows/mobile-android-preview.yml?raw';
 import {
   findMatchingAndroidBuild,
+  isVersionIncrement,
   parseEasBuildOutput,
   parseEasUpdateOutput,
   parseJsonOutput,
+  parseMobileAppVersion,
   resolveReleaseAction,
 } from '../.github/scripts/mobile-eas-release-helpers.mjs';
 
@@ -117,7 +119,54 @@ describe('mobile-eas-release-helpers', () => {
     });
   });
 
-  describe('mobile-android-preview.yml skip guard', () => {
+  describe('parseMobileAppVersion', () => {
+    it('extracts SemVer from single- or double-quoted MOBILE_APP_VERSION exports', () => {
+      expect(parseMobileAppVersion("export const MOBILE_APP_VERSION = '5.9.1';\n")).toBe('5.9.1');
+      expect(parseMobileAppVersion('export const MOBILE_APP_VERSION = "5.10.0";\n')).toBe('5.10.0');
+      expect(parseMobileAppVersion("  export   const MOBILE_APP_VERSION='6.0.0'")).toBe('6.0.0');
+    });
+
+    it('ignores commented exports and returns null when missing or invalid', () => {
+      expect(parseMobileAppVersion("// export const MOBILE_APP_VERSION = '1.2.3';")).toBeNull();
+      expect(parseMobileAppVersion("export const MOBILE_APP_VERSION = 'v5.9.1';")).toBeNull();
+      expect(parseMobileAppVersion("export const MOBILE_APP_VERSION = '5.9';")).toBeNull();
+      expect(parseMobileAppVersion('export const OTHER = "1.2.3";')).toBeNull();
+      expect(parseMobileAppVersion('')).toBeNull();
+      expect(parseMobileAppVersion(null)).toBeNull();
+    });
+  });
+
+  describe('isVersionIncrement', () => {
+    it('returns true for numeric patch, minor, and major bumps', () => {
+      expect(isVersionIncrement('5.9.1', '5.9.2')).toBe(true);
+      expect(isVersionIncrement('5.9.9', '5.9.10')).toBe(true);
+      expect(isVersionIncrement('5.9.1', '5.10.0')).toBe(true);
+      expect(isVersionIncrement('5.9.1', '6.0.0')).toBe(true);
+      expect(isVersionIncrement('9.9.9', '10.0.0')).toBe(true);
+    });
+
+    it('returns true when previousVersion is null or empty and currentVersion is valid SemVer', () => {
+      expect(isVersionIncrement(null, '5.9.1')).toBe(true);
+      expect(isVersionIncrement(undefined, '5.9.1')).toBe(true);
+      expect(isVersionIncrement('', '5.9.1')).toBe(true);
+      expect(isVersionIncrement('   ', '5.9.1')).toBe(true);
+    });
+
+    it('returns false for unchanged versions, downgrades, and invalid inputs', () => {
+      expect(isVersionIncrement('5.9.1', '5.9.1')).toBe(false);
+      expect(isVersionIncrement('5.9.2', '5.9.1')).toBe(false);
+      expect(isVersionIncrement('5.10.0', '5.9.9')).toBe(false);
+      expect(isVersionIncrement('6.0.0', '5.9.9')).toBe(false);
+      expect(isVersionIncrement('5.9.1', null)).toBe(false);
+      expect(isVersionIncrement('5.9.1', '')).toBe(false);
+      expect(isVersionIncrement('5.9.1', 'v5.9.2')).toBe(false);
+      expect(isVersionIncrement('5.9.1', '5.9.2-beta.1')).toBe(false);
+      expect(isVersionIncrement('invalid', '5.9.2')).toBe(false);
+      expect(isVersionIncrement(null, 'invalid')).toBe(false);
+    });
+  });
+
+  describe('mobile-android-preview.yml version gate and skip guard', () => {
     function extractJobBlock(yamlText: string, jobName: string): string {
       const lines = yamlText.split('\n');
       const startIndex = lines.findIndex((line) => line === `  ${jobName}:`);
@@ -138,15 +187,35 @@ describe('mobile-eas-release-helpers', () => {
       return match![1].trim().replace(/^\$\{\{\s*|\s*\}\}$/g, '');
     }
 
-    it('guards push events with [eas skip] and [skip eas] while allowing workflow_dispatch', () => {
-      const releaseIf = extractJobIf(extractJobBlock(workflowYaml, 'release'));
-
-      expect(releaseIf).toBe(
-        "github.event_name != 'push' || (!contains(github.event.head_commit.message, '[eas skip]') && !contains(github.event.head_commit.message, '[skip eas]'))",
-      );
+    it('narrows push.paths strictly to shared/mobile-version.ts', () => {
+      const pathsMatch = workflowYaml.match(/^ {4}paths:\n((?: {6}- .+\n?)+)/m);
+      expect(pathsMatch, 'Expected on.push.paths list').not.toBeNull();
+      const entries = pathsMatch![1]
+        .trimEnd()
+        .split('\n')
+        .map((line) => line.replace(/^ {6}- /, '').replace(/^['"]|['"]$/g, ''));
+      expect(entries).toEqual(['shared/mobile-version.ts']);
     });
 
-    it('skips post_publish automatically when release is skipped', () => {
+    it('guards gate push events with [eas skip] and [skip eas] while allowing workflow_dispatch', () => {
+      const gateBlock = extractJobBlock(workflowYaml, 'gate');
+      const gateIf = extractJobIf(gateBlock);
+
+      expect(gateIf).toBe(
+        "github.event_name != 'push' || (!contains(github.event.head_commit.message, '[eas skip]') && !contains(github.event.head_commit.message, '[skip eas]'))",
+      );
+      expect(gateBlock).toMatch(/^ {4}outputs:\n {6}should_release:/m);
+    });
+
+    it('gates release on gate.outputs.should_release == true', () => {
+      const releaseBlock = extractJobBlock(workflowYaml, 'release');
+      const releaseIf = extractJobIf(releaseBlock);
+
+      expect(releaseBlock).toMatch(/^ {4}needs:\n {6}- gate$/m);
+      expect(releaseIf).toBe("needs.gate.outputs.should_release == 'true'");
+    });
+
+    it('skips post_publish automatically when gate or release is skipped', () => {
       const postPublishBlock = extractJobBlock(workflowYaml, 'post_publish');
       const postPublishIf = extractJobIf(postPublishBlock);
 

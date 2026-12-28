@@ -7,6 +7,7 @@ import {
   type ChangelogItem,
   type ReleaseNote,
 } from '../shared/changelog';
+import { MOBILE_VERSION } from '../shared/mobile-version';
 import { WEB_CHANGELOG } from '../web/app/constants/changelog';
 import { MOBILE_CHANGELOG } from '../mobile/src/constants/changelog';
 
@@ -67,5 +68,10 @@ describe('changelog entries follow the category order', () => {
 
   it('mobile: every version lists NEW, then IMPR, then FIX with known categories', () => {
     expectChangelogOrdered(MOBILE_CHANGELOG);
+  });
+
+  it('mobile: top changelog entry matches MOBILE_VERSION', () => {
+    expect(MOBILE_CHANGELOG.length).toBeGreaterThan(0);
+    expect(MOBILE_CHANGELOG[0].version).toBe(MOBILE_VERSION);
   });
 });
