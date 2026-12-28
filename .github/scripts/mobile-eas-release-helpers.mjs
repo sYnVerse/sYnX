@@ -2,9 +2,86 @@
  * Pure helpers for the GitHub Actions Android preview release pipeline
  * (.github/workflows/mobile-android-preview.yml).
  *
- * Keeps EAS CLI JSON parsing, fingerprint/runtime build matching, and
- * OTA vs. APK decision logic testable without network or Expo credentials.
+ * Keeps mobile version gating, EAS CLI JSON parsing, fingerprint/runtime build
+ * matching, and OTA vs. APK decision logic testable without network or Expo
+ * credentials.
  */
+
+const SEMVER_RE = /^(\d+)\.(\d+)\.(\d+)$/;
+const MOBILE_APP_VERSION_RE =
+  /^\s*export\s+const\s+MOBILE_APP_VERSION\s*=\s*(['"])(\d+\.\d+\.\d+)\1/m;
+
+/**
+ * Parses a strict `X.Y.Z` SemVer string into numeric `[major, minor, patch]` parts.
+ *
+ * @param {unknown} value
+ * @returns {[number, number, number] | null}
+ */
+function parseSemVer(value) {
+  if (typeof value !== 'string') {
+    return null;
+  }
+  const match = value.trim().match(SEMVER_RE);
+  if (!match) {
+    return null;
+  }
+  return [Number(match[1]), Number(match[2]), Number(match[3])];
+}
+
+/**
+ * Extracts the SemVer string from `export const MOBILE_APP_VERSION = '...'`
+ * (supporting single or double quotes). Returns `null` if missing or non-SemVer.
+ *
+ * @param {string | null | undefined} sourceText
+ * @returns {string | null}
+ */
+export function parseMobileAppVersion(sourceText) {
+  if (typeof sourceText !== 'string') {
+    return null;
+  }
+  const match = sourceText.match(MOBILE_APP_VERSION_RE);
+  return match ? match[2] : null;
+}
+
+/**
+ * Returns `true` when `currentVersion` is a valid SemVer (`X.Y.Z`) and either
+ * `previousVersion` is null/empty or `currentVersion` is strictly greater than
+ * `previousVersion` using numeric major/minor/patch comparison.
+ *
+ * @param {string | null | undefined} previousVersion
+ * @param {string | null | undefined} currentVersion
+ * @returns {boolean}
+ */
+export function isVersionIncrement(previousVersion, currentVersion) {
+  const current = parseSemVer(currentVersion);
+  if (!current) {
+    return false;
+  }
+
+  if (previousVersion == null) {
+    return true;
+  }
+  if (typeof previousVersion !== 'string') {
+    return false;
+  }
+
+  const trimmedPrev = previousVersion.trim();
+  if (!trimmedPrev) {
+    return true;
+  }
+
+  const previous = parseSemVer(trimmedPrev);
+  if (!previous) {
+    return false;
+  }
+
+  for (let i = 0; i < 3; i++) {
+    if (current[i] > previous[i]) return true;
+    if (current[i] < previous[i]) return false;
+  }
+
+  return false;
+}
 
 /**
  * Parses JSON output from an EAS CLI `--json` command.
