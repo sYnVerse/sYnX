@@ -1,6 +1,6 @@
 import type { ReleaseNote } from '@synx/shared/changelog';
 
-export const WEB_VERSION = 'v7.8.2';
+export const WEB_VERSION = 'v7.9.0';
 
 export const WEB_CHANGELOG: ReleaseNote[] = [
   {
@@ -10,11 +10,11 @@ export const WEB_CHANGELOG: ReleaseNote[] = [
     changes: [
       {
         type: 'IMPR',
-        text: 'Batched independent signed-in list page database reads into two round trips and moved sign-in profile email syncing off the critical path to speed up list loads and reloads.',
+        text: 'Lists now load and refresh faster when you are signed in.',
       },
       {
         type: 'FIX',
-        text: 'Shown newly added tasks and subtasks immediately on web before the server responds, replacing the temporary row once saved, keeping it until the background reload includes it, and removing it with an error toast (including inline subtask creates and network errors) if saving fails.',
+        text: 'Newly added tasks and subtasks now appear right away before the server responds, update to the saved item once confirmed, stay visible during background refreshes, and are removed with an error notice if saving fails.',
       },
     ],
   },
