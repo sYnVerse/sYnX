@@ -763,7 +763,16 @@ describe('Stage 2 mobile: 426 gate, X-sYnX-Client-Id, and realtimeSync controlle
       listSockAfterActive.triggerOpen();
       activeUnsub();
 
-      // 4. session_revoked on user channel closes BOTH user and list sockets and stops reconnecting
+      // 4. google_tasks_changed on user channel notifies Settings subscribers & callback without closing sockets
+      const { subscribeGoogleTasksChanged } =
+        await import('../mobile/src/services/googleTasksSync');
+      const onGtListener = vi.fn();
+      const unsubGt = subscribeGoogleTasksChanged(onGtListener);
+      userSock1.triggerMessage({ type: 'google_tasks_changed' });
+      expect(onGtListener).toHaveBeenCalledTimes(1);
+      unsubGt();
+
+      // 5. session_revoked on user channel closes BOTH user and list sockets and stops reconnecting
       const socketsBeforeRevoke = createdSockets.length;
       userSock1.triggerMessage({ type: 'session_revoked' });
       expect(userSock1.closedWith[0]?.code).toBe(1000);

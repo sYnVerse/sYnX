@@ -10,6 +10,7 @@ import {
   type GoogleTasksEnv,
   type WaitUntilCtx,
 } from '../../services/google-tasks-sync.server';
+import { broadcastUserEvent } from '../../services/list-sync-broadcast.server';
 
 type ExistingListLink = { list_id: string; google_list_id: string };
 
@@ -147,6 +148,7 @@ export async function action({ request, context }: ApiRouteArgs) {
         return Response.json({ error: 'List not found or not owned by user' }, { status: 404 });
     }
 
+    broadcastUserEvent(cf.ctx, env, user.userId, { type: 'google_tasks_changed' });
     const status = await getGoogleTasksStatus({ db: env.DB, env, userId: user.userId, now });
     return Response.json(status, { headers: { 'Cache-Control': 'no-store' } });
   } catch (err) {

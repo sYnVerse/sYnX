@@ -36,6 +36,7 @@ export type UserChannelServerEvent =
   | { type: 'lists_changed'; listId?: string; reason?: string; actorClientId?: string | null }
   | { type: 'delete_requests_changed'; listId?: string; actorClientId?: string | null }
   | { type: 'list_archived'; listId: string; archived: boolean; actorClientId?: string | null }
+  | { type: 'google_tasks_changed' }
   | { type: 'session_revoked' };
 
 export type SyncServerEvent = ListChannelServerEvent | UserChannelServerEvent;
@@ -188,6 +189,8 @@ function parseSessionOrAccessSyncEvent(obj: Record<string, unknown>): SyncServer
       return parseAccessRevokedEvent(obj);
     case 'delete_requests_changed':
       return parseDeleteRequestsChangedEvent(obj);
+    case 'google_tasks_changed':
+      return { type: 'google_tasks_changed' };
     case 'session_revoked':
       return { type: 'session_revoked' };
     default:

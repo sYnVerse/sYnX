@@ -18,7 +18,10 @@ import { showAppAlert } from '../../utils/appAlert';
 import { callMobileApi } from '../../api/callMobileApi';
 import { API_BASE_URL } from '../../api/client';
 import { pauseAppLock, resumeAppLock } from '../../services/appLock';
-import { googleTasksStatusQueryKey } from '../../services/googleTasksSync';
+import {
+  googleTasksStatusQueryKey,
+  subscribeGoogleTasksChanged,
+} from '../../services/googleTasksSync';
 import {
   API_ENDPOINTS,
   type GoogleTaskListSummary,
@@ -525,6 +528,21 @@ function useGoogleTasksImportState(input: {
   };
 }
 
+function useGoogleTasksStatusRefresh(loadStatus: () => Promise<void>): void {
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') void loadStatus();
+    });
+    return () => subscription.remove();
+  }, [loadStatus]);
+
+  useEffect(() => {
+    return subscribeGoogleTasksChanged(() => {
+      void loadStatus();
+    });
+  }, [loadStatus]);
+}
+
 function useGoogleTasksStatusLoader(
   queryClient: ReturnType<typeof useQueryClient>,
   userId: string | null,
@@ -571,12 +589,7 @@ function useGoogleTasksStatusLoader(
     };
   }, [applyStatus]);
 
-  useEffect(() => {
-    const subscription = AppState.addEventListener('change', (nextState) => {
-      if (nextState === 'active') void loadStatus();
-    });
-    return () => subscription.remove();
-  }, [loadStatus]);
+  useGoogleTasksStatusRefresh(loadStatus);
 
   return { status, loading, applyStatus, loadStatus };
 }

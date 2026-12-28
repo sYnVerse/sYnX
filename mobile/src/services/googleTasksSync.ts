@@ -22,6 +22,22 @@ export function triggerGoogleTasksSync(options?: { force?: boolean }): void {
     .catch(() => {});
 }
 
+type GoogleTasksChangedListener = () => void;
+const changedListeners = new Set<GoogleTasksChangedListener>();
+
+export function subscribeGoogleTasksChanged(listener: GoogleTasksChangedListener): () => void {
+  changedListeners.add(listener);
+  return () => {
+    changedListeners.delete(listener);
+  };
+}
+
+export function notifyGoogleTasksChanged(): void {
+  for (const listener of [...changedListeners]) {
+    listener();
+  }
+}
+
 export function refreshGoogleTasksStatusCache(
   queryClient: QueryClient | undefined,
   userId: string,

@@ -79,6 +79,10 @@ import {
   isGoogleTasksActiveInCache,
   useGoogleTasksMobileIntegration,
 } from '../mobile/src/hooks/useGoogleTasksMobileIntegration';
+import {
+  notifyGoogleTasksChanged,
+  subscribeGoogleTasksChanged,
+} from '../mobile/src/services/googleTasksSync';
 import { API_ENDPOINTS, GOOGLE_TASKS_PULL_COOLDOWN_MS, type GoogleTasksStatus } from '../shared';
 
 function makeStatus(overrides?: Partial<GoogleTasksStatus>): GoogleTasksStatus {
@@ -167,5 +171,17 @@ describe('Google Tasks mobile foreground sync integration', () => {
 
     mocks.resetHooks();
     expect(mocks.appStateListeners.size).toBe(0);
+  });
+
+  it('notifies and unsubscribes Google Tasks change listeners cleanly', () => {
+    const onChanged = vi.fn();
+    const unsubscribe = subscribeGoogleTasksChanged(onChanged);
+
+    notifyGoogleTasksChanged();
+    expect(onChanged).toHaveBeenCalledTimes(1);
+
+    unsubscribe();
+    notifyGoogleTasksChanged();
+    expect(onChanged).toHaveBeenCalledTimes(1);
   });
 });

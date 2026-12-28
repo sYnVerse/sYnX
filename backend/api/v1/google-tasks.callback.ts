@@ -15,6 +15,7 @@ import {
   parseSafeRedirectTo,
 } from '../../services/auth-cookies.server';
 import { scheduleGoogleTasksPull } from '../../services/google-tasks-sync.server';
+import { broadcastUserEvent } from '../../services/list-sync-broadcast.server';
 import { GOOGLE_TASKS_SCOPE } from '@synx/shared';
 import { GOOGLE_TASKS_STATE_COOKIE, parseSafeMobileReturnUri } from './google-tasks.connect';
 
@@ -248,6 +249,7 @@ export async function loader({ request, context }: ApiRouteArgs) {
     });
     if (!saved) return fail('missing_refresh_token', returnTo);
     scheduleGoogleTasksPull({ ctx: cf.ctx, env: cf.env, userId: session.userId, force: true });
+    broadcastUserEvent(cf.ctx, cf.env, session.userId, { type: 'google_tasks_changed' });
     return redirectWithResult({ requestUrl: request.url, returnTo, status: 'connected' });
   } catch (err) {
     console.error('[GoogleTasks] OAuth callback failed:', err);
