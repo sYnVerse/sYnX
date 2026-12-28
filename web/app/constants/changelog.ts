@@ -1,10 +1,33 @@
 import type { ReleaseNote } from '@synx/shared/changelog';
 
-export const WEB_VERSION = 'v7.8.0';
+export const WEB_VERSION = 'v7.8.1';
 
 export const WEB_CHANGELOG: ReleaseNote[] = [
   {
     version: WEB_VERSION,
+    date: '2026-12-28',
+    title: "What's new?",
+    changes: [
+      {
+        type: 'IMPR',
+        text: 'Lowered the Google Tasks pull cooldown from 2 minutes to 30 seconds for faster background updates.',
+      },
+      {
+        type: 'FIX',
+        text: 'Made Google Tasks list syncing opt-in on connect instead of auto-creating Google Task lists for every existing sYnX list, and immediately pushes existing tasks and subtasks (parents before subtasks) whenever a list is enabled.',
+      },
+      {
+        type: 'FIX',
+        text: 'Respected remote deletions from Google Tasks during push instead of resurrecting deleted tasks unless edited locally after the last sync, and renaming a synced list now only updates the Google list title without re-pushing unchanged tasks.',
+      },
+      {
+        type: 'FIX',
+        text: 'Mobile Google Tasks OAuth callbacks now redirect back to a validated synx:// deep link instead of the web Settings URL.',
+      },
+    ],
+  },
+  {
+    version: 'v7.8.0',
     date: '2026-12-26',
     title: "What's new?",
     changes: [

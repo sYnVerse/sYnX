@@ -16,7 +16,7 @@ import {
 } from '../../services/auth-cookies.server';
 import { scheduleGoogleTasksPull } from '../../services/google-tasks-sync.server';
 import { GOOGLE_TASKS_SCOPE } from '@synx/shared';
-import { GOOGLE_TASKS_STATE_COOKIE } from './google-tasks.connect';
+import { GOOGLE_TASKS_STATE_COOKIE, parseSafeMobileReturnUri } from './google-tasks.connect';
 
 type OAuthStateRow = {
   state: string;
@@ -32,8 +32,11 @@ function redirectWithResult(input: {
   status: 'connected' | 'error';
   errorCode?: string;
 }): Response {
+  const mobileReturn = parseSafeMobileReturnUri(input.returnTo);
   const origin = new URL(input.requestUrl).origin;
-  const target = new URL(parseSafeRedirectTo(input.returnTo) ?? '/?settings=google-tasks', origin);
+  const target = mobileReturn
+    ? new URL(mobileReturn)
+    : new URL(parseSafeRedirectTo(input.returnTo) ?? '/?settings=google-tasks', origin);
   target.searchParams.set('google_tasks', input.status);
   if (input.errorCode) target.searchParams.set('google_tasks_error', input.errorCode);
   const clearCookie = `${GOOGLE_TASKS_STATE_COOKIE}=; ${getHostOnlyCookieAttributes(input.requestUrl, 0)}`;
@@ -188,19 +191,41 @@ function validateCallbackParams(
   return { ok: true, code, state };
 }
 
+function hasMatchingStateCookie(request: Request, state: string | null): state is string {
+  if (!state) return false;
+  const cookieState = parseCookieValue(request.headers.get('Cookie'), GOOGLE_TASKS_STATE_COOKIE);
+  if (!cookieState) return false;
+  return constantTimeEqual({ expected: cookieState, actual: state });
+}
+
+async function resolveErrorReturnTo(input: {
+  request: Request;
+  db: D1Database;
+  fallback: string;
+  now: number;
+}): Promise<string> {
+  const state = new URL(input.request.url).searchParams.get('state');
+  if (!hasMatchingStateCookie(input.request, state)) return input.fallback;
+  const stateRow = await consumeOAuthState(input.db, state, input.now);
+  return stateRow?.return_to ?? input.fallback;
+}
+
 export async function loader({ request, context }: ApiRouteArgs) {
   const cf = getCloudflareContext(context);
   const fallback = '/?settings=google-tasks';
   const fail = (errorCode: string, returnTo: string = fallback) =>
     redirectWithResult({ requestUrl: request.url, returnTo, status: 'error', errorCode });
 
+  const now = Date.now();
   const params = validateCallbackParams(request);
-  if (!params.ok) return fail(params.errorCode);
+  if (!params.ok) {
+    const errorReturnTo = await resolveErrorReturnTo({ request, db: cf.env.DB, fallback, now });
+    return fail(params.errorCode, errorReturnTo);
+  }
 
   const config = getGoogleTasksConfig(cf.env);
   if (!config) return fail('not_configured');
 
-  const now = Date.now();
   const session = await resolveCallbackSession({
     request,
     context,

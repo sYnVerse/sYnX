@@ -5,11 +5,82 @@ import { UpdateGoogleTasksSettingsSchema } from '@synx/shared';
 import { internalServerError, parseJsonBody } from '../../services/request-body.server';
 import {
   getGoogleTasksStatus,
-  pushListToGoogle,
+  pushListToGoogleWithOptions,
   runGoogleTaskAsync,
   type GoogleTasksEnv,
   type WaitUntilCtx,
 } from '../../services/google-tasks-sync.server';
+
+type ExistingListLink = { list_id: string; google_list_id: string };
+
+async function disableListSyncPreference(input: {
+  db: D1Database;
+  userId: string;
+  listId: string;
+  listName: string;
+  existing: ExistingListLink | null;
+}): Promise<void> {
+  const { db, userId, listId, listName, existing } = input;
+  if (!existing) {
+    await db
+      .prepare(
+        `INSERT INTO google_list_links (
+           list_id, user_id, google_list_id, google_list_title, sync_enabled, is_imported,
+           last_updated_min, last_synced_at, last_error
+         ) VALUES (?, ?, ?, ?, 0, 0, NULL, NULL, NULL)`,
+      )
+      .bind(listId, userId, `disabled:${listId}`, listName)
+      .run();
+    return;
+  }
+  const nextGoogleListId = existing.google_list_id.startsWith('pending:')
+    ? `disabled:${listId}`
+    : existing.google_list_id;
+  await db
+    .prepare(
+      'UPDATE google_list_links SET google_list_id = ?, sync_enabled = 0 WHERE list_id = ? AND user_id = ?',
+    )
+    .bind(nextGoogleListId, listId, userId)
+    .run();
+}
+
+async function enableListSyncPreference(input: {
+  db: D1Database;
+  env: GoogleTasksEnv;
+  ctx: WaitUntilCtx;
+  userId: string;
+  listId: string;
+  listName: string;
+  existing: ExistingListLink | null;
+}): Promise<void> {
+  const { db, env, ctx, userId, listId, listName, existing } = input;
+  const isDisabled = Boolean(existing?.google_list_id.startsWith('disabled:'));
+  if (existing && !isDisabled) {
+    await db
+      .prepare('UPDATE google_list_links SET sync_enabled = 1 WHERE list_id = ? AND user_id = ?')
+      .bind(listId, userId)
+      .run();
+  } else {
+    await db
+      .prepare(
+        `INSERT INTO google_list_links (
+           list_id, user_id, google_list_id, google_list_title, sync_enabled, is_imported,
+           last_updated_min, last_synced_at, last_error
+         ) VALUES (?, ?, ?, ?, 1, 0, NULL, NULL, NULL)
+         ON CONFLICT(list_id) DO UPDATE SET
+           google_list_id = excluded.google_list_id,
+           google_list_title = excluded.google_list_title,
+           sync_enabled = 1,
+           last_error = NULL`,
+      )
+      .bind(listId, userId, `pending:${listId}`, listName)
+      .run();
+  }
+  runGoogleTaskAsync(
+    ctx,
+    pushListToGoogleWithOptions({ db, env, userId, listId, createIfMissing: true, ctx }),
+  );
+}
 
 async function updateListSyncPreference(input: {
   db: D1Database;
@@ -27,35 +98,14 @@ async function updateListSyncPreference(input: {
   if (!list || list.owner_id !== userId) return false;
 
   const existing = await db
-    .prepare('SELECT list_id FROM google_list_links WHERE list_id = ?')
+    .prepare('SELECT list_id, google_list_id FROM google_list_links WHERE list_id = ?')
     .bind(listId)
-    .first<{ list_id: string }>();
-
-  if (existing) {
-    await db
-      .prepare('UPDATE google_list_links SET sync_enabled = ? WHERE list_id = ? AND user_id = ?')
-      .bind(enabled ? 1 : 0, listId, userId)
-      .run();
-  } else if (!enabled) {
-    await db
-      .prepare(
-        `INSERT INTO google_list_links (
-           list_id, user_id, google_list_id, google_list_title, sync_enabled, is_imported,
-           last_updated_min, last_synced_at, last_error
-         ) VALUES (?, ?, ?, ?, 0, 0, NULL, NULL, NULL)`,
-      )
-      .bind(listId, userId, `disabled:${listId}`, list.name)
-      .run();
-  }
+    .first<ExistingListLink>();
 
   if (enabled) {
-    await db
-      .prepare(
-        "DELETE FROM google_list_links WHERE list_id = ? AND google_list_id LIKE 'disabled:%'",
-      )
-      .bind(listId)
-      .run();
-    runGoogleTaskAsync(ctx, pushListToGoogle(db, env, userId, listId));
+    await enableListSyncPreference({ db, env, ctx, userId, listId, listName: list.name, existing });
+  } else {
+    await disableListSyncPreference({ db, userId, listId, listName: list.name, existing });
   }
   return true;
 }
