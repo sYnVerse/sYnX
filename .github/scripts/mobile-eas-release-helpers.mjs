@@ -10,6 +10,7 @@
 const SEMVER_RE = /^(\d+)\.(\d+)\.(\d+)$/;
 const MOBILE_APP_VERSION_RE =
   /^\s*export\s+const\s+MOBILE_APP_VERSION\s*=\s*(['"])(\d+\.\d+\.\d+)\1/m;
+const WEAR_APP_VERSION_RE = /^\s*export\s+const\s+WEAR_APP_VERSION\s*=\s*(['"])(\d+\.\d+\.\d+)\1/m;
 
 /**
  * Parses a strict `X.Y.Z` SemVer string into numeric `[major, minor, patch]` parts.
@@ -40,6 +41,21 @@ export function parseMobileAppVersion(sourceText) {
     return null;
   }
   const match = sourceText.match(MOBILE_APP_VERSION_RE);
+  return match ? match[2] : null;
+}
+
+/**
+ * Extracts the SemVer string from `export const WEAR_APP_VERSION = '...'`
+ * (supporting single or double quotes). Returns `null` if missing or non-SemVer.
+ *
+ * @param {string | null | undefined} sourceText
+ * @returns {string | null}
+ */
+export function parseWearAppVersion(sourceText) {
+  if (typeof sourceText !== 'string') {
+    return null;
+  }
+  const match = sourceText.match(WEAR_APP_VERSION_RE);
   return match ? match[2] : null;
 }
 

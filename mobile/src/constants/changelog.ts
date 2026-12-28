@@ -6,6 +6,17 @@ export { MOBILE_APP_VERSION, MOBILE_VERSION };
 export const MOBILE_CHANGELOG: ReleaseNote[] = [
   {
     version: MOBILE_VERSION,
+    date: '2026-12-28',
+    title: "What's new?",
+    changes: [
+      {
+        type: 'FIX',
+        text: 'Checking off tasks from the Wear OS companion app now triggers an immediate background sync and refreshes home-screen widgets without waiting for the phone app to open.',
+      },
+    ],
+  },
+  {
+    version: 'v5.9.1',
     date: '2026-12-27',
     title: "What's new?",
     changes: [

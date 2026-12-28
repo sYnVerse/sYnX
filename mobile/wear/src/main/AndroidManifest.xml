@@ -6,8 +6,9 @@
 
   <application
     android:allowBackup="true"
-    android:icon="@drawable/ic_launcher_wear"
+    android:icon="@mipmap/ic_launcher_wear"
     android:label="@string/app_name"
+    android:roundIcon="@mipmap/ic_launcher_wear_round"
     android:supportsRtl="true"
     android:theme="@style/MainActivityTheme">
 
@@ -41,7 +42,7 @@
     <service
       android:name=".tile.SynxTasksTileService"
       android:exported="true"
-      android:icon="@drawable/ic_launcher_wear"
+      android:icon="@mipmap/ic_launcher_wear"
       android:label="@string/tile_label"
       android:permission="com.google.android.wearable.permission.BIND_TILE_PROVIDER">
       <intent-filter>

@@ -1,0 +1,172 @@
+name: Mobile Wear OS Preview Build
+
+# Builds the Wear OS companion `wear-preview` APK on EAS from GitHub Actions.
+#
+# Automatic pushes to `main` only build when `WEAR_APP_VERSION` in
+# `shared/wear-version.ts` increments (checked by the `gate` job). Include
+# `[eas skip]` or `[skip eas]` in the head commit message to skip automatic
+# runs. Manual `workflow_dispatch` runs always execute regardless of version
+# or commit message.
+#
+# Intentionally does NOT call `eas-post-publish.yml`, because that workflow
+# updates the phone APK download URL on R2 and sends phone update notifications.
+#
+# Required repository secrets:
+#   - EXPO_TOKEN: triggers EAS Wear OS preview builds
+# Optional repository secrets:
+#   - GOOGLE_SERVICES_JSON_BASE64: decoded into mobile/google-services.json
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'shared/wear-version.ts'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-wear-preview-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  gate:
+    name: Check Wear OS version increment
+    if: github.event_name != 'push' || (!contains(github.event.head_commit.message, '[eas skip]') && !contains(github.event.head_commit.message, '[skip eas]'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      should_release: ${{ steps.check.outputs.should_release }}
+      wear_version: ${{ steps.check.outputs.wear_version }}
+    steps:
+      - name: Checkout repository with history
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: ${{ github.event_name == 'push' && '0' || '1' }}
+
+      - id: check
+        name: Check if WEAR_APP_VERSION incremented
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          node --input-type=module <<'EOF'
+          import { execFileSync } from "node:child_process";
+          import fs from "node:fs";
+          import {
+            isVersionIncrement,
+            parseWearAppVersion,
+          } from "./.github/scripts/mobile-eas-release-helpers.mjs";
+
+          const VERSION_FILE = "shared/wear-version.ts";
+          const ZERO_SHA = /^0+$/;
+
+          function readFileAtRef(ref) {
+            try {
+              return execFileSync("git", ["show", `${ref}:${VERSION_FILE}`], {
+                encoding: "utf8",
+                stdio: ["ignore", "pipe", "pipe"],
+              });
+            } catch {
+              return null;
+            }
+          }
+
+          const eventName = String(process.env.EVENT_NAME ?? "");
+          const currSource = readFileAtRef("HEAD");
+          const currentVersion = parseWearAppVersion(currSource) ?? "";
+
+          if (eventName !== "push") {
+            console.log(`Manual trigger (${eventName}) -> building wear-preview (WEAR_APP_VERSION=${currentVersion || "<missing>"}).`);
+            fs.appendFileSync(
+              process.env.GITHUB_OUTPUT,
+              `should_release=true\nwear_version=${currentVersion}\n`
+            );
+            process.exit(0);
+          }
+
+          const rawBefore = String(process.env.BEFORE_SHA ?? "").trim();
+          const prevRef = rawBefore && !ZERO_SHA.test(rawBefore) ? rawBefore : "HEAD~1";
+
+          const prevSource = readFileAtRef(prevRef);
+          const previousVersion = parseWearAppVersion(prevSource);
+          const shouldRelease = isVersionIncrement(previousVersion, currentVersion || null);
+
+          console.log(
+            `WEAR_APP_VERSION check (${prevRef} -> HEAD): ${previousVersion ?? "<missing>"} -> ${currentVersion || "<missing>"} => should_release=${shouldRelease}`
+          );
+          fs.appendFileSync(
+            process.env.GITHUB_OUTPUT,
+            `should_release=${shouldRelease}\nwear_version=${currentVersion}\n`
+          );
+          EOF
+
+  build_wear:
+    name: Build Wear OS preview APK on EAS
+    needs:
+      - gate
+    if: needs.gate.outputs.should_release == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --prefer-offline --no-audit --no-fund
+
+      - name: Prepare mobile build inputs
+        env:
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          node mobile/scripts/sync-shared.js
+          node mobile/scripts/sync-version.js
+          node mobile/scripts/decode-google-services.js
+
+      - id: build
+        name: Build wear-preview APK on EAS
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          if [ -z "$EXPO_TOKEN" ]; then
+            echo "::error::EXPO_TOKEN secret is required to trigger an EAS Wear OS build."
+            exit 1
+          fi
+
+          COMMIT_SHA="$(git rev-parse HEAD)"
+          echo "commit_sha=$COMMIT_SHA" >> "$GITHUB_OUTPUT"
+
+          BUILD_RAW="$(cd mobile && npx --yes eas-cli build --platform android --profile wear-preview --non-interactive --wait --json)"
+          BUILD_RAW="$BUILD_RAW" node --input-type=module <<'EOF'
+          import fs from "node:fs";
+          import { parseEasBuildOutput } from "./.github/scripts/mobile-eas-release-helpers.mjs";
+
+          const result = parseEasBuildOutput(process.env.BUILD_RAW);
+          console.log(`Completed EAS Wear OS preview build ${result.buildId} (status=${result.status || "unknown"})`);
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, `build_id=${result.buildId}\n`);
+          EOF
+
+      - name: Write build summary
+        if: always()
+        env:
+          WEAR_VERSION: ${{ needs.gate.outputs.wear_version }}
+          COMMIT_SHA: ${{ steps.build.outputs.commit_sha }}
+          BUILD_ID: ${{ steps.build.outputs.build_id }}
+        run: |
+          {
+            echo "## Mobile Wear OS Preview Build"
+            echo ""
+            echo "- **WEAR_APP_VERSION:** \`${WEAR_VERSION:-unknown}\`"
+            echo "- **Commit SHA:** \`${COMMIT_SHA:-unavailable}\`"
+            echo "- **EAS build ID:** \`${BUILD_ID:-unavailable}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
