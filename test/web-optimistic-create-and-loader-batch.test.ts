@@ -30,6 +30,8 @@ const reactHarness = vi.hoisted(() => {
   let hookIdx = 0;
   let pendingEffects: Array<{ path: string; idx: number }> = [];
   let rootRenderFn: (() => void) | null = null;
+  let renderingDepth = 0;
+  let rerenderRequested = false;
 
   const isSameDeps = (a?: unknown[], b?: unknown[]) => {
     if (!a || !b) return false;
@@ -46,6 +48,10 @@ const reactHarness = vi.hoisted(() => {
   }
 
   function scheduleRender() {
+    if (renderingDepth > 0) {
+      rerenderRequested = true;
+      return;
+    }
     rootRenderFn?.();
   }
 
@@ -128,9 +134,21 @@ const reactHarness = vi.hoisted(() => {
   }
 
   function runRender<T>(path: string, fn: () => T): T {
-    currentPath = path;
-    hookIdx = 0;
-    return fn();
+    let result!: T;
+    let passes = 0;
+    do {
+      rerenderRequested = false;
+      currentPath = path;
+      hookIdx = 0;
+      renderingDepth++;
+      try {
+        result = fn();
+      } finally {
+        renderingDepth--;
+      }
+      passes++;
+    } while (rerenderRequested && passes < 10);
+    return result;
   }
 
   function reset() {
@@ -142,6 +160,8 @@ const reactHarness = vi.hoisted(() => {
     instances.clear();
     pendingEffects = [];
     rootRenderFn = null;
+    renderingDepth = 0;
+    rerenderRequested = false;
   }
 
   return {

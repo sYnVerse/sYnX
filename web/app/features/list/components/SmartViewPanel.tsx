@@ -12,7 +12,7 @@ import {
   type SmartViewTask,
 } from '@synx/shared';
 import { priorityConfig } from '../format';
-import { isTempTodoId } from '../hooks/useOptimisticCreates';
+import { isTempTodoId } from '../optimistic-ids';
 import { ChristmasSparkleBurst } from './ChristmasDecorations';
 
 export interface SmartViewPanelProps {

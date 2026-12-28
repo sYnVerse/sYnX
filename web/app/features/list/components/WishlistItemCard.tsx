@@ -4,7 +4,7 @@ import {
   getWishlistStorePillWebClasses,
   parseSafeHttpsUrl,
 } from '@synx/shared';
-import { isTempTodoId } from '../hooks/useOptimisticCreates';
+import { isTempTodoId } from '../optimistic-ids';
 
 export interface WishlistItemView {
   id: string;
