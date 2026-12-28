@@ -53,6 +53,23 @@ export function renderHighlightedText(text: string, query: string) {
   );
 }
 
+export function shouldToastSubtaskCreateFailure(input: {
+  isServerSubmit: boolean;
+  data?: {
+    success?: boolean;
+    pendingApproval?: boolean;
+    message?: string;
+    error?: string;
+  };
+}): string | null {
+  if (!input.isServerSubmit) return null;
+  const { data } = input;
+  if (data?.pendingApproval && data.message) return data.message;
+  if (data?.error) return data.error;
+  if (!data || data.success !== true) return CREATE_TASK_FALLBACK_ERROR;
+  return null;
+}
+
 export interface TodoItemProps {
   todo: Todo;
   subtasks?: Todo[];
@@ -92,6 +109,7 @@ export interface TodoItemProps {
   onMoveDown?: () => void;
   onReorderSubtasks?: (parentId: string, orderedIds: string[]) => void;
   onCreateSubtask?: (input: { parentId: string; text: string }) => void;
+  onTaskDeleted?: (todoId: string) => void;
   hasUnsavedDraft?: boolean;
   recoveredDrafts?: Record<string, RecoveredTaskDraft>;
   onAutoSaveInlineDraft?: (draft: RecoveredTaskDraft) => void;
@@ -131,6 +149,7 @@ export function TodoItem({
   onMoveDown,
   onReorderSubtasks,
   onCreateSubtask,
+  onTaskDeleted,
   hasUnsavedDraft = false,
   recoveredDrafts,
   onAutoSaveInlineDraft,
@@ -157,6 +176,7 @@ export function TodoItem({
     isLoggedIn && Boolean(listOwnerId) && listOwnerId !== currentUserId && !todo.canDeleteDirectly;
   const deleteFetcher = useFetcher<{
     success?: boolean;
+    deletedId?: string;
     pendingApproval?: boolean;
     message?: string;
     error?: string;
@@ -168,30 +188,35 @@ export function TodoItem({
     error?: string;
   }>();
   const prevSubtaskStateRef = useRef(subtaskFetcher.state);
+  const pendingServerSubtaskSubmitRef = useRef(false);
 
   useEffect(() => {
     const wasActive = prevSubtaskStateRef.current !== 'idle';
     prevSubtaskStateRef.current = subtaskFetcher.state;
     if (!wasActive || subtaskFetcher.state !== 'idle') return;
-    const data = subtaskFetcher.data;
-    if (data?.pendingApproval && data.message) {
-      onNotify?.(data.message);
-    } else if (data?.error) {
-      onNotify?.(data.error);
-    } else if (!data || data.success !== true) {
-      onNotify?.(CREATE_TASK_FALLBACK_ERROR);
+    const isServerSubmit = pendingServerSubtaskSubmitRef.current;
+    pendingServerSubtaskSubmitRef.current = false;
+    const message = shouldToastSubtaskCreateFailure({
+      isServerSubmit,
+      data: subtaskFetcher.data,
+    });
+    if (message) {
+      onNotify?.(message);
     }
   }, [subtaskFetcher.state, subtaskFetcher.data, onNotify]);
 
   useEffect(() => {
     if (deleteFetcher.state !== 'idle' || !deleteFetcher.data) return;
     const data = deleteFetcher.data;
+    if (data.success === true && !data.pendingApproval && data.deletedId) {
+      onTaskDeleted?.(data.deletedId);
+    }
     if (data.pendingApproval && data.message) {
       onNotify?.(data.message);
     } else if (data.error) {
       onNotify?.(data.error);
     }
-  }, [deleteFetcher.state, deleteFetcher.data, onNotify]);
+  }, [deleteFetcher.state, deleteFetcher.data, onNotify, onTaskDeleted]);
 
   const [showAddSubtask, setShowAddSubtask] = useState(false);
   // Completed subtasks sit in a section that starts collapsed and isn't remembered.
@@ -424,7 +449,10 @@ export function TodoItem({
       return;
     }
     if (!isLoggedIn) {
+      pendingServerSubtaskSubmitRef.current = false;
       onGuestAction('create', { text: trimmed, parentId: todo.id, priority: 'none' });
+    } else {
+      pendingServerSubtaskSubmitRef.current = true;
     }
     subtaskFetcher.submit(
       {
@@ -1124,6 +1152,7 @@ export function TodoItem({
                     : false
                 }
                 onNotify={onNotify}
+                onTaskDeleted={onTaskDeleted}
                 onOpenSubtasksError={onOpenSubtasksError}
                 onTaskCompleted={onTaskCompleted}
                 onOpenDetails={onOpenDetails}
@@ -1185,6 +1214,7 @@ export function TodoItem({
                     : false
                 }
                 onNotify={onNotify}
+                onTaskDeleted={onTaskDeleted}
                 onOpenSubtasksError={onOpenSubtasksError}
                 onTaskCompleted={onTaskCompleted}
                 onOpenDetails={onOpenDetails}

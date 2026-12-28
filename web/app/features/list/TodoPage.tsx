@@ -74,6 +74,7 @@ import {
 import {
   OptimisticCreateRunners,
   isTempTodoId,
+  mergeOptimisticSmartViewTasks,
   useOptimisticCreates,
 } from './hooks/useOptimisticCreates';
 import { useGuestLists } from './hooks/useGuestLists';
@@ -253,6 +254,7 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
   const revalidator = useRevalidator();
   const createFetcher = useFetcher<{
     success?: boolean;
+    deletedId?: string;
     pendingApproval?: boolean;
     message?: string;
     error?: string;
@@ -314,8 +316,8 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
     hydrated,
     guestLists,
     importableGuestLists,
-    lists,
-    activeListMeta,
+    lists: rawLists,
+    activeListMeta: rawActiveListMeta,
     effectiveActiveListId,
     isSharedServerList,
     todos,
@@ -582,20 +584,68 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
     [],
   );
 
+  const [optimisticallyUnarchivedListIds, setOptimisticallyUnarchivedListIds] = useState<
+    Set<string>
+  >(() => new Set());
+  const [prevRawListsForUnarchive, setPrevRawListsForUnarchive] = useState(rawLists);
+  if (rawLists !== prevRawListsForUnarchive) {
+    setPrevRawListsForUnarchive(rawLists);
+    if (optimisticallyUnarchivedListIds.size > 0) {
+      const next = new Set(optimisticallyUnarchivedListIds);
+      let changed = false;
+      for (const id of optimisticallyUnarchivedListIds) {
+        const match = rawLists.find((l) => l.id === id);
+        if (!match || !match.archived_at) {
+          next.delete(id);
+          changed = true;
+        }
+      }
+      if (changed) setOptimisticallyUnarchivedListIds(next);
+    }
+  }
+
+  const lists = useMemo(() => {
+    if (optimisticallyUnarchivedListIds.size === 0) return rawLists;
+    return rawLists.map((l) =>
+      optimisticallyUnarchivedListIds.has(l.id) ? { ...l, archived_at: null } : l,
+    );
+  }, [rawLists, optimisticallyUnarchivedListIds]);
+
+  const activeListMeta = useMemo(() => {
+    if (!rawActiveListMeta) return rawActiveListMeta;
+    return optimisticallyUnarchivedListIds.has(rawActiveListMeta.id)
+      ? { ...rawActiveListMeta, archived_at: null }
+      : rawActiveListMeta;
+  }, [rawActiveListMeta, optimisticallyUnarchivedListIds]);
+
+  const handleListUnarchivedOptimistically = useCallback((listId: string) => {
+    setOptimisticallyUnarchivedListIds((prev) => {
+      if (prev.has(listId)) return prev;
+      const next = new Set(prev);
+      next.add(listId);
+      return next;
+    });
+  }, []);
+
   const showToastRef = useRef(showToast);
   useEffect(() => {
     showToastRef.current = showToast;
   });
 
   const {
+    entries: optimisticCreateEntries,
+    seenOrDismissedIds: optimisticSeenOrDismissedIds,
     mergedTodos: todosWithOptimisticCreates,
     pendingSubmissions: pendingCreateSubmissions,
     submitOptimisticCreate,
     handleCreateSettled,
+    dismissOptimisticCreateById,
   } = useOptimisticCreates({
     serverTodos: todos,
     activeListId: effectiveActiveListId,
+    activeListRevision: activeListMeta?.revision,
     showToast,
+    onListUnarchived: handleListUnarchivedOptimistically,
   });
 
   const handleOptimisticCreateSubtask = useCallback(
@@ -776,13 +826,21 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
   const pendingWishlistToastRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (createFetcher.state !== 'idle' || !pendingWishlistToastRef.current) return;
+    if (createFetcher.state !== 'idle' || !createFetcher.data) return;
+    if (
+      createFetcher.data.success === true &&
+      !createFetcher.data.pendingApproval &&
+      createFetcher.data.deletedId
+    ) {
+      dismissOptimisticCreateById(createFetcher.data.deletedId);
+    }
+    if (!pendingWishlistToastRef.current) return;
     const msg = pendingWishlistToastRef.current;
     pendingWishlistToastRef.current = null;
     if (!createFetcher.data?.error && !createFetcher.data?.pendingApproval) {
       showToast(msg);
     }
-  }, [createFetcher.state, createFetcher.data, showToast]);
+  }, [createFetcher.state, createFetcher.data, showToast, dismissOptimisticCreateById]);
   // Name others see on this user's shared lists (saved value, not unsaved edits).
   const ownDisplayName = settings?.displayNameSet ? settings?.displayName : null;
   const canEdit =
@@ -793,6 +851,7 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
 
   const handleSaveWishlistItem = useCallback(
     (draft: WishlistItemDraft) => {
+      if (draft.id && isTempTodoId(draft.id)) return;
       if (!isLoggedIn && !isSharedServerList) {
         if (draft.id) {
           showToast('Sign in to edit wishlist gift details across devices.');
@@ -864,6 +923,9 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
 
   const handleClaimWishlistItem = useCallback(
     async (todoId: string, name: string | null): Promise<{ ok: boolean; error?: string }> => {
+      if (isTempTodoId(todoId)) {
+        return { ok: false, error: 'Please wait until this gift finishes saving.' };
+      }
       try {
         const res = await fetch(`/api/v1/todos/${encodeURIComponent(todoId)}/claim`, {
           method: 'POST',
@@ -890,6 +952,9 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
 
   const handleUnclaimWishlistItem = useCallback(
     async (todoId: string): Promise<{ ok: boolean; error?: string }> => {
+      if (isTempTodoId(todoId)) {
+        return { ok: false, error: 'Please wait until this gift finishes saving.' };
+      }
       try {
         const res = await fetch(`/api/v1/todos/${encodeURIComponent(todoId)}/claim`, {
           method: 'DELETE',
@@ -911,6 +976,7 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
 
   const handleDeleteWishlistItem = useCallback(
     (todo: Todo) => {
+      if (isTempTodoId(todo.id)) return;
       if (!isLoggedIn && !isSharedServerList) {
         handleGuestAction('delete', { id: todo.id });
         return;
@@ -1024,7 +1090,12 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
 
   const smartViewSourceTodos: SmartViewTask[] = useMemo(() => {
     if (isLoggedIn) {
-      return serverSmartViewTodos;
+      return mergeOptimisticSmartViewTasks(
+        serverSmartViewTodos,
+        optimisticCreateEntries,
+        lists,
+        optimisticSeenOrDismissedIds,
+      );
     }
     return lists.flatMap((l) =>
       (l.todos || []).map((t) => ({
@@ -1043,7 +1114,7 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
         canEdit: true,
       })),
     );
-  }, [isLoggedIn, lists, serverSmartViewTodos]);
+  }, [isLoggedIn, lists, serverSmartViewTodos, optimisticCreateEntries, optimisticSeenOrDismissedIds]);
 
   const [smartViewNow, setSmartViewNow] = useState(() => Date.now());
   const smartViewTimeZone = settings?.timeZone || getLocalTimeZone();
@@ -1826,7 +1897,7 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
   useFetcherToast(listFetcher, showToast, { surfacePendingApproval: true });
   useFetcherToast(completionActionFetcher, showToast);
   useFetcherToast(reorderFetcher, showToast);
-  useEditTaskFetcherToasts(showToast);
+  useEditTaskFetcherToasts(showToast, dismissOptimisticCreateById);
 
   const handleDismissInlineDraft = useCallback((todoId: string) => {
     setReopenInlineDraft((prev) => (prev && prev.todoId === todoId ? null : prev));
@@ -2477,6 +2548,9 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
 
         const deletedIdSet = new Set(result.deletedIds);
         if (result.deletedIds.length > 0) {
+          for (const id of result.deletedIds) {
+            dismissOptimisticCreateById(id);
+          }
           setCommittedBulkDeleteIds((prev) => {
             const next = new Set(prev);
             for (const id of result.deletedIds) next.add(id);
@@ -3318,6 +3392,7 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
                             handleReorderTasks(orderedIds, parentId)
                           }
                           onCreateSubtask={handleOptimisticCreateSubtask}
+                          onTaskDeleted={dismissOptimisticCreateById}
                           isSelectionMode={isSelectionMode}
                           isSelected={selectedIds.has(todo.id)}
                           selectedIds={selectedIds}
@@ -3382,6 +3457,7 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
                               onInlineRenameFailure={handleInlineRenameFailure}
                               onInlineRenameSuccess={handleInlineRenameSettledOrCanceled}
                               onInlineRenameCancel={handleInlineRenameSettledOrCanceled}
+                              onTaskDeleted={dismissOptimisticCreateById}
                               completionStatsByTodoId={completionStatsByTodoId}
                               timerNow={timerNow}
                               onTimerTick={setTimerNow}

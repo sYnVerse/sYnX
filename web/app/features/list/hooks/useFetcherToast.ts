@@ -2,6 +2,8 @@ import { useEffect, useRef } from 'react';
 import { useFetcher, type FetcherWithComponents } from 'react-router';
 
 export interface FetcherToastPayload {
+  success?: boolean;
+  deletedId?: string;
   pendingApproval?: boolean;
   message?: string;
   error?: string;
@@ -48,8 +50,30 @@ export function useFetcherToast<T extends FetcherToastPayload | undefined>(
  * Keeps EditTaskModal's keyed delete fetcher subscribed at the page level
  * so fire-and-close deletes still surface server errors via toast after the modal unmounts.
  */
-export function useEditTaskFetcherToasts(onToast: (message: string) => void) {
+export function useEditTaskFetcherToasts(
+  onToast: (message: string) => void,
+  onTaskDeleted?: (deletedId: string) => void,
+) {
   const deleteFetcher = useFetcher<FetcherToastPayload>({ key: EDIT_TASK_FETCHER_KEYS.delete });
+  const lastDeletedDataRef = useRef<FetcherToastPayload | undefined>(undefined);
+  const onTaskDeletedRef = useRef(onTaskDeleted);
+
+  useEffect(() => {
+    onTaskDeletedRef.current = onTaskDeleted;
+  });
+
+  useEffect(() => {
+    if (deleteFetcher.state !== 'idle' || !deleteFetcher.data) return;
+    if (lastDeletedDataRef.current === deleteFetcher.data) return;
+    lastDeletedDataRef.current = deleteFetcher.data;
+    if (
+      deleteFetcher.data.success === true &&
+      !deleteFetcher.data.pendingApproval &&
+      deleteFetcher.data.deletedId
+    ) {
+      onTaskDeletedRef.current?.(deleteFetcher.data.deletedId);
+    }
+  }, [deleteFetcher.state, deleteFetcher.data]);
 
   useFetcherToast(deleteFetcher, onToast);
 }

@@ -12,6 +12,7 @@ import {
   type SmartViewTask,
 } from '@synx/shared';
 import { priorityConfig } from '../format';
+import { isTempTodoId } from '../hooks/useOptimisticCreates';
 import { ChristmasSparkleBurst } from './ChristmasDecorations';
 
 export interface SmartViewPanelProps {
@@ -265,7 +266,8 @@ export function SmartViewPanel({
       ) : (
         <ul className="space-y-2.5 overflow-y-auto pr-1 pb-6">
           {tasks.map((task) => {
-            const canEdit = task.canEdit !== false;
+            const isOptimisticPending = isTempTodoId(task.id);
+            const canEdit = task.canEdit !== false && !isOptimisticPending;
             const isSelected = Boolean(selectedIds?.has(task.id));
             const prio =
               task.priority && task.priority !== 'none'
@@ -282,6 +284,8 @@ export function SmartViewPanel({
               <li
                 key={task.id}
                 data-testid={`smart-view-task-${task.id}`}
+                data-optimistic-pending={isOptimisticPending ? 'true' : undefined}
+                aria-busy={isOptimisticPending || undefined}
                 onClick={(e) => {
                   if (!canEdit || !onToggleSelect) return;
                   if (isSelectionMode) {
@@ -300,7 +304,9 @@ export function SmartViewPanel({
                   isSelectionMode && isSelected
                     ? 'border-themeAccentRing/60 bg-themeAccentBg/20'
                     : 'border-white/[0.06] bg-white/[0.02] hover:bg-white/[0.04]'
-                } ${isSelectionMode && canEdit ? 'cursor-pointer select-none' : ''}`}
+                } ${isSelectionMode && canEdit ? 'cursor-pointer select-none' : ''} ${
+                  isOptimisticPending ? 'opacity-75' : ''
+                }`}
               >
                 <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3">
                   <div className="flex items-start gap-3 min-w-0 flex-1">
@@ -519,15 +525,20 @@ export function SmartViewPanel({
                     className="pl-6 ml-2.5 space-y-1.5 border-l border-white/[0.08]"
                   >
                     {subtasks.map((sub) => {
-                      const subCanEdit = sub.canEdit !== false;
+                      const subIsPending = isTempTodoId(sub.id);
+                      const subCanEdit = sub.canEdit !== false && !subIsPending;
                       const subCompleteDisabled = !subCanEdit || isSelectionMode;
                       return (
                         // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions, jsx-a11y/click-events-have-key-events
                         <li
                           key={sub.id}
                           data-testid={`smart-view-subtask-${sub.id}`}
+                          data-optimistic-pending={subIsPending ? 'true' : undefined}
+                          aria-busy={subIsPending || undefined}
                           onClick={(e) => e.stopPropagation()}
-                          className="flex items-center justify-between gap-2 rounded-lg bg-white/[0.02] border border-white/[0.05] px-2.5 py-1.5"
+                          className={`flex items-center justify-between gap-2 rounded-lg bg-white/[0.02] border border-white/[0.05] px-2.5 py-1.5 ${
+                            subIsPending ? 'opacity-75' : ''
+                          }`}
                         >
                           <div className="flex items-center gap-2.5 min-w-0 flex-1">
                             <div className="relative shrink-0">
