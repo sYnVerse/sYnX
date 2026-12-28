@@ -10,7 +10,9 @@ import {
   computeOptimisticCreateSortOrder,
   isTempTodoId,
   mergeOptimisticCreateTodos,
+  mergeOptimisticSmartViewTasks,
   pruneSyncedOptimisticCreateEntries,
+  pruneSyncedOptimisticCreateEntriesWithRevision,
   resolveOptimisticCreateSettlement,
   useOptimisticCreates,
   type OptimisticCreateEntry,
@@ -162,7 +164,7 @@ const reactHarness = vi.hoisted(() => {
 type MockFetcherEntry = {
   state: 'idle' | 'submitting' | 'loading';
   data: OptimisticCreateResponse | undefined;
-  submitCalls: Array<{ payload: Record<string, string> }>;
+  submitCalls: Array<{ payload: Record<string, string>; action?: string }>;
   resolvePending: Array<(res?: { data?: OptimisticCreateResponse; reject?: Error }) => void>;
 };
 
@@ -186,8 +188,8 @@ const fetcherHarness = vi.hoisted(() => {
     return {
       state: entry.state,
       data: entry.data,
-      submit: (payload: Record<string, string>) => {
-        entry.submitCalls.push({ payload });
+      submit: (payload: Record<string, string>, options?: { method?: string; action?: string }) => {
+        entry.submitCalls.push({ payload, action: options?.action });
         if (shouldRejectSubmit) {
           return Promise.reject(new Error('network error'));
         }
@@ -424,19 +426,40 @@ describe('issue #575: handleCreateTask returns created todo', () => {
     expect(parentRes.todo.createdBy).toBe(userId);
     expect(parentRes.todo.canDeleteDirectly).toBe(true);
 
+    const clientTodoId = crypto.randomUUID();
     const subRes = (await handleCreateTask(
       makeCtx({
         intent: 'create',
         text: 'Verify changelog order',
         parentId: parentRes.todo.id,
         priority: 'none',
+        clientTodoId,
       }) as unknown as Parameters<typeof handleCreateTask>[0],
-    )) as { success: boolean; todo: Todo; unarchivedList: boolean };
+    )) as { success: boolean; todo: Todo; listRevision: number; unarchivedList: boolean };
 
     expect(subRes.success).toBe(true);
+    expect(subRes.todo.id).toBe(clientTodoId);
+    expect(subRes.listRevision).toBeGreaterThanOrEqual(1);
     expect(subRes.todo.parentId).toBe(parentRes.todo.id);
     expect(subRes.todo.text).toBe('Verify changelog order');
     expect(subRes.todo.canDeleteDirectly).toBe(true);
+
+    // Non-owner read-only user gets canDeleteDirectly: false (not hasOwnership || isLoggedIn)
+    const readOnlyRes = (await handleCreateTask({
+      ...makeCtx({
+        intent: 'create',
+        text: 'Viewer task',
+        priority: 'none',
+      }),
+      userId: 'viewer-user-1',
+      hasOwnership: false,
+      activeShareMode: 'public_read',
+    } as unknown as Parameters<typeof handleCreateTask>[0])) as {
+      success: boolean;
+      todo: Todo;
+      listRevision: number;
+    };
+    expect(readOnlyRes.todo.canDeleteDirectly).toBe(false);
   });
 });
 
@@ -514,9 +537,9 @@ describe('issue #575: optimistic create helpers and lifecycle', () => {
     expect(
       resolveOptimisticCreateSettlement({
         threw: false,
-        data: { success: true, todo: savedTodo, unarchivedList: true },
+        data: { success: true, todo: savedTodo, listRevision: 5, unarchivedList: true },
       }),
-    ).toEqual({ kind: 'saved', todo: savedTodo, unarchivedList: true });
+    ).toEqual({ kind: 'saved', todo: savedTodo, listRevision: 5, unarchivedList: true });
     expect(
       resolveOptimisticCreateSettlement({
         threw: false,
@@ -677,6 +700,255 @@ describe('issue #575: optimistic create helpers and lifecycle', () => {
       CREATE_TASK_FALLBACK_ERROR,
     ]);
   });
+
+  it('prevents duplicate rows on loader overlap with clientTodoId, including duplicate titles', () => {
+    const clientA = '11111111-1111-4111-8111-111111111111';
+    const clientB = '22222222-2222-4222-8222-222222222222';
+    const entryA: OptimisticCreateEntry = {
+      tempId: 'temp_a',
+      clientTodoId: clientA,
+      listId: 'list-1',
+      status: 'pending',
+      tempTodo: makeTodo({ id: 'temp_a', text: 'Same Title', canDeleteDirectly: false }),
+    };
+    const entryB: OptimisticCreateEntry = {
+      tempId: 'temp_b',
+      clientTodoId: clientB,
+      listId: 'list-1',
+      status: 'pending',
+      tempTodo: makeTodo({ id: 'temp_b', text: 'Same Title', canDeleteDirectly: false }),
+    };
+
+    // Loader arrives BEFORE settlement with clientA already saved; clientB is still pending
+    const loaderTodos = [makeTodo({ id: clientA, text: 'Same Title' })];
+    const merged = mergeOptimisticCreateTodos(loaderTodos, [entryA, entryB], 'list-1');
+    expect(merged.map((t) => t.id)).toEqual(['temp_b', clientA]);
+
+    const pruned = pruneSyncedOptimisticCreateEntriesWithRevision([entryA, entryB], {
+      serverTodos: loaderTodos,
+      activeListId: 'list-1',
+    });
+    expect(pruned.newlySeenIds).toEqual([clientA]);
+    expect(pruned.entries.map((e) => e.tempId)).toEqual(['temp_b']);
+  });
+
+  it('never resurrects a saved task deleted locally or remotely, while keeping stale reloads', async () => {
+    const h = setupOptimisticHarness([makeTodo({ id: 'existing-1', text: 'Existing' })]);
+    const unarchivedLists: string[] = [];
+
+    // Re-render once with revision tracking + unarchive callback
+    let revision = 10;
+    let currentTodos = [makeTodo({ id: 'existing-1', text: 'Existing' })];
+    let hook!: ReturnType<typeof useOptimisticCreates>;
+    const render = () => {
+      hook = reactHarness.runRender('rev-hook', () =>
+        useOptimisticCreates({
+          serverTodos: currentTodos,
+          activeListId: 'list-1',
+          activeListRevision: revision,
+          showToast: (m) => h.toasts.push(m),
+          onListUnarchived: (id) => unarchivedLists.push(id),
+        }),
+      );
+      const runnerTree = reactHarness.runRender('rev-runners', () =>
+        OptimisticCreateRunners({
+          submissions: hook.pendingSubmissions,
+          onSettled: hook.handleCreateSettled,
+        }),
+      ) as {
+        props?: { children?: Array<Array<{ type: (p: unknown) => null; props: unknown }>> };
+      } | null;
+      const children = runnerTree?.props?.children?.[0];
+      if (Array.isArray(children)) {
+        for (const child of children) {
+          const props = child.props as { submission: PendingCreateSubmission };
+          reactHarness.runRender(`rev-runner-${props.submission.seq}`, () =>
+            child.type(child.props),
+          );
+        }
+      }
+      reactHarness.flushEffects();
+    };
+    reactHarness.setRootRender(render);
+    fetcherHarness.setOnChange(render);
+    render();
+
+    // Create two tasks concurrently -> strictly decreasing sortOrder and canDeleteDirectly defaults false
+    const t1 = hook.submitOptimisticCreate({
+      listId: 'list-1',
+      formPayload: { intent: 'create', text: 'First', priority: 'none' },
+      tempTodo: { text: 'First', priority: 'none', recurrence: 'none' },
+    });
+    const t2 = hook.submitOptimisticCreate({
+      listId: 'list-1',
+      formPayload: { intent: 'create', text: 'Second', priority: 'none' },
+      tempTodo: { text: 'Second', priority: 'none', recurrence: 'none' },
+    });
+    render();
+    const row1 = hook.mergedTodos.find((t) => t.id === t1);
+    const row2 = hook.mergedTodos.find((t) => t.id === t2);
+    expect(row1?.canDeleteDirectly).toBe(false);
+    expect(row1?.sortOrder).toBe(0);
+    expect(row2?.sortOrder).toBe(-1);
+
+    // Settle t1 with listRevision 11 and unarchivedList: true
+    const saved1 = makeTodo({ id: 'srv-1', text: 'First', sortOrder: 0, version: 1 });
+    fetcherHarness.settle('optimistic-create-1', {
+      success: true,
+      todo: saved1,
+      listRevision: 11,
+      unarchivedList: true,
+    });
+    // Settle t2 with listRevision 12
+    const saved2 = makeTodo({ id: 'srv-2', text: 'Second', sortOrder: -1, version: 1 });
+    fetcherHarness.settle('optimistic-create-2', {
+      success: true,
+      todo: saved2,
+      listRevision: 12,
+      unarchivedList: false,
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+    render();
+    expect(unarchivedLists).toEqual(['list-1']);
+
+    // Stale reload (revision 10 < 11) lacking both ids keeps both saved rows
+    currentTodos = [makeTodo({ id: 'existing-1', text: 'Existing', version: 2 })];
+    render();
+    expect(hook.mergedTodos.map((t) => t.id)).toEqual(['srv-1', 'srv-2', 'existing-1']);
+
+    // Local delete of srv-1 before loader ever included it -> permanently dismissed
+    hook.dismissOptimisticCreateById('srv-1');
+    render();
+    expect(hook.mergedTodos.map((t) => t.id)).toEqual(['srv-2', 'existing-1']);
+
+    // Remote delete of srv-2: reload at revision 12 (>= savedRevision) omits srv-2 -> dropped permanently
+    revision = 12;
+    currentTodos = [makeTodo({ id: 'existing-1', text: 'Existing', version: 3 })];
+    render();
+    expect(hook.mergedTodos.map((t) => t.id)).toEqual(['existing-1']);
+
+    // Even if an older stale reload arrives later, neither srv-1 nor srv-2 is resurrected
+    revision = 10;
+    currentTodos = [makeTodo({ id: 'existing-1', text: 'Existing', version: 4 })];
+    render();
+    expect(hook.mergedTodos.map((t) => t.id)).toEqual(['existing-1']);
+  });
+
+  it('pins fetcher.submit action to originating list even after switching lists before submit', () => {
+    let activeListId = 'list-a';
+    let hook!: ReturnType<typeof useOptimisticCreates>;
+    const render = () => {
+      hook = reactHarness.runRender('route-hook', () =>
+        useOptimisticCreates({
+          serverTodos: [],
+          activeListId,
+          showToast: () => {},
+        }),
+      );
+      const runnerTree = reactHarness.runRender('route-runners', () =>
+        OptimisticCreateRunners({
+          submissions: hook.pendingSubmissions,
+          onSettled: hook.handleCreateSettled,
+        }),
+      ) as {
+        props?: { children?: Array<Array<{ type: (p: unknown) => null; props: unknown }>> };
+      } | null;
+      const children = runnerTree?.props?.children?.[0];
+      if (Array.isArray(children)) {
+        for (const child of children) {
+          const props = child.props as { submission: PendingCreateSubmission };
+          reactHarness.runRender(`route-runner-${props.submission.seq}`, () =>
+            child.type(child.props),
+          );
+        }
+      }
+      reactHarness.flushEffects();
+    };
+    reactHarness.setRootRender(render);
+    fetcherHarness.setOnChange(render);
+
+    // First render without flushing effects so we can switch lists before runner mounts
+    hook = reactHarness.runRender('route-hook', () =>
+      useOptimisticCreates({ serverTodos: [], activeListId, showToast: () => {} }),
+    );
+    hook.submitOptimisticCreate({
+      listId: 'list-a',
+      formPayload: { intent: 'create', text: 'Pinned task', priority: 'none' },
+      tempTodo: { text: 'Pinned task', priority: 'none', recurrence: 'none' },
+    });
+    activeListId = 'list-b';
+    render();
+
+    const submitCall = fetcherHarness.getEntry('optimistic-create-1')?.submitCalls[0];
+    expect(submitCall?.action).toBe('/list-a');
+    expect(submitCall?.payload.clientTodoId).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+    );
+  });
+
+  it('merges optimistic entries into Smart Views while keeping pendingDelete and archive rules', () => {
+    const serverSmart = [
+      {
+        id: 'existing-smart',
+        listId: 'list-1',
+        listName: 'Work',
+        text: 'Existing',
+        completed: false,
+        priority: 'none' as const,
+        recurrence: 'none' as const,
+        reminderAt: null,
+        durationMinutes: null,
+        startedAt: null,
+        parentId: null,
+        createdAt: 1_000,
+        canEdit: true,
+        pendingDelete: true,
+      },
+    ];
+    const entries: OptimisticCreateEntry[] = [
+      {
+        tempId: 'temp_sv_1',
+        clientTodoId: 'uuid-sv-1',
+        listId: 'list-1',
+        status: 'pending',
+        tempTodo: makeTodo({ id: 'temp_sv_1', listId: 'list-1', text: 'Pending SV' }),
+      },
+      {
+        tempId: 'temp_sv_arch',
+        listId: 'list-arch',
+        status: 'pending',
+        tempTodo: makeTodo({ id: 'temp_sv_arch', listId: 'list-arch', text: 'Still archived' }),
+      },
+      {
+        tempId: 'temp_sv_unarch',
+        listId: 'list-arch',
+        status: 'saved',
+        unarchivedList: true,
+        tempTodo: makeTodo({ id: 'temp_sv_unarch', listId: 'list-arch', text: 'Unarchived' }),
+        savedTodo: makeTodo({ id: 'srv-unarch', listId: 'list-arch', text: 'Unarchived' }),
+      },
+      {
+        tempId: 'temp_sv_dup',
+        clientTodoId: 'existing-smart',
+        listId: 'list-1',
+        status: 'pending',
+        tempTodo: makeTodo({ id: 'temp_sv_dup', listId: 'list-1', text: 'Duplicate' }),
+      },
+    ];
+    const lists = [
+      { id: 'list-1', name: 'Work', archived_at: null },
+      { id: 'list-arch', name: 'Archive', archived_at: 500 },
+    ];
+
+    const merged = mergeOptimisticSmartViewTasks(serverSmart, entries, lists);
+    expect(merged.map((t) => `${t.id}:${t.listName}:${t.canEdit}`)).toEqual([
+      'temp_sv_1:Work:false',
+      'srv-unarch:Archive:true',
+      'existing-smart:Work:true',
+    ]);
+    expect(merged.find((t) => t.id === 'existing-smart')?.pendingDelete).toBe(true);
+  });
 });
 
 describe('issue #575: batched listLoader', () => {
@@ -761,18 +1033,24 @@ describe('issue #575: batched listLoader', () => {
     } as unknown as Parameters<typeof listLoader>[0])) as Record<string, unknown>;
 
     // Blocking critical-path reads execute in exactly 2 batch round trips:
-    // batch 1 (bootstrap: 6 queries) and batch 2 (list details: 3 queries).
-    // Any remaining batch/single calls are non-blocking deferred/waitUntil promises.
-    expect(stats.batchSizes.slice(0, 2)).toEqual([6, 3]);
+    // batch 1 (bootstrap: 4 queries) and batch 2 (list details: 5 queries).
+    // Pending deletes and completion stats live in batch 2 so redirects skip them.
+    expect(stats.batchSizes.slice(0, 2)).toEqual([4, 5]);
     expect(stats.batchSqls[0].join(' | ')).toContain('FROM lists WHERE owner_id');
     expect(stats.batchSqls[0].join(' | ')).toContain('FROM shared_list_access');
-    expect(stats.batchSqls[0].join(' | ')).toContain('FROM pending_delete_requests');
     expect(stats.batchSqls[0].join(' | ')).toContain('FROM user_settings WHERE user_id');
-    expect(stats.batchSqls[0].join(' | ')).toContain('FROM task_completions');
     expect(stats.batchSqls[0].join(' | ')).toContain('FROM web_account_slots');
+    expect(stats.batchSqls[0].join(' | ')).not.toContain('FROM pending_delete_requests');
+    expect(stats.batchSqls[0].join(' | ')).not.toContain('FROM task_completions');
     expect(stats.batchSqls[1].join(' | ')).toContain('user_id IN');
     expect(stats.batchSqls[1].join(' | ')).toContain('FROM todos WHERE list_id IN');
+    // Unordered todo query preserves exact pre-PR tie ordering
+    expect(stats.batchSqls[1].find((s) => s.includes('FROM todos WHERE list_id IN'))).not.toContain(
+      'ORDER BY',
+    );
     expect(stats.batchSqls[1].join(' | ')).toContain('FROM list_archives');
+    expect(stats.batchSqls[1].join(' | ')).toContain('FROM pending_delete_requests');
+    expect(stats.batchSqls[1].join(' | ')).toContain('FROM task_completions');
     // Profile upsert + provider profile sync pushed to waitUntil
     expect(waitUntilPromises.length).toBe(2);
     // Any extra calls after batch 2 must only come from deferred/waitUntil work
@@ -826,15 +1104,46 @@ describe('issue #575: batched listLoader', () => {
     expect(noListsRes.headers.get('Location')).toMatch(/^\/[0-9a-f-]+$/);
 
     // Existing user opening a missing list redirects to first non-archived list
+    // without running pending-delete or completion-stats reads.
+    const { db: missingDb, stats: missingStats } = createCountingD1(env.DB);
     const missingRes = (await listLoader({
       request: new Request('http://localhost/does-not-exist', { headers: { Cookie: authCookie } }),
       params: { id: 'does-not-exist' },
-      context: { cloudflare: { env: { DB: env.DB, ALLOW_DEV_TEST_AUTH: 'true' } } },
+      context: { cloudflare: { env: { DB: missingDb, ALLOW_DEV_TEST_AUTH: 'true' } } },
     } as unknown as Parameters<typeof listLoader>[0])) as Response;
 
     expect(missingRes).toBeInstanceOf(Response);
     expect(missingRes.status).toBe(302);
     expect(missingRes.headers.get('Location')).toBe(`/${ownedListId}`);
+    const allMissingSql = [...missingStats.batchSqls.flat(), ...missingStats.singleSqls].join(
+      ' | ',
+    );
+    expect(allMissingSql).not.toContain('FROM pending_delete_requests');
+    expect(allMissingSql).not.toContain('FROM task_completions');
+    // When waitUntil is missing, syncUserProfileOnSignIn is awaited cleanly instead of left unhandled
+    expect(missingStats.singleSqls.some((s) => s.includes('INSERT INTO user_settings'))).toBe(true);
+
+    // Viewable shared list missing from owned/shared-with-me STILL loads pending deletes & completion stats
+    const freshSharedListId = 'list-fresh-shared';
+    await env.DB.batch([
+      env.DB.prepare(
+        'INSERT INTO lists (id, name, owner_id, created_at, share_mode) VALUES (?, ?, ?, ?, ?)',
+      ).bind(freshSharedListId, 'Fresh Shared', otherId, 1_700_000_000_100, 'public_edit'),
+      env.DB.prepare(
+        'INSERT INTO todos (id, list_id, text, completed, created_at, priority, recurrence, created_by, version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)',
+      ).bind('todo-fresh-1', freshSharedListId, 'Fresh task', 0, 1_700_000_000_101, 'none', 'none', otherId),
+    ]);
+    const { db: freshDb, stats: freshStats } = createCountingD1(env.DB);
+    const freshRes = (await listLoader({
+      request: new Request(`http://localhost/${freshSharedListId}`, {
+        headers: { Cookie: authCookie },
+      }),
+      params: { id: freshSharedListId },
+      context: { cloudflare: { env: { DB: freshDb, ALLOW_DEV_TEST_AUTH: 'true' } } },
+    } as unknown as Parameters<typeof listLoader>[0])) as Record<string, unknown>;
+    expect((freshRes.todos as Todo[]).map((t) => t.id)).toEqual(['todo-fresh-1']);
+    expect(freshStats.batchSqls[1].join(' | ')).toContain('FROM pending_delete_requests');
+    expect(freshStats.batchSqls[1].join(' | ')).toContain('FROM task_completions');
   });
 
   it('isolates a single failing read during batch fallback instead of failing the page', async () => {
