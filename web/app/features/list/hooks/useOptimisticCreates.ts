@@ -222,7 +222,8 @@ export function pruneSyncedOptimisticCreateEntriesWithRevision(
   const next: OptimisticCreateEntry[] = [];
 
   for (const entry of entries) {
-    const candidateId = entry.status === 'saved' && entry.savedTodo ? entry.savedTodo.id : undefined;
+    const candidateId =
+      entry.status === 'saved' && entry.savedTodo ? entry.savedTodo.id : undefined;
     if (
       (candidateId && seenOrDismissedIds?.has(candidateId)) ||
       (entry.clientTodoId && seenOrDismissedIds?.has(entry.clientTodoId))
@@ -395,11 +396,17 @@ function applyCreateOutcomeToEntries(
   const { submission, outcome, serverTodos, activeListId, activeListRevision, seenOrDismissedIds } =
     input;
   if (outcome.kind !== 'saved') {
-    return { entries: prev.filter((entry) => entry.tempId !== submission.tempId), newlySeenIds: [] };
+    return {
+      entries: prev.filter((entry) => entry.tempId !== submission.tempId),
+      newlySeenIds: [],
+    };
   }
   const savedTodo = outcome.todo;
   if (seenOrDismissedIds.has(savedTodo.id) || seenOrDismissedIds.has(submission.clientTodoId)) {
-    return { entries: prev.filter((entry) => entry.tempId !== submission.tempId), newlySeenIds: [] };
+    return {
+      entries: prev.filter((entry) => entry.tempId !== submission.tempId),
+      newlySeenIds: [],
+    };
   }
   const isOnActiveList = activeListId === submission.listId;
   const alreadyLoaded = isOnActiveList && serverTodos.some((t) => t.id === savedTodo.id);
@@ -522,9 +529,7 @@ export function useOptimisticCreates({
     const clientTodoId = input.formPayload.clientTodoId || crypto.randomUUID();
     const siblingTodos = [
       ...serverTodosRef.current,
-      ...entriesRef.current
-        .filter((e) => e.listId === input.listId)
-        .map(entryDisplayTodo),
+      ...entriesRef.current.filter((e) => e.listId === input.listId).map(entryDisplayTodo),
     ];
     const sortOrder =
       input.tempTodo.sortOrder ??
@@ -577,9 +582,7 @@ export function useOptimisticCreates({
     }
     const filtered = entriesRef.current.filter(
       (entry) =>
-        entry.tempId !== todoId &&
-        entry.clientTodoId !== todoId &&
-        entry.savedTodo?.id !== todoId,
+        entry.tempId !== todoId && entry.clientTodoId !== todoId && entry.savedTodo?.id !== todoId,
     );
     if (filtered.length !== entriesRef.current.length) {
       entriesRef.current = filtered;

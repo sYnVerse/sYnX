@@ -201,9 +201,7 @@ function prepareListTodosUnordered(
   for (let i = 0; i < listIds.length; i += CHUNK_SIZE) {
     const chunk = listIds.slice(i, i + CHUNK_SIZE);
     const placeholders = chunk.map(() => '?').join(', ');
-    stmts.push(
-      db.prepare(`SELECT * FROM todos WHERE list_id IN (${placeholders})`).bind(...chunk),
-    );
+    stmts.push(db.prepare(`SELECT * FROM todos WHERE list_id IN (${placeholders})`).bind(...chunk));
   }
   return stmts;
 }

@@ -1131,7 +1131,16 @@ describe('issue #575: batched listLoader', () => {
       ).bind(freshSharedListId, 'Fresh Shared', otherId, 1_700_000_000_100, 'public_edit'),
       env.DB.prepare(
         'INSERT INTO todos (id, list_id, text, completed, created_at, priority, recurrence, created_by, version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)',
-      ).bind('todo-fresh-1', freshSharedListId, 'Fresh task', 0, 1_700_000_000_101, 'none', 'none', otherId),
+      ).bind(
+        'todo-fresh-1',
+        freshSharedListId,
+        'Fresh task',
+        0,
+        1_700_000_000_101,
+        'none',
+        'none',
+        otherId,
+      ),
     ]);
     const { db: freshDb, stats: freshStats } = createCountingD1(env.DB);
     const freshRes = (await listLoader({

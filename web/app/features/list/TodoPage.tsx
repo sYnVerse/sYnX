@@ -1114,7 +1114,13 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
         canEdit: true,
       })),
     );
-  }, [isLoggedIn, lists, serverSmartViewTodos, optimisticCreateEntries, optimisticSeenOrDismissedIds]);
+  }, [
+    isLoggedIn,
+    lists,
+    serverSmartViewTodos,
+    optimisticCreateEntries,
+    optimisticSeenOrDismissedIds,
+  ]);
 
   const [smartViewNow, setSmartViewNow] = useState(() => Date.now());
   const smartViewTimeZone = settings?.timeZone || getLocalTimeZone();
