@@ -582,7 +582,7 @@ export async function handleDeleteTask(ctx: ListActionContext) {
       });
     }
   }
-  if (result.kind === 'deleted') return { success: true };
+  if (result.kind === 'deleted') return { success: true, deletedId: id };
   if (result.kind === 'requested') {
     return {
       success: true,
@@ -722,7 +722,7 @@ export async function handleClearCompleted(ctx: ListActionContext) {
       });
     }
   }
-  if (result.kind === 'deleted') return { success: true, deletedId: id };
+  if (result.kind === 'deleted') return { success: true };
   if (result.kind === 'requested') {
     return {
       success: true,
