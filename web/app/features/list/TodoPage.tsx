@@ -584,45 +584,53 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
     [],
   );
 
-  const [optimisticallyUnarchivedListIds, setOptimisticallyUnarchivedListIds] = useState<
-    Set<string>
-  >(() => new Set());
+  const [optimisticallyUnarchivedLists, setOptimisticallyUnarchivedLists] = useState<
+    Map<string, number>
+  >(() => new Map());
+  const rawListsRef = useRef(rawLists);
+  useEffect(() => {
+    rawListsRef.current = rawLists;
+  });
   const [prevRawListsForUnarchive, setPrevRawListsForUnarchive] = useState(rawLists);
   if (rawLists !== prevRawListsForUnarchive) {
     setPrevRawListsForUnarchive(rawLists);
-    if (optimisticallyUnarchivedListIds.size > 0) {
-      const next = new Set(optimisticallyUnarchivedListIds);
+    if (optimisticallyUnarchivedLists.size > 0) {
+      const next = new Map(optimisticallyUnarchivedLists);
       let changed = false;
-      for (const id of optimisticallyUnarchivedListIds) {
+      for (const [id, archivedAtWhenUnarchived] of optimisticallyUnarchivedLists.entries()) {
         const match = rawLists.find((l) => l.id === id);
-        if (!match || !match.archived_at) {
+        if (!match || !match.archived_at || match.archived_at !== archivedAtWhenUnarchived) {
           next.delete(id);
           changed = true;
         }
       }
-      if (changed) setOptimisticallyUnarchivedListIds(next);
+      if (changed) setOptimisticallyUnarchivedLists(next);
     }
   }
 
   const lists = useMemo(() => {
-    if (optimisticallyUnarchivedListIds.size === 0) return rawLists;
-    return rawLists.map((l) =>
-      optimisticallyUnarchivedListIds.has(l.id) ? { ...l, archived_at: null } : l,
-    );
-  }, [rawLists, optimisticallyUnarchivedListIds]);
+    if (optimisticallyUnarchivedLists.size === 0) return rawLists;
+    return rawLists.map((l) => {
+      const recorded = optimisticallyUnarchivedLists.get(l.id);
+      return recorded !== undefined && l.archived_at === recorded ? { ...l, archived_at: null } : l;
+    });
+  }, [rawLists, optimisticallyUnarchivedLists]);
 
   const activeListMeta = useMemo(() => {
     if (!rawActiveListMeta) return rawActiveListMeta;
-    return optimisticallyUnarchivedListIds.has(rawActiveListMeta.id)
+    const recorded = optimisticallyUnarchivedLists.get(rawActiveListMeta.id);
+    return recorded !== undefined && rawActiveListMeta.archived_at === recorded
       ? { ...rawActiveListMeta, archived_at: null }
       : rawActiveListMeta;
-  }, [rawActiveListMeta, optimisticallyUnarchivedListIds]);
+  }, [rawActiveListMeta, optimisticallyUnarchivedLists]);
 
   const handleListUnarchivedOptimistically = useCallback((listId: string) => {
-    setOptimisticallyUnarchivedListIds((prev) => {
-      if (prev.has(listId)) return prev;
-      const next = new Set(prev);
-      next.add(listId);
+    const currentArchivedAt = rawListsRef.current.find((l) => l.id === listId)?.archived_at;
+    if (!currentArchivedAt) return;
+    setOptimisticallyUnarchivedLists((prev) => {
+      if (prev.get(listId) === currentArchivedAt) return prev;
+      const next = new Map(prev);
+      next.set(listId, currentArchivedAt);
       return next;
     });
   }, []);

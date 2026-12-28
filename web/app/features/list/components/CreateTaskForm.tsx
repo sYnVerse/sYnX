@@ -159,6 +159,15 @@ export function CreateTaskForm({
     if (shouldKeepFocus) {
       inputRef.current?.focus();
     } else {
+      setIsFocusedWithin(false);
+      setMobileOptionsOpen(false);
+      if (
+        typeof document !== 'undefined' &&
+        document.activeElement instanceof HTMLElement &&
+        inputRef.current?.form?.contains(document.activeElement)
+      ) {
+        document.activeElement.blur();
+      }
       inputRef.current?.blur();
     }
   };
