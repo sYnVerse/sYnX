@@ -141,10 +141,26 @@ export function resetWidgetsLoggedOut(): void {
 // Number of in-flight startup waits for native widget snapshots to become readable.
 let awaitingNativeSnapshotCount = 0;
 
-function readWidgetSnapshot(widget: InteractiveWidgetHandle): Record<string, any> | null {
+type WidgetErrorLike = {
+  message?: unknown;
+  response?: { status?: unknown; data?: { requiresAuth?: unknown } };
+};
+
+function getWidgetErrorMessage(err: unknown): string | undefined {
+  const msg = (err as WidgetErrorLike | null | undefined)?.message;
+  return typeof msg === 'string' ? msg : undefined;
+}
+
+function isRemovedListError(err: unknown): boolean {
+  const response = (err as WidgetErrorLike | null | undefined)?.response;
+  const status = response?.status;
+  return status === 404 || (status === 403 && response?.data?.requiresAuth !== true);
+}
+
+function readWidgetSnapshot(widget: InteractiveWidgetHandle): Record<string, unknown> | null {
   if (Platform.OS !== 'android') return null;
   try {
-    return (widget.getSnapshot?.() as Record<string, any> | null) ?? null;
+    return (widget.getSnapshot?.() as Record<string, unknown> | null) ?? null;
   } catch {
     return null;
   }
@@ -275,7 +291,12 @@ function clearHandledWidgetOps(
   }
 
   widget.updateSnapshot(
-    toNativeWidgetProps({ ...snap, tasks: nextTasks, pendingOps: remaining } as any),
+    toNativeWidgetProps({
+      ...snap,
+      tasks: nextTasks,
+      pendingOps: remaining,
+    } as unknown as Parameters<ListWidgetHandle['updateSnapshot']>[0] &
+      Parameters<typeof agendaWidget.updateSnapshot>[0]),
   );
 }
 
@@ -435,12 +456,14 @@ async function resolveListMetaWithStatus(
       queryClient?.setQueryData(['list_meta', listId], list);
       return { status: 'found', list };
     }
-  } catch (err: any) {
-    const httpStatus = err?.response?.status;
-    if (httpStatus === 404 || (httpStatus === 403 && err?.response?.data?.requiresAuth !== true)) {
+  } catch (err: unknown) {
+    if (isRemovedListError(err)) {
       return { status: 'removed' };
     }
-    console.warn(`[widgetSync] Failed to resolve list meta for ${listId}:`, err?.message);
+    console.warn(
+      `[widgetSync] Failed to resolve list meta for ${listId}:`,
+      getWidgetErrorMessage(err),
+    );
     return { status: 'error', error: err };
   }
 
@@ -484,8 +507,8 @@ export async function resolveListTodos(
     const todos = (res.data?.todos || []) as TodoItem[];
     queryClient?.setQueryData(['todos', listId], todos);
     return todos;
-  } catch (err: any) {
-    console.warn(`[widgetSync] Failed to resolve todos for ${listId}:`, err?.message);
+  } catch (err: unknown) {
+    console.warn(`[widgetSync] Failed to resolve todos for ${listId}:`, getWidgetErrorMessage(err));
     return [];
   }
 }
@@ -707,8 +730,11 @@ export async function syncAgendaWidget(
       try {
         const res = await callMobileApi<{ lists?: TodoList[] }>(API_ENDPOINTS.lists.list());
         lists = (res.data?.lists || []) as TodoList[];
-      } catch (err: any) {
-        console.warn('[widgetSync] Failed to fetch lists for agenda widget:', err?.message);
+      } catch (err: unknown) {
+        console.warn(
+          '[widgetSync] Failed to fetch lists for agenda widget:',
+          getWidgetErrorMessage(err),
+        );
         options?.onError?.('AgendaWidget', err);
         return;
       }

@@ -8,6 +8,7 @@ import {
   Calendar as CalendarIcon,
   FolderKanban,
   Settings as SettingsIcon,
+  type LucideIcon,
 } from 'lucide-react-native';
 import { useTheme } from '../context/ThemeContext';
 import { typography, MIN_TOUCH_TARGET } from '../theme/theme';
@@ -51,7 +52,7 @@ export const FloatingTabBar: React.FC<FloatingTabBarProps> = ({
     }
   };
 
-  const tabs: { id: TabType; label: string; Icon: any }[] = [
+  const tabs: { id: TabType; label: string; Icon: LucideIcon }[] = [
     { id: 'tasks', label: 'Tasks', Icon: CheckSquare },
     { id: 'calendar', label: 'Calendar', Icon: CalendarIcon },
     { id: 'lists', label: 'Lists', Icon: FolderKanban },

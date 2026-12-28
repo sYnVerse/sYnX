@@ -7,8 +7,10 @@ import {
   applyOptimisticReorder,
   isNotFoundErrorPayload,
   isVersionConflictPayload,
+  type CreateTodoInput,
   type TodoItem,
   type TodoList,
+  type UpdateTodoInput,
 } from '../shared';
 import type { ModalDraftSaveMeta } from './useModalDraftRecovery';
 import { useTheme } from '../context/ThemeContext';
@@ -37,7 +39,12 @@ export interface UseTaskMutationsOptions {
   onModalSaveError?: (error: unknown, meta: ModalDraftSaveMeta) => void;
 }
 
-type UpdateTaskVars = { id: string; payload: any; modalDraft?: ModalDraftSaveMeta };
+type CreateTaskPayload = Partial<CreateTodoInput> & { text: string };
+type UpdateTaskVars = {
+  id: string;
+  payload: UpdateTodoInput;
+  modalDraft?: ModalDraftSaveMeta;
+};
 type UpdateTaskContext = { seq: number; skipped?: boolean };
 type DeleteTaskVars = string | { id: string; deletesDirectly?: boolean };
 type DeleteTaskResult = {
@@ -322,8 +329,13 @@ export function useTaskMutations(listId: string, options?: UseTaskMutationsOptio
     onError: (e) => onMutationError(e, "Couldn't update delete request"),
   });
 
-  const createMutation = useMutation<CreateTaskResult, unknown, any, CreateTaskContext>({
-    mutationFn: async (newTodo: any) => {
+  const createMutation = useMutation<
+    CreateTaskResult,
+    unknown,
+    CreateTaskPayload,
+    CreateTaskContext
+  >({
+    mutationFn: async (newTodo: CreateTaskPayload) => {
       const targetListId = newTodo?.listId || listId;
       const res = await callMobileApi<{ todo: TodoItem; unarchivedList?: boolean }>(
         API_ENDPOINTS.todos.create(),
@@ -334,7 +346,7 @@ export function useTaskMutations(listId: string, options?: UseTaskMutationsOptio
         unarchivedList: Boolean(res.data?.unarchivedList),
       };
     },
-    onMutate: async (newTodo: any) => {
+    onMutate: async (newTodo: CreateTaskPayload) => {
       triggerSuccessHaptic(hapticsEnabled);
       const targetListId = newTodo?.listId || listId;
       const tempId = createTempTodoId();
@@ -378,7 +390,7 @@ export function useTaskMutations(listId: string, options?: UseTaskMutationsOptio
       }
       if (unarchivedList) {
         queryClient.setQueryData<
-          { isArchived?: boolean; archivedAt?: number | null } & Record<string, any>
+          { isArchived?: boolean; archivedAt?: number | null } & Record<string, unknown>
         >(['list_meta', targetListId], (old) =>
           old ? { ...old, isArchived: false, archivedAt: null } : old,
         );

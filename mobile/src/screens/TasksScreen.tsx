@@ -128,7 +128,7 @@ export interface TasksScreenProps {
   openTaskRequest?: { id: number; taskId: string; complete?: boolean };
   /** Called once the open-task request has been handled so it isn't replayed later. */
   onOpenTaskRequestHandled?: () => void;
-  onGoToMyLists?: () => void;
+  onGoToMyLists?: () => void | Promise<void>;
   onSwitchLists?: () => void;
   hasActiveTimer?: boolean;
 }
@@ -485,8 +485,11 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
       }
       showToast('List archived', 'info');
       if (isMountedRef.current) {
-        onGoToMyLists?.();
-        onSwitchLists?.();
+        if (onGoToMyLists) {
+          void onGoToMyLists();
+        } else {
+          onSwitchLists?.();
+        }
       }
     },
     onUnarchiveSuccess: () => {
@@ -509,8 +512,11 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
       }
       showToast('List deleted', 'info');
       if (isMountedRef.current) {
-        onGoToMyLists?.();
-        onSwitchLists?.();
+        if (onGoToMyLists) {
+          void onGoToMyLists();
+        } else {
+          onSwitchLists?.();
+        }
       }
     },
   });

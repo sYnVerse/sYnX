@@ -142,6 +142,12 @@ function getErrorStatus(err: unknown): number | undefined {
   return (err as { response?: { status?: number } })?.response?.status;
 }
 
+function isRequiresAuthError(err: unknown): boolean {
+  const data = (err as { response?: { data?: { requiresAuth?: unknown } } } | null | undefined)
+    ?.response?.data;
+  return data?.requiresAuth === true;
+}
+
 type SilentSyncFetchResult = {
   listRemoved: boolean;
   listMeta: TodoList | null;
@@ -166,7 +172,7 @@ async function fetchListAndTodosForSync(
     }
   } catch (err) {
     const status = getErrorStatus(err);
-    if (status === 403 && (err as any)?.response?.data?.requiresAuth === true) {
+    if (status === 403 && isRequiresAuthError(err)) {
       return null;
     }
     if (status === 404 || status === 403) {
@@ -191,7 +197,7 @@ async function fetchListAndTodosForSync(
     };
   } catch (err) {
     const status = getErrorStatus(err);
-    if (status === 403 && (err as any)?.response?.data?.requiresAuth === true) {
+    if (status === 403 && isRequiresAuthError(err)) {
       return null;
     }
     if (status === 404 || status === 403) {

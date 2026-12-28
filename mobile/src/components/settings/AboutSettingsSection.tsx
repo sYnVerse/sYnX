@@ -106,7 +106,7 @@ export const AboutSettingsSection: React.FC<AboutSettingsSectionProps> = ({
       } else {
         showSuccess('sYnX is up to date.');
       }
-    } catch (e: any) {
+    } catch (e: unknown) {
       showError(getErrorMessage(e, 'Check failed'));
     } finally {
       setCheckingUpdate(false);

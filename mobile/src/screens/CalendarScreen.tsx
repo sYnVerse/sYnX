@@ -142,7 +142,7 @@ export const CalendarScreen: React.FC<{
   const { setCompleted, isPendingId, isSlowPendingId } = useSetTodoCompleted(listId);
   const { createMutation } = useTaskMutations(listId);
 
-  const markedDates: Record<string, any> = {};
+  const markedDates: NonNullable<React.ComponentProps<typeof Calendar>['markedDates']> = {};
   (todos || []).forEach((t) => {
     if (t.reminderAt) {
       const dateStr = getLocalDateString(t.reminderAt);
