@@ -12,6 +12,7 @@ import { NativeUpdateGate } from './src/components/NativeUpdateGate';
 import { AppLockGate } from './src/components/AppLockGate';
 import { startWidgetSyncService } from './src/services/widgetSync';
 import { startWearSyncService } from './src/services/wearSync';
+import { registerWearBackgroundSyncTask } from './src/services/wearBackgroundTask';
 import { startCalendarReconcileService } from './src/services/calendarReconcile';
 import { startNotificationResponseService } from './src/services/notifications';
 import { registerWidgetBackgroundSync } from './src/services/widgetBackgroundTask';
@@ -28,6 +29,8 @@ import {
 } from './src/services/updates';
 
 const sentryDsn = process.env.EXPO_PUBLIC_SENTRY_DSN;
+
+registerWearBackgroundSyncTask();
 
 export const navigationIntegration = Sentry.reactNavigationIntegration({
   enableTimeToInitialDisplay: true,

@@ -29,16 +29,16 @@ fun resolveWearVersionName(): String {
   val env = System.getenv("WEAR_VERSION_NAME")?.trim()
   if (!env.isNullOrEmpty()) return env
   val candidates = listOf(
-    File(projectDir, "../src/shared/mobile-version.ts"),
-    File(projectDir, "../../shared/mobile-version.ts"),
+    File(projectDir, "../src/shared/wear-version.ts"),
+    File(projectDir, "../../shared/wear-version.ts"),
   )
-  val pattern = Regex("""MOBILE_APP_VERSION\s*=\s*['"]([^'"]+)['"]""")
+  val pattern = Regex("""WEAR_APP_VERSION\s*=\s*['"]([^'"]+)['"]""")
   for (candidate in candidates) {
     if (!candidate.exists()) continue
     val match = pattern.find(candidate.readText())
     if (match != null) return match.groupValues[1]
   }
-  return "5.9.0"
+  return "1.0.0"
 }
 
 android {

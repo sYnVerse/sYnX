@@ -198,9 +198,11 @@ export async function handleWatchCompleteMessage(
   const msg = parseWearCompleteMessage(rawPayload);
   if (!msg) return false;
 
+  const dedupeOpId = fromWearCompleteMessage(msg).opId;
+  if (!rememberHandledOpId(dedupeOpId)) return false;
+
   const accountUserId = (await getActiveAccountId().catch(() => null)) ?? undefined;
   const op = fromWearCompleteMessage(msg, accountUserId);
-  if (!rememberHandledOpId(op.opId)) return false;
 
   if (queryClient) {
     queryClient.setQueryData<TodoItem[]>(['todos', msg.listId], (old) =>

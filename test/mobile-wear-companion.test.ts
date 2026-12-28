@@ -14,6 +14,7 @@ import {
   serializeWearTodaySnapshot,
   utf8ByteLength,
 } from '../shared/wear-snapshot';
+import { WEAR_APP_VERSION, WEAR_VERSION } from '../shared/wear-version';
 import wearPlugin from '../mobile/plugins/withWearOsCompanion.js';
 import rootEasJson from '../eas.json';
 import mobileEasJson from '../mobile/eas.json';
@@ -21,11 +22,21 @@ import appJson from '../mobile/app.json';
 import wearManifest from '../mobile/wear/src/main/AndroidManifest.xml?raw';
 import wearGradle from '../mobile/wear/build.gradle.kts?raw';
 import wearModels from '../mobile/wear/src/main/java/io/christran/synx/wearapp/WearTaskModels.kt?raw';
+import wearAdaptiveIcon from '../mobile/wear/src/main/res/mipmap-anydpi-v26/ic_launcher_wear.xml?raw';
+import wearAdaptiveRoundIcon from '../mobile/wear/src/main/res/mipmap-anydpi-v26/ic_launcher_wear_round.xml?raw';
+import wearColors from '../mobile/wear/src/main/res/values/colors.xml?raw';
 import phoneModule from '../mobile/modules/synx-wear/android/src/main/java/io/christran/synx/wear/SynxWearModule.kt?raw';
+import phoneListenerService from '../mobile/modules/synx-wear/android/src/main/java/io/christran/synx/wear/SynxWearListenerService.kt?raw';
+import phoneBgScheduler from '../mobile/modules/synx-wear/android/src/main/java/io/christran/synx/wear/WearSyncBackgroundScheduler.kt?raw';
+import phoneSyncWorker from '../mobile/modules/synx-wear/android/src/main/java/io/christran/synx/wear/SynxWearSyncWorker.kt?raw';
+import phoneWearBuildGradle from '../mobile/modules/synx-wear/android/build.gradle?raw';
+import mobileAppEntry from '../mobile/App.tsx?raw';
+import { MOBILE_APP_VERSION } from '../shared/mobile-version';
 
 const mocks = vi.hoisted(() => ({
   platform: { OS: 'android' as 'android' | 'ios' | 'web' },
   appStateListeners: [] as Array<(state: string) => void>,
+  headlessTasks: new Map<string, () => () => Promise<void>>(),
   isWearBridgeAvailable: vi.fn(() => true),
   pushTodayTasksToWatch: vi.fn<(payloadJson: string) => Promise<boolean>>(async () => true),
   clearTodayTasksOnWatch: vi.fn<(payloadJson?: string | null) => Promise<boolean>>(
@@ -38,7 +49,9 @@ const mocks = vi.hoisted(() => ({
   getAccessToken: vi.fn(async () => 'token-123' as string | null),
   getActiveAccountId: vi.fn(async () => 'user-1' as string | null),
   getAgendaIncludeSharedLists: vi.fn(async () => true),
-  callMobileApi: vi.fn(async () => ({ data: { lists: [], todos: [] } })),
+  callMobileApi: vi.fn(async () => ({
+    data: { lists: [] as TodoList[], todos: [] as TodoItem[] },
+  })),
   replayOutboxOp: vi.fn(),
   enqueueOfflineOutboxOp: vi.fn(async () => {}),
   reconcileOutboxOutcomes: vi.fn(async () => {}),
@@ -48,6 +61,11 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('react-native', () => ({
   Platform: mocks.platform,
+  AppRegistry: {
+    registerHeadlessTask: vi.fn((name: string, provider: () => () => Promise<void>) => {
+      mocks.headlessTasks.set(name, provider);
+    }),
+  },
   AppState: {
     currentState: 'active',
     addEventListener: vi.fn((_event: string, cb: (state: string) => void) => {
@@ -119,6 +137,10 @@ import {
   startWearSyncService,
   syncWearTodayTasks,
 } from '../mobile/src/services/wearSync';
+import {
+  WEAR_BACKGROUND_SYNC_TASK,
+  runWearBackgroundSync,
+} from '../mobile/src/services/wearBackgroundTask';
 
 function makeList(overrides: Partial<TodoList> = {}): TodoList {
   return {
@@ -522,6 +544,46 @@ describe('wearSync mobile service', () => {
     expect(mocks.enqueueOfflineOutboxOp).toHaveBeenCalledTimes(1);
   });
 
+  it('deduplicates concurrent watch completions sharing the same opId before awaiting auth', async () => {
+    const qc = new QueryClient();
+    const list = makeList({ id: 'l1' });
+    const todo = makeTodo({ id: 't1', listId: 'l1', completed: false, reminderAt: NOW + HOUR });
+    qc.setQueryData(['lists', 'all'], [list]);
+    qc.setQueryData(['todos', 'l1'], [todo]);
+    mocks.resolveListTodos.mockResolvedValue([todo]);
+
+    let resolveAuth!: (value: string | null) => void;
+    mocks.getActiveAccountId.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveAuth = resolve;
+        }),
+    );
+    mocks.replayOutboxOp.mockResolvedValue({
+      op: fromWearCompleteMessage(
+        { todoId: 't1', listId: 'l1', completed: true, at: NOW, opId: 'op-race' },
+        'user-1',
+      ),
+      status: 'applied',
+      todo: { ...todo, completed: true },
+    });
+
+    const payload = JSON.stringify({
+      todoId: 't1',
+      listId: 'l1',
+      completed: true,
+      at: NOW,
+      opId: 'op-race',
+    });
+
+    const first = handleWatchCompleteMessage(payload, qc, { now: NOW });
+    const second = handleWatchCompleteMessage(payload, qc, { now: NOW });
+    resolveAuth('user-1');
+
+    expect(await Promise.all([first, second])).toEqual([true, false]);
+    expect(mocks.replayOutboxOp).toHaveBeenCalledTimes(1);
+  });
+
   it('clears watch tasks on sign-out and no-ops outside Android', async () => {
     expect(await clearWearTasksLoggedOut(NOW)).toBe(true);
     const clearedRaw = mocks.clearTodayTasksOnWatch.mock.calls[0][0];
@@ -544,10 +606,109 @@ describe('wearSync mobile service', () => {
     expect(wearManifest).toContain('com.google.android.wearable.standalone');
     expect(wearManifest).toContain('com.google.android.wearable.permission.BIND_TILE_PROVIDER');
     expect(wearManifest).toContain('SynxTasksTileService');
+    expect(wearManifest).toContain('android:icon="@mipmap/ic_launcher_wear"');
+    expect(wearManifest).toContain('android:roundIcon="@mipmap/ic_launcher_wear_round"');
+    expect(wearManifest).not.toContain('@drawable/ic_launcher_wear');
+    expect(wearAdaptiveIcon).toContain('@color/ic_launcher_background');
+    expect(wearAdaptiveIcon).toContain('@mipmap/ic_launcher_wear_foreground');
+    expect(wearAdaptiveRoundIcon).toContain('@mipmap/ic_launcher_wear_foreground');
+    expect(wearColors).toContain('#0F172A');
 
     for (const p of [WEAR_TODAY_PATH, WEAR_COMPLETE_PATH, WEAR_REFRESH_PATH]) {
       expect(wearModels).toContain(`"${p}"`);
       expect(phoneModule).toContain(`"${p}"`);
     }
+  });
+
+  it('splits WEAR_APP_VERSION out from MOBILE_APP_VERSION and wires Gradle to read it', () => {
+    expect(WEAR_APP_VERSION).toBe('1.0.0');
+    expect(WEAR_VERSION).toBe(`v${WEAR_APP_VERSION}`);
+    expect(WEAR_APP_VERSION).not.toBe(MOBILE_APP_VERSION);
+    expect(wearGradle).toContain('../src/shared/wear-version.ts');
+    expect(wearGradle).toContain('../../shared/wear-version.ts');
+    expect(wearGradle).toContain('WEAR_APP_VERSION');
+    expect(wearGradle).not.toContain('MOBILE_APP_VERSION');
+    expect(wearGradle).toContain('return "1.0.0"');
+  });
+
+  it('registers the headless Wear background task and drains completions with widget + watch refresh', async () => {
+    expect(mocks.headlessTasks.has(WEAR_BACKGROUND_SYNC_TASK)).toBe(true);
+    expect(mobileAppEntry).toContain('registerWearBackgroundSyncTask()');
+
+    const todo = makeTodo({ id: 't-bg', listId: 'l-bg', reminderAt: NOW + HOUR });
+    const list = makeList({ id: 'l-bg', name: 'Personal' });
+    mocks.callMobileApi.mockResolvedValueOnce({ data: { lists: [list], todos: [] } });
+    mocks.resolveListTodos.mockResolvedValue([todo]);
+    mocks.drainPendingWatchCompletionsNative.mockResolvedValueOnce([
+      JSON.stringify({
+        todoId: 't-bg',
+        listId: 'l-bg',
+        completed: true,
+        at: NOW,
+        opId: 'op-bg-1',
+      }),
+    ]);
+    mocks.replayOutboxOp.mockResolvedValueOnce({
+      op: fromWearCompleteMessage(
+        { todoId: 't-bg', listId: 'l-bg', completed: true, at: NOW, opId: 'op-bg-1' },
+        'user-1',
+      ),
+      status: 'applied',
+      todo: { ...todo, completed: true },
+    });
+
+    const taskRunner = mocks.headlessTasks.get(WEAR_BACKGROUND_SYNC_TASK)!();
+    await taskRunner();
+
+    expect(mocks.drainPendingWatchCompletionsNative).toHaveBeenCalledTimes(1);
+    expect(mocks.replayOutboxOp).toHaveBeenCalledTimes(1);
+    expect(mocks.syncAllWidgets).toHaveBeenCalledWith(undefined, undefined, 'user-1');
+    expect(mocks.pushTodayTasksToWatch).toHaveBeenCalled();
+
+    // Non-Android platforms no-op cleanly.
+    mocks.platform.OS = 'ios';
+    mocks.drainPendingWatchCompletionsNative.mockClear();
+    mocks.syncAllWidgets.mockClear();
+    await runWearBackgroundSync();
+    expect(mocks.drainPendingWatchCompletionsNative).not.toHaveBeenCalled();
+    expect(mocks.syncAllWidgets).not.toHaveBeenCalled();
+  });
+
+  it('serializes overlapping runWearBackgroundSync triggers and performs a follow-up drain pass', async () => {
+    let releaseFirstDrain!: (payloads: string[]) => void;
+    mocks.drainPendingWatchCompletionsNative
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            releaseFirstDrain = resolve;
+          }),
+      )
+      .mockResolvedValueOnce([]);
+    mocks.callMobileApi.mockResolvedValue({ data: { lists: [], todos: [] } });
+
+    const first = runWearBackgroundSync();
+    const second = runWearBackgroundSync();
+
+    releaseFirstDrain([]);
+    await Promise.all([first, second]);
+
+    expect(mocks.drainPendingWatchCompletionsNative).toHaveBeenCalledTimes(2);
+    expect(mocks.syncAllWidgets).toHaveBeenCalledTimes(2);
+  });
+
+  it('triggers Android 12+ safe WorkManager background sync from SynxWearListenerService', () => {
+    expect(phoneListenerService).toContain('WearBridgeStorage.enqueueCompletion');
+    expect(phoneListenerService).toContain('WearBridgeStorage.markRefreshRequested');
+    expect(phoneListenerService).toContain('SynxWearModule.shouldHandleInBackground');
+    expect(phoneListenerService).toContain('WearSyncBackgroundScheduler.enqueueSync');
+    expect(phoneModule).toContain('fun shouldHandleInBackground');
+    expect(phoneModule).toContain('isAppInForeground');
+    expect(phoneBgScheduler).toContain(`HEADLESS_TASK_NAME = "${WEAR_BACKGROUND_SYNC_TASK}"`);
+    expect(phoneBgScheduler).toContain('ExistingWorkPolicy.APPEND_OR_REPLACE');
+    expect(phoneBgScheduler).toContain('BackgroundServiceStartNotAllowedException');
+    expect(phoneSyncWorker).toContain('HeadlessJsTaskContext');
+    expect(phoneSyncWorker).toContain('HeadlessJsTaskConfig');
+    expect(phoneWearBuildGradle).toContain('androidx.work:work-runtime-ktx:2.10.5');
+    expect(phoneWearBuildGradle).toContain('com.facebook.react:react-android');
   });
 });
