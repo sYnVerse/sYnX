@@ -2606,6 +2606,7 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
     refreshAfterBatch,
     showToast,
     dismissToast,
+    dismissOptimisticCreateById,
   ]);
 
   return (
