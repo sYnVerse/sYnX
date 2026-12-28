@@ -213,10 +213,17 @@ export async function handleWatchCompleteMessage(
     );
   }
 
-  const outcome = await replayOutboxOp(op);
-  if (outcome.status === 'retry') {
-    await enqueueOfflineOutboxOp(op);
-    return true;
+  let outcome: Awaited<ReturnType<typeof replayOutboxOp>>;
+  try {
+    outcome = await replayOutboxOp(op);
+    if (outcome.status === 'retry') {
+      await enqueueOfflineOutboxOp(op);
+      return true;
+    }
+  } catch (err) {
+    // Allow subsequent retries if replay or fallback persistence threw unexpectedly.
+    recentlyHandledOpIds.delete(dedupeOpId);
+    throw err;
   }
 
   await reconcileOutboxOutcomes([outcome], {

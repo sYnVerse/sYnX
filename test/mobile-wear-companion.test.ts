@@ -584,6 +584,54 @@ describe('wearSync mobile service', () => {
     expect(mocks.replayOutboxOp).toHaveBeenCalledTimes(1);
   });
 
+  it('rolls back recentlyHandledOpIds if replay or fallback outbox enqueue throws unexpectedly', async () => {
+    const qc = new QueryClient();
+    const list = makeList({ id: 'l1' });
+    const todo = makeTodo({ id: 't1', listId: 'l1', completed: false, reminderAt: NOW + HOUR });
+    qc.setQueryData(['lists', 'all'], [list]);
+    qc.setQueryData(['todos', 'l1'], [todo]);
+    mocks.resolveListTodos.mockResolvedValue([todo]);
+
+    const payload = JSON.stringify({
+      todoId: 't1',
+      listId: 'l1',
+      completed: true,
+      at: NOW,
+      opId: 'op-rollback',
+    });
+
+    // Replay throws unexpectedly -> opId is removed so a subsequent retry runs.
+    mocks.replayOutboxOp.mockRejectedValueOnce(new Error('unexpected replay boom'));
+    await expect(handleWatchCompleteMessage(payload, qc, { now: NOW })).rejects.toThrow(
+      'unexpected replay boom',
+    );
+
+    // Fallback enqueue throws unexpectedly -> opId is also removed for retry.
+    mocks.replayOutboxOp.mockResolvedValueOnce({
+      op: fromWearCompleteMessage(
+        { todoId: 't1', listId: 'l1', completed: true, at: NOW, opId: 'op-rollback' },
+        'user-1',
+      ),
+      status: 'retry',
+    });
+    mocks.enqueueOfflineOutboxOp.mockRejectedValueOnce(new Error('storage full'));
+    await expect(handleWatchCompleteMessage(payload, qc, { now: NOW })).rejects.toThrow(
+      'storage full',
+    );
+
+    // Next attempt succeeds instead of being silently deduplicated.
+    mocks.replayOutboxOp.mockResolvedValueOnce({
+      op: fromWearCompleteMessage(
+        { todoId: 't1', listId: 'l1', completed: true, at: NOW, opId: 'op-rollback' },
+        'user-1',
+      ),
+      status: 'applied',
+      todo: { ...todo, completed: true },
+    });
+    expect(await handleWatchCompleteMessage(payload, qc, { now: NOW })).toBe(true);
+    expect(mocks.replayOutboxOp).toHaveBeenCalledTimes(3);
+  });
+
   it('clears watch tasks on sign-out and no-ops outside Android', async () => {
     expect(await clearWearTasksLoggedOut(NOW)).toBe(true);
     const clearedRaw = mocks.clearTodayTasksOnWatch.mock.calls[0][0];
@@ -663,7 +711,16 @@ describe('wearSync mobile service', () => {
     expect(mocks.drainPendingWatchCompletionsNative).toHaveBeenCalledTimes(1);
     expect(mocks.replayOutboxOp).toHaveBeenCalledTimes(1);
     expect(mocks.syncAllWidgets).toHaveBeenCalledWith(undefined, undefined, 'user-1');
-    expect(mocks.pushTodayTasksToWatch).toHaveBeenCalled();
+    // Only the forced push inside handleWatchCompleteMessage fires (no redundant trailing push).
+    expect(mocks.pushTodayTasksToWatch).toHaveBeenCalledTimes(1);
+
+    // Refresh-only / manual wake (processed === 0) still pushes a fresh snapshot.
+    mocks.drainPendingWatchCompletionsNative.mockResolvedValueOnce([]);
+    mocks.pushTodayTasksToWatch.mockClear();
+    mocks.syncAllWidgets.mockClear();
+    await runWearBackgroundSync();
+    expect(mocks.syncAllWidgets).toHaveBeenCalledWith(undefined, undefined, 'user-1');
+    expect(mocks.pushTodayTasksToWatch).toHaveBeenCalledTimes(1);
 
     // Non-Android platforms no-op cleanly.
     mocks.platform.OS = 'ios';

@@ -9,17 +9,21 @@ let activeBackgroundSync: Promise<void> | null = null;
 let rerunRequested = false;
 
 async function performWearBackgroundSyncPass(): Promise<void> {
-  await drainPendingWatchCompletions();
+  const processed = await drainPendingWatchCompletions();
   const userId = await getActiveAccountId().catch(() => null);
   try {
     await syncAllWidgets(undefined, undefined, userId);
   } catch (error) {
     console.warn('[wearBackgroundTask] Widget refresh failed:', error);
   }
-  try {
-    await syncWearTodayTasks(undefined, undefined, userId);
-  } catch (error) {
-    console.warn('[wearBackgroundTask] Wear snapshot refresh failed:', error);
+  // When completions were processed, handleWatchCompleteMessage already pushed
+  // a forced snapshot back to the watch; only push here for refresh-only / manual wakes.
+  if (processed === 0) {
+    try {
+      await syncWearTodayTasks(undefined, undefined, userId);
+    } catch (error) {
+      console.warn('[wearBackgroundTask] Wear snapshot refresh failed:', error);
+    }
   }
 }
 
