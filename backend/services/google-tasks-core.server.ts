@@ -284,6 +284,11 @@ export async function openSyncSession(
   }
 }
 
+export function isSentinelGoogleListId(googleListId: string | null | undefined): boolean {
+  if (!googleListId) return false;
+  return googleListId.startsWith('disabled:') || googleListId.startsWith('pending:');
+}
+
 export function isListEligibleForSync(row: ListEligibilityRow, userId: string): boolean {
   return row.owner_id === userId && !row.is_wishlist && row.archived_at == null;
 }
@@ -389,6 +394,7 @@ async function createAndStoreListLink(input: {
        ON CONFLICT(list_id) DO UPDATE SET
          google_list_id = excluded.google_list_id,
          google_list_title = excluded.google_list_title,
+         sync_enabled = 1,
          last_synced_at = excluded.last_synced_at,
          last_error = NULL`,
     )
@@ -443,8 +449,9 @@ export async function ensureGoogleListLink(input: {
   runtime: SyncRuntime;
   session: SessionTokenCache;
   listId: string;
+  createIfMissing?: boolean;
 }): Promise<GoogleListLinkRow | null> {
-  const { runtime, session, listId } = input;
+  const { runtime, session, listId, createIfMissing = false } = input;
   const listRow = await getListEligibility(runtime.db, listId, session.userId);
   if (!listRow || !isListEligibleForSync(listRow, session.userId)) return null;
 
@@ -452,13 +459,22 @@ export async function ensureGoogleListLink(input: {
     .prepare('SELECT * FROM google_list_links WHERE list_id = ?')
     .bind(listId)
     .first<GoogleListLinkRow>();
-  if (existing && !existing.sync_enabled) return null;
+  if (!existing) {
+    if (!createIfMissing) return null;
+    return createAndStoreListLink({
+      runtime,
+      session,
+      listId,
+      title: formatGoogleListTitle(listRow.name),
+    });
+  }
+  if (!existing.sync_enabled) return null;
 
-  const title = existing?.is_imported
+  const title = existing.is_imported
     ? listRow.name.trim() || existing.google_list_title
     : formatGoogleListTitle(listRow.name);
 
-  if (!existing) {
+  if (existing.google_list_id.startsWith('pending:')) {
     return createAndStoreListLink({ runtime, session, listId, title });
   }
   if (existing.google_list_title === title) return existing;

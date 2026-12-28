@@ -17,7 +17,40 @@ import {
 } from '../../services/auth-cookies.server';
 
 export const GOOGLE_TASKS_STATE_COOKIE = 'synx_gtasks_state';
+export const GOOGLE_TASKS_MOBILE_DEFAULT_RETURN_TO = 'synx://settings/google-tasks';
 const STATE_TTL_SECONDS = 600; // 10 minutes
+
+function isValidMobileReturnHost(parsed: URL): boolean {
+  if (parsed.protocol !== 'synx:') return false;
+  if (parsed.username || parsed.password) return false;
+  return /^[a-z0-9-]+$/i.test(parsed.host);
+}
+
+/**
+ * Strictly validates a mobile deep-link return URI for Google Tasks OAuth.
+ * Only allows the `synx://` scheme with no credentials, backslashes, or weird hosts.
+ */
+export function parseSafeMobileReturnUri(raw: string | null | undefined): string | undefined {
+  if (!raw) return undefined;
+  const trimmed = raw.trim();
+  if (!/^synx:\/\//i.test(trimmed) || trimmed.includes('\\')) return undefined;
+  try {
+    const parsed = new URL(trimmed);
+    return isValidMobileReturnHost(parsed) ? parsed.toString() : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function resolveGoogleTasksReturnTo(input: {
+  rawReturnTo: string | null | undefined;
+  source: string | null | undefined;
+}): string {
+  if (input.source === 'mobile') {
+    return parseSafeMobileReturnUri(input.rawReturnTo) ?? GOOGLE_TASKS_MOBILE_DEFAULT_RETURN_TO;
+  }
+  return parseSafeRedirectTo(input.rawReturnTo) ?? '/?settings=google-tasks';
+}
 
 export async function loader({ request, context }: ApiRouteArgs) {
   const env = getCloudflareContext(context).env;
@@ -37,11 +70,10 @@ export async function loader({ request, context }: ApiRouteArgs) {
   }
 
   const url = new URL(request.url);
-  const source = url.searchParams.get('source');
-  const rawReturnTo = url.searchParams.get('returnTo');
-  const returnTo =
-    parseSafeRedirectTo(rawReturnTo) ??
-    (source === 'mobile' ? '/?settings=google-tasks&source=mobile' : '/?settings=google-tasks');
+  const returnTo = resolveGoogleTasksReturnTo({
+    rawReturnTo: url.searchParams.get('returnTo'),
+    source: url.searchParams.get('source'),
+  });
 
   const state = generateOAuthState();
   const codeVerifier = generatePkceVerifier();

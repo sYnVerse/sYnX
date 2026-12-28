@@ -32,6 +32,7 @@ import {
   ensureQuota,
   getGoogleConnection,
   isListEligibleForSync,
+  isSentinelGoogleListId,
   openSyncSession,
   recordConnectionError,
   upsertTaskLinkRow,
@@ -73,17 +74,25 @@ async function syncOwnedListLinks(runtime: SyncRuntime, session: SessionTokenCac
   const { results } = await runtime.db
     .prepare(
       `SELECT l.id, l.name, l.owner_id, l.is_wishlist, la.archived_at,
-              gll.sync_enabled AS g_sync_enabled
+              gll.sync_enabled AS g_sync_enabled,
+              gll.google_list_id AS g_google_list_id
        FROM lists l
        LEFT JOIN list_archives la ON la.list_id = l.id AND la.user_id = ?
        LEFT JOIN google_list_links gll ON gll.list_id = l.id
        WHERE l.owner_id = ?`,
     )
     .bind(session.userId, session.userId)
-    .all<ListEligibilityRow & { g_sync_enabled: number | null }>();
+    .all<
+      ListEligibilityRow & {
+        g_sync_enabled: number | null;
+        g_google_list_id: string | null;
+      }
+    >();
 
   for (const row of results || []) {
-    if (!isListEligibleForSync(row, session.userId) || row.g_sync_enabled === 0) continue;
+    if (!isListEligibleForSync(row, session.userId)) continue;
+    if (row.g_sync_enabled !== 1) continue;
+    if (!row.g_google_list_id || isSentinelGoogleListId(row.g_google_list_id)) continue;
     await ensureGoogleListLink({ runtime, session, listId: row.id });
   }
 }
@@ -97,6 +106,8 @@ async function loadEnabledListLinks(db: D1Database, userId: string): Promise<Goo
        LEFT JOIN list_archives la ON la.list_id = l.id AND la.user_id = gll.user_id
        WHERE gll.user_id = ?
          AND gll.sync_enabled = 1
+         AND gll.google_list_id NOT LIKE 'disabled:%'
+         AND gll.google_list_id NOT LIKE 'pending:%'
          AND l.owner_id = gll.user_id
          AND COALESCE(l.is_wishlist, 0) = 0
          AND la.archived_at IS NULL`,

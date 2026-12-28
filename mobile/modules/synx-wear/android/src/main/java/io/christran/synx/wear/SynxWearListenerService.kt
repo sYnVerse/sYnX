@@ -14,9 +14,21 @@ class SynxWearListenerService : WearableListenerService() {
       SynxWearModule.PATH_TASKS_COMPLETE -> {
         val payload = String(messageEvent.data, StandardCharsets.UTF_8)
         WearBridgeStorage.enqueueCompletion(applicationContext, payload)
+        if (SynxWearModule.shouldHandleInBackground(messageEvent.path)) {
+          WearSyncBackgroundScheduler.enqueueSync(
+            applicationContext,
+            SynxWearModule.PATH_TASKS_COMPLETE,
+          )
+        }
       }
       SynxWearModule.PATH_TASKS_REFRESH -> {
         WearBridgeStorage.markRefreshRequested(applicationContext)
+        if (SynxWearModule.shouldHandleInBackground(messageEvent.path)) {
+          WearSyncBackgroundScheduler.enqueueSync(
+            applicationContext,
+            SynxWearModule.PATH_TASKS_REFRESH,
+          )
+        }
       }
       else -> super.onMessageReceived(messageEvent)
     }

@@ -13,6 +13,7 @@ import { getGoogleTasksConfig, revokeGoogleToken } from './google-tasks-client.s
 import {
   consumeGoogleQuota,
   getGoogleConnection,
+  isSentinelGoogleListId,
   runGoogleTaskAsync,
   type GoogleTasksEnv,
   type WaitUntilCtx,
@@ -21,6 +22,8 @@ import {
   captureAndEnqueueListDelete,
   captureAndEnqueueTodoDeletes,
   pushListToGoogle,
+  pushListToGoogleWithOptions,
+  renameListInGoogle,
   scheduleGoogleTasksPushForList,
 } from './google-tasks-push.server';
 import {
@@ -39,6 +42,8 @@ export {
   processGoogleSyncCron,
   pullUserFromGoogle,
   pushListToGoogle,
+  pushListToGoogleWithOptions,
+  renameListInGoogle,
   runGoogleTaskAsync,
   scheduleGoogleTasksPushForList,
   type GoogleTasksEnv,
@@ -76,13 +81,14 @@ type StatusListRow = {
 };
 
 function mapStatusListRow(row: StatusListRow): GoogleTasksListSetting {
-  const isSentinel = Boolean(row.google_list_id?.startsWith('disabled:'));
+  const isSentinel = isSentinelGoogleListId(row.google_list_id);
+  const googleListId = isSentinel ? null : (row.google_list_id ?? null);
   return {
     listId: row.id,
     listName: row.name,
-    syncEnabled: row.sync_enabled === null ? true : Boolean(row.sync_enabled),
-    linked: Boolean(row.google_list_id) && !isSentinel,
-    googleListId: isSentinel ? null : (row.google_list_id ?? null),
+    syncEnabled: row.sync_enabled === 1,
+    linked: Boolean(googleListId),
+    googleListId,
     googleListTitle: isSentinel ? null : (row.google_list_title ?? null),
     isImported: Boolean(row.is_imported),
     lastSyncedAt: isSentinel ? null : (row.last_synced_at ?? null),

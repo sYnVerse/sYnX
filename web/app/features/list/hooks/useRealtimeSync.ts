@@ -18,6 +18,15 @@ import {
 import { callWebApi } from '~/lib/api-client';
 import { getWebSyncClientId } from '../realtime-client-id';
 
+export const GOOGLE_TASKS_CHANGED_EVENT = 'synx:google-tasks-changed';
+
+function emitWebGoogleTasksChanged(callback: (() => void) | undefined): void {
+  callback?.();
+  if (typeof window === 'undefined') return;
+  if (typeof window.dispatchEvent !== 'function') return;
+  window.dispatchEvent(new CustomEvent(GOOGLE_TASKS_CHANGED_EVENT));
+}
+
 export interface UseRealtimeSyncOptions {
   enabled: boolean;
   isLoggedIn: boolean;
@@ -27,6 +36,7 @@ export interface UseRealtimeSyncOptions {
   isSharedServerList: boolean;
   hasQueuedSaves?: boolean;
   onExternalSyncReason?: (reason: string, listId?: string) => void;
+  onGoogleTasksChanged?: () => void;
 }
 
 export interface UseRealtimeSyncResult {
@@ -221,6 +231,64 @@ export function resolveWebSyncStatusText(input: {
   return null;
 }
 
+type SyncServerEventParsed = NonNullable<ReturnType<typeof parseSyncServerEvent>>;
+
+interface WebUserChannelEventContext {
+  parsed: SyncServerEventParsed;
+  clientId: string;
+  userCtrl: ChannelController;
+  listCtrl: ChannelController;
+  onGoogleTasksChanged: (() => void) | undefined;
+  onExternalSyncReason: ((reason: string, listId?: string) => void) | undefined;
+  scheduleRevalidate: () => void;
+  syncReconnectingIndicator: () => void;
+  clearRevalidateTimer: () => void;
+  runRevalidate: () => Promise<void>;
+}
+
+function handleWebUserConnectedEvent(ctx: WebUserChannelEventContext): void {
+  if (!('channel' in ctx.parsed) || ctx.parsed.channel !== 'user') return;
+  if (ctx.userCtrl.hasConnectedOnce) ctx.scheduleRevalidate();
+  ctx.userCtrl.hasConnectedOnce = true;
+}
+
+function handleWebUserListChangeEvent(ctx: WebUserChannelEventContext): void {
+  const { parsed } = ctx;
+  if (!('actorClientId' in parsed)) return;
+  if (parsed.actorClientId && parsed.actorClientId === ctx.clientId) return;
+  if (parsed.type === 'lists_changed' && parsed.reason) {
+    ctx.onExternalSyncReason?.(parsed.reason, parsed.listId);
+  }
+  ctx.scheduleRevalidate();
+}
+
+function handleWebUserSessionRevokedEvent(ctx: WebUserChannelEventContext): void {
+  ctx.userCtrl.terminated = true;
+  ctx.listCtrl.terminated = true;
+  ctx.userCtrl.downSinceMs = null;
+  ctx.listCtrl.downSinceMs = null;
+  closeChannel(ctx.userCtrl);
+  closeChannel(ctx.listCtrl);
+  ctx.syncReconnectingIndicator();
+  ctx.clearRevalidateTimer();
+  void ctx.runRevalidate();
+}
+
+const WEB_USER_EVENT_HANDLERS: Partial<
+  Record<SyncServerEventParsed['type'], (ctx: WebUserChannelEventContext) => void>
+> = {
+  connected: handleWebUserConnectedEvent,
+  google_tasks_changed: (ctx) => emitWebGoogleTasksChanged(ctx.onGoogleTasksChanged),
+  lists_changed: handleWebUserListChangeEvent,
+  delete_requests_changed: handleWebUserListChangeEvent,
+  list_archived: handleWebUserListChangeEvent,
+  session_revoked: handleWebUserSessionRevokedEvent,
+};
+
+function handleWebUserChannelEvent(ctx: WebUserChannelEventContext): void {
+  WEB_USER_EVENT_HANDLERS[ctx.parsed.type]?.(ctx);
+}
+
 /**
  * Subscribes to `list:{activeListId}` (when signed in or viewing a shared D1 list)
  * and `user:{userId}` (when signed in) via `ListSyncDO` while the tab is visible.
@@ -235,13 +303,16 @@ export function useRealtimeSync({
   isSharedServerList,
   hasQueuedSaves = false,
   onExternalSyncReason,
+  onGoogleTasksChanged,
 }: UseRealtimeSyncOptions): UseRealtimeSyncResult {
   const revalidator = useRevalidator();
   const revalidatorRef = useRef(revalidator);
   const onExternalSyncReasonRef = useRef(onExternalSyncReason);
+  const onGoogleTasksChangedRef = useRef(onGoogleTasksChanged);
   useEffect(() => {
     onExternalSyncReasonRef.current = onExternalSyncReason;
-  }, [onExternalSyncReason]);
+    onGoogleTasksChangedRef.current = onGoogleTasksChanged;
+  }, [onExternalSyncReason, onGoogleTasksChanged]);
   const [isOnline, setIsOnline] = useState<boolean>(() =>
     typeof navigator !== 'undefined' ? navigator.onLine !== false : true,
   );
@@ -480,40 +551,18 @@ export function useRealtimeSync({
         const parsed = parseSyncServerEvent(event.data);
         if (!parsed) return;
 
-        if (parsed.type === 'connected' && 'channel' in parsed && parsed.channel === 'user') {
-          if (userCtrl.hasConnectedOnce) {
-            scheduleRevalidate();
-          }
-          userCtrl.hasConnectedOnce = true;
-          return;
-        }
-
-        if (
-          parsed.type === 'lists_changed' ||
-          parsed.type === 'delete_requests_changed' ||
-          parsed.type === 'list_archived'
-        ) {
-          if (parsed.actorClientId && parsed.actorClientId === clientId) {
-            return;
-          }
-          if (parsed.type === 'lists_changed' && parsed.reason) {
-            onExternalSyncReasonRef.current?.(parsed.reason, parsed.listId);
-          }
-          scheduleRevalidate();
-          return;
-        }
-
-        if (parsed.type === 'session_revoked') {
-          userCtrl.terminated = true;
-          listCtrlRef.current.terminated = true;
-          userCtrl.downSinceMs = null;
-          listCtrlRef.current.downSinceMs = null;
-          closeChannel(userCtrl);
-          closeChannel(listCtrlRef.current);
-          syncReconnectingIndicator();
-          clearRevalidateTimer();
-          void runRevalidate();
-        }
+        handleWebUserChannelEvent({
+          parsed,
+          clientId,
+          userCtrl,
+          listCtrl: listCtrlRef.current,
+          onGoogleTasksChanged: onGoogleTasksChangedRef.current,
+          onExternalSyncReason: onExternalSyncReasonRef.current,
+          scheduleRevalidate,
+          syncReconnectingIndicator,
+          clearRevalidateTimer,
+          runRevalidate,
+        });
       });
 
       ws.addEventListener('close', (event) => {

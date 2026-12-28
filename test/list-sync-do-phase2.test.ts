@@ -227,6 +227,9 @@ describe('Stage 2: ListSyncDO, WS routes, 101 passthrough, and shared sync event
       expect(
         parseSyncServerEvent(JSON.stringify({ type: 'list_archived', listId, archived: true })),
       ).toEqual({ type: 'list_archived', listId, archived: true });
+      expect(parseSyncServerEvent(JSON.stringify({ type: 'google_tasks_changed' }))).toEqual({
+        type: 'google_tasks_changed',
+      });
     });
   });
 

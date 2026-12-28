@@ -89,6 +89,7 @@ import {
 } from '../hooks/useSetTodoCompleted';
 import { useStartTodo } from '../hooks/useStartTodo';
 import { useListMutations } from '../hooks/useListMutations';
+import { isGoogleTasksActiveInCache, triggerGoogleTasksSync } from '../services/googleTasksSync';
 import { useTaskMutations } from '../hooks/useTaskMutations';
 import { useModalDraftRecovery } from '../hooks/useModalDraftRecovery';
 import { useTaskSelection } from '../hooks/useTaskSelection';
@@ -399,11 +400,14 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
   const handleRefresh = React.useCallback(async () => {
     setIsManualRefreshing(true);
     try {
+      if (isGoogleTasksActiveInCache(queryClient, user?.userId)) {
+        triggerGoogleTasksSync({ force: true });
+      }
       await Promise.all([refetchListMeta(), refetch()]);
     } finally {
       setIsManualRefreshing(false);
     }
-  }, [refetchListMeta, refetch]);
+  }, [queryClient, refetch, refetchListMeta, user?.userId]);
 
   const { data: pendingDeleteRequests = [] } = useQuery({
     queryKey: ['delete-requests', listId],

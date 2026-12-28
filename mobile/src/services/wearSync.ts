@@ -198,9 +198,11 @@ export async function handleWatchCompleteMessage(
   const msg = parseWearCompleteMessage(rawPayload);
   if (!msg) return false;
 
+  const dedupeOpId = fromWearCompleteMessage(msg).opId;
+  if (!rememberHandledOpId(dedupeOpId)) return false;
+
   const accountUserId = (await getActiveAccountId().catch(() => null)) ?? undefined;
   const op = fromWearCompleteMessage(msg, accountUserId);
-  if (!rememberHandledOpId(op.opId)) return false;
 
   if (queryClient) {
     queryClient.setQueryData<TodoItem[]>(['todos', msg.listId], (old) =>
@@ -211,10 +213,17 @@ export async function handleWatchCompleteMessage(
     );
   }
 
-  const outcome = await replayOutboxOp(op);
-  if (outcome.status === 'retry') {
-    await enqueueOfflineOutboxOp(op);
-    return true;
+  let outcome: Awaited<ReturnType<typeof replayOutboxOp>>;
+  try {
+    outcome = await replayOutboxOp(op);
+    if (outcome.status === 'retry') {
+      await enqueueOfflineOutboxOp(op);
+      return true;
+    }
+  } catch (err) {
+    // Allow subsequent retries if replay or fallback persistence threw unexpectedly.
+    recentlyHandledOpIds.delete(dedupeOpId);
+    throw err;
   }
 
   await reconcileOutboxOutcomes([outcome], {

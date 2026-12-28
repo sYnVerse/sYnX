@@ -35,6 +35,7 @@
     "test/mobile-dev-test-auth.test.ts",
     "test/mobile-edit-task-draft-recovery.test.ts",
     "test/mobile-global-search.test.ts",
+    "test/mobile-google-tasks-sync.test.ts",
     "test/mobile-native-update-ui.test.ts",
     "test/mobile-offline-queue-banner.test.ts",
     "test/mobile-optimistic-mutations.test.ts",

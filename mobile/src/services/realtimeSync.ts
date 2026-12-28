@@ -29,6 +29,7 @@ import {
   subscribeMobileNetworkStatus,
 } from '../api/client';
 import { drainOfflineOutbox, readOfflineOutboxOps, subscribeOfflineOutbox } from './offlineOutbox';
+import { notifyGoogleTasksChanged, refreshGoogleTasksStatusCache } from './googleTasksSync';
 import { syncAllWidgets } from './widgetSync';
 
 type MobileWebSocketConstructor = new (
@@ -40,6 +41,57 @@ type MobileWebSocketConstructor = new (
 export function openMobileWebSocket(url: string, headers: Record<string, string>): WebSocket {
   const WsCtor = WebSocket as unknown as MobileWebSocketConstructor;
   return new WsCtor(url, undefined, { headers });
+}
+
+function emitMobileGoogleTasksChanged(callback: (() => void) | undefined): void {
+  notifyGoogleTasksChanged();
+  callback?.();
+}
+
+function handleMobileUserChannelEvent(input: {
+  parsed: NonNullable<ReturnType<typeof parseSyncServerEvent>>;
+  userCtrl: MobileChannelState;
+  listCtrl: MobileChannelState;
+  options: MobileRealtimeSyncControllerOptions;
+  invalidateUserLists: (listId?: string) => void;
+  scheduleDebouncedInvalidate: (key: string, fn: () => void) => void;
+  closeSocket: (ctrl: MobileChannelState, code?: number) => void;
+  syncReconnectingIndicator: () => void;
+}): void {
+  const { parsed, userCtrl, listCtrl, options } = input;
+  if (parsed.type === 'connected' && 'channel' in parsed && parsed.channel === 'user') {
+    if (userCtrl.hasConnectedOnce) input.invalidateUserLists();
+    userCtrl.hasConnectedOnce = true;
+    return;
+  }
+  if (parsed.type === 'google_tasks_changed') {
+    emitMobileGoogleTasksChanged(options.onGoogleTasksChanged);
+    return;
+  }
+  if (
+    parsed.type === 'lists_changed' ||
+    parsed.type === 'delete_requests_changed' ||
+    parsed.type === 'list_archived'
+  ) {
+    if (parsed.actorClientId && parsed.actorClientId === options.getClientId()) return;
+    input.scheduleDebouncedInvalidate(`user:${parsed.type}:${parsed.listId ?? ''}`, () =>
+      input.invalidateUserLists(parsed.listId),
+    );
+    if (parsed.type === 'lists_changed' && parsed.reason) {
+      options.onExternalSyncReason?.(parsed.reason, parsed.listId);
+    }
+    return;
+  }
+  if (parsed.type === 'session_revoked') {
+    userCtrl.terminated = true;
+    listCtrl.terminated = true;
+    userCtrl.downSinceMs = null;
+    listCtrl.downSinceMs = null;
+    input.closeSocket(userCtrl);
+    input.closeSocket(listCtrl);
+    input.syncReconnectingIndicator();
+    options.onSessionRevoked?.();
+  }
 }
 
 export function extractRealtimeTokenUserId(token: string): string | null {
@@ -97,6 +149,7 @@ export interface MobileRealtimeSyncControllerOptions {
   onListRemoved?: (listId: string, reasonCode?: number) => void;
   onSessionRevoked?: () => void;
   onExternalSyncReason?: (reason: string, listId?: string) => void;
+  onGoogleTasksChanged?: () => void;
   onStatusChange?: (status: { isReconnectingSlow: boolean; isOffline: boolean }) => void;
 }
 
@@ -750,42 +803,16 @@ export function createMobileRealtimeSyncController(options: MobileRealtimeSyncCo
         if (disposed || userCtrl.ws !== ws) return;
         const parsed = parseSyncServerEvent(event.data);
         if (!parsed) return;
-
-        if (parsed.type === 'connected' && 'channel' in parsed && parsed.channel === 'user') {
-          if (userCtrl.hasConnectedOnce) {
-            invalidateUserLists();
-          }
-          userCtrl.hasConnectedOnce = true;
-          return;
-        }
-
-        if (
-          parsed.type === 'lists_changed' ||
-          parsed.type === 'delete_requests_changed' ||
-          parsed.type === 'list_archived'
-        ) {
-          if (parsed.actorClientId && parsed.actorClientId === options.getClientId()) {
-            return;
-          }
-          scheduleDebouncedInvalidate(`user:${parsed.type}:${parsed.listId ?? ''}`, () =>
-            invalidateUserLists(parsed.listId),
-          );
-          if (parsed.type === 'lists_changed' && parsed.reason) {
-            options.onExternalSyncReason?.(parsed.reason, parsed.listId);
-          }
-          return;
-        }
-
-        if (parsed.type === 'session_revoked') {
-          userCtrl.terminated = true;
-          listCtrl.terminated = true;
-          userCtrl.downSinceMs = null;
-          listCtrl.downSinceMs = null;
-          closeSocket(userCtrl);
-          closeSocket(listCtrl);
-          syncReconnectingIndicator();
-          options.onSessionRevoked?.();
-        }
+        handleMobileUserChannelEvent({
+          parsed,
+          userCtrl,
+          listCtrl,
+          options,
+          invalidateUserLists,
+          scheduleDebouncedInvalidate,
+          closeSocket,
+          syncReconnectingIndicator,
+        });
       };
 
       const onClose = (event: { code?: number }) => {
@@ -998,6 +1025,7 @@ export interface UseMobileRealtimeSyncOptions {
   onListRemoved?: (listId: string, reasonCode?: number) => void;
   onSessionRevoked?: () => void;
   onExternalSyncReason?: (reason: string, listId?: string) => void;
+  onGoogleTasksChanged?: () => void;
 }
 
 export function useMobileRealtimeSync({
@@ -1008,13 +1036,26 @@ export function useMobileRealtimeSync({
   onListRemoved,
   onSessionRevoked,
   onExternalSyncReason,
+  onGoogleTasksChanged,
 }: UseMobileRealtimeSyncOptions): { syncStatusText: string | null } {
   const [hasQueuedSaves, setHasQueuedSaves] = useState(false);
   const [isReconnectingSlow, setIsReconnectingSlow] = useState(false);
   const [isOffline, setIsOffline] = useState(false);
-  const callbacksRef = useRef({ onListRemoved, onSessionRevoked, onExternalSyncReason });
+  const callbacksRef = useRef({
+    userId,
+    onListRemoved,
+    onSessionRevoked,
+    onExternalSyncReason,
+    onGoogleTasksChanged,
+  });
   useEffect(() => {
-    callbacksRef.current = { onListRemoved, onSessionRevoked, onExternalSyncReason };
+    callbacksRef.current = {
+      userId,
+      onListRemoved,
+      onSessionRevoked,
+      onExternalSyncReason,
+      onGoogleTasksChanged,
+    };
   });
 
   const controllerRef = useRef<ReturnType<typeof createMobileRealtimeSyncController> | null>(null);
@@ -1038,6 +1079,11 @@ export function useMobileRealtimeSync({
       onSessionRevoked: () => callbacksRef.current.onSessionRevoked?.(),
       onExternalSyncReason: (reason, listId) =>
         callbacksRef.current.onExternalSyncReason?.(reason, listId),
+      onGoogleTasksChanged: () => {
+        const activeUserId = callbacksRef.current.userId;
+        if (activeUserId) refreshGoogleTasksStatusCache(queryClient, activeUserId);
+        callbacksRef.current.onGoogleTasksChanged?.();
+      },
       onStatusChange: ({ isReconnectingSlow: slow, isOffline: offline }) => {
         setIsReconnectingSlow(slow);
         setIsOffline(offline);
