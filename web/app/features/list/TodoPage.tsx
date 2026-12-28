@@ -832,15 +832,19 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
   const [wishlistModalOpen, setWishlistModalOpen] = useState(false);
   const [editingWishlistTodo, setEditingWishlistTodo] = useState<Todo | null>(null);
   const pendingWishlistToastRef = useRef<string | null>(null);
+  const lastDeletedCreateDataRef = useRef<typeof createFetcher.data>(undefined);
 
   useEffect(() => {
     if (createFetcher.state !== 'idle' || !createFetcher.data) return;
-    if (
-      createFetcher.data.success === true &&
-      !createFetcher.data.pendingApproval &&
-      createFetcher.data.deletedId
-    ) {
-      dismissOptimisticCreateById(createFetcher.data.deletedId);
+    if (lastDeletedCreateDataRef.current !== createFetcher.data) {
+      lastDeletedCreateDataRef.current = createFetcher.data;
+      if (
+        createFetcher.data.success === true &&
+        !createFetcher.data.pendingApproval &&
+        createFetcher.data.deletedId
+      ) {
+        dismissOptimisticCreateById(createFetcher.data.deletedId);
+      }
     }
     if (!pendingWishlistToastRef.current) return;
     const msg = pendingWishlistToastRef.current;

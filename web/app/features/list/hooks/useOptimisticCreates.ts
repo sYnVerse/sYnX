@@ -1,74 +1,60 @@
 import { Fragment, createElement, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { href, useFetcher } from 'react-router';
-import type { SmartViewTask } from '@synx/shared';
 import type { Todo } from '@synx/backend/services/to-do-manager';
 
-import { TEMP_TODO_ID_PREFIX, createTempTodoId, isTempTodoId } from '../optimistic-ids';
+import {
+  CREATE_TASK_FALLBACK_ERROR,
+  TEMP_TODO_ID_PREFIX,
+  addIdsToSet,
+  applyCreateOutcomeToEntries,
+  buildOptimisticTodoEntry,
+  buildPendingSubmission,
+  computeOptimisticCreateSortOrder,
+  createTempTodoId,
+  entryDisplayTodo,
+  filterOutDismissedEntry,
+  isTempTodoId,
+  mergeOptimisticCreateTodos,
+  mergeOptimisticSmartViewTasks,
+  pruneSyncedOptimisticCreateEntries,
+  pruneSyncedOptimisticCreateEntriesWithRevision,
+  resolveOptimisticCreateSettlement,
+  resolveSettlementToast,
+  type ApplyCreateOutcomeInput,
+  type CreateSubmissionSettlement,
+  type OptimisticCreateEntry,
+  type OptimisticCreateResponse,
+  type OptimisticCreateSettlementOutcome,
+  type PendingCreateSubmission,
+  type PruneOptimisticCreateResult,
+  type SmartViewListMeta,
+  type SubmitOptimisticCreateInput,
+} from '../optimistic-creates';
 
-export const CREATE_TASK_FALLBACK_ERROR = "Couldn't create task";
-export { TEMP_TODO_ID_PREFIX, createTempTodoId, isTempTodoId };
-
-export interface OptimisticCreateResponse {
-  success?: boolean;
-  todo?: Todo;
-  listRevision?: number;
-  unarchivedList?: boolean;
-  pendingApproval?: boolean;
-  message?: string;
-  error?: string;
-}
-
-export interface OptimisticCreateEntry {
-  tempId: string;
-  /** Client-generated UUID sent to the server so loader overlaps match by exact ID. */
-  clientTodoId?: string;
-  listId: string;
-  status: 'pending' | 'saved';
-  tempTodo: Todo;
-  savedTodo?: Todo;
-  /** List revision returned when the server committed this create. */
-  savedRevision?: number;
-  /** True when creating this task automatically unarchived its list. */
-  unarchivedList?: boolean;
-}
-
-export interface PendingCreateSubmission {
-  seq: number;
-  fetcherKey: string;
-  tempId: string;
-  clientTodoId: string;
-  listId: string;
-  /** Route action pinned to the list that was active when the user submitted. */
-  action: string;
-  formPayload: Record<string, string>;
-  onSuccessMessage?: string;
-}
-
-export interface CreateSubmissionSettlement {
-  data?: OptimisticCreateResponse;
-  threw: boolean;
-}
-
-export type OptimisticCreateSettlementOutcome =
-  | { kind: 'saved'; todo: Todo; listRevision?: number; unarchivedList: boolean }
-  | { kind: 'pendingApproval'; message?: string }
-  | { kind: 'error'; message: string }
-  | { kind: 'drop' };
-
-export interface SubmitOptimisticCreateInput {
-  listId: string;
-  formPayload: Record<string, string>;
-  tempTodo: Omit<Todo, 'id' | 'listId' | 'completed' | 'createdAt'> & {
-    createdAt?: number;
-  };
-  onSuccessMessage?: string;
-}
-
-export interface SmartViewListMeta {
-  id: string;
-  name: string;
-  archived_at?: number | null;
-}
+export {
+  CREATE_TASK_FALLBACK_ERROR,
+  TEMP_TODO_ID_PREFIX,
+  applyCreateOutcomeToEntries,
+  computeOptimisticCreateSortOrder,
+  createTempTodoId,
+  entryDisplayTodo,
+  isTempTodoId,
+  mergeOptimisticCreateTodos,
+  mergeOptimisticSmartViewTasks,
+  pruneSyncedOptimisticCreateEntries,
+  pruneSyncedOptimisticCreateEntriesWithRevision,
+  resolveOptimisticCreateSettlement,
+  resolveSettlementToast,
+  type ApplyCreateOutcomeInput,
+  type CreateSubmissionSettlement,
+  type OptimisticCreateEntry,
+  type OptimisticCreateResponse,
+  type OptimisticCreateSettlementOutcome,
+  type PendingCreateSubmission,
+  type PruneOptimisticCreateResult,
+  type SmartViewListMeta,
+  type SubmitOptimisticCreateInput,
+};
 
 function submitFetcherSafely(
   submitFn: (
@@ -80,222 +66,26 @@ function submitFetcherSafely(
 ): Promise<void> {
   try {
     const result = submitFn(payload, action ? { method: 'post', action } : { method: 'post' });
-    if (result && typeof (result as Promise<void>).then === 'function') {
-      return result as Promise<void>;
-    }
-    return Promise.resolve();
+    return result && typeof (result as Promise<void>).then === 'function'
+      ? (result as Promise<void>)
+      : Promise.resolve();
   } catch (err) {
     return Promise.reject(err);
   }
 }
 
-/** Computes the optimistic sortOrder matching `TodoManager.createWithRevision` (min - 1 or 0). */
-export function computeOptimisticCreateSortOrder(
-  existingTodos: readonly Todo[],
-  parentId?: string,
-): number {
-  const targetParent = parentId || undefined;
-  const siblingOrders = existingTodos
-    .filter((t) => (t.parentId || undefined) === targetParent && t.sortOrder !== undefined)
-    .map((t) => t.sortOrder as number);
-  return siblingOrders.length > 0 ? Math.min(...siblingOrders) - 1 : 0;
-}
-
-function entryDisplayTodo(entry: OptimisticCreateEntry): Todo {
-  return entry.status === 'saved' && entry.savedTodo ? entry.savedTodo : entry.tempTodo;
-}
-
-function isEntrySuppressedByServerOrHistory(
-  entry: OptimisticCreateEntry,
-  serverIds: Set<string>,
-  seenOrDismissedIds?: ReadonlySet<string>,
-): boolean {
-  const candidate = entryDisplayTodo(entry);
-  if (serverIds.has(candidate.id)) return true;
-  if (entry.clientTodoId && serverIds.has(entry.clientTodoId)) return true;
-  if (seenOrDismissedIds?.has(candidate.id)) return true;
-  if (entry.clientTodoId && seenOrDismissedIds?.has(entry.clientTodoId)) return true;
-  return false;
-}
-
-/**
- * Overlays in-flight temporary rows and saved-but-not-yet-reloaded rows onto
- * the active list's authoritative server todos without duplicating or
- * resurrecting tasks that have already appeared in or been deleted from the server.
- */
-export function mergeOptimisticCreateTodos(
-  serverTodos: readonly Todo[],
-  entries: readonly OptimisticCreateEntry[],
-  activeListId: string | undefined,
-  seenOrDismissedIds?: ReadonlySet<string>,
-): Todo[] {
-  if (!activeListId || entries.length === 0) return serverTodos as Todo[];
-  const serverIds = new Set(serverTodos.map((t) => t.id));
-  const extras = entries
-    .filter(
-      (entry) =>
-        entry.listId === activeListId &&
-        !isEntrySuppressedByServerOrHistory(entry, serverIds, seenOrDismissedIds),
-    )
-    .map(entryDisplayTodo);
-  return extras.length > 0 ? [...extras, ...serverTodos] : (serverTodos as Todo[]);
-}
-
-/**
- * Overlays pending and unsynced saved optimistic creates onto signed-in Smart
- * View tasks while preserving server pending-delete markers and archived-list exclusions.
- */
-export function mergeOptimisticSmartViewTasks(
-  serverSmartViewTodos: readonly SmartViewTask[],
-  entries: readonly OptimisticCreateEntry[],
-  lists: readonly SmartViewListMeta[],
-  seenOrDismissedIds?: ReadonlySet<string>,
-): SmartViewTask[] {
-  if (entries.length === 0) return serverSmartViewTodos as SmartViewTask[];
-  const serverIds = new Set(serverSmartViewTodos.map((t) => t.id));
-  const listById = new Map(lists.map((l) => [l.id, l]));
-  const extras: SmartViewTask[] = [];
-  for (const entry of entries) {
-    if (isEntrySuppressedByServerOrHistory(entry, serverIds, seenOrDismissedIds)) continue;
-    const list = listById.get(entry.listId);
-    if (list?.archived_at && !entry.unarchivedList) continue;
-    const todo = entryDisplayTodo(entry);
-    extras.push({
-      id: todo.id,
-      listId: entry.listId,
-      listName: list?.name ?? '',
-      text: todo.text,
-      completed: todo.completed,
-      priority: todo.priority,
-      recurrence: todo.recurrence,
-      reminderAt: todo.reminderAt ?? null,
-      durationMinutes: todo.durationMinutes ?? null,
-      startedAt: todo.startedAt ?? null,
-      parentId: todo.parentId ?? null,
-      createdAt: todo.createdAt,
-      canEdit: !isTempTodoId(todo.id),
-      pendingDelete: false,
-    });
-  }
-  return extras.length > 0
-    ? [...extras, ...serverSmartViewTodos]
-    : (serverSmartViewTodos as SmartViewTask[]);
-}
-
-export interface PruneOptimisticCreateResult {
-  entries: OptimisticCreateEntry[];
-  newlySeenIds: string[];
-}
-
-/**
- * Drops optimistic entries that are now represented in the loader, were already
- * seen/deleted, or are absent from a loader whose revision is at or past the
- * create's committed revision (remote delete/move). Stale reloads lacking the
- * ID keep the saved entry alive.
- */
-export function pruneSyncedOptimisticCreateEntriesWithRevision(
-  entries: readonly OptimisticCreateEntry[],
-  input: {
-    serverTodos: readonly Todo[];
-    activeListId: string | undefined;
-    activeListRevision?: number;
-    seenOrDismissedIds?: ReadonlySet<string>;
-  },
-): PruneOptimisticCreateResult {
-  const { serverTodos, activeListId, activeListRevision, seenOrDismissedIds } = input;
-  if (entries.length === 0) {
-    return { entries: entries as OptimisticCreateEntry[], newlySeenIds: [] };
-  }
-  const serverIds = new Set(serverTodos.map((t) => t.id));
-  const newlySeenIds: string[] = [];
-  const next: OptimisticCreateEntry[] = [];
-
-  for (const entry of entries) {
-    const candidateId =
-      entry.status === 'saved' && entry.savedTodo ? entry.savedTodo.id : undefined;
-    if (
-      (candidateId && seenOrDismissedIds?.has(candidateId)) ||
-      (entry.clientTodoId && seenOrDismissedIds?.has(entry.clientTodoId))
-    ) {
-      continue;
-    }
-
-    if (activeListId && entry.listId === activeListId) {
-      if (entry.clientTodoId && serverIds.has(entry.clientTodoId)) {
-        newlySeenIds.push(entry.clientTodoId);
-        continue;
-      }
-      if (candidateId && serverIds.has(candidateId)) {
-        newlySeenIds.push(candidateId);
-        continue;
-      }
-      if (
-        entry.status === 'saved' &&
-        candidateId &&
-        entry.savedRevision !== undefined &&
-        activeListRevision !== undefined &&
-        activeListRevision >= entry.savedRevision
-      ) {
-        newlySeenIds.push(candidateId);
-        continue;
-      }
-    }
-
-    next.push(entry);
-  }
-
-  return {
-    entries: next.length !== entries.length ? next : (entries as OptimisticCreateEntry[]),
-    newlySeenIds,
-  };
-}
-
-/** Backwards-compatible wrapper returning only the pruned entries array. */
-export function pruneSyncedOptimisticCreateEntries(
-  entries: readonly OptimisticCreateEntry[],
-  serverTodos: readonly Todo[],
-  activeListId: string | undefined,
-  options?: { activeListRevision?: number; seenOrDismissedIds?: ReadonlySet<string> },
-): OptimisticCreateEntry[] {
-  return pruneSyncedOptimisticCreateEntriesWithRevision(entries, {
-    serverTodos,
-    activeListId,
-    activeListRevision: options?.activeListRevision,
-    seenOrDismissedIds: options?.seenOrDismissedIds,
-  }).entries;
-}
-
-/** Resolves a settled create fetcher result into a state transition outcome. */
-export function resolveOptimisticCreateSettlement(
-  result: CreateSubmissionSettlement,
-): OptimisticCreateSettlementOutcome {
-  if (result.threw) {
-    return { kind: 'error', message: CREATE_TASK_FALLBACK_ERROR };
-  }
-  const data = result.data;
-  if (data?.error) {
-    return { kind: 'error', message: data.error };
-  }
-  if (!data || data.success !== true) {
-    return { kind: 'error', message: CREATE_TASK_FALLBACK_ERROR };
-  }
-  if (data.pendingApproval) {
-    return { kind: 'pendingApproval', message: data.message };
-  }
-  if (data.todo) {
-    return {
-      kind: 'saved',
-      todo: data.todo,
-      listRevision: data.listRevision,
-      unarchivedList: Boolean(data.unarchivedList),
-    };
-  }
-  return { kind: 'drop' };
-}
-
 interface OptimisticCreateSubmissionRunnerProps {
   submission: PendingCreateSubmission;
   onSettled: (submission: PendingCreateSubmission, result: CreateSubmissionSettlement) => void;
+}
+
+function isSubmissionReadyToReport(
+  alreadyReported: boolean,
+  submitSettled: boolean,
+  fetcherState: string,
+): boolean {
+  if (alreadyReported || !submitSettled) return false;
+  return fetcherState === 'idle';
 }
 
 function OptimisticCreateSubmissionRunner({
@@ -319,9 +109,7 @@ function OptimisticCreateSubmissionRunner({
     if (submittedRef.current) return;
     submittedRef.current = true;
     submitFetcherSafely(fetcher.submit, submission.formPayload, submission.action).then(
-      () => {
-        setSubmitSettled(true);
-      },
+      () => setSubmitSettled(true),
       () => {
         threwRef.current = true;
         setSubmitSettled(true);
@@ -330,8 +118,7 @@ function OptimisticCreateSubmissionRunner({
   }, [fetcher.submit, submission]);
 
   useEffect(() => {
-    if (reportedRef.current) return;
-    if (!submitSettled || fetcher.state !== 'idle') return;
+    if (!isSubmissionReadyToReport(reportedRef.current, submitSettled, fetcher.state)) return;
     reportedRef.current = true;
     onSettledRef.current(submission, {
       data: threwRef.current ? undefined : fetcher.data,
@@ -371,79 +158,145 @@ export interface UseOptimisticCreatesOptions {
   onListUnarchived?: (listId: string) => void;
 }
 
-function applyCreateOutcomeToEntries(
-  prev: OptimisticCreateEntry[],
-  input: {
-    submission: PendingCreateSubmission;
-    outcome: OptimisticCreateSettlementOutcome;
-    serverTodos: readonly Todo[];
-    activeListId: string | undefined;
-    activeListRevision?: number;
-    seenOrDismissedIds: ReadonlySet<string>;
-  },
-): { entries: OptimisticCreateEntry[]; newlySeenIds: string[] } {
-  const { submission, outcome, serverTodos, activeListId, activeListRevision, seenOrDismissedIds } =
-    input;
-  if (outcome.kind !== 'saved') {
-    return {
-      entries: prev.filter((entry) => entry.tempId !== submission.tempId),
-      newlySeenIds: [],
-    };
-  }
-  const savedTodo = outcome.todo;
-  if (seenOrDismissedIds.has(savedTodo.id) || seenOrDismissedIds.has(submission.clientTodoId)) {
-    return {
-      entries: prev.filter((entry) => entry.tempId !== submission.tempId),
-      newlySeenIds: [],
-    };
-  }
-  const isOnActiveList = activeListId === submission.listId;
-  const alreadyLoaded = isOnActiveList && serverTodos.some((t) => t.id === savedTodo.id);
-  if (alreadyLoaded) {
-    return {
-      entries: prev.filter((entry) => entry.tempId !== submission.tempId),
-      newlySeenIds: [savedTodo.id],
-    };
-  }
-  const loaderAlreadyPastSave =
-    isOnActiveList &&
-    outcome.listRevision !== undefined &&
-    activeListRevision !== undefined &&
-    activeListRevision >= outcome.listRevision;
-  if (loaderAlreadyPastSave) {
-    return {
-      entries: prev.filter((entry) => entry.tempId !== submission.tempId),
-      newlySeenIds: [savedTodo.id],
-    };
-  }
-  const exists = prev.some((entry) => entry.tempId === submission.tempId);
-  if (!exists) {
-    // Entry was already pruned (e.g. loader overlap or local delete before settlement).
-    return { entries: prev, newlySeenIds: [] };
-  }
-  return {
-    entries: prev.map((entry) =>
-      entry.tempId === submission.tempId
-        ? {
-            ...entry,
-            status: 'saved',
-            savedTodo,
-            savedRevision: outcome.listRevision,
-            unarchivedList: outcome.unarchivedList,
-          }
-        : entry,
-    ),
-    newlySeenIds: [],
-  };
+interface OptimisticCreateLatestState {
+  entries: OptimisticCreateEntry[];
+  seenIds: Set<string>;
+  serverTodos: Todo[];
+  activeListId: string | undefined;
+  activeListRevision?: number;
+  showToast: (message: string) => void;
+  onListUnarchived?: (listId: string) => void;
 }
 
-function resolveSettlementToast(
+interface OptimisticCreateSetters {
+  setEntries: (next: OptimisticCreateEntry[]) => void;
+  setSeenOrDismissedIds: (next: Set<string>) => void;
+  setPendingSubmissions: (
+    updater: (prev: PendingCreateSubmission[]) => PendingCreateSubmission[],
+  ) => void;
+}
+
+function recordSeenIds(
+  latest: OptimisticCreateLatestState,
+  ids: readonly string[],
+  setSeenOrDismissedIds: (next: Set<string>) => void,
+) {
+  const nextSeen = addIdsToSet(latest.seenIds, ids);
+  if (nextSeen === latest.seenIds) return;
+  latest.seenIds = nextSeen;
+  setSeenOrDismissedIds(nextSeen);
+}
+
+function applyOptimisticDismiss(
+  todoId: string,
+  latest: OptimisticCreateLatestState,
+  setters: OptimisticCreateSetters,
+) {
+  if (!todoId) return;
+  recordSeenIds(latest, [todoId], setters.setSeenOrDismissedIds);
+  const filtered = filterOutDismissedEntry(latest.entries, todoId);
+  if (filtered === latest.entries) return;
+  latest.entries = filtered;
+  setters.setEntries(filtered);
+}
+
+function notifySettlementSideEffects(
   submission: PendingCreateSubmission,
   outcome: OptimisticCreateSettlementOutcome,
-): string | null {
-  if (outcome.kind === 'error') return outcome.message;
-  if (outcome.kind === 'pendingApproval') return outcome.message ?? null;
-  return submission.onSuccessMessage ?? null;
+  latest: OptimisticCreateLatestState,
+) {
+  if (outcome.kind === 'saved' && outcome.unarchivedList) {
+    latest.onListUnarchived?.(submission.listId);
+  }
+  const toastMsg = resolveSettlementToast(submission, outcome);
+  if (toastMsg) latest.showToast(toastMsg);
+}
+
+function applyOptimisticSettlement(
+  submission: PendingCreateSubmission,
+  result: CreateSubmissionSettlement,
+  latest: OptimisticCreateLatestState,
+  setters: OptimisticCreateSetters,
+) {
+  setters.setPendingSubmissions((prev) => prev.filter((item) => item.seq !== submission.seq));
+  const outcome = resolveOptimisticCreateSettlement(result);
+  const applied = applyCreateOutcomeToEntries(latest.entries, {
+    submission,
+    outcome,
+    serverTodos: latest.serverTodos,
+    activeListId: latest.activeListId,
+    activeListRevision: latest.activeListRevision,
+    seenOrDismissedIds: latest.seenIds,
+  });
+  latest.entries = applied.entries;
+  setters.setEntries(applied.entries);
+  recordSeenIds(latest, applied.newlySeenIds, setters.setSeenOrDismissedIds);
+  notifySettlementSideEffects(submission, outcome, latest);
+}
+
+function enqueueOptimisticCreate(
+  input: SubmitOptimisticCreateInput,
+  seq: number,
+  latest: OptimisticCreateLatestState,
+  setters: OptimisticCreateSetters,
+): string {
+  const tempId = createTempTodoId();
+  const clientTodoId = input.formPayload.clientTodoId || crypto.randomUUID();
+  const nextEntry = buildOptimisticTodoEntry(input, {
+    tempId,
+    clientTodoId,
+    serverTodos: latest.serverTodos,
+    activeListId: latest.activeListId,
+    entries: latest.entries,
+  });
+  const submission = buildPendingSubmission(input, {
+    seq,
+    tempId,
+    clientTodoId,
+    action: href('/:id', { id: input.listId }),
+  });
+  latest.entries = [...latest.entries, nextEntry];
+  setters.setEntries(latest.entries);
+  setters.setPendingSubmissions((prev) => [...prev, submission]);
+  return tempId;
+}
+
+function usePrunedEntriesOnLoaderChange(params: {
+  entries: OptimisticCreateEntry[];
+  setEntries: (next: OptimisticCreateEntry[]) => void;
+  seenOrDismissedIds: Set<string>;
+  setSeenOrDismissedIds: (updater: (prev: Set<string>) => Set<string>) => void;
+  serverTodos: Todo[];
+  activeListId: string | undefined;
+  activeListRevision?: number;
+}) {
+  const { entries, serverTodos, activeListId, activeListRevision, seenOrDismissedIds } = params;
+  const [prevKey, setPrevKey] = useState({ serverTodos, activeListId, activeListRevision });
+  const changed =
+    prevKey.serverTodos !== serverTodos ||
+    prevKey.activeListId !== activeListId ||
+    prevKey.activeListRevision !== activeListRevision;
+  if (!changed) return;
+
+  setPrevKey({ serverTodos, activeListId, activeListRevision });
+  const pruned = pruneSyncedOptimisticCreateEntriesWithRevision(entries, {
+    serverTodos,
+    activeListId,
+    activeListRevision,
+    seenOrDismissedIds,
+  });
+  if (pruned.entries !== entries) params.setEntries(pruned.entries);
+  if (pruned.newlySeenIds.length > 0) {
+    params.setSeenOrDismissedIds((prev) => addIdsToSet(prev, pruned.newlySeenIds));
+  }
+}
+
+function useLatestOptimisticStateRef(state: OptimisticCreateLatestState) {
+  const ref = useRef<OptimisticCreateLatestState>(state);
+  useEffect(() => {
+    ref.current = state;
+  });
+  return ref;
 }
 
 /**
@@ -463,149 +316,47 @@ export function useOptimisticCreates({
   const [entries, setEntries] = useState<OptimisticCreateEntry[]>([]);
   const [pendingSubmissions, setPendingSubmissions] = useState<PendingCreateSubmission[]>([]);
   const [seenOrDismissedIds, setSeenOrDismissedIds] = useState<Set<string>>(() => new Set());
-
   const seqRef = useRef(0);
-  const entriesRef = useRef(entries);
-  const seenIdsRef = useRef(seenOrDismissedIds);
-  const serverTodosRef = useRef(serverTodos);
-  const activeListIdRef = useRef(activeListId);
-  const activeListRevisionRef = useRef(activeListRevision);
-  const showToastRef = useRef(showToast);
-  const onListUnarchivedRef = useRef(onListUnarchived);
-
-  useEffect(() => {
-    entriesRef.current = entries;
-    seenIdsRef.current = seenOrDismissedIds;
-    serverTodosRef.current = serverTodos;
-    activeListIdRef.current = activeListId;
-    activeListRevisionRef.current = activeListRevision;
-    showToastRef.current = showToast;
-    onListUnarchivedRef.current = onListUnarchived;
+  const latestRef = useLatestOptimisticStateRef({
+    entries,
+    seenIds: seenOrDismissedIds,
+    serverTodos,
+    activeListId,
+    activeListRevision,
+    showToast,
+    onListUnarchived,
   });
 
-  const [prevServerTodos, setPrevServerTodos] = useState(serverTodos);
-  const [prevListId, setPrevListId] = useState(activeListId);
-  const [prevRevision, setPrevRevision] = useState(activeListRevision);
-  if (
-    serverTodos !== prevServerTodos ||
-    activeListId !== prevListId ||
-    activeListRevision !== prevRevision
-  ) {
-    setPrevServerTodos(serverTodos);
-    setPrevListId(activeListId);
-    setPrevRevision(activeListRevision);
-    const pruned = pruneSyncedOptimisticCreateEntriesWithRevision(entries, {
-      serverTodos,
-      activeListId,
-      activeListRevision,
-      seenOrDismissedIds,
-    });
-    if (pruned.entries !== entries) {
-      setEntries(pruned.entries);
-    }
-    if (pruned.newlySeenIds.length > 0) {
-      setSeenOrDismissedIds((prev) => {
-        const next = new Set(prev);
-        for (const id of pruned.newlySeenIds) next.add(id);
-        return next;
-      });
-    }
-  }
+  usePrunedEntriesOnLoaderChange({
+    entries,
+    setEntries,
+    seenOrDismissedIds,
+    setSeenOrDismissedIds,
+    serverTodos,
+    activeListId,
+    activeListRevision,
+  });
 
-  const submitOptimisticCreate = useCallback((input: SubmitOptimisticCreateInput): string => {
-    const seq = ++seqRef.current;
-    const tempId = createTempTodoId();
-    const clientTodoId = input.formPayload.clientTodoId || crypto.randomUUID();
-    const siblingTodos = [
-      ...serverTodosRef.current,
-      ...entriesRef.current.filter((e) => e.listId === input.listId).map(entryDisplayTodo),
-    ];
-    const sortOrder =
-      input.tempTodo.sortOrder ??
-      computeOptimisticCreateSortOrder(siblingTodos, input.tempTodo.parentId);
-    const tempTodo: Todo = {
-      ...input.tempTodo,
-      id: tempId,
-      listId: input.listId,
-      completed: false,
-      createdAt: input.tempTodo.createdAt ?? Date.now(),
-      sortOrder,
-      canDeleteDirectly: input.tempTodo.canDeleteDirectly ?? false,
-    };
+  const setters = useMemo<OptimisticCreateSetters>(
+    () => ({ setEntries, setSeenOrDismissedIds, setPendingSubmissions }),
+    [],
+  );
 
-    const nextEntry: OptimisticCreateEntry = {
-      tempId,
-      clientTodoId,
-      listId: input.listId,
-      status: 'pending',
-      tempTodo,
-    };
-    entriesRef.current = [...entriesRef.current, nextEntry];
-    setEntries(entriesRef.current);
-    setPendingSubmissions((prev) => [
-      ...prev,
-      {
-        seq,
-        fetcherKey: `optimistic-create-${seq}`,
-        tempId,
-        clientTodoId,
-        listId: input.listId,
-        action: href('/:id', { id: input.listId }),
-        formPayload: {
-          ...input.formPayload,
-          clientTodoId,
-        },
-        onSuccessMessage: input.onSuccessMessage,
-      },
-    ]);
-    return tempId;
-  }, []);
+  const submitOptimisticCreate = useCallback(
+    (input: SubmitOptimisticCreateInput) =>
+      enqueueOptimisticCreate(input, ++seqRef.current, latestRef.current, setters),
+    [latestRef, setters],
+  );
 
-  const dismissOptimisticCreateById = useCallback((todoId: string) => {
-    if (!todoId) return;
-    if (!seenIdsRef.current.has(todoId)) {
-      const nextSeen = new Set(seenIdsRef.current);
-      nextSeen.add(todoId);
-      seenIdsRef.current = nextSeen;
-      setSeenOrDismissedIds(nextSeen);
-    }
-    const filtered = entriesRef.current.filter(
-      (entry) =>
-        entry.tempId !== todoId && entry.clientTodoId !== todoId && entry.savedTodo?.id !== todoId,
-    );
-    if (filtered.length !== entriesRef.current.length) {
-      entriesRef.current = filtered;
-      setEntries(filtered);
-    }
-  }, []);
+  const dismissOptimisticCreateById = useCallback(
+    (todoId: string) => applyOptimisticDismiss(todoId, latestRef.current, setters),
+    [latestRef, setters],
+  );
 
   const handleCreateSettled = useCallback(
-    (submission: PendingCreateSubmission, result: CreateSubmissionSettlement) => {
-      setPendingSubmissions((prev) => prev.filter((item) => item.seq !== submission.seq));
-      const outcome = resolveOptimisticCreateSettlement(result);
-      const applied = applyCreateOutcomeToEntries(entriesRef.current, {
-        submission,
-        outcome,
-        serverTodos: serverTodosRef.current,
-        activeListId: activeListIdRef.current,
-        activeListRevision: activeListRevisionRef.current,
-        seenOrDismissedIds: seenIdsRef.current,
-      });
-      entriesRef.current = applied.entries;
-      setEntries(applied.entries);
-      if (applied.newlySeenIds.length > 0) {
-        const nextSeen = new Set(seenIdsRef.current);
-        for (const id of applied.newlySeenIds) nextSeen.add(id);
-        seenIdsRef.current = nextSeen;
-        setSeenOrDismissedIds(nextSeen);
-      }
-      if (outcome.kind === 'saved' && outcome.unarchivedList) {
-        onListUnarchivedRef.current?.(submission.listId);
-      }
-      const toastMsg = resolveSettlementToast(submission, outcome);
-      if (toastMsg) showToastRef.current(toastMsg);
-    },
-    [],
+    (submission: PendingCreateSubmission, result: CreateSubmissionSettlement) =>
+      applyOptimisticSettlement(submission, result, latestRef.current, setters),
+    [latestRef, setters],
   );
 
   const mergedTodos = useMemo(

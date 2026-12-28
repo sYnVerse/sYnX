@@ -4,6 +4,7 @@ import type { Todo } from '../backend/services/to-do-manager';
 import { TodoManager } from '../backend/services/to-do-manager';
 import { loader as listLoader } from '../web/app/features/list/loader.server';
 import { handleCreateTask } from '../web/app/features/list/actions/tasks.server';
+import { buildOptimisticTodoEntry } from '../web/app/features/list/optimistic-creates';
 import {
   CREATE_TASK_FALLBACK_ERROR,
   OptimisticCreateRunners,
@@ -574,6 +575,47 @@ describe('issue #575: optimistic create helpers and lifecycle', () => {
       kind: 'error',
       message: CREATE_TASK_FALLBACK_ERROR,
     });
+  });
+
+  it('ignores active list serverTodos when computing sortOrder for another list', () => {
+    const otherListEntry = buildOptimisticTodoEntry(
+      {
+        listId: 'list-2',
+        formPayload: { intent: 'create', text: 'Cross list task' },
+        tempTodo: { text: 'Cross list task', priority: 'none', recurrence: 'none' },
+      },
+      {
+        tempId: 'temp_cross',
+        clientTodoId: 'client-cross',
+        activeListId: 'list-1',
+        serverTodos: [makeTodo({ id: 'srv-1', listId: 'list-1', sortOrder: -50 })],
+        entries: [
+          {
+            tempId: 'temp_other_sibling',
+            listId: 'list-2',
+            status: 'pending',
+            tempTodo: makeTodo({ id: 'temp_other_sibling', listId: 'list-2', sortOrder: -2 }),
+          },
+        ],
+      },
+    );
+    expect(otherListEntry.tempTodo.sortOrder).toBe(-3);
+
+    const freshOtherListEntry = buildOptimisticTodoEntry(
+      {
+        listId: 'list-3',
+        formPayload: { intent: 'create', text: 'Fresh list task' },
+        tempTodo: { text: 'Fresh list task', priority: 'none', recurrence: 'none' },
+      },
+      {
+        tempId: 'temp_fresh',
+        clientTodoId: 'client-fresh',
+        activeListId: 'list-1',
+        serverTodos: [makeTodo({ id: 'srv-1', listId: 'list-1', sortOrder: -50 })],
+        entries: [],
+      },
+    );
+    expect(freshOtherListEntry.tempTodo.sortOrder).toBe(0);
   });
 
   const setupOptimisticHarness = (initialTodos: Todo[]) => {
