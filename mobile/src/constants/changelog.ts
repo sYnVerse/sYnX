@@ -25,6 +25,10 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
         type: 'FIX',
         text: 'Fixed Google Tasks list syncing to be opt-in on connect, push existing tasks and subtasks immediately when enabled, respect remote deletions, and avoid re-pushing unchanged tasks on list rename.',
       },
+      {
+        type: 'FIX',
+        text: 'Checking off tasks from the Wear OS companion app now triggers an immediate background sync and refreshes home-screen widgets without waiting for the phone app to open.',
+      },
     ],
   },
   {

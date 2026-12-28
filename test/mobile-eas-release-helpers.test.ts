@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import workflowYaml from '../.github/workflows/mobile-android-preview.yml?raw';
+import wearWorkflowYaml from '../.github/workflows/mobile-wear-preview.yml?raw';
 import {
   findMatchingAndroidBuild,
   isVersionIncrement,
@@ -7,6 +8,7 @@ import {
   parseEasUpdateOutput,
   parseJsonOutput,
   parseMobileAppVersion,
+  parseWearAppVersion,
   resolveReleaseAction,
 } from '../.github/scripts/mobile-eas-release-helpers.mjs';
 
@@ -136,6 +138,23 @@ describe('mobile-eas-release-helpers', () => {
     });
   });
 
+  describe('parseWearAppVersion', () => {
+    it('extracts SemVer from single- or double-quoted WEAR_APP_VERSION exports', () => {
+      expect(parseWearAppVersion("export const WEAR_APP_VERSION = '1.0.0';\n")).toBe('1.0.0');
+      expect(parseWearAppVersion('export const WEAR_APP_VERSION = "1.2.3";\n')).toBe('1.2.3');
+      expect(parseWearAppVersion("  export   const WEAR_APP_VERSION='2.0.0'")).toBe('2.0.0');
+    });
+
+    it('ignores commented exports and returns null when missing or invalid', () => {
+      expect(parseWearAppVersion("// export const WEAR_APP_VERSION = '1.0.0';")).toBeNull();
+      expect(parseWearAppVersion("export const WEAR_APP_VERSION = 'v1.0.0';")).toBeNull();
+      expect(parseWearAppVersion("export const WEAR_APP_VERSION = '1.0';")).toBeNull();
+      expect(parseWearAppVersion("export const MOBILE_APP_VERSION = '5.9.2';")).toBeNull();
+      expect(parseWearAppVersion('')).toBeNull();
+      expect(parseWearAppVersion(null)).toBeNull();
+    });
+  });
+
   describe('isVersionIncrement', () => {
     it('returns true for numeric patch, minor, and major bumps', () => {
       expect(isVersionIncrement('5.9.1', '5.9.2')).toBe(true);
@@ -221,6 +240,62 @@ describe('mobile-eas-release-helpers', () => {
 
       expect(postPublishBlock).toMatch(/^ {4}needs:\n {6}- release$/m);
       expect(postPublishIf).not.toMatch(/\b(always|skipped|failure)\s*\(/i);
+    });
+  });
+
+  describe('mobile-wear-preview.yml version gate and build job', () => {
+    function extractJobBlock(yamlText: string, jobName: string): string {
+      const lines = yamlText.split('\n');
+      const startIndex = lines.findIndex((line) => line === `  ${jobName}:`);
+      expect(startIndex, `Expected job "${jobName}" in workflow`).toBeGreaterThanOrEqual(0);
+      let endIndex = lines.length;
+      for (let i = startIndex + 1; i < lines.length; i++) {
+        if (/^ {2}[A-Za-z0-9_-]+:\s*$/.test(lines[i])) {
+          endIndex = i;
+          break;
+        }
+      }
+      return lines.slice(startIndex + 1, endIndex).join('\n');
+    }
+
+    function extractJobIf(jobBlock: string): string {
+      const match = jobBlock.match(/^ {4}if:\s*(.+)$/m);
+      expect(match, 'Expected job-level `if:` condition').not.toBeNull();
+      return match![1].trim().replace(/^\$\{\{\s*|\s*\}\}$/g, '');
+    }
+
+    it('narrows push.paths strictly to shared/wear-version.ts', () => {
+      const pathsMatch = wearWorkflowYaml.match(/^ {4}paths:\n((?: {6}- .+\n?)+)/m);
+      expect(pathsMatch, 'Expected on.push.paths list').not.toBeNull();
+      const entries = pathsMatch![1]
+        .trimEnd()
+        .split('\n')
+        .map((line) => line.replace(/^ {6}- /, '').replace(/^['"]|['"]$/g, ''));
+      expect(entries).toEqual(['shared/wear-version.ts']);
+    });
+
+    it('guards gate push events with [eas skip] and [skip eas] while allowing workflow_dispatch', () => {
+      const gateBlock = extractJobBlock(wearWorkflowYaml, 'gate');
+      const gateIf = extractJobIf(gateBlock);
+
+      expect(gateIf).toBe(
+        "github.event_name != 'push' || (!contains(github.event.head_commit.message, '[eas skip]') && !contains(github.event.head_commit.message, '[skip eas]'))",
+      );
+      expect(gateBlock).toMatch(/^ {4}outputs:\n {6}should_release:/m);
+      expect(gateBlock).toContain('wear_version: ${{ steps.check.outputs.wear_version }}');
+    });
+
+    it('gates build_wear on gate.outputs.should_release == true and does not invoke eas-post-publish.yml', () => {
+      const buildBlock = extractJobBlock(wearWorkflowYaml, 'build_wear');
+      const buildIf = extractJobIf(buildBlock);
+
+      expect(buildBlock).toMatch(/^ {4}needs:\n {6}- gate$/m);
+      expect(buildIf).toBe("needs.gate.outputs.should_release == 'true'");
+      expect(buildBlock).toContain('--profile wear-preview');
+      expect(buildBlock).toContain('parseEasBuildOutput');
+      expect(wearWorkflowYaml).not.toMatch(
+        /uses:\s*\.\/\.github\/workflows\/eas-post-publish\.yml/,
+      );
     });
   });
 });

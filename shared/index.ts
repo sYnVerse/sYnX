@@ -766,6 +766,8 @@ export * from './todo-completed';
 
 export * from './wear-snapshot';
 
+export * from './wear-version';
+
 export * from './widget-snapshot';
 
 export * from './native-update';

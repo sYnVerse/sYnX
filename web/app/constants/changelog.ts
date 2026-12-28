@@ -20,10 +20,6 @@ export const WEB_CHANGELOG: ReleaseNote[] = [
         type: 'FIX',
         text: 'Respected remote deletions from Google Tasks during push instead of resurrecting deleted tasks unless edited locally after the last sync, and renaming a synced list now only updates the Google list title without re-pushing unchanged tasks.',
       },
-      {
-        type: 'FIX',
-        text: 'Mobile Google Tasks OAuth callbacks now redirect back to a validated synx:// deep link instead of the web Settings URL.',
-      },
     ],
   },
   {

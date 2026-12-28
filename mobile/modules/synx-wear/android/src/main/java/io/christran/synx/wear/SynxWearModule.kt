@@ -24,6 +24,31 @@ class SynxWearModule : Module(), MessageClient.OnMessageReceivedListener {
     const val PATH_TASKS_TODAY = "/tasks/today"
     const val PATH_TASKS_COMPLETE = "/tasks/complete"
     const val PATH_TASKS_REFRESH = "/tasks/refresh"
+
+    @Volatile
+    var isAppInForeground: Boolean = false
+      internal set
+
+    @Volatile
+    var hasLiveCompleteListener: Boolean = false
+      internal set
+
+    @Volatile
+    var hasLiveRefreshListener: Boolean = false
+      internal set
+
+    /**
+     * Returns true when `SynxWearListenerService` should trigger immediate
+     * background sync rather than letting a live foreground listener handle it.
+     */
+    fun shouldHandleInBackground(path: String): Boolean {
+      if (!isAppInForeground) return true
+      return when (path) {
+        PATH_TASKS_COMPLETE -> !hasLiveCompleteListener
+        PATH_TASKS_REFRESH -> !hasLiveRefreshListener
+        else -> false
+      }
+    }
   }
 
   @Volatile
@@ -136,6 +161,9 @@ class SynxWearModule : Module(), MessageClient.OnMessageReceivedListener {
           sendEvent(EVENT_WATCH_COMPLETE, mapOf("payload" to payload))
         } else if (context != null) {
           WearBridgeStorage.enqueueCompletion(context, payload)
+          if (!isAppInForeground) {
+            WearSyncBackgroundScheduler.enqueueSync(context, PATH_TASKS_COMPLETE)
+          }
         }
       }
       PATH_TASKS_REFRESH -> {
@@ -143,6 +171,9 @@ class SynxWearModule : Module(), MessageClient.OnMessageReceivedListener {
           sendEvent(EVENT_WATCH_REFRESH, mapOf("at" to System.currentTimeMillis().toDouble()))
         } else if (context != null) {
           WearBridgeStorage.markRefreshRequested(context)
+          if (!isAppInForeground) {
+            WearSyncBackgroundScheduler.enqueueSync(context, PATH_TASKS_REFRESH)
+          }
         }
       }
     }
@@ -170,18 +201,37 @@ class SynxWearModule : Module(), MessageClient.OnMessageReceivedListener {
     }
 
     OnCreate { registerMessageListener() }
-    OnActivityEntersForeground { registerMessageListener() }
-    OnActivityEntersBackground { unregisterMessageListener() }
-    OnDestroy { unregisterMessageListener() }
+    OnActivityEntersForeground {
+      isAppInForeground = true
+      registerMessageListener()
+    }
+    OnActivityEntersBackground {
+      isAppInForeground = false
+      unregisterMessageListener()
+    }
+    OnDestroy {
+      isAppInForeground = false
+      hasLiveCompleteListener = false
+      hasLiveRefreshListener = false
+      unregisterMessageListener()
+    }
     OnStartObserving(EVENT_WATCH_COMPLETE) {
       hasCompleteListeners = true
+      hasLiveCompleteListener = true
       registerMessageListener()
     }
-    OnStopObserving(EVENT_WATCH_COMPLETE) { hasCompleteListeners = false }
+    OnStopObserving(EVENT_WATCH_COMPLETE) {
+      hasCompleteListeners = false
+      hasLiveCompleteListener = false
+    }
     OnStartObserving(EVENT_WATCH_REFRESH) {
       hasRefreshListeners = true
+      hasLiveRefreshListener = true
       registerMessageListener()
     }
-    OnStopObserving(EVENT_WATCH_REFRESH) { hasRefreshListeners = false }
+    OnStopObserving(EVENT_WATCH_REFRESH) {
+      hasRefreshListeners = false
+      hasLiveRefreshListener = false
+    }
   }
 }
