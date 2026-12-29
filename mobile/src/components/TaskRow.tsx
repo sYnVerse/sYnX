@@ -454,7 +454,11 @@ export const TaskRow: React.FC<TaskRowProps> = ({
           {hasAnyBadge ? (
             <View style={styles.badgeRow}>
               {item.startedAt && !item.completed ? (
-                !selectionMode && canEdit && onToggleStart && !isOptimisticPending ? (
+                !selectionMode &&
+                !reorderMode &&
+                canEdit &&
+                onToggleStart &&
+                !isOptimisticPending ? (
                   <TouchableOpacity
                     style={[styles.pillBadge, { backgroundColor: theme.accent }]}
                     onPress={() => onToggleStart(item, Date.now())}
@@ -543,10 +547,10 @@ export const TaskRow: React.FC<TaskRowProps> = ({
                 (effectiveCanToggleSubtasks ? (
                   <TouchableOpacity
                     testID={`task-subtask-toggle-${item.id}`}
-                    disabled={selectionMode || isOptimisticPending}
+                    disabled={selectionMode || reorderMode || isOptimisticPending}
                     style={[styles.pillBadge, { backgroundColor: theme.accentLight }]}
                     onPress={() => {
-                      if (isOptimisticPending) return;
+                      if (selectionMode || reorderMode || isOptimisticPending) return;
                       if (onToggleSubtasksExpanded) {
                         onToggleSubtasksExpanded(item);
                       } else {
@@ -554,7 +558,10 @@ export const TaskRow: React.FC<TaskRowProps> = ({
                       }
                     }}
                     accessibilityRole="button"
-                    accessibilityState={{ expanded: subtasksExpanded }}
+                    accessibilityState={{
+                      expanded: subtasksExpanded,
+                      disabled: selectionMode || reorderMode || isOptimisticPending,
+                    }}
                     accessibilityLabel={`${subtasksExpanded ? 'Collapse' : 'Expand'} ${completedSubtasks} of ${subtaskCount} subtasks for ${item.text}`}
                     hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
                   >
