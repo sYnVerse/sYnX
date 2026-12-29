@@ -154,7 +154,7 @@ function checkSingleListAccess(
     : Response.json({ error: 'Access denied to list' }, { status: 403 });
 }
 
-function isPendingDeleteRow(
+function hasPendingDeleteShape(
   row: PendingDeleteRow | { target_id: string },
 ): row is PendingDeleteRow {
   return 'id' in row && 'target_type' in row;
@@ -170,7 +170,7 @@ function unpackPendingDeletes(
       pendingTaskIds: new Set(pendingRows.map((r) => r.target_id)),
     };
   }
-  const pendingDeleteRequests = pendingRows.filter(isPendingDeleteRow).map(mapPendingDeleteRow);
+  const pendingDeleteRequests = pendingRows.filter(hasPendingDeleteShape).map(mapPendingDeleteRow);
   const pendingTaskIds = new Set(
     pendingDeleteRequests
       .filter((r) => r.targetType === 'task' && r.targetId !== '')

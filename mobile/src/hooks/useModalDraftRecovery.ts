@@ -453,8 +453,9 @@ export function useModalDraftRecovery({
       return;
     }
 
-    const isConflict = status === 409 && isVersionConflictPayload(data);
-    const rawConflicting = isConflict ? (data.conflictingFields ?? []) : [];
+    const conflictPayload = status === 409 && isVersionConflictPayload(data) ? data : null;
+    const isConflict = conflictPayload !== null;
+    const rawConflicting = conflictPayload ? (conflictPayload.conflictingFields ?? []) : [];
     const filtered = rawConflicting.filter(isEditableTodoField);
     const conflictingFields = isConflict && filtered.length === 0 ? meta.dirtyFields : filtered;
 
@@ -470,7 +471,7 @@ export function useModalDraftRecovery({
       baseFields: meta.baseFields,
       isConflict,
       conflictingFields,
-      serverTodo: isConflict ? data.todo : undefined,
+      serverTodo: conflictPayload ? conflictPayload.todo : undefined,
       savedAt: Date.now(),
     };
 

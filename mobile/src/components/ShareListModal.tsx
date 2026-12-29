@@ -121,6 +121,7 @@ export const ShareListModal: React.FC<ShareListModalProps> = ({
                 { id: target.id, shareMode: 'public_read' },
                 {
                   onSuccess: (updated) => {
+                    if (!updated) return;
                     const url = listLink(updated);
                     Share.share({
                       message: buildShareListMessage(updated, url),
@@ -138,6 +139,7 @@ export const ShareListModal: React.FC<ShareListModalProps> = ({
                 { id: target.id, shareMode: 'public_edit' },
                 {
                   onSuccess: (updated) => {
+                    if (!updated) return;
                     const url = listLink(updated);
                     Share.share({
                       message: buildShareListMessage(updated, url),
@@ -327,7 +329,9 @@ export const ShareListModal: React.FC<ShareListModalProps> = ({
           </View>
           <Switch
             value={
-              resolvedList.hideClaimsFromOwner === undefined ? true : resolvedList.hideClaimsFromOwner
+              resolvedList.hideClaimsFromOwner === undefined
+                ? true
+                : resolvedList.hideClaimsFromOwner
             }
             onValueChange={(val) => {
               updateListMutation.mutate({

@@ -3,6 +3,7 @@ import {
   isDisplayNameRow,
   ownerPayload,
   prepareDisplayNamesForUsers,
+  type DisplayNameRow,
 } from './user-profile.server';
 import {
   buildArchivedListMap,

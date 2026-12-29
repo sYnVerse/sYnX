@@ -36,7 +36,7 @@ import { syncAllWidgets } from './widgetSync';
 
 type MobileWebSocketConstructor = new (
   url: string,
-  protocols?: string | string[] | null,
+  protocols?: string | string[],
   options?: { headers?: Record<string, string> },
 ) => WebSocket;
 

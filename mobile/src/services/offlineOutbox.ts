@@ -283,6 +283,12 @@ async function fetchServerTodosForOutbox(
  *   completed, or its `reminderAt` already moved away from `op.expectedReminderAt`. Legacy
  *   queued snoozes without `expectedReminderAt` still replay when the task is open.
  */
+function isConflictTodo(value: unknown): value is TodoItem {
+  return (
+    value !== null && typeof value === 'object' && 'id' in value && typeof value.id === 'string'
+  );
+}
+
 export async function replayOutboxOp(op: OutboxOp): Promise<OutboxReplayOutcome> {
   try {
     const accountAuth = await resolveAccountRequestAuth(op.accountUserId);
@@ -397,10 +403,11 @@ export async function replayOutboxOp(op: OutboxOp): Promise<OutboxReplayOutcome>
       };
     }
     if (status === 'conflict') {
+      const conflictTodo = dataObj?.todo;
       return {
         op,
         status: 'conflict',
-        ...(responseData?.data?.todo ? { todo: responseData.data.todo } : {}),
+        ...(isConflictTodo(conflictTodo) ? { todo: conflictTodo } : {}),
       };
     }
     return { op, status };

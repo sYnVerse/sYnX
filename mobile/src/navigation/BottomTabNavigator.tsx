@@ -202,16 +202,13 @@ function promptUnsavedSettings(options: { actions: SettingsDirtyActions; proceed
   );
 }
 
+function toRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === 'object' ? Object.fromEntries(Object.entries(value)) : null;
+}
+
 function extractTestLoginError(e: unknown): string {
-  const errObj = e && typeof e === 'object' ? Object.fromEntries(Object.entries(e)) : null;
-  const respObj =
-    errObj?.response && typeof errObj.response === 'object'
-      ? Object.fromEntries(Object.entries(errObj.response))
-      : null;
-  const dataObj =
-    respObj?.data && typeof respObj.data === 'object'
-      ? Object.fromEntries(Object.entries(respObj.data))
-      : null;
+  const errObj = toRecord(e);
+  const dataObj = toRecord(toRecord(errObj?.response)?.data);
   if (typeof dataObj?.error === 'string' && dataObj.error) return dataObj.error;
   if (typeof errObj?.message === 'string' && errObj.message) return errObj.message;
   return 'Test sign in failed.';

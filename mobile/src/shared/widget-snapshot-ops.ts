@@ -448,7 +448,7 @@ function extractLastTapAt(prevSnap: { lastTapAt?: number } | null): number | und
 }
 
 function isRecurringWidgetTask(task: WidgetTaskItem): boolean {
-  return task.recurrence != null && task.recurrence !== '' && task.recurrence !== 'none';
+  return Boolean(task.recurrence) && task.recurrence !== 'none';
 }
 
 function countCompletedNonRecurring(

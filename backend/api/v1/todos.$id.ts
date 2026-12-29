@@ -5,7 +5,6 @@ import { TodoManager } from '../../services/to-do-manager';
 import {
   getListAccess,
   getTodoWithListAccess,
-  isTodoListIdRow,
   mapTodoConcurrencyError,
 } from '../../services/api-helpers.server';
 import { isRecordRow } from '../../services/d1-batch.server';
@@ -409,7 +408,7 @@ export async function action({ request, params, context }: ApiRouteArgs<{ id: st
   let access: ListAccessResult;
   try {
     const isLoadedTodoRow = (row: unknown): row is LoadedTodoRow =>
-      isTodoListIdRow(row) && isRecordRow(row) && typeof row.text === 'string';
+      isRecordRow(row) && typeof row.list_id === 'string' && typeof row.text === 'string';
     const loaded = await getTodoWithListAccess(
       db,
       todoId,

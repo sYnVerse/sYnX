@@ -4,7 +4,6 @@ import { getRequestApiAuth } from '../../services/auth-context.server';
 import { TodoManager } from '../../services/to-do-manager';
 import {
   getTodoWithListAccess,
-  isTodoListIdRow,
   mapTodoConcurrencyError,
   type ListAccessResult,
 } from '../../services/api-helpers.server';
@@ -45,8 +44,8 @@ export async function action({ request, params, context }: ApiRouteArgs<{ id: st
   const isReminderOwnerRow = (
     row: unknown,
   ): row is { list_id: string; reminder_user_id: string | null } =>
-    isTodoListIdRow(row) &&
     isRecordRow(row) &&
+    typeof row.list_id === 'string' &&
     (typeof row.reminder_user_id === 'string' || row.reminder_user_id === null);
   let todoRow: { list_id: string; reminder_user_id: string | null } | null;
   let access: ListAccessResult;
