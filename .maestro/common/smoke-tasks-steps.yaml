@@ -150,6 +150,10 @@ appId: io.christran.synx
 - inputText: 'Maestro Repeat Task'
 - hideKeyboard
 - tapOn: 'Custom recurrence interval'
+- scrollUntilVisible:
+    element: 'Repeats every 2 weeks'
+    direction: DOWN
+    timeout: 15000
 - assertVisible: 'Repeats every 2 weeks'
 - tapOn: 'Create task'
 - extendedWaitUntil:
