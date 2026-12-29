@@ -938,130 +938,6 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
     [listId, queryClient, updateMutation],
   );
 
-  const handleReorderDragStart = React.useCallback(
-    (task: TodoItem) => {
-      triggerImpactHaptic();
-      const allowPriorityChange = !task.parentId && taskSortMode === 'priority';
-      lastPreviewPriorityRef.current = allowPriorityChange ? task.priority || 'none' : null;
-      lastReorderTargetRef.current = null;
-      setDraggingTask(task);
-      setDragPreviewPriority(null);
-      setDragPreviewLabel(null);
-    },
-    [taskSortMode, triggerImpactHaptic],
-  );
-
-  const handleReorderDragMove = React.useCallback(
-    (task: TodoItem, dy: number) => {
-      const siblings = getReorderSiblings(task);
-      const heights = rowHeightsRef.current;
-      const expandedSpan = task.parentId
-        ? undefined
-        : buildExpandedSubtaskSpanMap(taskRows, heights);
-      const dragOpts = {
-        rowHeights: heights,
-        fallbackStepPx: task.parentId ? DEFAULT_SUBTASK_ROW_HEIGHT : DEFAULT_TASK_ROW_HEIGHT,
-        extraSpanById: expandedSpan,
-      };
-      if (taskSortMode === 'priority' && !task.parentId) {
-        const outcome = resolvePriorityModeDragWithHeights(siblings, task.id, dy, dragOpts);
-        if (outcome.kind === 'priority') {
-          if (lastPreviewPriorityRef.current !== outcome.nextPriority) {
-            lastPreviewPriorityRef.current = outcome.nextPriority;
-            triggerImpactHaptic();
-          }
-          lastReorderTargetRef.current = null;
-          setDragPreviewPriority(outcome.nextPriority);
-          setDragPreviewLabel(null);
-        } else if (outcome.kind === 'reorder') {
-          lastPreviewPriorityRef.current = task.priority || 'none';
-          if (lastReorderTargetRef.current !== outcome.targetIndex) {
-            lastReorderTargetRef.current = outcome.targetIndex;
-            triggerImpactHaptic();
-          }
-          setDragPreviewPriority(null);
-          setDragPreviewLabel(`Position ${outcome.positionInGroup} of ${outcome.groupSize}`);
-        } else {
-          lastPreviewPriorityRef.current = task.priority || 'none';
-          lastReorderTargetRef.current = null;
-          setDragPreviewPriority(null);
-          setDragPreviewLabel(null);
-        }
-        return;
-      }
-
-      const outcome = resolveListReorderDragWithHeights(siblings, task.id, dy, {
-        sortMode: taskSortMode,
-        rowHeights: heights,
-        fallbackStepPx: task.parentId ? DEFAULT_SUBTASK_ROW_HEIGHT : DEFAULT_TASK_ROW_HEIGHT,
-        extraSpanById: expandedSpan,
-      });
-      if (outcome.kind === 'reorder') {
-        if (lastReorderTargetRef.current !== outcome.targetIndex) {
-          lastReorderTargetRef.current = outcome.targetIndex;
-          triggerImpactHaptic();
-        }
-        setDragPreviewLabel(`Position ${outcome.positionInGroup} of ${outcome.groupSize}`);
-      } else {
-        lastReorderTargetRef.current = null;
-        setDragPreviewLabel(null);
-      }
-    },
-    [getReorderSiblings, taskRows, taskSortMode, triggerImpactHaptic],
-  );
-
-  const handleReorderDragEnd = React.useCallback(
-    (task: TodoItem, dy: number) => {
-      lastPreviewPriorityRef.current = null;
-      lastReorderTargetRef.current = null;
-      setDraggingTask(null);
-      setDragPreviewPriority(null);
-      setDragPreviewLabel(null);
-      if (isTempTodoId(task.id)) return;
-
-      const siblings = getReorderSiblings(task);
-      const targetParentId = task.parentId ?? null;
-      const heights = rowHeightsRef.current;
-      const expandedSpan = task.parentId
-        ? undefined
-        : buildExpandedSubtaskSpanMap(taskRows, heights);
-
-      const dragOpts = {
-        rowHeights: heights,
-        fallbackStepPx: task.parentId ? DEFAULT_SUBTASK_ROW_HEIGHT : DEFAULT_TASK_ROW_HEIGHT,
-        extraSpanById: expandedSpan,
-      };
-      if (taskSortMode === 'priority' && !task.parentId) {
-        const outcome = resolvePriorityModeDragWithHeights(siblings, task.id, dy, dragOpts);
-        if (outcome.kind === 'priority') {
-          commitPriorityChange(task, outcome.nextPriority);
-        } else if (outcome.kind === 'reorder') {
-          reorderMutation.mutate({ orderedIds: outcome.orderedGroupIds, parentId: null });
-        }
-        return;
-      }
-
-      const outcome = resolveListReorderDragWithHeights(siblings, task.id, dy, {
-        sortMode: taskSortMode,
-        rowHeights: heights,
-        fallbackStepPx: task.parentId ? DEFAULT_SUBTASK_ROW_HEIGHT : DEFAULT_TASK_ROW_HEIGHT,
-        extraSpanById: expandedSpan,
-      });
-      if (outcome.kind === 'reorder') {
-        reorderMutation.mutate({ orderedIds: outcome.orderedIds, parentId: targetParentId });
-      }
-    },
-    [commitPriorityChange, getReorderSiblings, reorderMutation, taskRows, taskSortMode],
-  );
-
-  const handleReorderDragCancel = React.useCallback(() => {
-    lastPreviewPriorityRef.current = null;
-    lastReorderTargetRef.current = null;
-    setDraggingTask(null);
-    setDragPreviewPriority(null);
-    setDragPreviewLabel(null);
-  }, []);
-
   const handleDeleteTask = (task: TodoItem) => {
     if (!canEdit || task.pendingDelete || isTempTodoId(task.id)) return;
     triggerImpactHaptic();
@@ -1160,6 +1036,120 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
       taskSortMode,
     ],
   );
+
+  const handleReorderDragStart = React.useCallback(
+    (task: TodoItem) => {
+      triggerImpactHaptic();
+      const allowPriorityChange = !task.parentId && taskSortMode === 'priority';
+      lastPreviewPriorityRef.current = allowPriorityChange ? task.priority || 'none' : null;
+      lastReorderTargetRef.current = null;
+      setDraggingTask(task);
+      setDragPreviewPriority(null);
+      setDragPreviewLabel(null);
+    },
+    [taskSortMode, triggerImpactHaptic],
+  );
+
+  const handleReorderDragMove = React.useCallback(
+    (task: TodoItem, dy: number) => {
+      const siblings = getReorderSiblings(task);
+      const heights = rowHeightsRef.current;
+      const expandedSpan = task.parentId
+        ? undefined
+        : buildExpandedSubtaskSpanMap(taskRows, heights);
+      const fallbackStepPx = task.parentId ? DEFAULT_SUBTASK_ROW_HEIGHT : DEFAULT_TASK_ROW_HEIGHT;
+      const dragOpts = { rowHeights: heights, fallbackStepPx, extraSpanById: expandedSpan };
+      if (taskSortMode === 'priority' && !task.parentId) {
+        const outcome = resolvePriorityModeDragWithHeights(siblings, task.id, dy, dragOpts);
+        if (outcome.kind === 'priority') {
+          if (lastPreviewPriorityRef.current !== outcome.nextPriority) {
+            lastPreviewPriorityRef.current = outcome.nextPriority;
+            triggerImpactHaptic();
+          }
+          lastReorderTargetRef.current = null;
+          setDragPreviewPriority(outcome.nextPriority);
+          setDragPreviewLabel(null);
+        } else if (outcome.kind === 'reorder') {
+          lastPreviewPriorityRef.current = task.priority || 'none';
+          if (lastReorderTargetRef.current !== outcome.targetIndex) {
+            lastReorderTargetRef.current = outcome.targetIndex;
+            triggerImpactHaptic();
+          }
+          setDragPreviewPriority(null);
+          setDragPreviewLabel(`Position ${outcome.positionInGroup} of ${outcome.groupSize}`);
+        } else {
+          lastPreviewPriorityRef.current = task.priority || 'none';
+          lastReorderTargetRef.current = null;
+          setDragPreviewPriority(null);
+          setDragPreviewLabel(null);
+        }
+        return;
+      }
+
+      const outcome = resolveListReorderDragWithHeights(siblings, task.id, dy, {
+        sortMode: taskSortMode,
+        ...dragOpts,
+      });
+      if (outcome.kind === 'reorder') {
+        if (lastReorderTargetRef.current !== outcome.targetIndex) {
+          lastReorderTargetRef.current = outcome.targetIndex;
+          triggerImpactHaptic();
+        }
+        setDragPreviewLabel(`Position ${outcome.positionInGroup} of ${outcome.groupSize}`);
+      } else {
+        lastReorderTargetRef.current = null;
+        setDragPreviewLabel(null);
+      }
+    },
+    [getReorderSiblings, taskRows, taskSortMode, triggerImpactHaptic],
+  );
+
+  const handleReorderDragEnd = React.useCallback(
+    (task: TodoItem, dy: number) => {
+      lastPreviewPriorityRef.current = null;
+      lastReorderTargetRef.current = null;
+      setDraggingTask(null);
+      setDragPreviewPriority(null);
+      setDragPreviewLabel(null);
+      if (isTempTodoId(task.id)) return;
+
+      const siblings = getReorderSiblings(task);
+      const targetParentId = task.parentId ?? null;
+      const heights = rowHeightsRef.current;
+      const expandedSpan = task.parentId
+        ? undefined
+        : buildExpandedSubtaskSpanMap(taskRows, heights);
+      const fallbackStepPx = task.parentId ? DEFAULT_SUBTASK_ROW_HEIGHT : DEFAULT_TASK_ROW_HEIGHT;
+      const dragOpts = { rowHeights: heights, fallbackStepPx, extraSpanById: expandedSpan };
+
+      if (taskSortMode === 'priority' && !task.parentId) {
+        const outcome = resolvePriorityModeDragWithHeights(siblings, task.id, dy, dragOpts);
+        if (outcome.kind === 'priority') {
+          commitPriorityChange(task, outcome.nextPriority);
+        } else if (outcome.kind === 'reorder') {
+          reorderMutation.mutate({ orderedIds: outcome.orderedGroupIds, parentId: null });
+        }
+        return;
+      }
+
+      const outcome = resolveListReorderDragWithHeights(siblings, task.id, dy, {
+        sortMode: taskSortMode,
+        ...dragOpts,
+      });
+      if (outcome.kind === 'reorder') {
+        reorderMutation.mutate({ orderedIds: outcome.orderedIds, parentId: targetParentId });
+      }
+    },
+    [commitPriorityChange, getReorderSiblings, reorderMutation, taskRows, taskSortMode],
+  );
+
+  const handleReorderDragCancel = React.useCallback(() => {
+    lastPreviewPriorityRef.current = null;
+    lastReorderTargetRef.current = null;
+    setDraggingTask(null);
+    setDragPreviewPriority(null);
+    setDragPreviewLabel(null);
+  }, []);
 
   const isListArchived = Boolean(listMeta?.isArchived);
   const canSelectInList = canEdit && !isListArchived;
