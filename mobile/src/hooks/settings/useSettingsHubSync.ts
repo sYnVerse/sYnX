@@ -91,6 +91,8 @@ export function useSettingsHubSync({
 }: UseSettingsHubSyncOptions) {
   const latestRemote = useRef<RemoteSettingsSnapshot>(EMPTY_REMOTE_SETTINGS);
   const onLoadedCleanRef = useRef(onLoadedClean);
+  const requestSeqRef = useRef(0);
+  const abortControllerRef = useRef<AbortController | null>(null);
   const [remoteLoaded, setRemoteLoaded] = useState(false);
   const [initialChannels, setInitialChannels] =
     useState<NotificationChannelsState>(EMPTY_REMOTE_SETTINGS);
@@ -120,35 +122,62 @@ export function useSettingsHubSync({
       if (typeof raw.archiveSuggestionsEnabled === 'boolean') {
         void setArchiveSuggestionsEnabledLocal(raw.archiveSuggestionsEnabled);
       }
-      if (typeof raw.snoozeMinutes === 'number') {
-        const resolvedSnooze = resolveReminderSnoozeMinutes(raw.snoozeMinutes);
-        void setSnoozeMinutesLocal(resolvedSnooze);
-      }
       if (!isDirtyRef.current) {
+        if (typeof raw.snoozeMinutes === 'number') {
+          const resolvedSnooze = resolveReminderSnoozeMinutes(raw.snoozeMinutes);
+          void setSnoozeMinutesLocal(resolvedSnooze);
+        }
         onLoadedCleanRef.current();
       }
     },
     [isDirtyRef],
   );
 
+  const cancelInFlightLoad = useCallback(() => {
+    requestSeqRef.current += 1;
+    abortControllerRef.current?.abort();
+    abortControllerRef.current = null;
+  }, []);
+
   const loadHubSettings = useCallback(async () => {
+    abortControllerRef.current?.abort();
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    abortControllerRef.current = controller;
+    const requestId = ++requestSeqRef.current;
+
     try {
       const res = await callMobileApi<{ settings?: RemoteSettingsPayload }>(
         API_ENDPOINTS.settings.get(),
+        undefined,
+        controller ? { signal: controller.signal } : undefined,
       );
+      if (requestId !== requestSeqRef.current) return;
       if (res.data.settings) {
         applyLoadedSettings(res.data.settings);
       }
     } catch (e) {
+      if (requestId !== requestSeqRef.current || controller?.signal.aborted) return;
       console.error('Failed to load settings', e);
+    } finally {
+      if (abortControllerRef.current === controller) {
+        abortControllerRef.current = null;
+      }
     }
 
+    if (requestId !== requestSeqRef.current) return;
     await refreshHubPermissionSummaries(latestRemote.current);
   }, [applyLoadedSettings, refreshHubPermissionSummaries]);
 
   useEffect(() => {
-    void Promise.resolve().then(() => loadHubSettings());
-  }, [loadHubSettings, userId]);
+    let cancelled = false;
+    void Promise.resolve().then(() => {
+      if (!cancelled) void loadHubSettings();
+    });
+    return () => {
+      cancelled = true;
+      cancelInFlightLoad();
+    };
+  }, [cancelInFlightLoad, loadHubSettings, userId]);
 
   useEffect(
     () =>

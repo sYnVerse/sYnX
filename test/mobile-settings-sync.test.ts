@@ -228,6 +228,8 @@ vi.mock('../mobile/src/utils/appAlert', () => ({
 }));
 
 import { useNotificationsSettings } from '../mobile/src/hooks/settings/useNotificationsSettings';
+import { useSettingsHubSync } from '../mobile/src/hooks/settings/useSettingsHubSync';
+import { notifyUserSettingsChanged } from '../mobile/src/services/userSettingsSync';
 
 const EMPTY_CHANNELS = {
   emailEnabled: false,
@@ -301,5 +303,194 @@ describe('useNotificationsSettings custom snooze remote sync (#572)', () => {
     expect(hook.current.customSnoozeInput).toBe('77');
 
     hook.unmount();
+  });
+});
+
+function createDeferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((r) => {
+    resolve = r;
+  });
+  return { promise, resolve };
+}
+
+async function flushMicrotasks(turns = 6) {
+  for (let i = 0; i < turns; i++) {
+    await Promise.resolve();
+  }
+}
+
+describe('useSettingsHubSync dirty guards and stale response cancellation (#572)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('skips writing remote snooze locally and skips onLoadedClean while the form is dirty', async () => {
+    const isDirtyRef = { current: true };
+    const onLoadedClean = vi.fn();
+    const refreshHubPermissionSummaries = vi.fn(async () => {});
+
+    mocks.callMobileApi.mockResolvedValueOnce({
+      data: {
+        settings: {
+          displayNameSet: true,
+          displayName: 'Remote Name',
+          snoozeMinutes: 45,
+          emailEnabled: true,
+          smsEnabled: false,
+          phoneNumber: '',
+          phoneCarrier: '',
+          discordWebhookUrl: '',
+        },
+      },
+    });
+
+    const hook = harness.renderHook(() =>
+      useSettingsHubSync({
+        userId: 'user-dirty',
+        isDirtyRef,
+        onLoadedClean,
+        refreshHubPermissionSummaries,
+        showError: mocks.showError,
+      }),
+    );
+
+    await flushMicrotasks();
+    expect(mocks.setSnoozeMinutesLocal).not.toHaveBeenCalled();
+    expect(onLoadedClean).not.toHaveBeenCalled();
+
+    // Once the form is clean, remote snooze is written locally and onLoadedClean fires.
+    isDirtyRef.current = false;
+    mocks.callMobileApi.mockResolvedValueOnce({
+      data: {
+        settings: {
+          displayNameSet: true,
+          displayName: 'Remote Name',
+          snoozeMinutes: 30,
+          emailEnabled: true,
+          smsEnabled: false,
+          phoneNumber: '',
+          phoneCarrier: '',
+          discordWebhookUrl: '',
+        },
+      },
+    });
+    notifyUserSettingsChanged('notifications');
+    await flushMicrotasks();
+
+    expect(mocks.setSnoozeMinutesLocal).toHaveBeenCalledWith(30);
+    expect(onLoadedClean).toHaveBeenCalledTimes(1);
+
+    hook.unmount();
+  });
+
+  it('aborts and ignores older overlapping loadHubSettings responses', async () => {
+    const first = createDeferred<{ data: { settings: Record<string, unknown> } }>();
+    const second = createDeferred<{ data: { settings: Record<string, unknown> } }>();
+    const signals: Array<AbortSignal | undefined> = [];
+
+    mocks.callMobileApi.mockImplementation(
+      (_endpoint: unknown, _body: unknown, config?: { signal?: AbortSignal }) => {
+        signals.push(config?.signal);
+        return signals.length === 1 ? first.promise : second.promise;
+      },
+    );
+
+    const isDirtyRef = { current: false };
+    const onLoadedClean = vi.fn();
+    const refreshHubPermissionSummaries = vi.fn(async () => {});
+
+    const hook = harness.renderHook(() =>
+      useSettingsHubSync({
+        userId: 'user-race',
+        isDirtyRef,
+        onLoadedClean,
+        refreshHubPermissionSummaries,
+        showError: mocks.showError,
+      }),
+    );
+
+    await flushMicrotasks();
+    expect(signals).toHaveLength(1);
+    expect(signals[0]?.aborted).toBe(false);
+
+    // Start a newer load before the first one finishes.
+    notifyUserSettingsChanged('all');
+    await flushMicrotasks();
+    expect(signals).toHaveLength(2);
+    expect(signals[0]?.aborted).toBe(true);
+    expect(signals[1]?.aborted).toBe(false);
+
+    // Newer response resolves first and applies.
+    second.resolve({
+      data: {
+        settings: {
+          displayNameSet: true,
+          displayName: 'New Name',
+          snoozeMinutes: 30,
+          emailEnabled: true,
+        },
+      },
+    });
+    await flushMicrotasks();
+    expect(hook.current.hubDisplayName).toBe('New Name');
+    expect(mocks.setSnoozeMinutesLocal).toHaveBeenCalledWith(30);
+    expect(refreshHubPermissionSummaries).toHaveBeenCalledWith(
+      expect.objectContaining({ displayName: 'New Name', emailEnabled: true }),
+    );
+
+    // Stale first response resolves later and must be ignored.
+    first.resolve({
+      data: {
+        settings: {
+          displayNameSet: true,
+          displayName: 'Stale Name',
+          snoozeMinutes: 15,
+          emailEnabled: false,
+        },
+      },
+    });
+    await flushMicrotasks();
+    expect(hook.current.hubDisplayName).toBe('New Name');
+    expect(mocks.setSnoozeMinutesLocal).toHaveBeenCalledTimes(1);
+    expect(mocks.setSnoozeMinutesLocal).not.toHaveBeenCalledWith(15);
+
+    hook.unmount();
+  });
+
+  it('cancels an in-flight loadHubSettings request on unmount', async () => {
+    const pending = createDeferred<{ data: { settings: Record<string, unknown> } }>();
+    let capturedSignal: AbortSignal | undefined;
+
+    mocks.callMobileApi.mockImplementation(
+      (_endpoint: unknown, _body: unknown, config?: { signal?: AbortSignal }) => {
+        capturedSignal = config?.signal;
+        return pending.promise;
+      },
+    );
+
+    const onLoadedClean = vi.fn();
+    const hook = harness.renderHook(() =>
+      useSettingsHubSync({
+        userId: 'user-unmount',
+        isDirtyRef: { current: false },
+        onLoadedClean,
+        refreshHubPermissionSummaries: vi.fn(async () => {}),
+        showError: mocks.showError,
+      }),
+    );
+
+    await flushMicrotasks();
+    expect(capturedSignal?.aborted).toBe(false);
+
+    hook.unmount();
+    expect(capturedSignal?.aborted).toBe(true);
+
+    pending.resolve({
+      data: { settings: { displayNameSet: true, displayName: 'Late', snoozeMinutes: 60 } },
+    });
+    await flushMicrotasks();
+    expect(mocks.setSnoozeMinutesLocal).not.toHaveBeenCalled();
+    expect(onLoadedClean).not.toHaveBeenCalled();
   });
 });
