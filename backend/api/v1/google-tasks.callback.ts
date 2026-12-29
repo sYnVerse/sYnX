@@ -14,7 +14,10 @@ import {
   parseCookieValue,
   parseSafeRedirectTo,
 } from '../../services/auth-cookies.server';
-import { scheduleGoogleTasksPull } from '../../services/google-tasks-sync.server';
+import {
+  clearGoogleAccessTokenCache,
+  scheduleGoogleTasksPull,
+} from '../../services/google-tasks-sync.server';
 import { broadcastUserEvent } from '../../services/list-sync-broadcast.server';
 import { GOOGLE_TASKS_SCOPE } from '@synx/shared';
 import { GOOGLE_TASKS_STATE_COOKIE, parseSafeMobileReturnUri } from './google-tasks.connect';
@@ -77,6 +80,7 @@ async function persistConnectionTokens(input: {
   now: number;
 }): Promise<boolean> {
   const { db, config, userId, tokens, now } = input;
+  clearGoogleAccessTokenCache(userId);
   if (!tokens.refresh_token) {
     const existing = await db
       .prepare('SELECT encrypted_refresh_token FROM google_connections WHERE user_id = ?')

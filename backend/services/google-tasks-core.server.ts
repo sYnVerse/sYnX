@@ -139,6 +139,47 @@ export interface SyncRuntime {
   now: number;
 }
 
+const ACCESS_TOKEN_BUFFER_MS = 60 * 1000;
+const DEFAULT_ACCESS_TOKEN_TTL_SECONDS = 3600;
+const accessTokenCache = new Map<string, { accessToken: string; expiresAt: number }>();
+
+export function clearGoogleAccessTokenCache(userId?: string): void {
+  if (userId) {
+    accessTokenCache.delete(userId);
+  } else {
+    accessTokenCache.clear();
+  }
+}
+
+function getCachedAccessToken(input: { userId: string; now: number }): string | null {
+  const cached = accessTokenCache.get(input.userId);
+  if (!cached) return null;
+  if (cached.expiresAt <= input.now) {
+    accessTokenCache.delete(input.userId);
+    return null;
+  }
+  return cached.accessToken;
+}
+
+function cacheAccessToken(input: {
+  userId: string;
+  tokenRes: { access_token: string; expires_in?: number };
+  now: number;
+}): string {
+  const rawTtlSec = input.tokenRes.expires_in;
+  const ttlMs =
+    typeof rawTtlSec === 'number' && Number.isFinite(rawTtlSec) && rawTtlSec > 0
+      ? rawTtlSec * 1000
+      : DEFAULT_ACCESS_TOKEN_TTL_SECONDS * 1000;
+  const expiresAt = input.now + ttlMs - ACCESS_TOKEN_BUFFER_MS;
+  if (expiresAt > input.now) {
+    accessTokenCache.set(input.userId, { accessToken: input.tokenRes.access_token, expiresAt });
+  } else {
+    accessTokenCache.delete(input.userId);
+  }
+  return input.tokenRes.access_token;
+}
+
 export class QuotaExceededError extends Error {
   constructor() {
     super('Daily Google Tasks sync quota reached');
@@ -185,8 +226,12 @@ export async function recordConnectionError(input: {
   now?: number;
 }): Promise<void> {
   const now = input.now ?? Date.now();
-  const needsReconnect =
-    input.error instanceof GoogleApiError && input.error.isInvalidGrant ? 1 : 0;
+  const isInvalidGrant = input.error instanceof GoogleApiError && input.error.isInvalidGrant;
+  const isUnauthorized = input.error instanceof GoogleApiError && input.error.status === 401;
+  if (isInvalidGrant || isUnauthorized) {
+    clearGoogleAccessTokenCache(input.userId);
+  }
+  const needsReconnect = isInvalidGrant ? 1 : 0;
   await input.db
     .prepare(
       `UPDATE google_connections
@@ -253,14 +298,22 @@ export async function ensureQuota(
   if (!ok) throw new QuotaExceededError();
 }
 
-export async function openSyncSession(
-  runtime: SyncRuntime,
-  userId: string,
-): Promise<SessionTokenCache | null> {
-  const config = getGoogleTasksConfig(runtime.env);
-  if (!config) return null;
-  const conn = await getGoogleConnection(runtime.db, userId);
-  if (!conn || !conn.sync_enabled || conn.needs_reconnect) return null;
+function isDailyQuotaExhausted(conn: GoogleConnectionRow, now: number): boolean {
+  return (
+    conn.daily_request_date === getUtcDateKey(now) &&
+    (conn.daily_request_count ?? 0) >= GOOGLE_TASKS_DAILY_USER_QUOTA
+  );
+}
+
+async function resolveAccessToken(input: {
+  runtime: SyncRuntime;
+  conn: GoogleConnectionRow;
+  config: GoogleTasksConfig;
+  userId: string;
+}): Promise<string | null> {
+  const { runtime, conn, config, userId } = input;
+  const cachedToken = getCachedAccessToken({ userId, now: runtime.now });
+  if (cachedToken) return cachedToken;
 
   let refreshToken: string;
   try {
@@ -269,19 +322,42 @@ export async function openSyncSession(
       secret: config.tokenKey,
     });
   } catch (err) {
+    clearGoogleAccessTokenCache(userId);
     await recordConnectionError({ db: runtime.db, userId, error: err, now: runtime.now });
     return null;
   }
 
   try {
-    await ensureQuota(runtime, userId);
     const tokenRes = await refreshGoogleAccessToken({ config, refreshToken });
-    const timeZone = await getUserTimeZone(runtime.db, userId);
-    return { accessToken: tokenRes.access_token, config, userId, timeZone };
+    return cacheAccessToken({ userId, tokenRes, now: runtime.now });
   } catch (err) {
+    clearGoogleAccessTokenCache(userId);
     await recordConnectionError({ db: runtime.db, userId, error: err, now: runtime.now });
     throw err;
   }
+}
+
+function isConnectionActive(conn: GoogleConnectionRow | null): conn is GoogleConnectionRow {
+  return Boolean(conn && conn.sync_enabled && !conn.needs_reconnect);
+}
+
+export async function openSyncSession(
+  runtime: SyncRuntime,
+  userId: string,
+): Promise<SessionTokenCache | null> {
+  const config = getGoogleTasksConfig(runtime.env);
+  if (!config) return null;
+  const conn = await getGoogleConnection(runtime.db, userId);
+  if (!isConnectionActive(conn)) {
+    clearGoogleAccessTokenCache(userId);
+    return null;
+  }
+  if (isDailyQuotaExhausted(conn, runtime.now)) throw new QuotaExceededError();
+
+  const accessToken = await resolveAccessToken({ runtime, conn, config, userId });
+  if (!accessToken) return null;
+  const timeZone = await getUserTimeZone(runtime.db, userId);
+  return { accessToken, config, userId, timeZone };
 }
 
 export function isSentinelGoogleListId(googleListId: string | null | undefined): boolean {

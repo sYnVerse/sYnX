@@ -12,7 +12,16 @@ import {
 import { Calendar, DateData } from 'react-native-calendars';
 import { useQuery } from '@tanstack/react-query';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Clock, Check, Calendar as CalendarIcon, Plus, Bell, Flag } from 'lucide-react-native';
+import {
+  Clock,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Calendar as CalendarIcon,
+  Plus,
+  Bell,
+  Flag,
+} from 'lucide-react-native';
 import { callMobileApi } from '../api/callMobileApi';
 import { API_ENDPOINTS, TodoItem, TodoList, type PriorityLevel } from '../shared';
 import { useAuth } from '../context/AuthContext';
@@ -89,6 +98,7 @@ export const CalendarScreen: React.FC<{
     }
   }, [handledDateRequestId, onInitialDateRequestHandled]);
   const [modalVisible, setModalVisible] = useState(false);
+  const [showCompleted, setShowCompleted] = useState(false);
 
   const { data: listMeta } = useQuery({
     queryKey: ['list_meta', listId],
@@ -144,13 +154,12 @@ export const CalendarScreen: React.FC<{
 
   const markedDates: NonNullable<React.ComponentProps<typeof Calendar>['markedDates']> = {};
   (todos || []).forEach((t) => {
-    if (t.reminderAt) {
-      const dateStr = getLocalDateString(t.reminderAt);
-      markedDates[dateStr] = {
-        marked: true,
-        dotColor: theme.accent,
-      };
-    }
+    if (t.completed || !t.reminderAt) return;
+    const dateStr = getLocalDateString(t.reminderAt);
+    markedDates[dateStr] = {
+      marked: true,
+      dotColor: theme.accent,
+    };
   });
 
   markedDates[selectedDate] = {
@@ -161,10 +170,150 @@ export const CalendarScreen: React.FC<{
   };
 
   const selectedDateTodos = (todos || []).filter((t) => {
+    if (t.completed) return false;
     if (!t.reminderAt) return selectedDate === today;
-    const d = getLocalDateString(t.reminderAt);
-    return d === selectedDate;
+    return getLocalDateString(t.reminderAt) === selectedDate;
   });
+
+  const completedDateTodos = (todos || []).filter((t) => {
+    if (!t.completed || !t.reminderAt) return false;
+    return getLocalDateString(t.reminderAt) === selectedDate;
+  });
+
+  const renderTodoCard = (item: TodoItem) => {
+    const prio = (item.priority || 'none') as PriorityLevel;
+    return (
+      <View
+        key={item.id}
+        style={[
+          styles.todoCard,
+          {
+            backgroundColor: theme.cardBg,
+            borderColor: theme.cardBorder,
+            shadowColor: theme.shadowColor,
+          },
+        ]}
+      >
+        <TouchableOpacity
+          disabled={!canEdit || isTempTodoId(item.id)}
+          style={[
+            styles.checkboxHit,
+            (!canEdit || isPendingId(item.id) || isTempTodoId(item.id)) && {
+              opacity: canEdit ? 0.85 : 0.7,
+            },
+          ]}
+          onPress={() => {
+            if (!canEdit || isTempTodoId(item.id)) return;
+            setCompleted(item);
+          }}
+          accessibilityRole="checkbox"
+          accessibilityState={{
+            checked: item.completed,
+            disabled: !canEdit || isTempTodoId(item.id),
+          }}
+          accessibilityLabel={`Mark ${item.text} ${item.completed ? 'incomplete' : 'complete'}`}
+        >
+          <View
+            style={[
+              styles.checkbox,
+              {
+                borderColor: item.completed && isChristmasTheme ? theme.success : theme.accent,
+              },
+              item.completed && {
+                backgroundColor: isChristmasTheme ? theme.success : theme.accent,
+              },
+            ]}
+          >
+            {item.completed && <Check size={12} color="#FFFFFF" strokeWidth={3} />}
+          </View>
+        </TouchableOpacity>
+
+        <View style={{ flex: 1 }}>
+          <Text
+            style={[
+              styles.todoText,
+              { color: theme.textPrimary },
+              item.completed && {
+                textDecorationLine: 'line-through',
+                color: theme.textMuted,
+              },
+            ]}
+            maxFontSizeMultiplier={1.4}
+          >
+            {item.text}
+          </Text>
+          <View style={styles.badgeRow}>
+            {prio !== 'none' && (
+              <View
+                style={[styles.pillBadge, { backgroundColor: priorityColor(prio, theme) + '22' }]}
+              >
+                <Flag size={11} color={priorityColor(prio, theme)} />
+                <Text style={[styles.pillBadgeText, { color: priorityColor(prio, theme) }]}>
+                  {priorityLabel(prio)}
+                </Text>
+              </View>
+            )}
+            {item.reminderAt ? (
+              <View style={[styles.pillBadge, { backgroundColor: theme.accentLight }]}>
+                <Bell size={11} color={theme.accent} />
+                <Text style={[styles.pillBadgeText, { color: theme.accent }]}>
+                  {formatReminderTime(item.reminderAt, undefined, use24Hour)}
+                </Text>
+              </View>
+            ) : null}
+            {isSlowPendingId(item.id) ? (
+              <View style={[styles.pillBadge, { backgroundColor: theme.accentLight }]}>
+                <ActivityIndicator size="small" color={theme.accent} />
+                <Text style={[styles.pillBadgeText, { color: theme.accent }]}>Saving…</Text>
+              </View>
+            ) : null}
+          </View>
+        </View>
+
+        {item.durationMinutes ? (
+          <View style={[styles.durationBadge, { backgroundColor: theme.accentLight }]}>
+            <Clock size={11} color={theme.accent} />
+            <Text style={[styles.durationText, { color: theme.accent }]}>
+              {item.durationMinutes}m
+            </Text>
+          </View>
+        ) : null}
+      </View>
+    );
+  };
+
+  const completedSectionNode =
+    completedDateTodos.length > 0 ? (
+      <View style={styles.completedSection}>
+        <TouchableOpacity
+          testID="calendar-completed-toggle"
+          style={[
+            styles.completedToggle,
+            { backgroundColor: theme.cardBg, borderColor: theme.cardBorder },
+          ]}
+          onPress={() => {
+            triggerImpactHaptic(hapticsEnabled);
+            setShowCompleted((prev) => !prev);
+          }}
+          accessibilityRole="button"
+          accessibilityState={{ expanded: showCompleted }}
+          accessibilityLabel={`Completed tasks, ${completedDateTodos.length}`}
+        >
+          {showCompleted ? (
+            <ChevronDown size={16} color={theme.textMuted} />
+          ) : (
+            <ChevronRight size={16} color={theme.textMuted} />
+          )}
+          <Text
+            style={[styles.completedToggleText, { color: theme.textMuted }]}
+            maxFontSizeMultiplier={1.3}
+          >
+            Completed ({completedDateTodos.length})
+          </Text>
+        </TouchableOpacity>
+        {showCompleted ? completedDateTodos.map(renderTodoCard) : null}
+      </View>
+    ) : null;
 
   // 9:00 AM on the selected day, for the add-task sheet. Pure (no Date.now()), so
   // the sheet's initial reminder doesn't change on every render.
@@ -305,114 +454,14 @@ export const CalendarScreen: React.FC<{
           ListEmptyComponent={
             <View style={styles.emptyContainer}>
               <Text style={[styles.emptyText, { color: theme.textMuted }]}>
-                No tasks scheduled for this date.
+                {completedDateTodos.length > 0
+                  ? 'No active tasks scheduled for this date.'
+                  : 'No tasks scheduled for this date.'}
               </Text>
             </View>
           }
-          renderItem={({ item }) => {
-            const prio = (item.priority || 'none') as PriorityLevel;
-            return (
-              <View
-                style={[
-                  styles.todoCard,
-                  {
-                    backgroundColor: theme.cardBg,
-                    borderColor: theme.cardBorder,
-                    shadowColor: theme.shadowColor,
-                  },
-                ]}
-              >
-                <TouchableOpacity
-                  disabled={!canEdit || isTempTodoId(item.id)}
-                  style={[
-                    styles.checkboxHit,
-                    (!canEdit || isPendingId(item.id) || isTempTodoId(item.id)) && {
-                      opacity: canEdit ? 0.85 : 0.7,
-                    },
-                  ]}
-                  onPress={() => {
-                    if (!canEdit || isTempTodoId(item.id)) return;
-                    setCompleted(item);
-                  }}
-                  accessibilityRole="checkbox"
-                  accessibilityState={{
-                    checked: item.completed,
-                    disabled: !canEdit || isTempTodoId(item.id),
-                  }}
-                  accessibilityLabel={`Mark ${item.text} ${item.completed ? 'incomplete' : 'complete'}`}
-                >
-                  <View
-                    style={[
-                      styles.checkbox,
-                      {
-                        borderColor:
-                          item.completed && isChristmasTheme ? theme.success : theme.accent,
-                      },
-                      item.completed && {
-                        backgroundColor: isChristmasTheme ? theme.success : theme.accent,
-                      },
-                    ]}
-                  >
-                    {item.completed && <Check size={12} color="#FFFFFF" strokeWidth={3} />}
-                  </View>
-                </TouchableOpacity>
-
-                <View style={{ flex: 1 }}>
-                  <Text
-                    style={[
-                      styles.todoText,
-                      { color: theme.textPrimary },
-                      item.completed && {
-                        textDecorationLine: 'line-through',
-                        color: theme.textMuted,
-                      },
-                    ]}
-                    maxFontSizeMultiplier={1.4}
-                  >
-                    {item.text}
-                  </Text>
-                  <View style={styles.badgeRow}>
-                    {prio !== 'none' && (
-                      <View
-                        style={[
-                          styles.pillBadge,
-                          { backgroundColor: priorityColor(prio, theme) + '22' },
-                        ]}
-                      >
-                        <Flag size={11} color={priorityColor(prio, theme)} />
-                        <Text style={[styles.pillBadgeText, { color: priorityColor(prio, theme) }]}>
-                          {priorityLabel(prio)}
-                        </Text>
-                      </View>
-                    )}
-                    {item.reminderAt ? (
-                      <View style={[styles.pillBadge, { backgroundColor: theme.accentLight }]}>
-                        <Bell size={11} color={theme.accent} />
-                        <Text style={[styles.pillBadgeText, { color: theme.accent }]}>
-                          {formatReminderTime(item.reminderAt, undefined, use24Hour)}
-                        </Text>
-                      </View>
-                    ) : null}
-                    {isSlowPendingId(item.id) ? (
-                      <View style={[styles.pillBadge, { backgroundColor: theme.accentLight }]}>
-                        <ActivityIndicator size="small" color={theme.accent} />
-                        <Text style={[styles.pillBadgeText, { color: theme.accent }]}>Saving…</Text>
-                      </View>
-                    ) : null}
-                  </View>
-                </View>
-
-                {item.durationMinutes ? (
-                  <View style={[styles.durationBadge, { backgroundColor: theme.accentLight }]}>
-                    <Clock size={11} color={theme.accent} />
-                    <Text style={[styles.durationText, { color: theme.accent }]}>
-                      {item.durationMinutes}m
-                    </Text>
-                  </View>
-                ) : null}
-              </View>
-            );
-          }}
+          ListFooterComponent={completedSectionNode ?? undefined}
+          renderItem={({ item }) => renderTodoCard(item)}
         />
       )}
     </>
@@ -658,6 +707,24 @@ const styles = StyleSheet.create({
   durationText: {
     fontSize: typography.xs,
     fontWeight: '700',
+  },
+  completedSection: {
+    marginTop: 8,
+  },
+  completedToggle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 12,
+    borderWidth: 1,
+    marginBottom: 10,
+    minHeight: MIN_TOUCH_TARGET,
+  },
+  completedToggleText: {
+    fontSize: typography.sm,
+    fontWeight: '600',
   },
   fab: {
     position: 'absolute',
