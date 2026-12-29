@@ -68,34 +68,35 @@ const mocks = vi.hoisted(() => {
           ? { ...(props ?? {}), children: flatChildren }
           : { ...(props ?? {}) };
       if (typeof type === 'function' && !primitives.has(type)) {
-        return (type as (p: Record<string, unknown>) => unknown)(mergedProps);
+        return Reflect.apply(type, undefined, [mergedProps]);
       }
       return { type, props: mergedProps };
     },
-    useState: <T>(initial: T | (() => T)): [T, (next: T | ((prev: T) => T)) => void] => {
+    useState: (initial: unknown): [unknown, (next: unknown) => void] => {
       const idx = hookIndex++;
       if (!(idx in hookStates)) {
-        hookStates[idx] = typeof initial === 'function' ? (initial as () => T)() : initial;
-      }
-      const setState = (next: T | ((prev: T) => T)) => {
         hookStates[idx] =
-          typeof next === 'function' ? (next as (prev: T) => T)(hookStates[idx] as T) : next;
+          typeof initial === 'function' ? Reflect.apply(initial, undefined, []) : initial;
+      }
+      const setState = (next: unknown) => {
+        hookStates[idx] =
+          typeof next === 'function' ? Reflect.apply(next, undefined, [hookStates[idx]]) : next;
       };
-      return [hookStates[idx] as T, setState];
+      return [hookStates[idx], setState];
     },
-    useRef: <T>(initial: T): { current: T } => {
+    useRef: (initial: unknown): unknown => {
       const idx = hookIndex++;
       if (!(idx in hookStates)) {
         hookStates[idx] = { current: initial };
       }
-      return hookStates[idx] as { current: T };
+      return hookStates[idx];
     },
     useId: (): string => {
       const idx = hookIndex++;
       if (!(idx in hookStates)) {
         hookStates[idx] = `modal-id-${++idCounter}`;
       }
-      return hookStates[idx] as string;
+      return typeof hookStates[idx] === 'string' ? hookStates[idx] : `modal-id-${idx}`;
     },
     useEffect: (effect: () => void | (() => void)) => {
       const cleanup = effect();
@@ -212,10 +213,31 @@ import {
   resetActiveMobileModalsForTest,
 } from '../mobile/src/components/MobileModal';
 
+function toEl(node: unknown): El {
+  if (
+    node &&
+    typeof node === 'object' &&
+    'type' in node &&
+    'props' in node &&
+    node.props &&
+    typeof node.props === 'object' &&
+    !Array.isArray(node.props)
+  ) {
+    return { type: node.type, props: Object.assign({}, node.props) };
+  }
+  throw new Error('Expected JSX element');
+}
+
+function invoke(el: El | null | undefined, prop: string): void {
+  const fn = el?.props[prop];
+  if (typeof fn !== 'function') throw new Error(`Expected prop "${prop}" to be a function`);
+  Reflect.apply(fn, undefined, []);
+}
+
 function renderModal(): El {
   mocks.resetHookState();
   mocks.beginRender();
-  return AppAlertModal({}) as unknown as El;
+  return toEl(AppAlertModal({}));
 }
 
 describe('appAlert store', () => {
@@ -369,7 +391,7 @@ describe('AppAlertModal component', () => {
     );
     expect(actionsRow).not.toBeNull();
 
-    (buttons[2].props.onPress as () => void)();
+    invoke(buttons[2], 'onPress');
     expect(onComplete).toHaveBeenCalledTimes(1);
     expect(getCurrentAppAlert()).toBeNull();
   });
@@ -396,7 +418,7 @@ describe('AppAlertModal component', () => {
     );
     expect(flattenStyle(deleteText?.props.style).color).toBe(mocks.theme.danger);
 
-    (deleteBtn.props.onPress as () => void)();
+    invoke(deleteBtn, 'onPress');
     expect(onDelete).toHaveBeenCalledTimes(1);
     expect(getCurrentAppAlert()).toBeNull();
   });
@@ -425,7 +447,7 @@ describe('AppAlertModal component', () => {
       (el) => el.type === mocks.TouchableOpacity && el.props.accessibilityRole === 'button',
     );
     const confirmBtn = buttons.find((b) => collectText(b) === 'Use this name')!;
-    (confirmBtn.props.onPress as () => void)();
+    invoke(confirmBtn, 'onPress');
 
     expect(onFirstDismiss).not.toHaveBeenCalled();
 
@@ -456,7 +478,7 @@ describe('AppAlertModal component', () => {
     );
     expect(backdrop).toHaveLength(1);
     let modal = findFirst(tree, (el) => el.type === mocks.Modal)!;
-    (modal.props.onRequestClose as () => void)();
+    invoke(modal, 'onRequestClose');
     expect(getCurrentAppAlert()).toBeNull();
     expect(onCancel).not.toHaveBeenCalled();
 
@@ -472,7 +494,7 @@ describe('AppAlertModal component', () => {
     );
     tree = renderModal();
     modal = findFirst(tree, (el) => el.type === mocks.Modal)!;
-    (modal.props.onRequestClose as () => void)();
+    invoke(modal, 'onRequestClose');
     expect(onDismiss).toHaveBeenCalledTimes(1);
     expect(onCancel).not.toHaveBeenCalled();
     expect(getCurrentAppAlert()).toBeNull();
@@ -492,7 +514,7 @@ describe('AppAlertModal component', () => {
     );
     expect(backdrop).toHaveLength(0);
     modal = findFirst(tree, (el) => el.type === mocks.Modal)!;
-    (modal.props.onRequestClose as () => void)();
+    invoke(modal, 'onRequestClose');
     expect(getCurrentAppAlert()).not.toBeNull();
     expect(onDismiss).not.toHaveBeenCalled();
     expect(onCancel).not.toHaveBeenCalled();
@@ -517,7 +539,9 @@ describe('AppAlertModal component', () => {
     expect(cardStyle.width).toBe('100%');
     expect(cardStyle.flexShrink).toBe(1);
 
-    const cardChildren = (card.props.children as El[]).filter(Boolean);
+    const cardChildren = Array.isArray(card.props.children)
+      ? card.props.children.filter(Boolean).map(toEl)
+      : [];
     expect(cardChildren).toHaveLength(2);
     const [scrollEl, actionsEl] = cardChildren;
     expect(scrollEl.type).toBe(mocks.ScrollView);
@@ -582,11 +606,13 @@ describe('AppAlertModal component', () => {
 
     // Re-render the sheet modal; it should host the alert overlay inline.
     mocks.beginRender();
-    const sheetTree = MobileModal({
-      visible: true,
-      onRequestClose: onSheetClose,
-      children: null,
-    }) as unknown as El;
+    const sheetTree = toEl(
+      MobileModal({
+        visible: true,
+        onRequestClose: onSheetClose,
+        children: null,
+      }),
+    );
     expect(sheetTree.props.visible).toBe(true);
     const overlay = findFirst(sheetTree, (el) => el.props.testID === 'app-alert-overlay');
     expect(overlay).not.toBeNull();
@@ -595,7 +621,7 @@ describe('AppAlertModal component', () => {
     );
 
     // Root AppAlertModal must NOT open a second competing native <Modal>.
-    const rootTree = AppAlertModal({}) as unknown as El;
+    const rootTree = toEl(AppAlertModal({}));
     const rootModal = findFirst(rootTree, (el) => el.type === mocks.Modal)!;
     expect(rootModal.props.visible).toBe(false);
     expect(findFirst(rootTree, (el) => el.props.testID === 'app-alert-modal')).toBeNull();
@@ -606,7 +632,7 @@ describe('AppAlertModal component', () => {
       (el) => el.type === mocks.TouchableOpacity && el.props.accessibilityLabel === 'Dismiss',
     )!;
     expect(overlayBackdrop).not.toBeNull();
-    (overlayBackdrop.props.onPress as () => void)();
+    invoke(overlayBackdrop, 'onPress');
     expect(onDismiss).toHaveBeenCalledTimes(1);
     expect(getCurrentAppAlert()).toBeNull();
 
@@ -615,11 +641,13 @@ describe('AppAlertModal component', () => {
       cancelable: false,
     });
     mocks.beginRender();
-    const lockedSheetTree = MobileModal({
-      visible: true,
-      onRequestClose: onSheetClose,
-      children: null,
-    }) as unknown as El;
+    const lockedSheetTree = toEl(
+      MobileModal({
+        visible: true,
+        onRequestClose: onSheetClose,
+        children: null,
+      }),
+    );
     const lockedOverlay = findFirst(
       lockedSheetTree,
       (el) => el.props.testID === 'app-alert-overlay',
@@ -634,7 +662,7 @@ describe('AppAlertModal component', () => {
       lockedOverlay,
       (el) => el.type === mocks.TouchableOpacity && el.props.accessibilityRole === 'button',
     )!;
-    (confirmBtn.props.onPress as () => void)();
+    invoke(confirmBtn, 'onPress');
     expect(onConfirm).toHaveBeenCalledTimes(1);
     expect(getCurrentAppAlert()).toBeNull();
 
@@ -659,12 +687,14 @@ describe('AppAlertModal component', () => {
 
     // When no alert is active, onRequestClose delegates to the parent modal.
     mocks.beginRender();
-    let sheetTree = MobileModal({
-      visible: true,
-      onRequestClose: onSheetClose,
-      children: null,
-    }) as unknown as El;
-    (sheetTree.props.onRequestClose as () => void)();
+    let sheetTree = toEl(
+      MobileModal({
+        visible: true,
+        onRequestClose: onSheetClose,
+        children: null,
+      }),
+    );
+    invoke(sheetTree, 'onRequestClose');
     expect(onSheetClose).toHaveBeenCalledTimes(1);
 
     // Cancelable alert active: onRequestClose dismisses alert and does NOT close parent modal.
@@ -674,12 +704,14 @@ describe('AppAlertModal component', () => {
       onDismiss: onAlertDismiss,
     });
     mocks.beginRender();
-    sheetTree = MobileModal({
-      visible: true,
-      onRequestClose: onSheetClose,
-      children: null,
-    }) as unknown as El;
-    (sheetTree.props.onRequestClose as () => void)();
+    sheetTree = toEl(
+      MobileModal({
+        visible: true,
+        onRequestClose: onSheetClose,
+        children: null,
+      }),
+    );
+    invoke(sheetTree, 'onRequestClose');
     expect(onAlertDismiss).toHaveBeenCalledTimes(1);
     expect(getCurrentAppAlert()).toBeNull();
     expect(onSheetClose).not.toHaveBeenCalled();
@@ -691,12 +723,14 @@ describe('AppAlertModal component', () => {
       onDismiss: onAlertDismiss,
     });
     mocks.beginRender();
-    sheetTree = MobileModal({
-      visible: true,
-      onRequestClose: onSheetClose,
-      children: null,
-    }) as unknown as El;
-    (sheetTree.props.onRequestClose as () => void)();
+    sheetTree = toEl(
+      MobileModal({
+        visible: true,
+        onRequestClose: onSheetClose,
+        children: null,
+      }),
+    );
+    invoke(sheetTree, 'onRequestClose');
     expect(getCurrentAppAlert()).not.toBeNull();
     expect(onAlertDismiss).not.toHaveBeenCalled();
     expect(onSheetClose).not.toHaveBeenCalled();
@@ -709,11 +743,11 @@ describe('AppAlertModal component', () => {
 
 describe('mobile/src Alert.alert guardrail', () => {
   it('contains zero Alert.alert( calls in mobile/src/', () => {
-    const mobileSources = import.meta.glob('../mobile/src/**/*.{ts,tsx}', {
+    const mobileSources = import.meta.glob<string>('../mobile/src/**/*.{ts,tsx}', {
       query: '?raw',
       import: 'default',
       eager: true,
-    }) as Record<string, string>;
+    });
 
     const entries = Object.entries(mobileSources);
     expect(entries.length).toBeGreaterThan(20);
