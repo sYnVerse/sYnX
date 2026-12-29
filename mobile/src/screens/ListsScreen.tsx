@@ -292,9 +292,12 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
     };
   }, []);
   const [localTimeInsights, setLocalTimeInsights] = useState(false);
-  const activeTimeInsights = isTwoPane ? Boolean(controlledTimeInsights) : localTimeInsights;
+  const isControlledTimeInsights = onSelectTimeInsights !== undefined;
+  const activeTimeInsights = isControlledTimeInsights
+    ? Boolean(controlledTimeInsights)
+    : localTimeInsights;
   const setTimeInsights = (active: boolean) => {
-    if (isTwoPane && onSelectTimeInsights) {
+    if (onSelectTimeInsights) {
       onSelectTimeInsights(active);
     } else {
       setLocalTimeInsights(active);

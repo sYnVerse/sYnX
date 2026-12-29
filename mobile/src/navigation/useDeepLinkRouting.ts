@@ -569,6 +569,10 @@ function useDeepLinkRequestState() {
     clearListsSearchQueryRequest: useCallback(() => setListsSearchQueryRequest(null), []),
     newListRequestId,
     setNewListRequestId,
+    requestNewList: useCallback(
+      () => setNewListRequestId((prev) => Math.max(Date.now(), (prev ?? 0) + 1)),
+      [],
+    ),
     clearNewListRequest: useCallback(() => setNewListRequestId(null), []),
     showArchivedRequestId,
     setShowArchivedRequestId,
@@ -649,6 +653,7 @@ export function useDeepLinkRouting(options: UseDeepLinkRoutingOptions) {
     listsSearchQueryRequest: reqs.listsSearchQueryRequest,
     clearListsSearchQueryRequest: reqs.clearListsSearchQueryRequest,
     newListRequestId: reqs.newListRequestId,
+    requestNewList: reqs.requestNewList,
     clearNewListRequest: reqs.clearNewListRequest,
     showArchivedRequestId: reqs.showArchivedRequestId,
     clearShowArchivedRequest: reqs.clearShowArchivedRequest,

@@ -48,6 +48,7 @@ export interface NavigatorShellContextValue {
   clearListsSearchQueryRequest: () => void;
   newListRequestId: number | null;
   clearNewListRequest: () => void;
+  onCreateNewList: () => void;
   showArchivedRequestId: number | null;
   clearShowArchivedRequest: () => void;
   smartViewGroups: Record<SmartViewKind, SmartViewTask[]>;
@@ -281,7 +282,7 @@ const TasksListMainPane: React.FC<{ shell: NavigatorShellContextValue }> = ({ sh
       onGoToMyLists={shell.onGoToMyLists}
       onSwitchLists={shell.isTwoPane ? undefined : () => shell.handleTabSwitch('lists')}
       onSelectList={shell.isTwoPane ? undefined : (id) => shell.selectOwnedOrOtherList(id)}
-      onCreateList={shell.isTwoPane ? undefined : () => shell.handleTabSwitch('lists')}
+      onCreateList={shell.isTwoPane ? undefined : shell.onCreateNewList}
     />
   );
 };

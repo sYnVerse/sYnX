@@ -690,6 +690,25 @@ describe('ListsScreen decluttered menu rows & collapsible sections (#462)', () =
     const onSelectTimeInsights = vi.fn();
     const onSelectSmartView = vi.fn();
 
+    const phoneControlledOpen = renderListsScreen({
+      isTwoPane: false,
+      activeTimeInsights: true,
+      activeSmartView: null,
+      onSelectTimeInsights,
+      onSelectSmartView,
+    });
+    expect(findFirst(phoneControlledOpen, (n) => n.props.testID === 'lists-menu-card')).toBeNull();
+    const phoneControlledClosed = renderListsScreen({
+      isTwoPane: false,
+      activeTimeInsights: false,
+      activeSmartView: null,
+      onSelectTimeInsights,
+      onSelectSmartView,
+    });
+    expect(
+      findFirst(phoneControlledClosed, (n) => n.props.testID === 'lists-menu-card'),
+    ).not.toBeNull();
+
     const twoPaneTree = renderListsScreen({
       isTwoPane: true,
       activeTimeInsights: true,

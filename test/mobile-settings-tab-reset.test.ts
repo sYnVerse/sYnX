@@ -332,8 +332,6 @@ const mocks = vi.hoisted(() => {
     },
   };
   const backHandlers: (() => boolean)[] = [];
-  const settingsPropsLog: Record<string, any>[] = [];
-  const latestSettingsProps: { current: Record<string, any> | null } = { current: null };
   const linkingListeners: ((event: { url: string }) => void)[] = [];
   const storage = new Map<string, string>();
   const iconStub = function IconStub() {
@@ -353,6 +351,8 @@ const mocks = vi.hoisted(() => {
     ChevronRight: iconStub,
     ShieldAlert: iconStub,
   };
+  const settingsPropsLog: Record<string, any>[] = [];
+  const latestSettingsProps: { current: Record<string, any> | null } = { current: null };
   const queryClient = {
     invalidateQueries: vi.fn(async () => {}),
     getQueryData: vi.fn(() => undefined),
@@ -360,7 +360,6 @@ const mocks = vi.hoisted(() => {
     removeQueries: vi.fn(),
     cancelQueries: vi.fn(async () => {}),
   };
-
   return {
     layout,
     nav,
@@ -373,6 +372,11 @@ const mocks = vi.hoisted(() => {
     queryClient,
   };
 });
+
+const screenProps = {
+  lists: null as Record<string, any> | null,
+  tasks: null as Record<string, any> | null,
+};
 
 const rnMock = vi.hoisted(() => ({
   Platform: { OS: 'android', select: (obj: any) => obj.android ?? obj.default },
@@ -632,9 +636,19 @@ vi.mock('../mobile/src/components/ForgottenTimerModal', () => ({
 vi.mock('../mobile/src/components/TaskModal', () => ({ TaskModal: () => null }));
 vi.mock('../mobile/src/components/SmartViewPane', () => ({ SmartViewPane: () => null }));
 vi.mock('../mobile/src/components/TimeInsightsPane', () => ({ TimeInsightsPane: () => null }));
-vi.mock('../mobile/src/screens/TasksScreen', () => ({ TasksScreen: () => null }));
+vi.mock('../mobile/src/screens/TasksScreen', () => ({
+  TasksScreen: (props: Record<string, any>) => {
+    screenProps.tasks = props;
+    return null;
+  },
+}));
 vi.mock('../mobile/src/screens/CalendarScreen', () => ({ CalendarScreen: () => null }));
-vi.mock('../mobile/src/screens/ListsScreen', () => ({ ListsScreen: () => null }));
+vi.mock('../mobile/src/screens/ListsScreen', () => ({
+  ListsScreen: (props: Record<string, any>) => {
+    screenProps.lists = props;
+    return null;
+  },
+}));
 vi.mock('../mobile/src/screens/SettingsScreen', () => ({
   SettingsScreen: (props: Record<string, any>) => {
     mocks.latestSettingsProps.current = props;
@@ -765,6 +779,8 @@ describe('BottomTabNavigator Settings hub reset on tab exit (#562)', () => {
     mocks.backHandlers.length = 0;
     mocks.settingsPropsLog.length = 0;
     mocks.latestSettingsProps.current = null;
+    screenProps.lists = null;
+    screenProps.tasks = null;
     mocks.linkingListeners.length = 0;
     mocks.layout.width = 390;
     mocks.layout.isTwoPane = false;
@@ -884,5 +900,94 @@ describe('BottomTabNavigator Settings hub reset on tab exit (#562)', () => {
     mocks.nav.navRef.goBack();
     await flushAsync();
     expect(resetSignal()).toBe(0);
+  });
+
+  async function openTimeInsightsOnLists() {
+    await mountNavigator();
+    await tapTab('Lists');
+    screenProps.lists!.onSelectTimeInsights(true);
+    await flushAsync();
+    expect(screenProps.lists!.activeTimeInsights).toBe(true);
+  }
+
+  function expectTimeInsightsClosed() {
+    expect(currentRoute()).toBe('lists');
+    expect(screenProps.lists!.activeTimeInsights).toBe(false);
+    expect(screenProps.lists!.activeSmartView).toBeNull();
+  }
+
+  it.each([
+    {
+      name: 're-tapping the active Lists tab',
+      run: () => tapTab('Lists'),
+    },
+    {
+      name: 'leaving Lists for Tasks and returning to Lists',
+      run: async () => {
+        await tapTab('Tasks');
+        expect(currentRoute()).toBe('tasks');
+        expect(screenProps.lists!.activeTimeInsights).toBe(false);
+        await tapTab('Lists');
+      },
+    },
+    {
+      name: 'calling onGoToMyLists',
+      run: async () => {
+        await screenProps.tasks!.onGoToMyLists();
+        await flushAsync();
+      },
+    },
+  ])('closes Time Insights when $name on phones (#606)', async ({ run }) => {
+    await openTimeInsightsOnLists();
+    await run();
+    expectTimeInsightsClosed();
+  });
+
+  it('keeps Time Insights open in two-pane tablet mode across tab switches and re-taps (#606)', async () => {
+    mocks.layout.width = 1024;
+    mocks.layout.isTwoPane = true;
+    await openTimeInsightsOnLists();
+
+    await tapTab('Lists');
+    expect(screenProps.lists!.activeTimeInsights).toBe(true);
+
+    await tapTab('Tasks');
+    expect(screenProps.lists!.activeTimeInsights).toBe(true);
+  });
+
+  it('wires TasksScreen onCreateList to close Time Insights, switch to Lists, and request New List modal (#606, #607)', async () => {
+    await openTimeInsightsOnLists();
+
+    await tapTab('Tasks');
+    expect(currentRoute()).toBe('tasks');
+
+    // All lists & views (onSwitchLists) navigates without opening the New List modal
+    screenProps.tasks!.onSwitchLists();
+    await flushAsync();
+    expect(currentRoute()).toBe('lists');
+    expect(screenProps.lists!.newListRequestId).toBeNull();
+
+    // New list (onCreateList) switches to Lists, closes Time Insights, and sets newListRequestId
+    await tapTab('Tasks');
+    screenProps.tasks!.onCreateList();
+    await flushAsync();
+    expectTimeInsightsClosed();
+    expect(typeof screenProps.lists!.newListRequestId).toBe('number');
+  });
+
+  it('clears Time Insights when onCreateList is called directly while activeTimeInsights is still true (#606, #607)', async () => {
+    await openTimeInsightsOnLists();
+
+    // Invoke onCreateList directly before leaving Lists to verify it clears Time Insights itself
+    screenProps.tasks!.onCreateList();
+    await flushAsync();
+    expectTimeInsightsClosed();
+    const firstReqId = screenProps.lists!.newListRequestId;
+    expect(typeof firstReqId).toBe('number');
+
+    // Triggering again increments request ID even within the same millisecond
+    screenProps.tasks!.onCreateList();
+    await flushAsync();
+    expect(screenProps.lists!.newListRequestId).toBeGreaterThan(firstReqId);
   });
 });

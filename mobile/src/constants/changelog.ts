@@ -11,6 +11,21 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
     changes: [
       {
         type: 'FIX',
+        text: 'Closing Time Insights now happens automatically when re-tapping the Lists tab, switching to another tab, or creating a new list from Tasks.',
+      },
+      {
+        type: 'FIX',
+        text: 'Renamed the Switch List primary button to "New list" and wired it to open the New List modal directly instead of duplicating "All lists & views".',
+      },
+    ],
+  },
+  {
+    version: 'v5.10.1',
+    date: '2026-12-29',
+    title: "What's new?",
+    changes: [
+      {
+        type: 'FIX',
         text: 'Reduced Google Tasks daily API quota usage by caching OAuth access tokens, excluding token refreshes from the daily sync quota, and spacing background pulls to 30 minutes.',
       },
       {

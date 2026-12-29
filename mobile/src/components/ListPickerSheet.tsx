@@ -171,10 +171,10 @@ const PickerFooter: React.FC<PickerFooterProps> = ({
           style={[styles.footerBtn, { backgroundColor: theme.accent }]}
           onPress={() => onAction(onCreateList)}
           accessibilityRole="button"
-          accessibilityLabel="Create or manage lists"
+          accessibilityLabel="Create new list"
         >
           <Plus size={16} color="#FFFFFF" />
-          <Text style={styles.footerPrimaryText}>New / manage</Text>
+          <Text style={styles.footerPrimaryText}>New list</Text>
         </TouchableOpacity>
       ) : null}
       {onOpenListsManager ? (

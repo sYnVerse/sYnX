@@ -202,6 +202,33 @@ function promptUnsavedSettings(options: { actions: SettingsDirtyActions; proceed
   );
 }
 
+function SyncStatusPill(props: {
+  text: string | null;
+  bottom: number;
+  backgroundColor: string;
+  borderColor: string;
+  color: string;
+}) {
+  if (!props.text) return null;
+  return (
+    <View
+      pointerEvents="none"
+      testID="mobile-sync-status-pill"
+      accessibilityLiveRegion="polite"
+      style={[
+        styles.syncStatusPill,
+        {
+          bottom: props.bottom,
+          backgroundColor: props.backgroundColor,
+          borderColor: props.borderColor,
+        },
+      ]}
+    >
+      <Text style={[styles.syncStatusText, { color: props.color }]}>{props.text}</Text>
+    </View>
+  );
+}
+
 const MainAppContent: React.FC<BottomTabNavigatorProps> = ({ onNavigationReady }) => {
   const {
     token,
@@ -231,6 +258,10 @@ const MainAppContent: React.FC<BottomTabNavigatorProps> = ({ onNavigationReady }
   const [activeTimeInsights, setActiveTimeInsights] = useState(false);
   const [editingSmartTask, setEditingSmartTask] = useState<SmartViewTask | null>(null);
   const [testLoginError, setTestLoginError] = useState<string | null>(null);
+  const clearListsSubViews = useCallback(() => {
+    setActiveSmartView(null);
+    setActiveTimeInsights(false);
+  }, []);
 
   useEffect(() => {
     activeTabRef.current = activeTab;
@@ -251,12 +282,13 @@ const MainAppContent: React.FC<BottomTabNavigatorProps> = ({ onNavigationReady }
   );
 
   const resetTabToTasks = useCallback(() => {
+    clearListsSubViews();
     activeTabRef.current = 'tasks';
     setActiveTab('tasks');
     if (navigationRef.isReady()) {
       navigationRef.resetRoot({ index: 0, routes: [{ name: 'tasks' }] });
     }
-  }, []);
+  }, [clearListsSubViews]);
 
   const listState = useActiveListResolution({
     token,
@@ -287,6 +319,7 @@ const MainAppContent: React.FC<BottomTabNavigatorProps> = ({ onNavigationReady }
     if (!token) {
       clearForSignOut();
       setActiveTab('tasks');
+      clearListsSubViews();
     }
   }
 
@@ -295,14 +328,12 @@ const MainAppContent: React.FC<BottomTabNavigatorProps> = ({ onNavigationReady }
       if (isLeavingSettingsOnPhone(isTwoPane, activeTabRef.current, nextTab)) {
         setSettingsResetCount((c) => c + 1);
       }
-      if (!isTwoPane && nextTab !== 'lists') {
-        setActiveSmartView(null);
-      }
+      if (!isTwoPane && nextTab !== 'lists') clearListsSubViews();
       activeTabRef.current = nextTab;
       setActiveTab(nextTab);
       invalidateTabData(nextTab, activeListIdRef.current);
     },
-    [activeListIdRef, invalidateTabData, isTwoPane],
+    [activeListIdRef, clearListsSubViews, invalidateTabData, isTwoPane],
   );
 
   const switchToTab = useCallback(
@@ -412,13 +443,13 @@ const MainAppContent: React.FC<BottomTabNavigatorProps> = ({ onNavigationReady }
         if (targetTab === 'settings' && !isTwoPane) {
           confirmUnsavedIfNeeded(() => setSettingsResetCount((c) => c + 1));
         } else if (targetTab === 'lists' && !isTwoPane) {
-          setActiveSmartView(null);
+          clearListsSubViews();
         }
         return;
       }
       confirmUnsavedIfNeeded(() => switchToTab(targetTab));
     },
-    [activeTab, confirmUnsavedIfNeeded, isTwoPane, switchToTab],
+    [activeTab, clearListsSubViews, confirmUnsavedIfNeeded, isTwoPane, switchToTab],
   );
 
   useUnsavedSettingsBackGuard({
@@ -461,6 +492,7 @@ const MainAppContent: React.FC<BottomTabNavigatorProps> = ({ onNavigationReady }
 
   const goToMyLists = useCallback(async () => {
     setPendingDeepLinkListId(null);
+    clearListsSubViews();
     switchToTab('lists');
     try {
       const id = await fetchOrCreateActiveListId();
@@ -469,7 +501,7 @@ const MainAppContent: React.FC<BottomTabNavigatorProps> = ({ onNavigationReady }
     } catch (e) {
       console.error('Failed to return to owned lists', e);
     }
-  }, [commitActiveListId, queryClient, setPendingDeepLinkListId, switchToTab]);
+  }, [clearListsSubViews, commitActiveListId, queryClient, setPendingDeepLinkListId, switchToTab]);
 
   const firstRun = useFirstRunModals({
     isLoading,
@@ -524,8 +556,7 @@ const MainAppContent: React.FC<BottomTabNavigatorProps> = ({ onNavigationReady }
       onSelectTimeInsights: setActiveTimeInsights,
       selectOwnedOrOtherList,
       onOpenTaskFromLists: (listId, taskId) => {
-        setActiveSmartView(null);
-        setActiveTimeInsights(false);
+        clearListsSubViews();
         selectOwnedOrOtherList(listId);
         deepLinks.setOpenTaskRequest({ id: Date.now(), listId, taskId });
       },
@@ -535,6 +566,11 @@ const MainAppContent: React.FC<BottomTabNavigatorProps> = ({ onNavigationReady }
       clearListsSearchQueryRequest: deepLinks.clearListsSearchQueryRequest,
       newListRequestId: deepLinks.newListRequestId,
       clearNewListRequest: deepLinks.clearNewListRequest,
+      onCreateNewList: () => {
+        clearListsSubViews();
+        deepLinks.requestNewList();
+        handleTabSwitch('lists');
+      },
       showArchivedRequestId: deepLinks.showArchivedRequestId,
       clearShowArchivedRequest: deepLinks.clearShowArchivedRequest,
       smartViewGroups: smartViews.groups,
@@ -580,6 +616,7 @@ const MainAppContent: React.FC<BottomTabNavigatorProps> = ({ onNavigationReady }
       activeTab,
       activeTimeInsights,
       availableSmartViewLists,
+      clearListsSubViews,
       deepLinks,
       editingSmartTask,
       goToMyLists,
@@ -664,8 +701,7 @@ const MainAppContent: React.FC<BottomTabNavigatorProps> = ({ onNavigationReady }
             onComplete={(task) => void smartViews.toggleComplete(task)}
             onStop={(task) => void smartViews.toggleTimer(task)}
             onOpenTask={(task) => {
-              setActiveSmartView(null);
-              setActiveTimeInsights(false);
+              clearListsSubViews();
               selectOwnedOrOtherList(task.listId);
               deepLinks.setOpenTaskRequest({
                 id: Date.now(),
@@ -687,25 +723,13 @@ const MainAppContent: React.FC<BottomTabNavigatorProps> = ({ onNavigationReady }
             onDismiss={firstRun.handleChangelogDismissed}
           />
           <ChristmasSnowOverlay active={Boolean(festiveAnimationsActive)} paused={!isAppActive} />
-          {syncStatusText ? (
-            <View
-              pointerEvents="none"
-              testID="mobile-sync-status-pill"
-              accessibilityLiveRegion="polite"
-              style={[
-                styles.syncStatusPill,
-                {
-                  bottom: insets.bottom + 84,
-                  backgroundColor: theme.cardBg,
-                  borderColor: theme.cardBorder,
-                },
-              ]}
-            >
-              <Text style={[styles.syncStatusText, { color: theme.textMuted }]}>
-                {syncStatusText}
-              </Text>
-            </View>
-          ) : null}
+          <SyncStatusPill
+            text={syncStatusText}
+            bottom={insets.bottom + 84}
+            backgroundColor={theme.cardBg}
+            borderColor={theme.cardBorder}
+            color={theme.textMuted}
+          />
         </View>
       </NavigatorShellContext.Provider>
     </PushPromptProvider>
