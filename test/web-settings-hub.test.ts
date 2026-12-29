@@ -7,6 +7,8 @@ import {
 
 const mocks = vi.hoisted(() => {
   const hookState: unknown[] = [];
+  const effectDeps: (readonly unknown[] | undefined)[] = [];
+  let pendingEffects: (() => void)[] = [];
   let hookIdx = 0;
 
   const jsx = (type: unknown, props: Record<string, unknown> | null, key?: unknown) => ({
@@ -29,6 +31,19 @@ const mocks = vi.hoisted(() => {
       };
       return [hookState[idx], setState] as const;
     },
+    useEffect: (effect: () => void, deps?: readonly unknown[]) => {
+      const idx = hookIdx++;
+      const prevDeps = effectDeps[idx];
+      const changed =
+        !deps ||
+        !prevDeps ||
+        deps.length !== prevDeps.length ||
+        deps.some((dep, i) => !Object.is(dep, prevDeps[i]));
+      if (changed) {
+        effectDeps[idx] = deps;
+        pendingEffects.push(effect);
+      }
+    },
   };
   react.default = react;
 
@@ -37,10 +52,18 @@ const mocks = vi.hoisted(() => {
     react,
     resetHooks: () => {
       hookState.length = 0;
+      effectDeps.length = 0;
+      pendingEffects = [];
       hookIdx = 0;
     },
     beginRender: () => {
       hookIdx = 0;
+      pendingEffects = [];
+    },
+    flushEffects: () => {
+      const effects = pendingEffects;
+      pendingEffects = [];
+      for (const effect of effects) effect();
     },
   };
 });
@@ -252,5 +275,68 @@ describe('Web Settings categorized hub (#569)', () => {
         (el) => el.type === 'button' && el.props['data-testid'] === 'account-save-btn',
       ),
     ).toBeNull();
+  });
+
+  it('clears deep-linked initialCategory so later opens start at Account hub', () => {
+    let initialCategory: 'integrations' | undefined = 'integrations';
+    const onInitialCategoryApplied = vi.fn(() => {
+      initialCategory = undefined;
+    });
+    const render = () => {
+      mocks.beginRender();
+      const tree = expandJsxTree(
+        ProfileModal({ ...makeBaseProps(), initialCategory, onInitialCategoryApplied }),
+      );
+      mocks.flushEffects();
+      return tree;
+    };
+
+    // Deep-link mount opens Integrations detail and schedules clearing the deep link
+    let tree = render();
+    expect(
+      findFirst(tree, (el) => el.props['data-testid'] === 'settings-section-integrations'),
+    ).not.toBeNull();
+    expect(
+      findFirst(tree, (el) => el.props['data-testid'] === 'settings-mobile-back'),
+    ).not.toBeNull();
+    expect(onInitialCategoryApplied).toHaveBeenCalledTimes(1);
+    expect(initialCategory).toBeUndefined();
+
+    // Re-rendering after clearing keeps Integrations open for this session
+    tree = render();
+    expect(
+      findFirst(tree, (el) => el.props['data-testid'] === 'settings-section-integrations'),
+    ).not.toBeNull();
+    expect(
+      findFirst(tree, (el) => el.props['data-testid'] === 'settings-mobile-back'),
+    ).not.toBeNull();
+    expect(onInitialCategoryApplied).toHaveBeenCalledTimes(1);
+
+    // Next normal open after closing/unmounting starts on Account hub without detail Back button
+    mocks.resetHooks();
+    tree = render();
+    expect(
+      findFirst(tree, (el) => el.props['data-testid'] === 'settings-section-account'),
+    ).not.toBeNull();
+    expect(findFirst(tree, (el) => el.props['data-testid'] === 'settings-mobile-back')).toBeNull();
+  });
+
+  it('adds aria-labels on category and narrow Back buttons keeping aria-current', () => {
+    mocks.beginRender();
+    const tree = expandJsxTree(
+      ProfileModal({ ...makeBaseProps(), initialCategory: 'integrations' }),
+    );
+
+    const backBtn = findFirst(tree, (el) => el.props['data-testid'] === 'settings-mobile-back');
+    expect(backBtn?.props['aria-label']).toBe('Back to settings categories');
+
+    for (const category of SETTINGS_CATEGORIES) {
+      const btn = findFirst(
+        tree,
+        (el) => el.props['data-testid'] === `settings-nav-${category.id}`,
+      );
+      expect(btn?.props['aria-label']).toBe(`${category.label}: ${category.description}`);
+      expect(btn?.props['aria-current']).toBe(category.id === 'integrations' ? 'page' : undefined);
+    }
   });
 });

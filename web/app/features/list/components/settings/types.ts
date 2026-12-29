@@ -52,6 +52,7 @@ export interface ProfileModalProps {
   isProfileOpen: boolean;
   requestCloseProfile: () => void;
   initialCategory?: SettingsCategoryId;
+  onInitialCategoryApplied?: () => void;
   profileLabel: {
     primary: string;
     secondary: string;

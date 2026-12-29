@@ -26,6 +26,7 @@ const webMocks = vi.hoisted(() => {
       typeof initial === 'function' ? (initial as () => unknown)() : initial,
       () => {},
     ],
+    useEffect: () => {},
   };
   react.default = react;
   return { jsxRuntime, react };

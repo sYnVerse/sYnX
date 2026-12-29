@@ -393,6 +393,9 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
   const [initialSettingsCategory, setInitialSettingsCategory] = useState<
     SettingsCategoryId | undefined
   >(undefined);
+  const handleInitialCategoryApplied = useCallback(() => {
+    setInitialSettingsCategory(undefined);
+  }, []);
 
   // The changelog opens by itself once per new version for returning users
   // (after hydration), or when the user opens it from the menu.
@@ -3416,6 +3419,7 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
             <ProfileModal
               isProfileOpen={isProfileOpen}
               initialCategory={initialSettingsCategory}
+              onInitialCategoryApplied={handleInitialCategoryApplied}
               requestCloseProfile={requestCloseProfile}
               profileLabel={profileLabel}
               settings={settings}

@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { SignOutConfirmModal, useSignOutConfirm } from '~/components/SignOutConfirmModal';
 import { WebModal } from '~/components/WebModal';
 import { AccountSettingsSection } from './settings/AccountSettingsSection';
@@ -126,6 +126,13 @@ export function ProfileModal(props: ProfileModalProps) {
     }
   }
 
+  const { initialCategory, onInitialCategoryApplied } = props;
+  useEffect(() => {
+    if (initialCategory) {
+      onInitialCategoryApplied?.();
+    }
+  }, [initialCategory, onInitialCategoryApplied]);
+
   const activeMeta =
     SETTINGS_CATEGORIES.find((cat) => cat.id === activeCategory) ?? SETTINGS_CATEGORIES[0];
 
@@ -150,6 +157,7 @@ export function ProfileModal(props: ProfileModalProps) {
               <button
                 type="button"
                 data-testid="settings-mobile-back"
+                aria-label="Back to settings categories"
                 onClick={() => setMobileDetailOpen(false)}
                 className="md:hidden text-xs font-semibold text-slate-300 hover:text-white bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] rounded-lg px-2.5 py-1 cursor-pointer shrink-0"
               >
@@ -193,6 +201,7 @@ export function ProfileModal(props: ProfileModalProps) {
                   key={category.id}
                   type="button"
                   data-testid={`settings-nav-${category.id}`}
+                  aria-label={`${category.label}: ${category.description}`}
                   aria-current={selected ? 'page' : undefined}
                   onClick={() => handleSelectCategory(category.id)}
                   className={`w-full text-left px-3 py-2.5 rounded-xl border transition-colors cursor-pointer ${
