@@ -26,7 +26,11 @@ appId: io.christran.synx
 - extendedWaitUntil:
     visible: 'Weekly Planning'
     timeout: 15000
-- tapOn: 'Weekly Planning'
+- runFlow:
+    when:
+      notVisible: 'Add task'
+    commands:
+      - tapOn: 'Weekly Planning'
 
 # Seed realistic tasks, including one very long title to surface wrapping/truncation issues.
 - extendedWaitUntil:
