@@ -1,6 +1,17 @@
 import React from 'react';
-import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
-import { Pin, Share2, Pencil, History, Trash2, Archive, ArchiveRestore } from 'lucide-react-native';
+import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import {
+  Archive,
+  ArchiveRestore,
+  ArrowUpDown,
+  CheckSquare,
+  History,
+  Pencil,
+  Pin,
+  Search,
+  Share2,
+  Trash2,
+} from 'lucide-react-native';
 import { TodoList, formatListRowMeta } from '../shared';
 import { useTheme } from '../context/ThemeContext';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -13,6 +24,9 @@ export interface ListOptionsModalProps {
   taskCount?: number;
   isPinned?: boolean;
   onClose: () => void;
+  onSearchTasks?: () => void;
+  onSelectTasks?: () => void;
+  onReorderTasks?: () => void;
   onTogglePin?: () => void;
   onToggleArchive?: () => void;
   onShareAccess?: () => void;
@@ -21,12 +35,50 @@ export interface ListOptionsModalProps {
   onDeleteList?: () => void;
 }
 
+interface OptionRowProps {
+  label: string;
+  accessibilityLabel: string;
+  icon: React.ReactNode;
+  textColor: string;
+  testID?: string;
+  onPress: () => void;
+}
+
+const OptionRow: React.FC<OptionRowProps> = ({
+  label,
+  accessibilityLabel,
+  icon,
+  textColor,
+  testID,
+  onPress,
+}) => {
+  const { theme } = useTheme();
+  return (
+    <TouchableOpacity
+      testID={testID}
+      style={[
+        styles.actionItem,
+        { backgroundColor: theme.inputBg, borderColor: theme.inputBorder },
+      ]}
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
+    >
+      {icon}
+      <Text style={[styles.actionText, { color: textColor }]}>{label}</Text>
+    </TouchableOpacity>
+  );
+};
+
 export const ListOptionsModal: React.FC<ListOptionsModalProps> = ({
   visible,
   list,
   taskCount,
   isPinned = false,
   onClose,
+  onSearchTasks,
+  onSelectTasks,
+  onReorderTasks,
   onTogglePin,
   onToggleArchive,
   onShareAccess,
@@ -40,6 +92,15 @@ export const ListOptionsModal: React.FC<ListOptionsModalProps> = ({
   if (!visible || !list) return null;
 
   const isOwner = list.isOwner !== false;
+  const hasTaskActions = Boolean(onSearchTasks || onSelectTasks || onReorderTasks);
+  const showPin = Boolean(onTogglePin && (!list.isArchived || isPinned));
+  const showArchive = Boolean(onToggleArchive);
+  const showShare = isOwner && Boolean(onShareAccess);
+  const showEdit = isOwner && Boolean(onEditDetails);
+  const showActivity = isOwner && Boolean(onViewActivity);
+  const showDeleteOrLeave = Boolean(onDeleteList);
+  const hasListActions =
+    showPin || showArchive || showShare || showEdit || showActivity || showDeleteOrLeave;
 
   const closeThen = (action?: () => void) => {
     onClose();
@@ -86,143 +147,131 @@ export const ListOptionsModal: React.FC<ListOptionsModalProps> = ({
         })}
       </Text>
 
-      <View style={styles.actionsList}>
-        {onTogglePin && (!list.isArchived || isPinned) ? (
-          <TouchableOpacity
-            style={[
-              styles.actionItem,
-              { backgroundColor: theme.inputBg, borderColor: theme.inputBorder },
-            ]}
-            onPress={() => closeThen(onTogglePin)}
-            accessibilityRole="button"
-            accessibilityLabel={
-              isPinned ? `Unpin ${list.name} from widget` : `Pin ${list.name} to widget`
-            }
-          >
-            <Pin
-              size={18}
-              color={isPinned ? theme.accent : theme.textPrimary}
-              fill={isPinned ? theme.accent : 'none'}
-            />
-            <Text
-              style={[styles.actionText, { color: isPinned ? theme.accent : theme.textPrimary }]}
-            >
-              {isPinned ? 'Unpin from widget' : 'Pin to widget'}
-            </Text>
-          </TouchableOpacity>
+      <ScrollView
+        style={styles.sectionsScroll}
+        contentContainerStyle={styles.sectionsContent}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+      >
+        {hasTaskActions ? (
+          <View style={styles.section}>
+            <Text style={[styles.sectionHeader, { color: theme.textMuted }]}>Tasks</Text>
+            {onSearchTasks ? (
+              <OptionRow
+                testID="list-options-search-tasks"
+                label="Search this list"
+                accessibilityLabel="Search this list"
+                icon={<Search size={18} color={theme.textPrimary} />}
+                textColor={theme.textPrimary}
+                onPress={() => closeThen(onSearchTasks)}
+              />
+            ) : null}
+
+            {onSelectTasks ? (
+              <OptionRow
+                testID="list-options-select-tasks"
+                label="Select tasks"
+                accessibilityLabel="Select tasks"
+                icon={<CheckSquare size={18} color={theme.textPrimary} />}
+                textColor={theme.textPrimary}
+                onPress={() => closeThen(onSelectTasks)}
+              />
+            ) : null}
+
+            {onReorderTasks ? (
+              <OptionRow
+                testID="list-options-reorder-tasks"
+                label="Reorder tasks"
+                accessibilityLabel="Reorder tasks"
+                icon={<ArrowUpDown size={18} color={theme.textPrimary} />}
+                textColor={theme.textPrimary}
+                onPress={() => closeThen(onReorderTasks)}
+              />
+            ) : null}
+          </View>
         ) : null}
 
-        {onToggleArchive ? (
-          <TouchableOpacity
-            style={[
-              styles.actionItem,
-              { backgroundColor: theme.inputBg, borderColor: theme.inputBorder },
-            ]}
-            onPress={() => closeThen(onToggleArchive)}
-            accessibilityRole="button"
-            accessibilityLabel={list.isArchived ? `Unarchive ${list.name}` : `Archive ${list.name}`}
-          >
-            {list.isArchived ? (
-              <ArchiveRestore size={18} color={theme.accent} />
-            ) : (
-              <Archive size={18} color={theme.textPrimary} />
-            )}
-            <Text
-              style={[
-                styles.actionText,
-                { color: list.isArchived ? theme.accent : theme.textPrimary },
-              ]}
-            >
-              {list.isArchived ? 'Unarchive list' : 'Archive list'}
-            </Text>
-          </TouchableOpacity>
-        ) : null}
+        {hasListActions ? (
+          <View style={styles.section}>
+            <Text style={[styles.sectionHeader, { color: theme.textMuted }]}>List</Text>
+            {showPin ? (
+              <OptionRow
+                label={isPinned ? 'Unpin from widget' : 'Pin to widget'}
+                accessibilityLabel={
+                  isPinned ? `Unpin ${list.name} from widget` : `Pin ${list.name} to widget`
+                }
+                icon={
+                  <Pin
+                    size={18}
+                    color={isPinned ? theme.accent : theme.textPrimary}
+                    fill={isPinned ? theme.accent : 'none'}
+                  />
+                }
+                textColor={isPinned ? theme.accent : theme.textPrimary}
+                onPress={() => closeThen(onTogglePin)}
+              />
+            ) : null}
 
-        {isOwner ? (
-          <>
-            {onShareAccess ? (
-              <TouchableOpacity
-                style={[
-                  styles.actionItem,
-                  { backgroundColor: theme.inputBg, borderColor: theme.inputBorder },
-                ]}
-                onPress={() => closeThen(onShareAccess)}
-                accessibilityRole="button"
+            {showArchive ? (
+              <OptionRow
+                label={list.isArchived ? 'Unarchive list' : 'Archive list'}
+                accessibilityLabel={
+                  list.isArchived ? `Unarchive ${list.name}` : `Archive ${list.name}`
+                }
+                icon={
+                  list.isArchived ? (
+                    <ArchiveRestore size={18} color={theme.accent} />
+                  ) : (
+                    <Archive size={18} color={theme.textPrimary} />
+                  )
+                }
+                textColor={list.isArchived ? theme.accent : theme.textPrimary}
+                onPress={() => closeThen(onToggleArchive)}
+              />
+            ) : null}
+
+            {showShare ? (
+              <OptionRow
+                label="Share list access"
                 accessibilityLabel={`Share ${list.name}`}
-              >
-                <Share2 size={18} color={theme.accent} />
-                <Text style={[styles.actionText, { color: theme.textPrimary }]}>
-                  Share list access
-                </Text>
-              </TouchableOpacity>
+                icon={<Share2 size={18} color={theme.accent} />}
+                textColor={theme.textPrimary}
+                onPress={() => closeThen(onShareAccess)}
+              />
             ) : null}
 
-            {onEditDetails ? (
-              <TouchableOpacity
-                style={[
-                  styles.actionItem,
-                  { backgroundColor: theme.inputBg, borderColor: theme.inputBorder },
-                ]}
-                onPress={() => closeThen(onEditDetails)}
-                accessibilityRole="button"
+            {showEdit ? (
+              <OptionRow
+                label="Edit list details"
                 accessibilityLabel={`Edit ${list.name}`}
-              >
-                <Pencil size={18} color={theme.textPrimary} />
-                <Text style={[styles.actionText, { color: theme.textPrimary }]}>
-                  Edit list details
-                </Text>
-              </TouchableOpacity>
+                icon={<Pencil size={18} color={theme.textPrimary} />}
+                textColor={theme.textPrimary}
+                onPress={() => closeThen(onEditDetails)}
+              />
             ) : null}
 
-            {onViewActivity ? (
-              <TouchableOpacity
-                style={[
-                  styles.actionItem,
-                  { backgroundColor: theme.inputBg, borderColor: theme.inputBorder },
-                ]}
-                onPress={() => closeThen(onViewActivity)}
-                accessibilityRole="button"
+            {showActivity ? (
+              <OptionRow
+                label="View activity"
                 accessibilityLabel={`Activity for ${list.name}`}
-              >
-                <History size={18} color={theme.accent} />
-                <Text style={[styles.actionText, { color: theme.textPrimary }]}>View activity</Text>
-              </TouchableOpacity>
+                icon={<History size={18} color={theme.accent} />}
+                textColor={theme.textPrimary}
+                onPress={() => closeThen(onViewActivity)}
+              />
             ) : null}
 
-            {onDeleteList ? (
-              <TouchableOpacity
-                style={[
-                  styles.actionItem,
-                  { backgroundColor: theme.inputBg, borderColor: theme.inputBorder },
-                ]}
+            {showDeleteOrLeave ? (
+              <OptionRow
+                label={isOwner ? 'Delete list' : 'Leave list'}
+                accessibilityLabel={isOwner ? `Delete ${list.name}` : `Leave ${list.name}`}
+                icon={<Trash2 size={18} color={theme.danger} />}
+                textColor={theme.danger}
                 onPress={() => closeThen(onDeleteList)}
-                accessibilityRole="button"
-                accessibilityLabel={`Delete ${list.name}`}
-              >
-                <Trash2 size={18} color={theme.danger} />
-                <Text style={[styles.actionText, { color: theme.danger }]}>Delete list</Text>
-              </TouchableOpacity>
+              />
             ) : null}
-          </>
-        ) : (
-          <>
-            {onDeleteList ? (
-              <TouchableOpacity
-                style={[
-                  styles.actionItem,
-                  { backgroundColor: theme.inputBg, borderColor: theme.inputBorder },
-                ]}
-                onPress={() => closeThen(onDeleteList)}
-                accessibilityRole="button"
-                accessibilityLabel={`Leave ${list.name}`}
-              >
-                <Trash2 size={18} color={theme.danger} />
-                <Text style={[styles.actionText, { color: theme.danger }]}>Leave list</Text>
-              </TouchableOpacity>
-            ) : null}
-          </>
-        )}
-      </View>
+          </View>
+        ) : null}
+      </ScrollView>
 
       <TouchableOpacity
         style={styles.cancelBtn}
@@ -257,16 +306,29 @@ const styles = StyleSheet.create({
     fontSize: typography.sm,
     marginBottom: spacing.md,
   },
-  actionsList: {
-    gap: 10,
-    marginBottom: spacing.md,
+  sectionsScroll: {
+    maxHeight: 460,
+    marginBottom: spacing.sm,
+  },
+  sectionsContent: {
+    gap: spacing.md,
+    paddingBottom: 2,
+  },
+  section: {
+    gap: 8,
+  },
+  sectionHeader: {
+    fontSize: typography.xs,
+    fontWeight: '700',
+    letterSpacing: 0.4,
+    paddingHorizontal: 2,
   },
   actionItem: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
     paddingHorizontal: 16,
-    paddingVertical: 14,
+    paddingVertical: 13,
     borderRadius: 14,
     borderWidth: 1,
     minHeight: MIN_TOUCH_TARGET,
