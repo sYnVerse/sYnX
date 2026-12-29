@@ -1122,10 +1122,14 @@ describe('mobile UX rendered component checks', () => {
       expect(modal).not.toBeNull();
       const modalText = collectText(modal);
       expect(modalText).toContain('None');
-      expect(modalText).toContain('+5m');
-      expect(modalText).toContain('+15m');
-      expect(modalText).toContain('+30m');
-      expect(modalText).toContain('+60m');
+      for (const mins of [5, 15, 30, 60]) {
+        expect(
+          findFirst(
+            openTree,
+            (el) => el.props.accessibilityLabel === `Push reminder back ${mins} minutes`,
+          ),
+        ).not.toBeNull();
+      }
       expect(modalText).toContain('Pick date & time');
       expect(
         findFirst(openTree, (el) => el.props.testID === 'quick-reminder-hour-9'),
