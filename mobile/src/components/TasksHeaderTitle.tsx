@@ -46,7 +46,7 @@ export const TasksHeaderTitle: React.FC<TasksHeaderTitleProps> = ({
     >
       <Text
         style={[textStyle, styles.triggerText, { color: theme.textPrimary }]}
-        numberOfLines={1}
+        numberOfLines={2}
         ellipsizeMode="tail"
         maxFontSizeMultiplier={1.4}
       >
