@@ -242,6 +242,92 @@ function UsageMetricsCard({
   );
 }
 
+function ActiveAccountRow({
+  account,
+  accountLabel,
+  activeAvatarUrl,
+}: {
+  account: WebAccountSummary;
+  accountLabel: { primary: string; initials: string };
+  activeAvatarUrl?: string | null;
+}) {
+  return (
+    <div
+      data-testid="account-row-active"
+      className="flex items-center gap-2.5 rounded-lg bg-themeAccentBg border border-themeAccentRing/30 px-3 py-2"
+    >
+      <ProfileAvatar
+        url={account.avatarUrl ?? activeAvatarUrl}
+        initials={accountLabel.initials}
+        className="w-8 h-8 rounded-full bg-gradient-to-tr from-themeAccentFrom to-themeAccentTo flex items-center justify-center text-white font-bold text-xs shrink-0"
+      />
+      <div className="min-w-0 flex-1">
+        <div className="text-xs font-semibold text-slate-200 truncate">{accountLabel.primary}</div>
+        <div className="text-[10px] text-slate-400 truncate">{account.email}</div>
+      </div>
+      <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-400 bg-emerald-500/15 border border-emerald-500/30 rounded-full px-2 py-0.5 shrink-0">
+        Active
+      </span>
+    </div>
+  );
+}
+
+function SwitchAccountRow({
+  account,
+  accountLabel,
+}: {
+  account: WebAccountSummary;
+  accountLabel: { primary: string; initials: string };
+}) {
+  return (
+    <form method="post" action={href('/accounts/switch')}>
+      <input type="hidden" name="targetUserId" value={account.userId} />
+      <button
+        type="submit"
+        data-testid={`switch-account-${account.userId}`}
+        className="w-full flex items-center gap-2.5 rounded-lg bg-white/[0.02] hover:bg-white/[0.06] border border-white/[0.06] px-3 py-2 text-left transition-colors cursor-pointer"
+      >
+        <ProfileAvatar
+          url={account.avatarUrl}
+          initials={accountLabel.initials}
+          className="w-8 h-8 rounded-full bg-slate-800 flex items-center justify-center text-slate-200 font-bold text-xs shrink-0"
+        />
+        <div className="min-w-0 flex-1">
+          <div className="text-xs font-semibold text-slate-200 truncate">
+            {accountLabel.primary}
+          </div>
+          <div className="text-[10px] text-slate-400 truncate">{account.email}</div>
+        </div>
+        <span className="text-[11px] font-semibold text-themeAccentText shrink-0">Switch</span>
+      </button>
+    </form>
+  );
+}
+
+function AddAccountButton({ accountCount }: { accountCount: number }) {
+  if (accountCount < MAX_ACCOUNTS) {
+    return (
+      <a
+        href={`${href('/login')}?addAccount=1`}
+        data-testid="add-account-btn"
+        className="block w-full text-center text-xs font-semibold text-slate-200 hover:text-white bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.06] rounded-lg px-3 py-2 transition-colors"
+      >
+        + Add account
+      </a>
+    );
+  }
+  return (
+    <button
+      type="button"
+      disabled
+      data-testid="add-account-btn"
+      className="w-full text-center text-xs font-semibold text-slate-500 bg-white/[0.02] border border-white/[0.04] rounded-lg px-3 py-2 cursor-not-allowed"
+    >
+      Maximum {MAX_ACCOUNTS} accounts reached
+    </button>
+  );
+}
+
 function AccountSwitcherCard({
   accountsList,
   activeUserId,
@@ -258,82 +344,30 @@ function AccountSwitcherCard({
       </h4>
       <div className="bg-white/[0.02] border border-white/[0.04] rounded-xl p-3 space-y-2">
         {accountsList.map((account) => {
-          const isActive = account.userId === activeUserId;
           const accountLabel = getProfileLabel({
             email: account.email,
             displayName: account.displayName,
             displayNameSet: true,
           });
-          if (isActive) {
+          if (account.userId === activeUserId) {
             return (
-              <div
+              <ActiveAccountRow
                 key={account.userId}
-                data-testid="account-row-active"
-                className="flex items-center gap-2.5 rounded-lg bg-themeAccentBg border border-themeAccentRing/30 px-3 py-2"
-              >
-                <ProfileAvatar
-                  url={account.avatarUrl ?? activeAvatarUrl}
-                  initials={accountLabel.initials}
-                  className="w-8 h-8 rounded-full bg-gradient-to-tr from-themeAccentFrom to-themeAccentTo flex items-center justify-center text-white font-bold text-xs shrink-0"
-                />
-                <div className="min-w-0 flex-1">
-                  <div className="text-xs font-semibold text-slate-200 truncate">
-                    {accountLabel.primary}
-                  </div>
-                  <div className="text-[10px] text-slate-400 truncate">{account.email}</div>
-                </div>
-                <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-400 bg-emerald-500/15 border border-emerald-500/30 rounded-full px-2 py-0.5 shrink-0">
-                  Active
-                </span>
-              </div>
+                account={account}
+                accountLabel={accountLabel}
+                activeAvatarUrl={activeAvatarUrl}
+              />
             );
           }
-
           return (
-            <form key={account.userId} method="post" action={href('/accounts/switch')}>
-              <input type="hidden" name="targetUserId" value={account.userId} />
-              <button
-                type="submit"
-                data-testid={`switch-account-${account.userId}`}
-                className="w-full flex items-center gap-2.5 rounded-lg bg-white/[0.02] hover:bg-white/[0.06] border border-white/[0.06] px-3 py-2 text-left transition-colors cursor-pointer"
-              >
-                <ProfileAvatar
-                  url={account.avatarUrl}
-                  initials={accountLabel.initials}
-                  className="w-8 h-8 rounded-full bg-slate-800 flex items-center justify-center text-slate-200 font-bold text-xs shrink-0"
-                />
-                <div className="min-w-0 flex-1">
-                  <div className="text-xs font-semibold text-slate-200 truncate">
-                    {accountLabel.primary}
-                  </div>
-                  <div className="text-[10px] text-slate-400 truncate">{account.email}</div>
-                </div>
-                <span className="text-[11px] font-semibold text-themeAccentText shrink-0">
-                  Switch
-                </span>
-              </button>
-            </form>
+            <SwitchAccountRow
+              key={account.userId}
+              account={account}
+              accountLabel={accountLabel}
+            />
           );
         })}
-
-        {accountsList.length < MAX_ACCOUNTS ? (
-          <a
-            href={`${href('/login')}?addAccount=1`}
-            data-testid="add-account-btn"
-            className="block w-full text-center text-xs font-semibold text-slate-200 hover:text-white bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.06] rounded-lg px-3 py-2 transition-colors"
-          >
-            + Add account
-          </a>
-        ) : (
-          <button
-            type="button"
-            disabled
-            data-testid="add-account-btn"
-            className="w-full text-center text-xs font-semibold text-slate-500 bg-white/[0.02] border border-white/[0.04] rounded-lg px-3 py-2 cursor-not-allowed"
-          >
-            Maximum {MAX_ACCOUNTS} accounts reached
-          </button>
-        )}
+        <AddAccountButton accountCount={accountsList.length} />
       </div>
     </div>
   );
