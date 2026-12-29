@@ -1,6 +1,5 @@
 import { useCallback, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import axios from 'axios';
 import * as Haptics from 'expo-haptics';
 import { Platform } from 'react-native';
 import { callMobileApi } from '../api/callMobileApi';
@@ -21,6 +20,7 @@ import {
   formatRollbackError,
   getTaskCompletionEpoch,
   patchTodosCache,
+  readVersionConflictError,
   restoreTodoInCache,
   useSlowPendingTracker,
   type TaskBaselineSnapshot,
@@ -140,12 +140,9 @@ export function useStartTodo(listId: string | undefined) {
       if (context?.completionEpoch !== getTaskCompletionEpoch(queryClient, listId, vars.id)) {
         return;
       }
-      if (
-        axios.isAxiosError(error) &&
-        error.response?.status === 409 &&
-        (error.response?.data as { code?: unknown } | undefined)?.code === 'version_conflict'
-      ) {
-        const serverTodo = (error.response?.data as { todo?: TodoItem } | undefined)?.todo;
+      const versionConflict = readVersionConflictError(error);
+      if (versionConflict) {
+        const serverTodo = versionConflict.todo;
         if (listId && serverTodo) {
           queryClient.setQueryData<TodoItem[]>(['todos', listId], (old) =>
             patchTodosCache(old, serverTodo.id, (item) => ({

@@ -1,4 +1,4 @@
-import axios, { type AxiosError, type InternalAxiosRequestConfig } from 'axios';
+import axios, { AxiosHeaders, type AxiosError, type InternalAxiosRequestConfig } from 'axios';
 import { Platform } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import * as Updates from 'expo-updates';
@@ -158,9 +158,46 @@ declare module 'axios' {
 }
 
 type RetriableConfig = InternalAxiosRequestConfig & {
-  _retry?: boolean;
-  _accountUserId?: string | null;
+  retryAttempted?: boolean;
+  accountUserId?: string | null;
 };
+
+function readErrorStatus(err: unknown): number | undefined {
+  if (!err || typeof err !== 'object' || !('response' in err)) return undefined;
+  const response = err.response;
+  if (!response || typeof response !== 'object' || !('status' in response)) return undefined;
+  return typeof response.status === 'number' ? response.status : undefined;
+}
+
+function readLegacyConstantsVersion(constants: unknown): LegacyConstantsVersion {
+  if (!constants || typeof constants !== 'object') return {};
+  const nativeAppVersion =
+    'nativeAppVersion' in constants && typeof constants.nativeAppVersion === 'string'
+      ? constants.nativeAppVersion
+      : null;
+  const nativeBuildVersion =
+    'nativeBuildVersion' in constants && typeof constants.nativeBuildVersion === 'string'
+      ? constants.nativeBuildVersion
+      : null;
+  return { nativeAppVersion, nativeBuildVersion };
+}
+
+function readUpgradeRequiredPayload(data: unknown): {
+  code?: string;
+  message?: string;
+  downloadUrl?: string;
+  isBlocking?: boolean;
+} {
+  if (!data || typeof data !== 'object') return {};
+  return {
+    code: 'code' in data && typeof data.code === 'string' ? data.code : undefined,
+    message: 'message' in data && typeof data.message === 'string' ? data.message : undefined,
+    downloadUrl:
+      'downloadUrl' in data && typeof data.downloadUrl === 'string' ? data.downloadUrl : undefined,
+    isBlocking:
+      'isBlocking' in data && typeof data.isBlocking === 'boolean' ? data.isBlocking : undefined,
+  };
+}
 
 export async function readMobileAccountStore(): Promise<MobileAccountStore> {
   try {
@@ -538,7 +575,7 @@ export async function executeWithAccountAuth<T>(
   try {
     return await requestFn(initialConfig);
   } catch (err: unknown) {
-    const status = (err as { response?: { status?: number } })?.response?.status;
+    const status = readErrorStatus(err);
     if (status === 401 && accountAuth.isNonActiveAccount && accountAuth.accountUserId) {
       const freshToken = await refreshAccountAccessToken(accountAuth.accountUserId);
       if (freshToken) {
@@ -598,7 +635,7 @@ apiClient.interceptors.request.use(
   async (config) => {
     config.headers['X-sYnX-Platform'] = Platform.OS;
     config.headers['X-sYnX-Client-Version'] = MOBILE_APP_VERSION;
-    const legacyConstants = Constants as unknown as LegacyConstantsVersion;
+    const legacyConstants = readLegacyConstantsVersion(Constants);
     const binaryVersion =
       Application.nativeApplicationVersion ??
       legacyConstants?.nativeAppVersion ??
@@ -618,8 +655,8 @@ apiClient.interceptors.request.use(
     }
     if (buildVersion) {
       // Keep X-sYnX-Build-Number for 3.9.0 compatibility; X-App-Build is the new native build header.
-      config.headers['X-sYnX-Build-Number'] = String(buildVersion);
-      config.headers['X-App-Build'] = String(buildVersion);
+      config.headers['X-sYnX-Build-Number'] = buildVersion;
+      config.headers['X-App-Build'] = buildVersion;
     }
     if (Updates.runtimeVersion) {
       config.headers['X-sYnX-Runtime-Version'] = Updates.runtimeVersion;
@@ -644,8 +681,8 @@ apiClient.interceptors.request.use(
         config.headers.Authorization = `Bearer ${token}`;
       }
     }
-    if (!config.skipAuthRefresh && retriableConfig._accountUserId === undefined) {
-      retriableConfig._accountUserId = await getActiveAccountId();
+    if (!config.skipAuthRefresh && retriableConfig.accountUserId === undefined) {
+      retriableConfig.accountUserId = await getActiveAccountId();
     }
     return config;
   },
@@ -681,9 +718,8 @@ function readResponseHeader(headers: unknown, name: string): string | undefined 
     const value: unknown = headers.get(name);
     if (typeof value === 'string') return value;
   }
-  const record = headers as Record<string, unknown>;
   const lower = name.toLowerCase();
-  const direct = record[lower] ?? record[name];
+  const direct: unknown = Reflect.get(headers, lower) ?? Reflect.get(headers, name);
   return typeof direct === 'string' ? direct : undefined;
 }
 
@@ -702,23 +738,20 @@ function checkUpgradeRequiredResponse(error: AxiosError) {
   const status = error.response?.status;
   if (status !== 426) return;
 
-  const data = error.response?.data as
-    | { code?: string; message?: string; downloadUrl?: string; isBlocking?: boolean }
-    | undefined;
+  const data = readUpgradeRequiredPayload(error.response?.data);
   const hasRequiredHeader =
     readResponseHeader(error.response?.headers, 'X-sYnX-Native-Update-Required') === '1';
-  if (!hasRequiredHeader && data?.code !== 'UPGRADE_REQUIRED') {
+  if (!hasRequiredHeader && data.code !== 'UPGRADE_REQUIRED') {
     return;
   }
 
   const downloadUrl =
-    (typeof data?.downloadUrl === 'string' && data.downloadUrl) ||
-    readResponseHeader(error.response?.headers, 'X-sYnX-Native-Update-Url');
+    data.downloadUrl || readResponseHeader(error.response?.headers, 'X-sYnX-Native-Update-Url');
 
   notifyNativeUpdateRequired({
     downloadUrl,
-    isBlocking: data?.isBlocking !== false,
-    message: typeof data?.message === 'string' ? data.message : undefined,
+    isBlocking: data.isBlocking !== false,
+    message: data.message,
   });
 }
 
@@ -742,12 +775,12 @@ apiClient.interceptors.response.use(
     const status = error.response?.status;
     const original = error.config as RetriableConfig | undefined;
 
-    if (status !== 401 || !original || original._retry || original.skipAuthRefresh) {
+    if (status !== 401 || !original || original.retryAttempted || original.skipAuthRefresh) {
       throw error;
     }
 
-    original._retry = true;
-    const requestAccountId = original._accountUserId ?? null;
+    original.retryAttempted = true;
+    const requestAccountId = original.accountUserId ?? null;
     const activeBeforeRefresh = await getActiveAccountId();
     const expectedAccountId = requestAccountId ?? activeBeforeRefresh;
 
@@ -775,9 +808,9 @@ apiClient.interceptors.response.use(
         throw error;
       }
       void registerMobileSession(refreshed.tokens.accessToken, activeAfterRefresh);
-      original.headers = original.headers ?? {};
+      original.headers = original.headers ?? new AxiosHeaders();
       original.headers.Authorization = `Bearer ${refreshed.tokens.accessToken}`;
-      original._accountUserId = activeAfterRefresh;
+      original.accountUserId = activeAfterRefresh;
       return apiClient.request(original);
     }
 
@@ -869,8 +902,14 @@ export async function registerMobileSession(
     }
     return sessionId;
   } catch (err) {
-    const axiosErr = err as AxiosError<{ error?: string }> | undefined;
-    if (axiosErr?.response?.status === 401 && axiosErr.response.data?.error === 'Session revoked') {
+    const errData: unknown = axios.isAxiosError(err) ? err.response?.data : undefined;
+    const errorMessage =
+      errData && typeof errData === 'object' && 'error' in errData ? errData.error : undefined;
+    if (
+      axios.isAxiosError(err) &&
+      err.response?.status === 401 &&
+      errorMessage === 'Session revoked'
+    ) {
       const tokenUserId =
         expectedAccountId ??
         (accessToken ? (tryDecodeMobileJwtUser(accessToken)?.userId ?? null) : null);

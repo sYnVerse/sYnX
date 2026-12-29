@@ -423,6 +423,7 @@ async function main(env = process.env, fetchImpl = globalThis.fetch) {
       } catch (apkErr) {
         throw new Error(
           `Could not resolve EAS release in auto mode for commit ${commitSha}: OTA (${otaErr?.message || otaErr}); APK (${apkErr?.message || apkErr})`,
+          { cause: apkErr },
         );
       }
     }

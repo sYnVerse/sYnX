@@ -20,6 +20,7 @@ import {
   advanceTaskBaseline,
   findTodoInCache,
   formatRollbackError,
+  getErrorResponse,
   patchTodosCache,
   restoreTodoInCache,
   type TaskBaselineSnapshot,
@@ -243,7 +244,7 @@ export function useSubtaskMutations(task: TodoItem | null, options?: UseSubtaskM
         parentId: task.id,
         durationMinutes,
       });
-      return res.data?.todo as TodoItem | undefined;
+      return res.data?.todo;
     },
     onMutate: async ({ text, durationMinutes }) => {
       if (!task || isTempTodoId(task.id)) {
@@ -289,7 +290,7 @@ export function useSubtaskMutations(task: TodoItem | null, options?: UseSubtaskM
           reconcileCreatedSubtaskInCache(old, context.tempId, createdSubtask, context.parentId),
         );
       }
-      queryClient.invalidateQueries({ queryKey: ['todos', context.listId] });
+      void queryClient.invalidateQueries({ queryKey: ['todos', context.listId] });
     },
     onError: (e, _vars, context) => {
       if (context?.skipped) return;
@@ -321,7 +322,7 @@ export function useSubtaskMutations(task: TodoItem | null, options?: UseSubtaskM
       return {
         id,
         pendingApproval: Boolean(res.data?.pendingApproval),
-        message: res.data?.message as string | undefined,
+        message: res.data?.message,
       };
     },
     onMutate: async (id: string) => {
@@ -386,8 +387,8 @@ export function useSubtaskMutations(task: TodoItem | null, options?: UseSubtaskM
         );
       }
       if (listId) {
-        queryClient.invalidateQueries({ queryKey: ['todos', listId] });
-        queryClient.invalidateQueries({ queryKey: ['delete-requests', listId] });
+        void queryClient.invalidateQueries({ queryKey: ['todos', listId] });
+        void queryClient.invalidateQueries({ queryKey: ['delete-requests', listId] });
       }
     },
     onError: (e, id, context) => {
@@ -398,7 +399,7 @@ export function useSubtaskMutations(task: TodoItem | null, options?: UseSubtaskM
           queryClient.setQueryData<TodoItem[]>(['todos', listId], (old) =>
             restoreRemovedSubtaskInCache(old, context.removedItem, context.removedNested),
           );
-          queryClient.invalidateQueries({ queryKey: ['todos', listId] });
+          void queryClient.invalidateQueries({ queryKey: ['todos', listId] });
         } else {
           queryClient.setQueryData<TodoItem[]>(['todos', listId], (old) =>
             patchTodosCache(old, id, (item) => ({
@@ -425,7 +426,7 @@ export function useSubtaskMutations(task: TodoItem | null, options?: UseSubtaskM
       if (durationMinutes !== undefined) payload.durationMinutes = durationMinutes;
       if (baseFields !== undefined) payload.baseFields = baseFields;
       const res = await callMobileApi<{ todo?: TodoItem }>(API_ENDPOINTS.todos.update(id), payload);
-      return res.data?.todo as TodoItem | undefined;
+      return res.data?.todo;
     },
     onMutate: async ({ id, text, durationMinutes }) => {
       const listId = task?.listId;
@@ -490,7 +491,7 @@ export function useSubtaskMutations(task: TodoItem | null, options?: UseSubtaskM
         );
       }
       if (listId && totalSubtaskInFlightRef.current <= 1) {
-        queryClient.invalidateQueries({ queryKey: ['todos', listId] });
+        void queryClient.invalidateQueries({ queryKey: ['todos', listId] });
       }
     },
     onError: (e, vars, context) => {
@@ -502,8 +503,7 @@ export function useSubtaskMutations(task: TodoItem | null, options?: UseSubtaskM
           ...vars.modalDraft,
           seq: context?.seq,
         };
-        const response = (e as { response?: { status?: number; data?: unknown } } | undefined)
-          ?.response;
+        const response = getErrorResponse(e);
         if (response?.status === 409 && isVersionConflictPayload(response.data)) {
           const serverTodo = response.data.todo;
           if (isLatestSeq) {
@@ -526,7 +526,7 @@ export function useSubtaskMutations(task: TodoItem | null, options?: UseSubtaskM
             queryClient.setQueryData<TodoItem[]>(['todos', listId], (old) =>
               removeSubtaskFromCache(old, vars.id),
             );
-            queryClient.invalidateQueries({ queryKey: ['todos', listId] });
+            void queryClient.invalidateQueries({ queryKey: ['todos', listId] });
           }
           triggerErrorHaptic(hapticsEnabled);
           options?.onModalSaveError?.(e, metaWithSeq);
@@ -538,7 +538,7 @@ export function useSubtaskMutations(task: TodoItem | null, options?: UseSubtaskM
             restoreTodoInCache(queryClient, listId, vars.id, baseline);
           }
           if (listId) {
-            queryClient.invalidateQueries({ queryKey: ['todos', listId] });
+            void queryClient.invalidateQueries({ queryKey: ['todos', listId] });
           }
         }
         triggerErrorHaptic(hapticsEnabled);
@@ -578,7 +578,7 @@ export function useSubtaskMutations(task: TodoItem | null, options?: UseSubtaskM
         subtaskInFlightCountRef.current.size === 0
       ) {
         subtaskNeedsReconcileRef.current = false;
-        queryClient.invalidateQueries({ queryKey: ['todos', listId] });
+        void queryClient.invalidateQueries({ queryKey: ['todos', listId] });
       }
     },
   });
@@ -596,7 +596,7 @@ export function useSubtaskMutations(task: TodoItem | null, options?: UseSubtaskM
         parentId: task.id,
         orderedIds,
       });
-      return res.data?.todos as TodoItem[] | undefined;
+      return res.data?.todos;
     },
     onMutate: async ({ orderedIds }) => {
       const listId = task?.listId;
@@ -627,7 +627,7 @@ export function useSubtaskMutations(task: TodoItem | null, options?: UseSubtaskM
         queryClient.setQueryData<TodoItem[]>(['todos', listId], todos);
       }
       if (listId) {
-        queryClient.invalidateQueries({ queryKey: ['todos', listId] });
+        void queryClient.invalidateQueries({ queryKey: ['todos', listId] });
       }
     },
     onError: (e, _vars, context) => {
@@ -638,7 +638,7 @@ export function useSubtaskMutations(task: TodoItem | null, options?: UseSubtaskM
         queryClient.setQueryData<TodoItem[]>(['todos', listId], context.previousTodos);
       }
       if (listId) {
-        queryClient.invalidateQueries({ queryKey: ['todos', listId] });
+        void queryClient.invalidateQueries({ queryKey: ['todos', listId] });
       }
       onErr(e, "Couldn't reorder subtasks");
     },

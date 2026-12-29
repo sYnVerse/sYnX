@@ -18,11 +18,15 @@ function readVersion() {
     const match = src.match(/MOBILE_APP_VERSION\s*=\s*['"]([^'"]+)['"]/);
     if (match) return { version: match[1], from: versionPath };
   }
+  return null;
+}
+
+const versionInfo = readVersion();
+if (!versionInfo) {
   console.error('[sync-version] MOBILE_APP_VERSION not found');
   process.exit(1);
 }
-
-const { version, from } = readVersion();
+const { version, from } = versionInfo;
 if (!/^\d+\.\d+\.\d+$/.test(version)) {
   console.error(`[sync-version] Invalid SemVer: ${version}`);
   process.exit(1);

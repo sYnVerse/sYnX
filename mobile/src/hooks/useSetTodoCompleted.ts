@@ -20,6 +20,7 @@ import {
   getParentToPromptOnLastSubtask,
   isForgottenTimer,
   isRecurring,
+  isVersionConflictPayload,
   shouldPromptSubtaskCompletion,
   type SetTodoCompletedBaseFields,
   type UndoRepeatBaseFields,
@@ -89,6 +90,36 @@ export function promptParentCompletionAlert(
 }
 
 /**
+ * Reads an HTTP-like `response` object from an unknown thrown error without unsafe casts.
+ */
+export function getErrorResponse(error: unknown): { status?: number; data?: unknown } | undefined {
+  if (!error || typeof error !== 'object' || !('response' in error)) return undefined;
+  const response = error.response;
+  if (!response || typeof response !== 'object') return undefined;
+  return {
+    status: 'status' in response && typeof response.status === 'number' ? response.status : undefined,
+    data: 'data' in response ? response.data : undefined,
+  };
+}
+
+/**
+ * Checks whether a 409 error carries `code: 'version_conflict'`, optionally returning its `todo`.
+ */
+export function readVersionConflictError(
+  error: unknown,
+): { isConflict: true; todo?: TodoItem } | null {
+  if (!axios.isAxiosError(error) || error.response?.status !== 409) return null;
+  const data: unknown = error.response.data;
+  if (!data || typeof data !== 'object' || !('code' in data) || data.code !== 'version_conflict') {
+    return null;
+  }
+  return {
+    isConflict: true,
+    todo: isVersionConflictPayload(data) ? data.todo : undefined,
+  };
+}
+
+/**
  * Parses a 409 `open_subtasks` conflict error into open and pending-delete counts,
  * returning `null` for any other error.
  */
@@ -98,23 +129,25 @@ export function parseOpenSubtasksConflict(
   listId?: string,
   todoId?: string,
 ): { openCount: number; pendingDeleteCount: number } | null {
+  if (!axios.isAxiosError(error) || error.response?.status !== 409) {
+    return null;
+  }
+  const errData: unknown = error.response.data;
   if (
-    !axios.isAxiosError(error) ||
-    error.response?.status !== 409 ||
-    (error.response?.data as { code?: unknown } | undefined)?.code !== 'open_subtasks'
+    !errData ||
+    typeof errData !== 'object' ||
+    !('code' in errData) ||
+    errData.code !== 'open_subtasks'
   ) {
     return null;
   }
-  const errData = error.response?.data as
-    | { openSubtaskCount?: unknown; pendingDeleteCount?: unknown }
-    | undefined;
-  const openCount =
-    typeof errData?.openSubtaskCount === 'number' && errData.openSubtaskCount > 0
-      ? errData.openSubtaskCount
-      : 1;
+  const rawOpenCount = 'openSubtaskCount' in errData ? errData.openSubtaskCount : undefined;
+  const rawPendingDeleteCount =
+    'pendingDeleteCount' in errData ? errData.pendingDeleteCount : undefined;
+  const openCount = typeof rawOpenCount === 'number' && rawOpenCount > 0 ? rawOpenCount : 1;
   let pendingDeleteCount: number;
-  if (typeof errData?.pendingDeleteCount === 'number' && errData.pendingDeleteCount >= 0) {
-    pendingDeleteCount = errData.pendingDeleteCount;
+  if (typeof rawPendingDeleteCount === 'number' && rawPendingDeleteCount >= 0) {
+    pendingDeleteCount = rawPendingDeleteCount;
   } else if (queryClient && listId && todoId && typeof queryClient.getQueryData === 'function') {
     const cachedTodos = queryClient.getQueryData<TodoItem[]>(['todos', listId]);
     const cachedParent = findTodoInCache(cachedTodos, todoId);
@@ -367,7 +400,7 @@ function findPendingParentPrompt(
   if (!parentCandidate) return null;
   return {
     parentId: parentCandidate.id,
-    parentText: (parentCandidate as TodoItem).text ?? '',
+    parentText: parentCandidate.text ?? '',
     subtaskId,
   };
 }
@@ -598,9 +631,9 @@ function showCompletionFeedbackToast(
     const completion = data.completion;
     if (completion) {
       const undoBase: UndoRepeatBaseFields = {
-        completed: Boolean(data.todo.completed),
+        completed: data.todo.completed,
         reminderAt: data.todo.reminderAt ?? null,
-        reminderSent: Boolean(data.todo.reminderSent),
+        reminderSent: data.todo.reminderSent,
         startedAt: data.todo.startedAt ?? null,
       };
       actions.push({
@@ -676,9 +709,9 @@ export function useSetTodoCompleted(listId: string | undefined) {
           );
           if (cached) {
             baseFields = {
-              completed: Boolean(cached.completed),
+              completed: cached.completed,
               reminderAt: cached.reminderAt ?? null,
-              reminderSent: Boolean(cached.reminderSent),
+              reminderSent: cached.reminderSent,
               startedAt: cached.startedAt ?? null,
             };
           }
@@ -687,8 +720,11 @@ export function useSetTodoCompleted(listId: string | undefined) {
           ...(completionId ? { completionId } : {}),
           ...(baseFields ? { baseFields } : {}),
         };
-        const res = await callMobileApi(API_ENDPOINTS.todos.undoRepeat(todoId), body);
-        const data = res.data as { todo?: TodoItem; undone?: boolean } | undefined;
+        const res = await callMobileApi<{ todo?: TodoItem; undone?: boolean }>(
+          API_ENDPOINTS.todos.undoRepeat(todoId),
+          body,
+        );
+        const data = res.data;
         const restored = data?.todo;
         if (listId && restored) {
           queryClient.setQueryData<TodoItem[]>(['todos', listId], (old) =>
@@ -706,12 +742,9 @@ export function useSetTodoCompleted(listId: string | undefined) {
           showSuccess('Undid repeat completion');
         }
       } catch (err) {
-        if (
-          axios.isAxiosError(err) &&
-          err.response?.status === 409 &&
-          (err.response?.data as { code?: unknown } | undefined)?.code === 'version_conflict'
-        ) {
-          const serverTodo = (err.response?.data as { todo?: TodoItem } | undefined)?.todo;
+        const versionConflict = readVersionConflictError(err);
+        if (versionConflict) {
+          const serverTodo = versionConflict.todo;
           if (listId && serverTodo) {
             queryClient.setQueryData<TodoItem[]>(['todos', listId], (old) =>
               patchTodosCache(old, serverTodo.id, (item) => ({
@@ -748,8 +781,11 @@ export function useSetTodoCompleted(listId: string | undefined) {
         ...(expectedReminderAt !== undefined ? { expectedReminderAt } : {}),
         ...(baseFields ? { baseFields } : {}),
       };
-      const res = await callMobileApi(API_ENDPOINTS.todos.setCompleted(id), body);
-      return res.data as SetCompletedResult;
+      const res = await callMobileApi<SetCompletedResult>(
+        API_ENDPOINTS.todos.setCompleted(id),
+        body,
+      );
+      return res.data;
     },
     onMutate: async ({ id, completed, subtaskAction }) => {
       bumpTaskCompletionEpoch(queryClient, listId, id);
@@ -814,12 +850,9 @@ export function useSetTodoCompleted(listId: string | undefined) {
       if (listId && hadOverlapByIdRef.current.get(vars.id)) {
         needsReconcileRef.current = true;
       }
-      if (
-        axios.isAxiosError(error) &&
-        error.response?.status === 409 &&
-        (error.response?.data as { code?: unknown } | undefined)?.code === 'version_conflict'
-      ) {
-        const serverTodo = (error.response?.data as { todo?: TodoItem } | undefined)?.todo;
+      const versionConflict = readVersionConflictError(error);
+      if (versionConflict) {
+        const serverTodo = versionConflict.todo;
         if (listId && serverTodo) {
           queryClient.setQueryData<TodoItem[]>(['todos', listId], (old) =>
             patchTodosCache(old, serverTodo.id, (item) => ({
@@ -927,7 +960,7 @@ export function useSetTodoCompleted(listId: string | undefined) {
 
       if (needsReconcileRef.current && listId && inFlightCountByIdRef.current.size === 0) {
         needsReconcileRef.current = false;
-        queryClient.invalidateQueries({ queryKey: ['todos', listId] });
+        void queryClient.invalidateQueries({ queryKey: ['todos', listId] });
       }
 
       if (context?.seq !== seqByIdRef.current.get(vars.id)) return;
@@ -964,7 +997,7 @@ export function useSetTodoCompleted(listId: string | undefined) {
         inFlightDesired === undefined &&
         completed !== undefined &&
         !isRecurring(todo.recurrence) &&
-        Boolean(todo.completed) === Boolean(desired)
+        todo.completed === desired
       ) {
         return;
       }
@@ -985,7 +1018,7 @@ export function useSetTodoCompleted(listId: string | undefined) {
       const buildBaseFields = (): SetTodoCompletedBaseFields => {
         const repeating = isRecurring(todo.recurrence);
         return {
-          completed: Boolean(todo.completed),
+          completed: todo.completed,
           ...(repeating
             ? {
                 reminderAt: todo.reminderAt ?? null,

@@ -320,6 +320,7 @@ export function useModalDraftRecovery({
     if (allListDrafts.length === 0) return;
 
     for (const candidate of allListDrafts) {
+      if (candidate.listId !== listId) continue;
       const key = `${candidate.todoId}:${candidate.savedAt}`;
       if (promptedDraftKeysRef.current.has(key)) continue;
       promptedDraftKeysRef.current.add(key);
@@ -394,10 +395,19 @@ export function useModalDraftRecovery({
     if (releasedHold) {
       reopenHoldTodoIdRef.current = null;
     }
-    const response = (error as { response?: { status?: number; data?: unknown } } | undefined)
-      ?.response;
-    const status = response?.status;
-    const data = response?.data;
+    let status: number | undefined;
+    let data: unknown;
+    if (error && typeof error === 'object' && 'response' in error) {
+      const response = error.response;
+      if (response && typeof response === 'object') {
+        if ('status' in response && typeof response.status === 'number') {
+          status = response.status;
+        }
+        if ('data' in response) {
+          data = response.data;
+        }
+      }
+    }
 
     if (isNotFoundErrorPayload(status, data)) {
       if (meta.seq !== undefined) {

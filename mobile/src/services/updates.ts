@@ -73,11 +73,6 @@ export interface CheckForUpdateResult {
   error?: string;
 }
 
-type LegacyConstantsVersion = {
-  nativeAppVersion?: string | null;
-  nativeBuildVersion?: string | null;
-};
-
 type NativeUpdateContextLike = {
   isUpdatePending?: boolean;
   isUpdateAvailable?: boolean;
@@ -106,38 +101,70 @@ type UpdatesCompatModule = {
   addUpdatesStateChangeListener?: (
     listener: (event: { context?: NativeUpdateContextLike } | null | undefined) => void,
   ) => { remove: () => void };
-  useUpdates?: () => NativeUpdatesStateLike | null;
 };
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object';
+}
+
 function getUpdatesCompat(): UpdatesCompatModule {
-  return Updates as unknown as UpdatesCompatModule;
+  const mod: unknown = Updates;
+  if (!isRecord(mod)) return {};
+  const result: UpdatesCompatModule = {};
+  if (isRecord(mod.latestContext)) {
+    result.latestContext = mod.latestContext;
+  }
+  if (typeof mod.addUpdatesStateChangeListener === 'function') {
+    const addListener = mod.addUpdatesStateChangeListener;
+    result.addUpdatesStateChangeListener = (listener) => {
+      const sub: unknown = addListener.call(mod, listener);
+      if (isRecord(sub) && typeof sub.remove === 'function') {
+        const remove = sub.remove;
+        return {
+          remove: () => {
+            remove.call(sub);
+          },
+        };
+      }
+      return { remove: () => {} };
+    };
+  }
+  return result;
+}
+
+function isUpdateStateKey(key: string): key is keyof UpdateState {
+  return Object.hasOwn(currentState, key);
 }
 
 function getErrorMsg(err: unknown): string | undefined {
-  if (!err || typeof err !== 'object') return undefined;
-  const msg = (err as { message?: unknown }).message;
-  return typeof msg === 'string' ? msg : undefined;
+  if (!isRecord(err)) return undefined;
+  return typeof err.message === 'string' ? err.message : undefined;
 }
 
 function hasUpdateStateChanges(patch: Partial<UpdateState>): boolean {
-  return (Object.keys(patch) as (keyof UpdateState)[]).some(
-    (key) => currentState[key] !== patch[key],
+  return Object.keys(patch).some(
+    (key) => isUpdateStateKey(key) && currentState[key] !== patch[key],
   );
 }
 
 function resolveNativeAppVersion(): string | null {
-  return (
-    Application.nativeApplicationVersion ??
-    (Constants as unknown as LegacyConstantsVersion)?.nativeAppVersion ??
-    Constants.expoConfig?.version ??
-    null
-  );
+  const constants: unknown = Constants;
+  const legacyVersion =
+    isRecord(constants) && typeof constants.nativeAppVersion === 'string'
+      ? constants.nativeAppVersion
+      : null;
+  return Application.nativeApplicationVersion ?? legacyVersion ?? Constants.expoConfig?.version ?? null;
 }
 
 function resolveNativeBuildVersion(): string | null {
+  const constants: unknown = Constants;
+  const legacyBuild =
+    isRecord(constants) && typeof constants.nativeBuildVersion === 'string'
+      ? constants.nativeBuildVersion
+      : null;
   return (
     Application.nativeBuildVersion ??
-    (Constants as unknown as LegacyConstantsVersion)?.nativeBuildVersion ??
+    legacyBuild ??
     (Constants.expoConfig?.android?.versionCode
       ? String(Constants.expoConfig.android.versionCode)
       : null) ??
@@ -496,10 +523,8 @@ export function bridgeNativeUpdatesState(nativeState: NativeUpdatesStateLike | n
   const isAvailable = Boolean(nativeState.isUpdateAvailable);
   const isRollBack =
     isPending &&
-    Boolean(
-      nativeState.downloadedUpdate?.type === 'rollback' ||
-      (!nativeState.downloadedUpdate?.manifest && nativeState.availableUpdate?.type === 'rollback'),
-    );
+    (nativeState.downloadedUpdate?.type === 'rollback' ||
+      (!nativeState.downloadedUpdate?.manifest && nativeState.availableUpdate?.type === 'rollback'));
   const candidateId =
     nativeState.downloadedUpdate?.manifest?.id || nativeState.downloadedUpdate?.updateId || null;
 
@@ -527,14 +552,10 @@ export function bridgeNativeUpdatesState(nativeState: NativeUpdatesStateLike | n
  * into the sYnX update state singleton from a React component.
  */
 export function useUpdatesBridge(): void {
-  const updatesCompat = getUpdatesCompat();
-  const nativeState =
-    typeof updatesCompat.useUpdates === 'function' ? updatesCompat.useUpdates() : null;
+  const nativeState = Updates.useUpdates();
 
   useEffect(() => {
-    if (nativeState) {
-      bridgeNativeUpdatesState(nativeState);
-    }
+    bridgeNativeUpdatesState(nativeState);
   }, [nativeState]);
 }
 
@@ -690,7 +711,7 @@ export async function checkNativeAppUpdate(): Promise<NativeUpdateState> {
     if (res.data && typeof res.data.updateRequired === 'boolean') {
       nativeResult = applyNativeUpdateClientPolicy(
         {
-          isUpdateRequired: Boolean(res.data.updateRequired),
+          isUpdateRequired: res.data.updateRequired,
           isBlocking: Boolean(res.data.isBlocking),
           reason: res.data.reason || null,
           message: res.data.message || null,
@@ -799,8 +820,8 @@ export async function checkForUpdate(options?: {
 
   try {
     const checkResult = await Updates.checkForUpdateAsync();
-    const isAvailable = Boolean(checkResult.isAvailable);
-    const isRollBack = Boolean(checkResult.isRollBackToEmbedded);
+    const isAvailable = checkResult.isAvailable;
+    const isRollBack = checkResult.isRollBackToEmbedded;
     const shouldFetch = isAvailable || isRollBack;
 
     updateState({
@@ -812,8 +833,8 @@ export async function checkForUpdate(options?: {
     if (shouldFetch) {
       updateState({ isDownloading: true });
       const fetchResult = await Updates.fetchUpdateAsync();
-      const isRollBackPending = Boolean(fetchResult.isRollBackToEmbedded);
-      const fetchedPending = Boolean(fetchResult.isNew || isRollBackPending);
+      const isRollBackPending = fetchResult.isRollBackToEmbedded;
+      const fetchedPending = fetchResult.isNew || isRollBackPending;
       const isPending = fetchedPending || currentState.isUpdatePending;
       const effectiveRollBack = fetchedPending
         ? isRollBackPending
