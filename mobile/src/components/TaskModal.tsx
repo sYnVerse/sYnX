@@ -178,6 +178,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
   const [targetListId, setTargetListId] = useState<string | undefined>(currentListId);
   const [manualTargetListSet, setManualTargetListSet] = useState(false);
   const [moveListPickerVisible, setMoveListPickerVisible] = useState(false);
+  const [quickRemindersVisible, setQuickRemindersVisible] = useState(false);
   const listResetKey = `${visible}:${taskId ?? ''}:${currentListId ?? ''}`;
   const [prevListResetKey, setPrevListResetKey] = useState(listResetKey);
   if (listResetKey !== prevListResetKey) {
@@ -384,6 +385,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
       setUpdateRecurrenceAnchor(next.nextUpdateRecurrenceAnchor);
       setConflictChoices({});
       setPickerStep(null);
+      setQuickRemindersVisible(false);
       setSaving(false);
     }
   }
@@ -525,6 +527,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
     triggerHaptic();
     chooseReminder({ kind: 'at', timestamp });
     setPickerStep(null);
+    setQuickRemindersVisible(false);
   };
 
   const parsedCustomRecurrenceInterval = /^\d+$/.test(customIntervalText.trim())
@@ -816,6 +819,10 @@ export const TaskModal: React.FC<TaskModalProps> = ({
       setMoveListPickerVisible(false);
       return;
     }
+    if (quickRemindersVisible) {
+      setQuickRemindersVisible(false);
+      return;
+    }
     confirmDiscardIfNeeded(isDirty || hasConflictUI, () => {
       if (activeDraft) {
         onDiscardDraft?.();
@@ -832,6 +839,238 @@ export const TaskModal: React.FC<TaskModalProps> = ({
     availableLists?.find((list) => list.id === selectedMoveListId)?.name ??
     availableLists?.[0]?.name ??
     'Select list';
+
+  const deadlineButtonLabel =
+    effectiveReminderAt != null
+      ? formatReminderPillLabel(effectiveReminderAt, undefined, use24Hour)
+      : 'None';
+
+  const renderQuickRemindersModal = () => {
+    if (isSubtask || !quickRemindersVisible) return null;
+    return (
+      <View style={styles.subModalBackdrop} testID="task-quick-reminders-modal">
+        <TouchableOpacity
+          style={styles.subModalDismiss}
+          activeOpacity={1}
+          onPress={() => setQuickRemindersVisible(false)}
+          accessibilityRole="button"
+          accessibilityLabel="Close deadline options"
+        />
+        <View
+          style={[
+            styles.subModalSheet,
+            {
+              backgroundColor: theme.surface,
+              borderColor: theme.cardBorder,
+              paddingBottom: getSheetBottomPadding(insets.bottom, spacing.md),
+            },
+          ]}
+        >
+          <View style={styles.subModalHeader}>
+            <Text style={[styles.subModalTitle, { color: theme.textPrimary }]}>Deadline</Text>
+            <TouchableOpacity
+              onPress={() => setQuickRemindersVisible(false)}
+              accessibilityRole="button"
+              accessibilityLabel="Close deadline options"
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            >
+              <X size={18} color={theme.textMuted} />
+            </TouchableOpacity>
+          </View>
+          <ScrollView
+            style={styles.subModalScroll}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
+            <View style={styles.row}>
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityState={{ selected: reminder.kind === 'none' }}
+                style={[
+                  styles.pill,
+                  { backgroundColor: theme.inputBg, borderColor: theme.inputBorder },
+                  reminder.kind === 'none' && {
+                    backgroundColor: theme.accent,
+                    borderColor: theme.accent,
+                  },
+                ]}
+                onPress={() => {
+                  Keyboard.dismiss();
+                  triggerHaptic();
+                  chooseReminder({ kind: 'none' });
+                }}
+                disabled={saving}
+              >
+                <Text
+                  style={[
+                    styles.pillText,
+                    { color: theme.textSecondary },
+                    reminder.kind === 'none' && {
+                      color: '#FFFFFF',
+                      fontWeight: '700',
+                    },
+                  ]}
+                >
+                  None
+                </Text>
+              </TouchableOpacity>
+              {[5, 15, 30, 60].map((mins) => {
+                const selected = reminder.kind === 'offset' && reminder.minutes === mins;
+                return (
+                  <TouchableOpacity
+                    key={mins}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected }}
+                    accessibilityLabel={
+                      isEditing
+                        ? `Push reminder back ${mins} minutes`
+                        : `Remind me in ${mins} minutes`
+                    }
+                    style={[
+                      styles.pill,
+                      { backgroundColor: theme.inputBg, borderColor: theme.inputBorder },
+                      selected && { backgroundColor: theme.accent, borderColor: theme.accent },
+                    ]}
+                    onPress={() => {
+                      Keyboard.dismiss();
+                      triggerHaptic();
+                      // Tapping the selected pill again goes back to what the sheet opened with.
+                      chooseReminder(
+                        selected
+                          ? initialReminderSelection(initialReminderAt)
+                          : { kind: 'offset', minutes: mins },
+                      );
+                    }}
+                    disabled={saving}
+                  >
+                    <Text
+                      style={[
+                        styles.pillText,
+                        { color: theme.textSecondary },
+                        selected && { color: '#FFFFFF', fontWeight: '700' },
+                      ]}
+                    >
+                      +{mins}m
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityState={{
+                  selected: reminder.kind === 'at',
+                  expanded: pickerStep !== null,
+                }}
+                accessibilityLabel={
+                  reminder.kind === 'at'
+                    ? `Reminder ${formatReminderPillLabel(reminder.timestamp, undefined, use24Hour)}. Change date and time`
+                    : 'Pick reminder date and time'
+                }
+                style={[
+                  styles.pill,
+                  styles.pillWithIcon,
+                  { backgroundColor: theme.inputBg, borderColor: theme.inputBorder },
+                  reminder.kind === 'at' && {
+                    backgroundColor: theme.accent,
+                    borderColor: theme.accent,
+                  },
+                ]}
+                onPress={openDateTimePicker}
+                disabled={saving}
+              >
+                <CalendarClock
+                  size={14}
+                  color={reminder.kind === 'at' ? '#FFFFFF' : theme.textSecondary}
+                />
+                <Text
+                  style={[
+                    styles.pillText,
+                    { color: theme.textSecondary },
+                    reminder.kind === 'at' && { color: '#FFFFFF', fontWeight: '700' },
+                  ]}
+                  maxFontSizeMultiplier={1.3}
+                >
+                  {reminder.kind === 'at'
+                    ? formatReminderPillLabel(reminder.timestamp, undefined, use24Hour)
+                    : 'Pick date & time'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+            <View style={[styles.row, { marginTop: 8 }]}>
+              {QUICK_REMINDER_HOURS.map((hour) => {
+                const targetTs = nextOccurrenceForHour(hour, now);
+                const nowDate = new Date(now);
+                const targetDate = new Date(targetTs);
+                const isToday =
+                  targetDate.getFullYear() === nowDate.getFullYear() &&
+                  targetDate.getMonth() === nowDate.getMonth() &&
+                  targetDate.getDate() === nowDate.getDate();
+                const dayLabel = isToday ? 'today' : 'tomorrow';
+                const label = formatReminderTime(targetTs, undefined, use24Hour);
+                const selected = reminder.kind === 'at' && reminder.timestamp === targetTs;
+                return (
+                  <TouchableOpacity
+                    key={hour}
+                    testID={`quick-reminder-hour-${hour}`}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected }}
+                    accessibilityLabel={`Remind me ${dayLabel} at ${label}`}
+                    style={[
+                      styles.pill,
+                      { backgroundColor: theme.inputBg, borderColor: theme.inputBorder },
+                      selected && { backgroundColor: theme.accent, borderColor: theme.accent },
+                    ]}
+                    onPress={() => {
+                      Keyboard.dismiss();
+                      triggerHaptic();
+                      chooseReminder(
+                        selected
+                          ? initialReminderSelection(initialReminderAt)
+                          : { kind: 'at', timestamp: targetTs },
+                      );
+                    }}
+                    disabled={saving}
+                  >
+                    <Text
+                      style={[
+                        styles.pillText,
+                        { color: theme.textSecondary },
+                        selected && { color: '#FFFFFF', fontWeight: '700' },
+                      ]}
+                      maxFontSizeMultiplier={1.3}
+                    >
+                      {label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+            {reminderPreview && (
+              <Text
+                style={[
+                  styles.reminderPreview,
+                  { color: reminderPreview.isPast ? theme.danger : theme.textMuted },
+                ]}
+                accessibilityLiveRegion="polite"
+                maxFontSizeMultiplier={1.3}
+              >
+                {reminderPreview.text}
+              </Text>
+            )}
+          </ScrollView>
+          <TouchableOpacity
+            testID="quick-reminders-done-btn"
+            style={[styles.subModalDoneBtn, { backgroundColor: theme.accent }]}
+            onPress={() => setQuickRemindersVisible(false)}
+            accessibilityRole="button"
+            accessibilityLabel="Done choosing deadline"
+          >
+            <Text style={styles.saveText}>Done</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+    );
+  };
 
   const renderMoveListSheet = () => {
     if (!showMoveToList || !moveListPickerVisible || !availableLists) return null;
@@ -1597,182 +1836,58 @@ export const TaskModal: React.FC<TaskModalProps> = ({
                   : undefined
               }
             >
-              <Text style={[styles.label, { color: theme.textMuted }]}>Set Quick Reminder</Text>
-              <View style={styles.row}>
-                <TouchableOpacity
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: reminder.kind === 'none' }}
-                  style={[
-                    styles.pill,
-                    { backgroundColor: theme.inputBg, borderColor: theme.inputBorder },
-                    reminder.kind === 'none' && {
-                      backgroundColor: theme.accent,
-                      borderColor: theme.accent,
-                    },
-                  ]}
-                  onPress={() => {
-                    Keyboard.dismiss();
-                    triggerHaptic();
-                    chooseReminder({ kind: 'none' });
-                  }}
-                  disabled={saving}
-                >
-                  <Text
-                    style={[
-                      styles.pillText,
-                      { color: theme.textSecondary },
-                      reminder.kind === 'none' && {
-                        color: '#FFFFFF',
-                        fontWeight: '700',
-                      },
-                    ]}
-                  >
-                    None
-                  </Text>
-                </TouchableOpacity>
-                {[5, 15, 30, 60].map((mins) => {
-                  const selected = reminder.kind === 'offset' && reminder.minutes === mins;
-                  return (
-                    <TouchableOpacity
-                      key={mins}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected }}
-                      accessibilityLabel={
-                        isEditing
-                          ? `Push reminder back ${mins} minutes`
-                          : `Remind me in ${mins} minutes`
-                      }
-                      style={[
-                        styles.pill,
-                        { backgroundColor: theme.inputBg, borderColor: theme.inputBorder },
-                        selected && { backgroundColor: theme.accent, borderColor: theme.accent },
-                      ]}
-                      onPress={() => {
-                        Keyboard.dismiss();
-                        triggerHaptic();
-                        // Tapping the selected pill again goes back to what the sheet opened with.
-                        chooseReminder(
-                          selected
-                            ? initialReminderSelection(initialReminderAt)
-                            : { kind: 'offset', minutes: mins },
-                        );
-                      }}
-                      disabled={saving}
-                    >
-                      <Text
-                        style={[
-                          styles.pillText,
-                          { color: theme.textSecondary },
-                          selected && { color: '#FFFFFF', fontWeight: '700' },
-                        ]}
-                      >
-                        +{mins}m
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-                <TouchableOpacity
-                  accessibilityRole="button"
-                  accessibilityState={{
-                    selected: reminder.kind === 'at',
-                    expanded: pickerStep !== null,
-                  }}
-                  accessibilityLabel={
-                    reminder.kind === 'at'
-                      ? `Reminder ${formatReminderPillLabel(reminder.timestamp, undefined, use24Hour)}. Change date and time`
-                      : 'Pick reminder date and time'
-                  }
-                  style={[
-                    styles.pill,
-                    styles.pillWithIcon,
-                    { backgroundColor: theme.inputBg, borderColor: theme.inputBorder },
-                    reminder.kind === 'at' && {
-                      backgroundColor: theme.accent,
-                      borderColor: theme.accent,
-                    },
-                  ]}
-                  onPress={openDateTimePicker}
-                  disabled={saving}
-                >
+              <Text style={[styles.label, { color: theme.textMuted }]}>Deadline</Text>
+              <TouchableOpacity
+                testID="task-deadline-btn"
+                accessibilityRole="button"
+                accessibilityState={{ expanded: quickRemindersVisible }}
+                accessibilityLabel={`Deadline: ${deadlineButtonLabel}`}
+                style={[
+                  styles.selectorButton,
+                  {
+                    backgroundColor: theme.inputBg,
+                    borderColor: conflictFields.includes('reminderAt')
+                      ? '#F59E0B'
+                      : theme.inputBorder,
+                  },
+                ]}
+                onPress={() => {
+                  Keyboard.dismiss();
+                  triggerHaptic();
+                  setQuickRemindersVisible(true);
+                }}
+                disabled={saving}
+              >
+                <View style={styles.deadlineButtonContent}>
                   <CalendarClock
-                    size={14}
-                    color={reminder.kind === 'at' ? '#FFFFFF' : theme.textSecondary}
+                    size={16}
+                    color={
+                      reminderPreview?.isPast
+                        ? theme.danger
+                        : effectiveReminderAt != null
+                          ? theme.accent
+                          : theme.textMuted
+                    }
                   />
                   <Text
                     style={[
-                      styles.pillText,
-                      { color: theme.textSecondary },
-                      reminder.kind === 'at' && { color: '#FFFFFF', fontWeight: '700' },
+                      styles.selectorButtonText,
+                      {
+                        color: reminderPreview?.isPast
+                          ? theme.danger
+                          : effectiveReminderAt != null
+                            ? theme.textPrimary
+                            : theme.textMuted,
+                      },
                     ]}
+                    numberOfLines={1}
                     maxFontSizeMultiplier={1.3}
                   >
-                    {reminder.kind === 'at'
-                      ? formatReminderPillLabel(reminder.timestamp, undefined, use24Hour)
-                      : 'Pick date & time'}
+                    {deadlineButtonLabel}
                   </Text>
-                </TouchableOpacity>
-              </View>
-              <View style={[styles.row, { marginTop: 8 }]}>
-                {QUICK_REMINDER_HOURS.map((hour) => {
-                  const targetTs = nextOccurrenceForHour(hour, now);
-                  const nowDate = new Date(now);
-                  const targetDate = new Date(targetTs);
-                  const isToday =
-                    targetDate.getFullYear() === nowDate.getFullYear() &&
-                    targetDate.getMonth() === nowDate.getMonth() &&
-                    targetDate.getDate() === nowDate.getDate();
-                  const dayLabel = isToday ? 'today' : 'tomorrow';
-                  const label = formatReminderTime(targetTs, undefined, use24Hour);
-                  const selected = reminder.kind === 'at' && reminder.timestamp === targetTs;
-                  return (
-                    <TouchableOpacity
-                      key={hour}
-                      testID={`quick-reminder-hour-${hour}`}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected }}
-                      accessibilityLabel={`Remind me ${dayLabel} at ${label}`}
-                      style={[
-                        styles.pill,
-                        { backgroundColor: theme.inputBg, borderColor: theme.inputBorder },
-                        selected && { backgroundColor: theme.accent, borderColor: theme.accent },
-                      ]}
-                      onPress={() => {
-                        Keyboard.dismiss();
-                        triggerHaptic();
-                        chooseReminder(
-                          selected
-                            ? initialReminderSelection(initialReminderAt)
-                            : { kind: 'at', timestamp: targetTs },
-                        );
-                      }}
-                      disabled={saving}
-                    >
-                      <Text
-                        style={[
-                          styles.pillText,
-                          { color: theme.textSecondary },
-                          selected && { color: '#FFFFFF', fontWeight: '700' },
-                        ]}
-                        maxFontSizeMultiplier={1.3}
-                      >
-                        {label}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
-              {reminderPreview && (
-                <Text
-                  style={[
-                    styles.reminderPreview,
-                    { color: reminderPreview.isPast ? theme.danger : theme.textMuted },
-                  ]}
-                  accessibilityLiveRegion="polite"
-                  maxFontSizeMultiplier={1.3}
-                >
-                  {reminderPreview.text}
-                </Text>
-              )}
+                </View>
+                <Text style={[styles.selectorChevron, { color: theme.textMuted }]}>▾</Text>
+              </TouchableOpacity>
               {/* Android opens these as native dialogs; each one shows when mounted. */}
               {renderConflictControls('reminderAt')}
             </View>
@@ -1922,6 +2037,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
       ) : null}
 
       {renderMoveListSheet()}
+      {renderQuickRemindersModal()}
     </MobileModal>
   );
 };
@@ -2343,5 +2459,20 @@ const styles = StyleSheet.create({
     minWidth: 0,
     fontSize: typography.md,
     fontWeight: '500',
+  },
+  deadlineButtonContent: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  subModalDoneBtn: {
+    marginTop: spacing.md,
+    paddingVertical: 12,
+    borderRadius: 12,
+    minHeight: MIN_TOUCH_TARGET,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });
