@@ -243,14 +243,19 @@ describe('Mobile Lists & Tasks hub picker (#578)', () => {
     expect(onSelectList).toHaveBeenCalledWith('l-2');
     expect(onClose).toHaveBeenCalledTimes(1);
 
-    // Footer actions remain reachable
+    // Footer actions remain reachable and distinct (#607)
     const newBtn = findFirst(tree, (el) => el.props.testID === 'list-picker-new-list-btn')!;
+    expect(collectText(newBtn).trim()).toBe('New list');
+    expect(newBtn.props.accessibilityLabel).toBe('Create new list');
     (newBtn.props.onPress as () => void)();
     expect(onCreateList).toHaveBeenCalledTimes(1);
+    expect(onOpenListsManager).not.toHaveBeenCalled();
 
     const manageBtn = findFirst(tree, (el) => el.props.testID === 'list-picker-manage-btn')!;
+    expect(collectText(manageBtn).trim()).toBe('All lists & views');
     (manageBtn.props.onPress as () => void)();
     expect(onOpenListsManager).toHaveBeenCalledTimes(1);
+    expect(onCreateList).toHaveBeenCalledTimes(1);
   });
 
   it('renders TasksHeaderTitle as tappable picker trigger on phones and static text on tablets', () => {
