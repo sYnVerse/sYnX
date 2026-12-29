@@ -180,11 +180,13 @@ appId: io.christran.synx
 
 # Verify Selection Mode & Floating Bulk Action Bar (#397, #447).
 - extendedWaitUntil:
-    visible:
-      id: 'tasks-select-mode-btn'
+    visible: 'List options for Maestro Smoke List'
     timeout: 10000
-- tapOn:
-    id: 'tasks-select-mode-btn'
+- tapOn: 'List options for Maestro Smoke List'
+- extendedWaitUntil:
+    visible: 'Select tasks'
+    timeout: 10000
+- tapOn: 'Select tasks'
 - extendedWaitUntil:
     visible:
       id: 'tasks-selection-count'
