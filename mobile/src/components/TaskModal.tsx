@@ -104,6 +104,7 @@ interface TaskModalProps {
       listId?: string;
     },
     editMeta?: TaskEditMeta,
+    options?: { waitForSave?: boolean },
   ) => void | Promise<void>;
   onDelete?: () => void | Promise<void>;
   initialText?: string;
@@ -668,7 +669,11 @@ export const TaskModal: React.FC<TaskModalProps> = ({
     );
   };
 
-  const handleSave = (saveNow: number, afterSuccess?: () => void) => {
+  const handleSave = (
+    saveNow: number,
+    afterSuccess?: () => void,
+    saveOptions?: { waitForSave?: boolean },
+  ) => {
     if (saveDisabled) return;
     Keyboard.dismiss();
     const reminderAt = isSubtask ? undefined : quickState.resolveEffectiveReminderAt(saveNow);
@@ -755,6 +760,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
           ...(resolvedCreateListId ? { listId: resolvedCreateListId } : {}),
         },
         editMeta,
+        saveOptions,
       );
       if (result && typeof result.then === 'function') {
         triggerHaptic();
@@ -1128,6 +1134,10 @@ export const TaskModal: React.FC<TaskModalProps> = ({
                     onAddSubtask();
                     return;
                   }
+                  if (listChanged) {
+                    showError('Save the list move before adding a subtask');
+                    return;
+                  }
                   if (saveDisabled) {
                     showError(
                       hasConflictUI && !allConflictsResolved
@@ -1136,9 +1146,13 @@ export const TaskModal: React.FC<TaskModalProps> = ({
                     );
                     return;
                   }
-                  handleSave(Date.now(), () => {
-                    onAddSubtask();
-                  });
+                  handleSave(
+                    Date.now(),
+                    () => {
+                      onAddSubtask();
+                    },
+                    { waitForSave: true },
+                  );
                 }}
                 disabled={saving}
                 accessibilityRole="button"

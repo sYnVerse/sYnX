@@ -2702,37 +2702,67 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
           setEditingTask(null);
           notifyReopenedModalClosed(closedId);
         }}
-        onSave={(updated, editMeta) => {
-          if (editingTask && canEdit && !isTempTodoId(editingTask.id)) {
-            if (editMeta) {
-              const hasListMove = Boolean(
-                !editingTask.parentId &&
-                editMeta.payload.listId &&
-                editMeta.payload.listId !== listId,
-              );
-              if (editMeta.dirtyFields.length === 0 && !hasListMove) {
-                if (recoveredDrafts[editingTask.id]) {
-                  clearModalDraft(editingTask.id);
-                }
-                return;
+        onSave={(updated, editMeta, saveOptions) => {
+          if (!editingTask || !canEdit || isTempTodoId(editingTask.id)) return undefined;
+          if (editMeta) {
+            const hasListMove = Boolean(
+              !editingTask.parentId &&
+              editMeta.payload.listId &&
+              editMeta.payload.listId !== listId,
+            );
+            if (editMeta.dirtyFields.length === 0 && !hasListMove) {
+              if (recoveredDrafts[editingTask.id]) {
+                clearModalDraft(editingTask.id);
               }
-              updateMutation.mutate({
-                id: editingTask.id,
-                payload: editMeta.payload,
-                modalDraft: {
-                  kind: editingTask.parentId ? 'subtask' : 'task',
-                  todoId: editingTask.id,
-                  listId,
-                  dirtyFields: editMeta.dirtyFields,
-                  draftValues: editMeta.draftValues,
-                  baseFields: editMeta.baseFields,
-                  fromDraftSavedAt: editMeta.fromDraftSavedAt,
-                },
-              });
-              return;
+              return undefined;
             }
-            updateMutation.mutate({ id: editingTask.id, payload: updated });
+            const mutationVars = {
+              id: editingTask.id,
+              payload: editMeta.payload,
+              modalDraft: {
+                kind: editingTask.parentId ? ('subtask' as const) : ('task' as const),
+                todoId: editingTask.id,
+                listId,
+                dirtyFields: editMeta.dirtyFields,
+                draftValues: editMeta.draftValues,
+                baseFields: editMeta.baseFields,
+                fromDraftSavedAt: editMeta.fromDraftSavedAt,
+              },
+            };
+            if (saveOptions?.waitForSave) {
+              return new Promise<void>((resolve, reject) => {
+                updateMutation.mutate(mutationVars, {
+                  onSuccess: () => resolve(),
+                  onError: (err) =>
+                    reject(
+                      err instanceof Error
+                        ? err
+                        : new Error(getErrorMessage(err, "Couldn't save task")),
+                    ),
+                });
+              });
+            }
+            updateMutation.mutate(mutationVars);
+            return undefined;
           }
+          if (saveOptions?.waitForSave) {
+            return new Promise<void>((resolve, reject) => {
+              updateMutation.mutate(
+                { id: editingTask.id, payload: updated },
+                {
+                  onSuccess: () => resolve(),
+                  onError: (err) =>
+                    reject(
+                      err instanceof Error
+                        ? err
+                        : new Error(getErrorMessage(err, "Couldn't save task")),
+                    ),
+                },
+              );
+            });
+          }
+          updateMutation.mutate({ id: editingTask.id, payload: updated });
+          return undefined;
         }}
         onDelete={() => {
           if (editingTask) {
