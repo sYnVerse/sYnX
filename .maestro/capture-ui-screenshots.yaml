@@ -1,0 +1,138 @@
+appId: io.christran.synx
+---
+# Opt-in CI UI screenshot capture flow (run via `bash .maestro/run-android-e2e.sh screenshots`).
+# Signs in via the existing test-login flow, creates a sample list with realistic
+# tasks (including a very long task title), and captures key mobile UI states.
+- launchApp:
+    clearState: true
+- runFlow: common/sign-in.yaml
+
+# Create and open a realistic sample list using the same controls as common/create-smoke-list.yaml.
+- extendedWaitUntil:
+    visible: 'Lists'
+    timeout: 20000
+- tapOn: 'Lists'
+
+- extendedWaitUntil:
+    visible: 'Create list'
+    timeout: 15000
+- tapOn: 'Create list'
+
+- tapOn: 'e.g. Supermarket, French HW, Big Movies...'
+- inputText: 'Weekly Planning'
+- hideKeyboard
+- tapOn: 'Create List'
+
+- extendedWaitUntil:
+    visible: 'List options for Weekly Planning'
+    timeout: 15000
+
+# Seed realistic tasks, including one very long title to surface wrapping/truncation issues.
+- extendedWaitUntil:
+    visible: 'Add task'
+    timeout: 15000
+- tapOn: 'Add task'
+- tapOn: 'What needs to be done.*'
+- inputText: 'Finalize quarterly architecture review document and share updated rollout notes with engineering teammates across mobile and web'
+- hideKeyboard
+- tapOn: 'Create task'
+- extendedWaitUntil:
+    visible: 'Finalize quarterly architecture.*'
+    timeout: 15000
+
+- tapOn: 'Add task'
+- tapOn: 'What needs to be done.*'
+- inputText: 'Submit expense report high priority'
+- hideKeyboard
+- tapOn: 'Create task'
+- extendedWaitUntil:
+    visible: 'Submit expense report'
+    timeout: 15000
+
+- tapOn: 'Add task'
+- tapOn: 'What needs to be done.*'
+- inputText: 'Review pull request feedback'
+- hideKeyboard
+- tapOn: 'Create task'
+- extendedWaitUntil:
+    visible: 'Review pull request feedback'
+    timeout: 15000
+
+# 1. Main Tasks screen
+- hideKeyboard
+- waitForAnimationToEnd:
+    timeout: 2000
+- takeScreenshot:
+    path: tasks-screen
+    label: Main Tasks view with sample list and long task title
+
+# 2. List picker sheet if present, otherwise Lists screen fallback.
+- runFlow:
+    when:
+      visible:
+        id: 'tasks-list-picker-trigger'
+    commands:
+      - tapOn:
+          id: 'tasks-list-picker-trigger'
+      - waitForAnimationToEnd:
+          timeout: 2000
+      - takeScreenshot:
+          path: list-picker-or-lists
+          label: Tasks list picker sheet
+      - pressKey: back
+      - extendedWaitUntil:
+          visible:
+            id: 'tasks-list-picker-trigger'
+          timeout: 10000
+
+- runFlow:
+    when:
+      notVisible:
+        id: 'tasks-list-picker-trigger'
+    commands:
+      - tapOn: 'Lists'
+      - extendedWaitUntil:
+          visible: 'Weekly Planning'
+          timeout: 15000
+      - waitForAnimationToEnd:
+          timeout: 2000
+      - takeScreenshot:
+          path: list-picker-or-lists
+          label: Lists screen fallback
+      - tapOn: 'Weekly Planning'
+      - extendedWaitUntil:
+          visible: 'Add task'
+          timeout: 15000
+
+# 3. TaskModal edit view
+- extendedWaitUntil:
+    visible: 'Review pull request feedback'
+    timeout: 15000
+- tapOn: 'Review pull request feedback'
+- extendedWaitUntil:
+    visible: 'Edit Task'
+    timeout: 10000
+- waitForAnimationToEnd:
+    timeout: 2000
+- takeScreenshot:
+    path: task-modal
+    label: TaskModal edit view
+- tapOn: 'Cancel'
+- extendedWaitUntil:
+    notVisible: 'Edit Task'
+    timeout: 10000
+
+# 4. Settings hub screen
+- extendedWaitUntil:
+    visible: 'Settings'
+    timeout: 15000
+- tapOn: 'Settings'
+- extendedWaitUntil:
+    visible:
+      id: 'settings-menu-account'
+    timeout: 15000
+- waitForAnimationToEnd:
+    timeout: 2000
+- takeScreenshot:
+    path: settings-screen
+    label: Settings hub screen

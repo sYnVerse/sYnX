@@ -3,12 +3,14 @@ set -euo pipefail
 
 SHARD="${1:-all}"
 case "$SHARD" in
-  all|smoke-tasks|smoke-lists-calendar|tour-and-widget|account-switcher) ;;
+  all|smoke-tasks|smoke-lists-calendar|tour-and-widget|account-switcher|screenshots) ;;
   *)
-    echo "Unknown shard: $SHARD (expected: all, smoke-tasks, smoke-lists-calendar, tour-and-widget, account-switcher)" >&2
+    echo "Unknown shard: $SHARD (expected: all, smoke-tasks, smoke-lists-calendar, tour-and-widget, account-switcher, screenshots)" >&2
     exit 1
     ;;
 esac
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 export PATH="$HOME/.maestro/bin:$PATH"
 export MAESTRO_CLI_NO_ANALYTICS=1
@@ -268,6 +270,50 @@ run_subtask_prompt() {
   maestro test .maestro/subtask-prompt.yaml --debug-output "$DEBUG_DIR/subtask-prompt"
 }
 
+run_screenshots() {
+  local screenshot_dir="${MAESTRO_SCREENSHOT_DIR:-/tmp/maestro-screenshots}"
+  local raw_output_dir="${screenshot_dir}/.raw"
+  rm -rf "$screenshot_dir"
+  mkdir -p "$screenshot_dir" "$raw_output_dir"
+
+  (
+    cd "$raw_output_dir"
+    maestro test "$REPO_ROOT/.maestro/capture-ui-screenshots.yaml" \
+      --test-output-dir "$raw_output_dir" \
+      --debug-output "$DEBUG_DIR/screenshots"
+  )
+
+  # Maestro 2.x saves takeScreenshot PNGs under the flow artifact bundle inside
+  # --test-output-dir (typically .../takeScreenshot/<name>.png); flatten the
+  # expected files into $screenshot_dir without failure/debug screenshots.
+  local expected=(tasks-screen list-picker-or-lists task-modal settings-screen)
+  local missing=()
+  local name src
+  for name in "${expected[@]}"; do
+    src="$(find "$raw_output_dir" -type f -name "${name}.png" | sort | tail -n 1 || true)"
+    if [ -z "$src" ]; then
+      src="$(find "$DEBUG_DIR/screenshots" -type f -name "${name}.png" | sort | tail -n 1 || true)"
+    fi
+    if [ -n "$src" ]; then
+      cp -f "$src" "$screenshot_dir/${name}.png"
+    else
+      missing+=("${name}.png")
+    fi
+  done
+
+  if [ "${#missing[@]}" -gt 0 ]; then
+    echo "Missing expected screenshot(s): ${missing[*]}" >&2
+    echo "Files in ${raw_output_dir}:" >&2
+    find "$raw_output_dir" -maxdepth 5 -type f | sort >&2 || true
+    rm -rf "$raw_output_dir"
+    exit 1
+  fi
+
+  rm -rf "$raw_output_dir"
+  echo "Captured ${#expected[@]} screenshot(s) in ${screenshot_dir}:"
+  ls -la "$screenshot_dir"/*.png
+}
+
 case "$SHARD" in
   all)
     # Run every flow sequentially in original order for local end-to-end runs.
@@ -298,5 +344,8 @@ case "$SHARD" in
     maestro test .maestro/account-switcher.yaml --debug-output "$DEBUG_DIR/account-switcher"
     maestro test .maestro/back-navigation.yaml --debug-output "$DEBUG_DIR/back-navigation"
     maestro test .maestro/deep-link-back.yaml --debug-output "$DEBUG_DIR/deep-link-back"
+    ;;
+  screenshots)
+    run_screenshots
     ;;
 esac
