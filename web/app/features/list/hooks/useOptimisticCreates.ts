@@ -56,6 +56,15 @@ export {
   type SubmitOptimisticCreateInput,
 };
 
+function isPromiseVoid(value: unknown): value is Promise<void> {
+  return (
+    value !== null &&
+    (typeof value === 'object' || typeof value === 'function') &&
+    'then' in value &&
+    typeof value.then === 'function'
+  );
+}
+
 function submitFetcherSafely(
   submitFn: (
     payload: Record<string, string>,
@@ -66,9 +75,7 @@ function submitFetcherSafely(
 ): Promise<void> {
   try {
     const result = submitFn(payload, action ? { method: 'post', action } : { method: 'post' });
-    return result && typeof (result as Promise<void>).then === 'function'
-      ? (result as Promise<void>)
-      : Promise.resolve();
+    return isPromiseVoid(result) ? result : Promise.resolve();
   } catch (err) {
     return Promise.reject(err);
   }

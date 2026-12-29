@@ -112,14 +112,15 @@ export function useGuestLists({
           if (rawParentId && !targetParentId) {
             break;
           }
-          const scopeOrders = (targetList?.todos || [])
-            .filter(
-              (t) => (t.parentId ?? null) === targetParentId && typeof t.sortOrder === 'number',
-            )
-            .map((t) => t.sortOrder as number);
+          const scopeOrders: number[] = [];
+          for (const t of targetList?.todos || []) {
+            if ((t.parentId ?? null) === targetParentId && typeof t.sortOrder === 'number') {
+              scopeOrders.push(t.sortOrder);
+            }
+          }
           const nextSortOrder = scopeOrders.length > 0 ? Math.min(...scopeOrders) - 1 : 0;
           const recurrence = normalizeRecurrence(payload.recurrence || 'none') ?? 'none';
-          const reminderAt = payload.reminderAt ? Number(payload.reminderAt) : undefined;
+          const reminderAt = payload.reminderAt || undefined;
           const newTodo: Todo = {
             id: crypto.randomUUID(),
             listId: targetListId || userId || 'guest_default',
@@ -169,7 +170,7 @@ export function useGuestLists({
           break;
         }
         case 'setCompleted': {
-          const subtaskAction = payload.subtaskAction as 'complete' | 'promote' | undefined;
+          const subtaskAction = payload.subtaskAction;
           updatedLists = prevLists.map((l) => {
             if (l.id !== targetListId) return l;
             const target = l.todos.find((t) => t.id === payload.id);
@@ -255,7 +256,7 @@ export function useGuestLists({
           return writeStoredValueStrict(GUEST_STORAGE_KEY, JSON.stringify(updatedLists));
         }
         case 'updateReminder': {
-          const nextReminderAt = payload.reminderAt ? Number(payload.reminderAt) : undefined;
+          const nextReminderAt = payload.reminderAt || undefined;
           updatedLists = prevLists.map((l) => {
             if (l.id !== targetListId) return l;
             return {
@@ -343,11 +344,7 @@ export function useGuestLists({
             : false;
 
           const applyTodoUpdates = (t: GuestList['todos'][number]) => {
-            const nextReminderAt = hasReminder
-              ? payload.reminderAt
-                ? Number(payload.reminderAt)
-                : undefined
-              : t.reminderAt;
+            const nextReminderAt = hasReminder ? payload.reminderAt || undefined : t.reminderAt;
             const effectiveRecurrence: RecurrencePattern =
               hasRecurrence && nextRecurrence ? nextRecurrence : (t.recurrence ?? 'none');
             const recurrenceChanged = effectiveRecurrence !== (t.recurrence ?? 'none');

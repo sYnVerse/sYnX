@@ -20,15 +20,21 @@ export function getWebSyncClientId(): string {
   return tabClientId;
 }
 
+const SYNC_FETCH_INSTALLED_KEY = Symbol.for('synx.syncFetchInstalled');
+
+type SyncFetchWindow = Window & {
+  [SYNC_FETCH_INSTALLED_KEY]?: boolean;
+};
+
 /**
  * Installs a lightweight same-origin mutating fetch wrapper so React Router
  * fetcher/form submissions and API calls automatically include `X-sYnX-Client-Id`.
  */
 export function installWebSyncFetchHeader(): void {
   if (typeof window === 'undefined' || typeof window.fetch !== 'function') return;
-  const g = window as Window & { __synxSyncFetchInstalled?: boolean };
-  if (g.__synxSyncFetchInstalled) return;
-  g.__synxSyncFetchInstalled = true;
+  const g: SyncFetchWindow = window;
+  if (g[SYNC_FETCH_INSTALLED_KEY]) return;
+  g[SYNC_FETCH_INSTALLED_KEY] = true;
 
   const originalFetch = window.fetch.bind(window);
   window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {

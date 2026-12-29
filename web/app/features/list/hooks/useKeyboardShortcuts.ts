@@ -25,13 +25,6 @@ export interface ResolveShortcutOptions {
   isSelectionMode?: boolean;
 }
 
-interface EditableElementLike {
-  tagName?: string;
-  isContentEditable?: boolean;
-  getAttribute?: (name: string) => string | null;
-  closest?: (selector: string) => unknown;
-}
-
 const EDITABLE_TAGS = new Set(['INPUT', 'TEXTAREA', 'SELECT']);
 const CONTENT_EDITABLE_ANCESTOR_SELECTOR = '[contenteditable]:not([contenteditable="false"])';
 
@@ -48,19 +41,25 @@ const SINGLE_KEY_ACTIONS: Readonly<Record<string, ShortcutAction>> = {
   '?': 'toggle_cheat_sheet',
 };
 
-function hasEditableTag(el: EditableElementLike): boolean {
-  return typeof el.tagName === 'string' && EDITABLE_TAGS.has(el.tagName.toUpperCase());
+function hasEditableTag(target: object): boolean {
+  return (
+    'tagName' in target &&
+    typeof target.tagName === 'string' &&
+    EDITABLE_TAGS.has(target.tagName.toUpperCase())
+  );
 }
 
-function hasContentEditableAttribute(el: EditableElementLike): boolean {
-  if (typeof el.getAttribute !== 'function') return false;
-  const ce = el.getAttribute('contenteditable');
+function hasContentEditableAttribute(target: object): boolean {
+  if (!('getAttribute' in target) || typeof target.getAttribute !== 'function') return false;
+  const ce: unknown = target.getAttribute('contenteditable');
   return ce !== null && ce !== 'false';
 }
 
-function isInsideContentEditable(el: EditableElementLike): boolean {
+function isInsideContentEditable(target: object): boolean {
   return (
-    typeof el.closest === 'function' && Boolean(el.closest(CONTENT_EDITABLE_ANCESTOR_SELECTOR))
+    'closest' in target &&
+    typeof target.closest === 'function' &&
+    Boolean(target.closest(CONTENT_EDITABLE_ANCESTOR_SELECTOR))
   );
 }
 
@@ -70,9 +69,10 @@ function isInsideContentEditable(el: EditableElementLike): boolean {
  */
 export function isEditableTarget(target: EventTarget | null): boolean {
   if (!target || typeof target !== 'object') return false;
-  const el = target as EditableElementLike;
-  if (hasEditableTag(el) || el.isContentEditable) return true;
-  return hasContentEditableAttribute(el) || isInsideContentEditable(el);
+  if (hasEditableTag(target) || ('isContentEditable' in target && target.isContentEditable)) {
+    return true;
+  }
+  return hasContentEditableAttribute(target) || isInsideContentEditable(target);
 }
 
 /**
@@ -240,7 +240,7 @@ export function useKeyboardShortcuts({
   });
 
   useEffect(() => {
-    if (!enabled || typeof document === 'undefined') return;
+    if (!enabled || typeof document === 'undefined') return undefined;
 
     const handleKeyDown = (e: KeyboardEvent) => {
       const domModalOpen = hasOpenModalInDom(document);

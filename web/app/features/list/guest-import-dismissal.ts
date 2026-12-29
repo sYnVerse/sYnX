@@ -2,6 +2,10 @@ import type { GuestList } from './guest-lists';
 
 export const GUEST_IMPORT_DISMISSED_KEY = 'synx_guest_import_dismissed_v1';
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value));
+}
+
 function isDefaultEmptyList(gList: { name?: unknown; todos?: unknown }): boolean {
   const listName = (typeof gList.name === 'string' ? gList.name : 'My Tasks').trim() || 'My Tasks';
   const hasTodos = Array.isArray(gList.todos) && gList.todos.length > 0;
@@ -18,9 +22,7 @@ export function parseImportableGuestLists(raw: string | null | undefined): Guest
   try {
     const parsed = JSON.parse(raw) as unknown;
     if (!Array.isArray(parsed) || parsed.length === 0) return [];
-    return parsed.filter((item): item is GuestList =>
-      Boolean(item && typeof item === 'object' && !isDefaultEmptyList(item as GuestList)),
-    );
+    return parsed.filter((item): item is GuestList => isRecord(item) && !isDefaultEmptyList(item));
   } catch {
     return [];
   }
@@ -56,9 +58,12 @@ export function removeImportedGuestLists(
   try {
     const parsed = JSON.parse(raw) as unknown;
     if (!Array.isArray(parsed)) return null;
-    const remaining = parsed.filter((item): item is GuestList =>
-      Boolean(item && typeof item === 'object' && !importedSet.has(String((item as GuestList).id))),
-    );
+    const remaining = parsed.filter((item): item is GuestList => {
+      if (!isRecord(item)) return false;
+      const itemId =
+        typeof item.id === 'string' || typeof item.id === 'number' ? String(item.id) : '';
+      return !importedSet.has(itemId);
+    });
     const stillImportable = remaining.filter((item) => !isDefaultEmptyList(item));
     return stillImportable.length > 0 ? JSON.stringify(remaining) : null;
   } catch {
@@ -72,9 +77,9 @@ export function parseDismissedImportSignatures(
   if (!raw) return {};
   try {
     const parsed = JSON.parse(raw) as unknown;
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    if (!isRecord(parsed)) return {};
     const out: Record<string, string> = {};
-    for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+    for (const [k, v] of Object.entries(parsed)) {
       if (typeof v === 'string' && v) out[k] = v;
     }
     return out;

@@ -76,11 +76,8 @@ export function removeRecoveredDraftFromStorage(
 }
 
 function isNonGuestDraftStorageKey(key: string | null): key is string {
-  return (
-    Boolean(key) &&
-    isRecoveredDraftStorageKey(key as string) &&
-    !isGuestRecoveredDraftStorageKey(key as string)
-  );
+  if (!key) return false;
+  return isRecoveredDraftStorageKey(key) && !isGuestRecoveredDraftStorageKey(key);
 }
 
 function countAllNonGuestDrafts(now: number): number {
@@ -230,6 +227,7 @@ export function useTaskDraftAutoSave(options: UseTaskDraftAutoSaveOptions) {
   } = options;
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const autoSavedByUsRef = useRef(false);
+  const lastChangeKeyRef = useRef(changeKey);
   const latestRef = useRef({
     enabled,
     isDirty,
@@ -267,19 +265,20 @@ export function useTaskDraftAutoSave(options: UseTaskDraftAutoSaveOptions) {
   }, [cancelPendingSave]);
 
   useEffect(() => {
-    if (!enabled || !isDirty) return;
+    if (!enabled || !isDirty) return undefined;
     return subscribeDraftFlushListeners(flushNow);
   }, [enabled, isDirty, flushNow]);
 
   useEffect(() => {
+    lastChangeKeyRef.current = changeKey;
     cancelPendingSave();
-    if (!enabled) return;
+    if (!enabled) return undefined;
     if (!isDirty) {
       if (autoSavedByUsRef.current && !preserveExistingDraft) {
         autoSavedByUsRef.current = false;
         clearDraftFromTarget(latestRef.current.onClearDraft, fallbackStorageKey, todoId);
       }
-      return;
+      return undefined;
     }
     timerRef.current = setTimeout(() => {
       timerRef.current = null;

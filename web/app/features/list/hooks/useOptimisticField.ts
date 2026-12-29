@@ -9,6 +9,21 @@ export interface OptimisticActionData {
   error?: string;
 }
 
+type SerializedFetcherData<TData> = ReturnType<typeof useFetcher<TData>>['data'];
+
+function isOptimisticActionData<TData extends OptimisticActionData>(
+  value: TData | SerializedFetcherData<TData>,
+): value is TData {
+  if (!value || typeof value !== 'object') return false;
+  if ('error' in value && value.error !== undefined && typeof value.error !== 'string') {
+    return false;
+  }
+  if ('success' in value && value.success !== undefined && typeof value.success !== 'boolean') {
+    return false;
+  }
+  return true;
+}
+
 export function formatSaveError(detail?: string | null): string {
   const trimmed = detail?.trim();
   if (!trimmed || trimmed === ROLLBACK_ERROR_MESSAGE) {
@@ -64,6 +79,7 @@ export function useOptimisticField<
   const latestSeqRef = useRef(0);
   const handledSeqRef = useRef(0);
   const activeSeqRef = useRef<number | null>(null);
+  const lastTriggerKeyRef = useRef<string>('');
   const onErrorRef = useRef(onError);
   const onErrorDataRef = useRef(onErrorData);
   const onFailureRef = useRef(onFailure);
@@ -79,7 +95,7 @@ export function useOptimisticField<
   const isPending = fetcher.state !== 'idle';
 
   useEffect(() => {
-    if (!isPending) return;
+    if (!isPending) return undefined;
     const currentGen = submitGen;
     const timer = setTimeout(() => {
       setSlowGen(currentGen);
@@ -88,11 +104,13 @@ export function useOptimisticField<
   }, [isPending, submitGen, slowPendingMs]);
 
   useEffect(() => {
+    const triggerKey = `${submitGen}:${settledGen}`;
+    lastTriggerKeyRef.current = triggerKey;
     if (isPending || activeSeqRef.current !== null) return;
     if (handledSeqRef.current >= latestSeqRef.current) return;
     handledSeqRef.current = latestSeqRef.current;
 
-    const data = fetcher.data as TData | undefined;
+    const data = isOptimisticActionData<TData>(fetcher.data) ? fetcher.data : undefined;
     if (data?.error) {
       if (!onFailureRef.current?.(data) && !onErrorDataRef.current?.(data)) {
         onErrorRef.current?.(formatSaveError(data.error));

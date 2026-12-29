@@ -9,11 +9,15 @@ const DOWNLOAD_DESCRIPTION =
   'Install the latest sYnX Android APK — fast, cross-platform task and wishlist manager.';
 const CANONICAL_URL = `${SITE_URL}/download/android`;
 
-function tryGetEnv(context: unknown): Record<string, string | undefined> | null {
+function getEnvString(env: unknown, key: string): string | undefined {
+  if (!env || typeof env !== 'object' || !(key in env)) return undefined;
+  const value: unknown = Reflect.get(env, key);
+  return typeof value === 'string' ? value : undefined;
+}
+
+function tryGetEnv(context: unknown): unknown {
   try {
-    return (
-      (getCloudflareContext(context).env as unknown as Record<string, string | undefined>) ?? null
-    );
+    return getCloudflareContext(context).env ?? null;
   } catch {
     return null;
   }
@@ -64,7 +68,11 @@ export async function loader({ request, context }: Route.LoaderArgs) {
   const url = new URL(request.url);
   const direct = url.searchParams.get('direct') === '1';
   const autoDownload = url.searchParams.get('auto') === '1';
-  const targetUrl = (env?.ANDROID_DOWNLOAD_URL || env?.MOBILE_DOWNLOAD_URL || '').trim();
+  const targetUrl = (
+    getEnvString(env, 'ANDROID_DOWNLOAD_URL') ||
+    getEnvString(env, 'MOBILE_DOWNLOAD_URL') ||
+    ''
+  ).trim();
 
   if (!isValidHttpsDownloadUrl(targetUrl)) {
     if (direct) {

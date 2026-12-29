@@ -64,16 +64,22 @@ export function resolveRecoveredTodoForModal(
   };
 }
 
+function isPromiseVoid(value: unknown): value is Promise<void> {
+  return (
+    value !== null &&
+    (typeof value === 'object' || typeof value === 'function') &&
+    'then' in value &&
+    typeof value.then === 'function'
+  );
+}
+
 function submitFetcherSafely(
   submitFn: (payload: Record<string, string>, options: { method: 'post' }) => unknown,
   payload: Record<string, string>,
 ): Promise<void> {
   try {
     const result = submitFn(payload, { method: 'post' });
-    if (result && typeof (result as Promise<void>).then === 'function') {
-      return result as Promise<void>;
-    }
-    return Promise.resolve();
+    return isPromiseVoid(result) ? result : Promise.resolve();
   } catch (err) {
     return Promise.reject(err);
   }
@@ -271,7 +277,7 @@ export function useEditTaskBatchSave({
     () =>
       hydrated
         ? parseRecoveredTaskDraftMap(storedDraftsRaw, referenceNow, RECOVERED_DRAFT_TTL_MS)
-        : { drafts: {} as Record<string, RecoveredTaskDraft>, pruned: false },
+        : { drafts: {}, pruned: false },
     [hydrated, referenceNow, storedDraftsRaw],
   );
 

@@ -92,14 +92,14 @@ export function useProfileSettings({
   }
   const setArchiveSuggestionsEnabled = (enabled: boolean) => {
     setArchiveSuggestionsState(enabled);
-    suggestionFetcher.submit(
+    void suggestionFetcher.submit(
       { intent: 'setArchiveSuggestions', enabled: enabled ? 'true' : 'false' },
       { method: 'post' },
     );
   };
 
   useEffect(() => {
-    if (!providerProfile) return;
+    if (!providerProfile) return undefined;
     let cancelled = false;
     providerProfile
       .then((p) => {
@@ -119,14 +119,14 @@ export function useProfileSettings({
     !nameSuggestionHandled && !settings?.displayNameSet ? activeSuggestion : null;
 
   const acceptNameSuggestion = (name: string) => {
-    suggestionFetcher.submit({ intent: 'acceptSuggestedDisplayName' }, { method: 'post' });
+    void suggestionFetcher.submit({ intent: 'acceptSuggestedDisplayName' }, { method: 'post' });
     setDisplayNameInput(name);
     setNameSuggestionHandled(true);
     showToast('✓ Display name saved');
   };
 
   const dismissNameSuggestion = () => {
-    suggestionFetcher.submit({ intent: 'dismissSuggestedDisplayName' }, { method: 'post' });
+    void suggestionFetcher.submit({ intent: 'dismissSuggestedDisplayName' }, { method: 'post' });
     setNameSuggestionHandled(true);
   };
 
@@ -163,7 +163,7 @@ export function useProfileSettings({
       showToast('⚠️ Pick a home time zone from the list');
       return false;
     }
-    timeZoneFetcher.submit({ intent: 'setTimeZone', timeZone: zone }, { method: 'post' });
+    void timeZoneFetcher.submit({ intent: 'setTimeZone', timeZone: zone }, { method: 'post' });
     return true;
   };
 
@@ -174,7 +174,7 @@ export function useProfileSettings({
       return false;
     }
     if (!saveHomeTimeZone()) return false;
-    settingsFetcher.submit(
+    void settingsFetcher.submit(
       {
         intent: 'updateSettings',
         emailEnabled: emailEnabled ? 'true' : 'false',

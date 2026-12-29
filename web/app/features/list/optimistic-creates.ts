@@ -130,9 +130,12 @@ export function computeOptimisticCreateSortOrder(
   parentId?: string,
 ): number {
   const targetParent = parentId || undefined;
-  const siblingOrders = existingTodos
-    .filter((t) => (t.parentId || undefined) === targetParent && t.sortOrder !== undefined)
-    .map((t) => t.sortOrder as number);
+  const siblingOrders: number[] = [];
+  for (const t of existingTodos) {
+    if ((t.parentId || undefined) === targetParent && t.sortOrder !== undefined) {
+      siblingOrders.push(t.sortOrder);
+    }
+  }
   return siblingOrders.length > 0 ? Math.min(...siblingOrders) - 1 : 0;
 }
 
@@ -156,12 +159,12 @@ function isEntrySuppressedByServerOrHistory(
  * resurrecting tasks that have already appeared in or been deleted from the server.
  */
 export function mergeOptimisticCreateTodos(
-  serverTodos: readonly Todo[],
+  serverTodos: Todo[],
   entries: readonly OptimisticCreateEntry[],
   activeListId: string | undefined,
   seenOrDismissedIds?: ReadonlySet<string>,
 ): Todo[] {
-  if (!activeListId || entries.length === 0) return serverTodos as Todo[];
+  if (!activeListId || entries.length === 0) return serverTodos;
   const serverIds = new Set(serverTodos.map((t) => t.id));
   const extras = entries
     .filter(
@@ -170,7 +173,7 @@ export function mergeOptimisticCreateTodos(
         !isEntrySuppressedByServerOrHistory(entry, serverIds, seenOrDismissedIds),
     )
     .map(entryDisplayTodo);
-  return extras.length > 0 ? [...extras, ...serverTodos] : (serverTodos as Todo[]);
+  return extras.length > 0 ? [...extras, ...serverTodos] : serverTodos;
 }
 
 function mapEntryToSmartViewTask(
@@ -212,20 +215,18 @@ function shouldIncludeInSmartView(
  * View tasks while preserving server pending-delete markers and archived-list exclusions.
  */
 export function mergeOptimisticSmartViewTasks(
-  serverSmartViewTodos: readonly SmartViewTask[],
+  serverSmartViewTodos: SmartViewTask[],
   entries: readonly OptimisticCreateEntry[],
   lists: readonly SmartViewListMeta[],
   seenOrDismissedIds?: ReadonlySet<string>,
 ): SmartViewTask[] {
-  if (entries.length === 0) return serverSmartViewTodos as SmartViewTask[];
+  if (entries.length === 0) return serverSmartViewTodos;
   const serverIds = new Set(serverSmartViewTodos.map((t) => t.id));
   const listById = new Map(lists.map((l) => [l.id, l]));
   const extras = entries
     .filter((entry) => shouldIncludeInSmartView(entry, serverIds, listById, seenOrDismissedIds))
     .map((entry) => mapEntryToSmartViewTask(entry, listById.get(entry.listId)));
-  return extras.length > 0
-    ? [...extras, ...serverSmartViewTodos]
-    : (serverSmartViewTodos as SmartViewTask[]);
+  return extras.length > 0 ? [...extras, ...serverSmartViewTodos] : serverSmartViewTodos;
 }
 
 function evaluateEntryPruneDecision(
@@ -254,7 +255,7 @@ function evaluateEntryPruneDecision(
  * ID keep the saved entry alive.
  */
 export function pruneSyncedOptimisticCreateEntriesWithRevision(
-  entries: readonly OptimisticCreateEntry[],
+  entries: OptimisticCreateEntry[],
   input: {
     serverTodos: readonly Todo[];
     activeListId: string | undefined;
@@ -263,7 +264,7 @@ export function pruneSyncedOptimisticCreateEntriesWithRevision(
   },
 ): PruneOptimisticCreateResult {
   if (entries.length === 0) {
-    return { entries: entries as OptimisticCreateEntry[], newlySeenIds: [] };
+    return { entries, newlySeenIds: [] };
   }
   const ctx: PruneEntryContext = {
     serverIds: new Set(input.serverTodos.map((t) => t.id)),
@@ -284,14 +285,14 @@ export function pruneSyncedOptimisticCreateEntriesWithRevision(
   }
 
   return {
-    entries: next.length !== entries.length ? next : (entries as OptimisticCreateEntry[]),
+    entries: next.length !== entries.length ? next : entries,
     newlySeenIds,
   };
 }
 
 /** Backwards-compatible wrapper returning only the pruned entries array. */
 export function pruneSyncedOptimisticCreateEntries(
-  entries: readonly OptimisticCreateEntry[],
+  entries: OptimisticCreateEntry[],
   serverTodos: readonly Todo[],
   activeListId: string | undefined,
   options?: { activeListRevision?: number; seenOrDismissedIds?: ReadonlySet<string> },
@@ -449,12 +450,12 @@ export function buildPendingSubmission(
 }
 
 export function filterOutDismissedEntry(
-  entries: readonly OptimisticCreateEntry[],
+  entries: OptimisticCreateEntry[],
   todoId: string,
 ): OptimisticCreateEntry[] {
   const filtered = entries.filter(
     (entry) =>
       entry.tempId !== todoId && entry.clientTodoId !== todoId && entry.savedTodo?.id !== todoId,
   );
-  return filtered.length !== entries.length ? filtered : (entries as OptimisticCreateEntry[]);
+  return filtered.length !== entries.length ? filtered : entries;
 }

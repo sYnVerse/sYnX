@@ -117,7 +117,7 @@ function resetChannelForResume(ctrl: ChannelController): void {
 function isVisibleAndOnline(): boolean {
   return (
     (typeof document === 'undefined' || document.visibilityState === 'visible') &&
-    (typeof navigator === 'undefined' || navigator.onLine !== false)
+    (typeof navigator === 'undefined' || navigator.onLine)
   );
 }
 
@@ -357,7 +357,7 @@ export function useRealtimeSync({
   const { onExternalSyncReasonRef, onGoogleTasksChangedRef, onUserSettingsChangedRef } =
     useLatestSyncCallbacks({ onExternalSyncReason, onGoogleTasksChanged, onUserSettingsChanged });
   const [isOnline, setIsOnline] = useState<boolean>(() =>
-    typeof navigator !== 'undefined' ? navigator.onLine !== false : true,
+    typeof navigator !== 'undefined' ? navigator.onLine : true,
   );
   const [isReconnectingSlow, setIsReconnectingSlow] = useState(false);
 
@@ -541,7 +541,7 @@ export function useRealtimeSync({
   // User-channel lifecycle: stays open across list switches unless auth or userId changes.
   useEffect(() => {
     if (typeof window === 'undefined' || typeof WebSocket === 'undefined') {
-      return;
+      return undefined;
     }
     if (!userSubscribeEnabled || !userId) {
       const staleUserCtrl = userCtrlRef.current;
@@ -549,7 +549,7 @@ export function useRealtimeSync({
       staleUserCtrl.downSinceMs = null;
       staleUserCtrl.terminated = false;
       scheduleSyncIndicator();
-      return;
+      return undefined;
     }
 
     const clientId = getWebSyncClientId();
@@ -703,10 +703,11 @@ export function useRealtimeSync({
     onUserSettingsChangedRef,
   ]);
 
+  const lastListUserIdRef = useRef(userId);
   // List-channel lifecycle: reconnects on list switch without disturbing the user socket.
   useEffect(() => {
     if (typeof window === 'undefined' || typeof WebSocket === 'undefined') {
-      return;
+      return undefined;
     }
     if (!listSubscribeEnabled || !activeListId) {
       const staleListCtrl = listCtrlRef.current;
@@ -714,13 +715,14 @@ export function useRealtimeSync({
       staleListCtrl.downSinceMs = null;
       staleListCtrl.terminated = false;
       scheduleSyncIndicator();
-      return;
+      return undefined;
     }
 
     const clientId = getWebSyncClientId();
     const listCtrl = createChannelController();
     listCtrlRef.current = listCtrl;
     let effectActive = true;
+    lastListUserIdRef.current = userId;
 
     const scheduleListReconnect = () =>
       scheduleCtrlReconnect(

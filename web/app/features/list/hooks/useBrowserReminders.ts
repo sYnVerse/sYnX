@@ -53,8 +53,8 @@ function checkDueListReminders(
   notifiedSet: Set<string>,
 ): void {
   if (list.archived_at) return;
-  const listTitle = (list.name && String(list.name).trim()) || 'Reminder';
-  for (const todo of (list.todos || []) as Todo[]) {
+  const listTitle = (list.name && list.name.trim()) || 'Reminder';
+  for (const todo of list.todos || []) {
     if (!shouldNotifyTodo(todo, userId, now, notifiedSet)) continue;
     notifiedSet.add(todo.id);
     saveNotifiedIds(notifiedSet);
@@ -64,7 +64,7 @@ function checkDueListReminders(
 
 export function useBrowserReminders({ lists, userId }: UseBrowserRemindersOptions) {
   useEffect(() => {
-    if (typeof window === 'undefined' || !('Notification' in window)) return;
+    if (typeof window === 'undefined' || !('Notification' in window)) return undefined;
 
     const checkReminders = () => {
       const now = Date.now();
