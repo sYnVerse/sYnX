@@ -166,6 +166,14 @@ export function useNotificationsSettings({
   const [customSnoozeInput, setCustomSnoozeInput] = useState(() =>
     getInitialCustomSnoozeInput(snoozeMinutes),
   );
+  const [syncedSnoozeMinutes, setSyncedSnoozeMinutes] = useState(snoozeMinutes);
+  if (syncedSnoozeMinutes !== snoozeMinutes) {
+    const prevExpected = getInitialCustomSnoozeInput(syncedSnoozeMinutes);
+    setSyncedSnoozeMinutes(snoozeMinutes);
+    if (customSnoozeInput === prevExpected) {
+      setCustomSnoozeInput(getInitialCustomSnoozeInput(snoozeMinutes));
+    }
+  }
   const [customSnoozeError, setCustomSnoozeError] = useState<string | null>(null);
   const [snoozeBusy, setSnoozeBusy] = useState(false);
 
