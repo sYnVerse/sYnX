@@ -17,6 +17,100 @@ export interface McpSettingsCardProps {
   triggerImpact: () => void;
 }
 
+interface McpEndpointRowProps {
+  onCopyUrl: () => void;
+}
+
+const McpEndpointRow: React.FC<McpEndpointRowProps> = ({ onCopyUrl }) => {
+  const { theme } = useTheme();
+  return (
+    <View
+      style={[
+        localStyles.endpointRow,
+        { backgroundColor: theme.inputBg, borderColor: theme.inputBorder },
+      ]}
+    >
+      <Text
+        testID="mobile-mcp-endpoint-url"
+        style={[localStyles.endpointText, { color: theme.accent }]}
+        numberOfLines={1}
+        ellipsizeMode="middle"
+        selectable
+      >
+        {MCP_ENDPOINT_URL}
+      </Text>
+      <TouchableOpacity
+        testID="mobile-mcp-copy-url-btn"
+        style={[
+          localStyles.copyUrlBtn,
+          { backgroundColor: theme.cardBg, borderColor: theme.inputBorder },
+        ]}
+        onPress={onCopyUrl}
+        accessibilityRole="button"
+        accessibilityLabel="Copy MCP endpoint URL"
+      >
+        <Copy size={13} color={theme.textSecondary} />
+        <Text style={[localStyles.copyUrlBtnText, { color: theme.textPrimary }]}>Copy URL</Text>
+      </TouchableOpacity>
+    </View>
+  );
+};
+
+interface McpActionButtonsProps {
+  onCopy: (value: string, label: string) => void;
+  onOpenUrl: (url: string, errorMessage: string) => void;
+}
+
+const McpActionButtons: React.FC<McpActionButtonsProps> = ({ onCopy, onOpenUrl }) => {
+  const { theme } = useTheme();
+  return (
+    <View style={localStyles.actionsRow}>
+      <TouchableOpacity
+        testID="mobile-mcp-vscode-btn"
+        style={[localStyles.primaryBtn, { backgroundColor: theme.accent }]}
+        onPress={() => onOpenUrl(MCP_VSCODE_INSTALL_URL, "Couldn't open VS Code install link")}
+        accessibilityRole="link"
+        accessibilityLabel="Install in VS Code"
+      >
+        <ExternalLink size={14} color="#FFFFFF" />
+        <Text style={localStyles.primaryBtnText}>Install in VS Code</Text>
+      </TouchableOpacity>
+
+      <TouchableOpacity
+        testID="mobile-mcp-copy-claude-btn"
+        style={[
+          localStyles.secondaryBtn,
+          { backgroundColor: theme.inputBg, borderColor: theme.inputBorder },
+        ]}
+        onPress={() => onCopy(MCP_CLAUDE_CODE_COMMAND, 'Claude Code command')}
+        accessibilityRole="button"
+        accessibilityLabel="Copy Claude Code command"
+      >
+        <Copy size={14} color={theme.textSecondary} />
+        <Text style={[localStyles.secondaryBtnText, { color: theme.textPrimary }]}>
+          Copy Claude Code cmd
+        </Text>
+      </TouchableOpacity>
+
+      <TouchableOpacity
+        testID="mobile-mcp-guides-btn"
+        style={[
+          localStyles.secondaryBtn,
+          { backgroundColor: theme.cardBg, borderColor: theme.inputBorder },
+        ]}
+        onPress={() => onOpenUrl(MCP_SETUP_GUIDES_URL, "Couldn't open MCP setup guides")}
+        accessibilityRole="link"
+        accessibilityLabel="All setup guides"
+      >
+        <ExternalLink size={14} color={theme.textSecondary} />
+        <Text style={[localStyles.secondaryBtnText, { color: theme.textPrimary }]}>
+          All setup guides
+        </Text>
+      </TouchableOpacity>
+    </View>
+  );
+};
+
 export const McpSettingsCard: React.FC<McpSettingsCardProps> = ({ triggerImpact }) => {
   const { theme } = useTheme();
   const { showSuccess, showError } = useToast();
@@ -56,82 +150,8 @@ export const McpSettingsCard: React.FC<McpSettingsCardProps> = ({ triggerImpact 
           2.1.
         </Text>
 
-        <View
-          style={[
-            localStyles.endpointRow,
-            { backgroundColor: theme.inputBg, borderColor: theme.inputBorder },
-          ]}
-        >
-          <Text
-            testID="mobile-mcp-endpoint-url"
-            style={[localStyles.endpointText, { color: theme.accent }]}
-            numberOfLines={1}
-            ellipsizeMode="middle"
-            selectable
-          >
-            {MCP_ENDPOINT_URL}
-          </Text>
-          <TouchableOpacity
-            testID="mobile-mcp-copy-url-btn"
-            style={[
-              localStyles.copyUrlBtn,
-              { backgroundColor: theme.cardBg, borderColor: theme.inputBorder },
-            ]}
-            onPress={() => handleCopy(MCP_ENDPOINT_URL, 'MCP endpoint URL')}
-            accessibilityRole="button"
-            accessibilityLabel="Copy MCP endpoint URL"
-          >
-            <Copy size={13} color={theme.textSecondary} />
-            <Text style={[localStyles.copyUrlBtnText, { color: theme.textPrimary }]}>Copy URL</Text>
-          </TouchableOpacity>
-        </View>
-
-        <View style={localStyles.actionsRow}>
-          <TouchableOpacity
-            testID="mobile-mcp-vscode-btn"
-            style={[localStyles.primaryBtn, { backgroundColor: theme.accent }]}
-            onPress={() =>
-              handleOpenUrl(MCP_VSCODE_INSTALL_URL, "Couldn't open VS Code install link")
-            }
-            accessibilityRole="link"
-            accessibilityLabel="Install in VS Code"
-          >
-            <ExternalLink size={14} color="#FFFFFF" />
-            <Text style={localStyles.primaryBtnText}>Install in VS Code</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            testID="mobile-mcp-copy-claude-btn"
-            style={[
-              localStyles.secondaryBtn,
-              { backgroundColor: theme.inputBg, borderColor: theme.inputBorder },
-            ]}
-            onPress={() => handleCopy(MCP_CLAUDE_CODE_COMMAND, 'Claude Code command')}
-            accessibilityRole="button"
-            accessibilityLabel="Copy Claude Code command"
-          >
-            <Copy size={14} color={theme.textSecondary} />
-            <Text style={[localStyles.secondaryBtnText, { color: theme.textPrimary }]}>
-              Copy Claude Code cmd
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            testID="mobile-mcp-guides-btn"
-            style={[
-              localStyles.secondaryBtn,
-              { backgroundColor: theme.cardBg, borderColor: theme.inputBorder },
-            ]}
-            onPress={() => handleOpenUrl(MCP_SETUP_GUIDES_URL, "Couldn't open MCP setup guides")}
-            accessibilityRole="link"
-            accessibilityLabel="All setup guides"
-          >
-            <ExternalLink size={14} color={theme.textSecondary} />
-            <Text style={[localStyles.secondaryBtnText, { color: theme.textPrimary }]}>
-              All setup guides
-            </Text>
-          </TouchableOpacity>
-        </View>
+        <McpEndpointRow onCopyUrl={() => handleCopy(MCP_ENDPOINT_URL, 'MCP endpoint URL')} />
+        <McpActionButtons onCopy={handleCopy} onOpenUrl={handleOpenUrl} />
       </View>
     </>
   );

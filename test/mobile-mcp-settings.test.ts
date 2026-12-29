@@ -137,6 +137,32 @@ vi.mock('../mobile/src/hooks/settings/useIntegrationsSettings', () => ({
 import { IntegrationsSettingsSection } from '../mobile/src/components/settings/IntegrationsSettingsSection';
 import { McpSettingsCard } from '../mobile/src/components/settings/McpSettingsCard';
 
+const PRIMITIVES = new Set<unknown>([
+  mocks.View,
+  mocks.Text,
+  mocks.TouchableOpacity,
+  mocks.Switch,
+  mocks.Icon,
+]);
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
+function renderSubcomponents(node: unknown): unknown {
+  if (Array.isArray(node)) return node.map(renderSubcomponents);
+  if (!isRecord(node)) return node;
+  const { type, props } = node;
+  const elProps = isRecord(props) ? props : {};
+  if (typeof type === 'function' && !PRIMITIVES.has(type)) {
+    return renderSubcomponents(type(elProps));
+  }
+  if ('children' in elProps) {
+    return { ...node, props: { ...elProps, children: renderSubcomponents(elProps.children) } };
+  }
+  return node;
+}
+
 describe('Mobile MCP settings card (#576)', () => {
   beforeEach(() => {
     mocks.openURL.mockReset().mockResolvedValue(undefined);
@@ -147,7 +173,7 @@ describe('Mobile MCP settings card (#576)', () => {
 
   it('renders endpoint URL, copies URL and Claude Code command, and opens VS Code and setup guides', async () => {
     const triggerImpact = vi.fn();
-    const tree = McpSettingsCard({ triggerImpact });
+    const tree = renderSubcomponents(McpSettingsCard({ triggerImpact }));
 
     expect(collectText(tree)).toContain('Connect AI Assistant (MCP)');
     expect(collectText(tree)).toContain(MCP_ENDPOINT_URL);
@@ -189,7 +215,7 @@ describe('Mobile MCP settings card (#576)', () => {
 
   it('shows a toast error when opening an external MCP link fails', async () => {
     mocks.openURL.mockRejectedValueOnce(new Error('No handler'));
-    const tree = McpSettingsCard({ triggerImpact: vi.fn() });
+    const tree = renderSubcomponents(McpSettingsCard({ triggerImpact: vi.fn() }));
 
     const vscodeBtn = findFirst(tree, (el) => el.props.testID === 'mobile-mcp-vscode-btn');
     (vscodeBtn!.props.onPress as () => void)();
