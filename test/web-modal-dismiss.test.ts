@@ -329,7 +329,7 @@ describe('web modal wiring', () => {
             id: 't-1',
             list_id: 'list-1',
             text: 'Pack',
-            completed: 0,
+            completed: false,
             created_at: 1_700_000_000_000,
             priority: 'none',
             reminder_at: null,
@@ -364,7 +364,10 @@ describe('web modal wiring', () => {
       submit: vi.fn(),
       load: vi.fn(),
       reset: vi.fn(),
-      Form: () => null,
+      Form: Object.assign(() => null, {
+        $$typeof: Symbol.for('react.forward_ref'),
+        render: () => null,
+      }),
     };
     const dialogsTree = expandTree(
       ListDialogs({
@@ -391,6 +394,7 @@ describe('web modal wiring', () => {
             owner_id: 'user-1',
             created_at: 1_700_000_000_000,
             share_mode: 'private',
+            todos: [],
           },
         ],
         userId: 'user-1',
@@ -432,7 +436,7 @@ describe('web modal wiring', () => {
         id: 't-1',
         list_id: 'list-1',
         text: 'Initial title',
-        completed: 0,
+        completed: false,
         created_at: 1_700_000_000_000,
         priority: 'none',
         reminder_at: null,

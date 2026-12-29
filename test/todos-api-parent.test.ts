@@ -30,7 +30,8 @@ function createTodo(body: Record<string, unknown>): Promise<Response> {
     }),
     params: {},
     context: provider,
-    unstable_pattern: '',
+    url: new URL('https://synx.test/api/v1/todos'),
+    pattern: '',
   };
   return todosAction(args);
 }

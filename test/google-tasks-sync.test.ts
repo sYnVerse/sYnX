@@ -32,7 +32,7 @@ function reqUrl(input: RequestInfo | URL): string {
 function parseJsonBody(body: BodyInit | null | undefined): Record<string, unknown> {
   const parsed: unknown = JSON.parse(typeof body === 'string' ? body : '{}');
   return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
-    ? Object.assign({}, parsed)
+    ? Object.fromEntries(Object.entries(parsed))
     : {};
 }
 
@@ -69,7 +69,7 @@ function makeFakeListSyncDo() {
   return { ns, userEvents };
 }
 
-function makeGoogleEnv(overrides?: Partial<Env>): Env {
+function makeGoogleEnv(overrides?: Partial<Env> & { ALLOW_DEV_TEST_AUTH?: string }): Env {
   return {
     ...env,
     DB: env.DB,

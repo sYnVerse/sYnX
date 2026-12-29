@@ -242,7 +242,7 @@ describe('EditTaskModal page-level error toast surfacing', () => {
         id: 't-1',
         list_id: 'list-1',
         text: 'Original task',
-        completed: 0,
+        completed: false,
         created_at: 1_700_000_000_000,
         priority: 'none',
         reminder_at: null,

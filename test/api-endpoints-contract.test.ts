@@ -27,11 +27,12 @@ function isApiEndpoint(value: unknown): value is ApiEndpoint {
 
 function createProvider(): RouterContextProvider {
   const provider = new RouterContextProvider();
+  const testEnv = {
+    ...workerEnv,
+    ALLOW_DEV_TEST_AUTH: 'true',
+  };
   provider.set(cloudflareContext, {
-    env: {
-      ...workerEnv,
-      ALLOW_DEV_TEST_AUTH: 'true',
-    },
+    env: testEnv,
     ctx: createExecutionContext(),
   });
   return provider;
@@ -42,6 +43,9 @@ function createProvider(): RouterContextProvider {
  * automatically includes it in the router contract suite.
  */
 function invokeEndpointBuilder(name: string, fn: unknown, sampleId: string): ApiEndpoint {
+  if (typeof fn !== 'function') {
+    throw new Error(`Endpoint ${name} is not a function`);
+  }
   const result: unknown = Reflect.apply(fn, undefined, [sampleId]);
   if (!isApiEndpoint(result)) {
     throw new Error(`Endpoint ${name} did not return an ApiEndpoint`);

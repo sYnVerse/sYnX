@@ -5,7 +5,7 @@ import { shouldAutoOpenChangelog } from '../web/app/features/list/changelog-visi
 function findMeta(
   descriptors: ReturnType<typeof buildListPageMeta>,
   predicate: (d: Record<string, unknown>) => boolean,
-) {
+): Record<string, unknown> | undefined {
   return descriptors.find((d) => predicate(d));
 }
 

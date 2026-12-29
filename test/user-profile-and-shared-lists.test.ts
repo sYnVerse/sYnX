@@ -89,7 +89,10 @@ describe('user profile + shared list access (D1)', () => {
       .bind('list-1', 'Shared List', ownerId, Date.now(), 'public_read')
       .run();
 
-    const row = await db.prepare('SELECT * FROM lists WHERE id = ?').bind('list-1').first();
+    const row = await db
+      .prepare('SELECT * FROM lists WHERE id = ?')
+      .bind('list-1')
+      .first<Parameters<typeof serializeListRow>[1]>();
     expect(row).not.toBeNull();
     if (!row) throw new Error('Expected list row');
     const serialized = await serializeListRow(db, row, { viewerUserId: viewerId });

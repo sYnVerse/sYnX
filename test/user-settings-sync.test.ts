@@ -71,7 +71,7 @@ function makeCtx() {
 function makeApiHarness(testUser: string, testEmail: string) {
   const { ns, userEvents } = makeFakeListSyncDo();
   const { ctx, flush } = makeCtx();
-  const testEnv: Env = {
+  const testEnv = {
     ...env,
     ALLOW_DEV_TEST_AUTH: 'true',
     LIST_SYNC_DO: ns,

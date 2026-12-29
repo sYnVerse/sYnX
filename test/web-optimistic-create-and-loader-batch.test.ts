@@ -109,7 +109,11 @@ const reactHarness = vi.hoisted(() => {
     const prev = rawPrev && typeof rawPrev === 'object' && 'deps' in rawPrev ? rawPrev : undefined;
     const prevDeps = prev && Array.isArray(prev.deps) ? prev.deps : undefined;
     const prevCleanup =
-      prev && 'cleanup' in prev && typeof prev.cleanup === 'function' ? prev.cleanup : undefined;
+      prev && 'cleanup' in prev && typeof prev.cleanup === 'function'
+        ? () => {
+            if (typeof prev.cleanup === 'function') prev.cleanup();
+          }
+        : undefined;
     if (!prev || !deps || !isSameDeps(prevDeps, deps)) {
       inst.hooks[idx] = { deps };
       inst.effects[idx] = { deps, cleanup: prevCleanup, fn };
@@ -416,6 +420,7 @@ describe('issue #575: handleCreateTask returns created todo', () => {
       return {
         request: new Request(`http://localhost/${listId}`, { method: 'POST' }),
         formData,
+        intent: fields.intent ?? 'create',
         isLoggedIn: true,
         db: env.DB,
         activeListId: listId,
@@ -427,7 +432,7 @@ describe('issue #575: handleCreateTask returns created todo', () => {
         activeShareMode: 'private' as const,
         scheduleActivityLog: () => {},
         waitUntil: () => {},
-        env: { DB: env.DB },
+        env,
         listOwnerId: userId,
         actorClientId: 'client-1',
         actorDeviceId: 'device-1',

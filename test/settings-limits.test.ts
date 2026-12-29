@@ -26,6 +26,8 @@ function putSettings(body: Record<string, unknown>): Promise<Response> {
   const context = new RouterContextProvider();
   context.set(cloudflareContext, { env, ctx: createExecutionContext() });
   const args: ActionFunctionArgs = {
+    url: new URL('https://synx.test/api/v1/settings'),
+    pattern: '/api/v1/settings',
     request: new Request('https://synx.test/api/v1/settings', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json', Authorization: 'Bearer test-token' },

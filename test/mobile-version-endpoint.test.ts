@@ -190,7 +190,8 @@ describe('mobile version API and download routes', () => {
           request,
           context: createDownloadContext(),
           params: {},
-          unstable_pattern: '/download/android',
+          url: new URL('https://synx.test/download/android'),
+          pattern: '/download/android',
         }),
       );
       expect(unsetResult.type).toBe('DataWithResponseInit');
@@ -211,7 +212,8 @@ describe('mobile version API and download routes', () => {
             ANDROID_DOWNLOAD_URL: 'https://synx.christran.io/download/android',
           }),
           params: {},
-          unstable_pattern: '/download/android',
+          url: new URL('https://synx.test/download/android'),
+          pattern: '/download/android',
         }),
       );
       expect(selfRefResult.data).toMatchObject({ available: false });
@@ -225,7 +227,8 @@ describe('mobile version API and download routes', () => {
             ANDROID_DOWNLOAD_URL: 'http://apk.christran.io/synx/synx-5.7.0-41e83f9d.apk',
           }),
           params: {},
-          unstable_pattern: '/download/android',
+          url: new URL('https://synx.test/download/android'),
+          pattern: '/download/android',
         }),
       );
       expect(httpResult.data).toMatchObject({ available: false });
@@ -250,7 +253,8 @@ describe('mobile version API and download routes', () => {
         request: new Request('https://synx.christran.io/download/android'),
         context: createDownloadContext({ ANDROID_DOWNLOAD_URL: targetUrl }),
         params: {},
-        unstable_pattern: '/download/android',
+        url: new URL('https://synx.test/download/android'),
+        pattern: '/download/android',
       });
 
       expect(data).toEqual({
@@ -267,7 +271,8 @@ describe('mobile version API and download routes', () => {
           ANDROID_DOWNLOAD_URL: 'https://apk.christran.io/synx/synx-latest.apk',
         }),
         params: {},
-        unstable_pattern: '/download/android',
+        url: new URL('https://synx.test/download/android'),
+        pattern: '/download/android',
       });
 
       expect(autoFallbackData).toEqual({
@@ -287,7 +292,8 @@ describe('mobile version API and download routes', () => {
           request,
           context: createDownloadContext(),
           params: {},
-          unstable_pattern: '/download/android',
+          url: new URL('https://synx.test/download/android'),
+          pattern: '/download/android',
         }),
       );
       expect(unsetRes.status).toBe(503);
@@ -300,7 +306,8 @@ describe('mobile version API and download routes', () => {
             ANDROID_DOWNLOAD_URL: 'http://apk.christran.io/synx/synx-5.7.0-41e83f9d.apk',
           }),
           params: {},
-          unstable_pattern: '/download/android',
+          url: new URL('https://synx.test/download/android'),
+          pattern: '/download/android',
         }),
       );
       expect(httpRes.status).toBe(503);
@@ -317,7 +324,8 @@ describe('mobile version API and download routes', () => {
           request,
           context,
           params: {},
-          unstable_pattern: '/download/android',
+          url: new URL('https://synx.test/download/android'),
+          pattern: '/download/android',
         }),
       );
 
@@ -338,13 +346,6 @@ describe('mobile version API and download routes', () => {
       const availableMeta = downloadMeta({
         ...baseMetaArgs,
         loaderData: {
-          available: true,
-          downloadUrl: 'https://apk.christran.io/synx/synx-5.7.0-41e83f9d.apk',
-          fileName: 'synx-5.7.0-41e83f9d.apk',
-          version: '5.7.0',
-          autoDownload: false,
-        },
-        data: {
           available: true,
           downloadUrl: 'https://apk.christran.io/synx/synx-5.7.0-41e83f9d.apk',
           fileName: 'synx-5.7.0-41e83f9d.apk',
@@ -375,13 +376,6 @@ describe('mobile version API and download routes', () => {
       const unavailableMeta = downloadMeta({
         ...baseMetaArgs,
         loaderData: {
-          available: false,
-          downloadUrl: null,
-          fileName: null,
-          version: MOBILE_APP_VERSION,
-          autoDownload: false,
-        },
-        data: {
           available: false,
           downloadUrl: null,
           fileName: null,

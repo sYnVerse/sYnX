@@ -116,8 +116,9 @@ async function postNotify(
   envOverrides: Record<string, unknown> = {},
 ): Promise<Response> {
   const context = new RouterContextProvider();
+  const testEnv = { ...env, MOBILE_UPDATE_NOTIFY_SECRET: 'secret-123', ...envOverrides };
   context.set(cloudflareContext, {
-    env: { ...env, MOBILE_UPDATE_NOTIFY_SECRET: 'secret-123', ...envOverrides },
+    env: testEnv,
     ctx: createExecutionContext(),
   });
   return updateNotifyAction({

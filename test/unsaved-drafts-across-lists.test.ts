@@ -1,4 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
+import type { ReactNode } from 'react';
 import type { FetcherWithComponents } from 'react-router';
 import { findFirst, collectText } from './helpers/jsxTree';
 import {
@@ -218,7 +219,10 @@ describe('unsaved drafts across lists (#340)', () => {
     const settingsFetcher: FetcherWithComponents<unknown> = {
       state: 'idle',
       data: undefined,
-      Form: ({ children }) => children ?? null,
+      Form: Object.assign(({ children }: { children?: ReactNode }) => children ?? null, {
+        $$typeof: Symbol.for('react.forward_ref'),
+        render: () => null,
+      }),
       submit: vi.fn(),
       load: vi.fn(),
       formMethod: undefined,
@@ -237,11 +241,10 @@ describe('unsaved drafts across lists (#340)', () => {
         {
           id: 'list-a',
           name: 'Work',
-          shareMode: 'private',
-          isOwner: true,
-          ownerId: 'user-1',
-          createdAt: 1_700_000_000_000,
-          canEdit: true,
+          share_mode: 'private',
+          owner_id: 'user-1',
+          created_at: 1_700_000_000_000,
+          todos: [],
         },
       ],
       activeListId: 'list-a',

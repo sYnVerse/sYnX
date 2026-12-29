@@ -101,6 +101,9 @@ function createCountingD1(rawDb: D1Database): { db: D1Database; stats: RoundTrip
   return { db, stats };
 }
 
+function makeLoaderArgs<
+  P extends Record<string, string | undefined> = Record<string, string | undefined>,
+>(url: string, db: D1Database, params: P): ApiRouteArgs<P>;
 function makeLoaderArgs(
   url: string,
   db: D1Database,
@@ -115,6 +118,20 @@ function makeLoaderArgs(
   };
 }
 
+function makeActionArgs<P extends Record<string, string> = Record<string, string>>(opts: {
+  url: string;
+  method: string;
+  db: D1Database;
+  body?: Record<string, unknown>;
+  params: P;
+}): ApiRouteArgs<P>;
+function makeActionArgs(opts: {
+  url: string;
+  method: string;
+  db: D1Database;
+  body?: Record<string, unknown>;
+  params?: Record<string, string>;
+}): ApiRouteArgs<Record<string, string>>;
 function makeActionArgs(opts: {
   url: string;
   method: string;

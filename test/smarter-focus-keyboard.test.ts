@@ -137,7 +137,6 @@ describe('Issue #308 smarter field focus & keyboard dismissal (web)', () => {
         priority: 'none',
         reminderSent: false,
         recurrence: 'none',
-        isOwner: true,
       },
       onClose: vi.fn(),
     });

@@ -330,7 +330,8 @@ describe('update-android-download-url script', () => {
           ANDROID_DOWNLOAD_URL: 'https://apk.christran.io/synx/synx-5.1.0-12345678.apk',
         }),
         params: {},
-        unstable_pattern: '/download/android',
+        url: new URL('https://synx.test/download/android'),
+        pattern: '/download/android',
       }),
     );
     expect(okRes.status).toBe(302);
@@ -343,7 +344,8 @@ describe('update-android-download-url script', () => {
         request: directRequest,
         context: makeCtx({}),
         params: {},
-        unstable_pattern: '/download/android',
+        url: new URL('https://synx.test/download/android'),
+        pattern: '/download/android',
       }),
     );
     expect(unsetRes.status).toBe(503);
@@ -353,7 +355,8 @@ describe('update-android-download-url script', () => {
         request: directRequest,
         context: makeCtx({ ANDROID_DOWNLOAD_URL: 'https://synx.christran.io/download/android' }),
         params: {},
-        unstable_pattern: '/download/android',
+        url: new URL('https://synx.test/download/android'),
+        pattern: '/download/android',
       }),
     );
     expect(selfRefRes.status).toBe(503);

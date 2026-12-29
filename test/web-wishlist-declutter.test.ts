@@ -1,4 +1,4 @@
-import { createElement, type ComponentProps } from 'react';
+import { createElement, forwardRef, type ComponentProps } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { TaskToolbar } from '../web/app/features/list/components/TaskToolbar';
@@ -17,7 +17,9 @@ function makeFetcher(): ComponentProps<typeof TaskToolbar>['clearFetcher'] {
     json: undefined,
     load: vi.fn(),
     submit: vi.fn(),
-    Form: ({ children, ...rest }: ComponentProps<'form'>) => createElement('form', rest, children),
+    Form: forwardRef<HTMLFormElement, ComponentProps<'form'>>(({ children, ...rest }, ref) =>
+      createElement('form', { ...rest, ref }, children),
+    ),
     unstable_reset: vi.fn(),
   };
   return fetcher;

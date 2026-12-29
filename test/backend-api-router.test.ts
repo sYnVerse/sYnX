@@ -86,7 +86,7 @@ describe('backend/api/router handleApiRequest (#193)', () => {
 
     const postNoFlag = await handleApiRequest(
       new Request('http://127.0.0.1:8787/api/v1/dev/test-login', { method: 'POST' }),
-      createProvider({ ALLOW_DEV_TEST_AUTH: 'false' }),
+      createProvider(Object.assign({}, env, { ALLOW_DEV_TEST_AUTH: 'false' })),
     );
     expect(postNoFlag?.status).toBe(404);
     expect(verifySpy).not.toHaveBeenCalled();

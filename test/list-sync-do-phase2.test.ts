@@ -1435,7 +1435,8 @@ describe('Stage 2: ListSyncDO, WS routes, 101 passthrough, and shared sync event
           }),
           params: {},
           context: createProvider({ waitUntilCalls: logoutWait1 }),
-          unstable_pattern: '/logout',
+          url: new URL('https://synx.christran.io/logout'),
+          pattern: '/logout',
         });
         await Promise.all(logoutWait1);
 
@@ -1457,7 +1458,8 @@ describe('Stage 2: ListSyncDO, WS routes, 101 passthrough, and shared sync event
           }),
           params: {},
           context: createProvider({ waitUntilCalls: logoutWait2 }),
-          unstable_pattern: '/logout',
+          url: new URL('https://synx.christran.io/logout'),
+          pattern: '/logout',
         });
         await Promise.all(logoutWait2);
         expect((await getUserEv.closedPromise).code).toBe(SYNC_WS_CLOSE_UNAUTHORIZED);

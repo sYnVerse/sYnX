@@ -468,8 +468,9 @@ describe('TodoManager', () => {
   describe('time tracking & task_completions log (#99)', () => {
     const makeApiContext = () => {
       const provider = new RouterContextProvider();
+      const testEnv = { ...env, ALLOW_DEV_TEST_AUTH: 'true' };
       provider.set(cloudflareContext, {
-        env: { ...env, ALLOW_DEV_TEST_AUTH: 'true' },
+        env: testEnv,
         ctx: createExecutionContext(),
       });
       return provider;
@@ -811,8 +812,9 @@ describe('TodoManager', () => {
           body: JSON.stringify({ completed: true, completedAt, expectedReminderAt }),
         });
         const ctx = new RouterContextProvider();
+        const testEnv = { ...env, ALLOW_DEV_TEST_AUTH: 'true' };
         ctx.set(cloudflareContext, {
-          env: { ...env, ALLOW_DEV_TEST_AUTH: 'true' },
+          env: testEnv,
           ctx: createExecutionContext(),
         });
         return completedRouteAction({
@@ -863,8 +865,9 @@ describe('TodoManager', () => {
         body: JSON.stringify({ completed: true }),
       });
       const ctx = new RouterContextProvider();
+      const testEnv = { ...env, ALLOW_DEV_TEST_AUTH: 'true' };
       ctx.set(cloudflareContext, {
-        env: { ...env, ALLOW_DEV_TEST_AUTH: 'true' },
+        env: testEnv,
         ctx: createExecutionContext(),
       });
       const res = await completedRouteAction({

@@ -22,13 +22,17 @@ function makeDbProxy(mockDb: { prepare: unknown; batch?: unknown }): D1Database 
   });
 }
 
-function makeRouteArgs(request: Request, envOverrides: Partial<Env> = {}, pattern = '/') {
+function makeRouteArgs(
+  request: Request,
+  envOverrides: Partial<Env> & { ALLOW_DEV_TEST_AUTH?: string } = {},
+  pattern = '/',
+) {
   const provider = new RouterContextProvider();
   provider.set(cloudflareContext, {
     env: { ...workerEnv, ...envOverrides },
     ctx: createExecutionContext(),
   });
-  return { request, context: provider, params: {}, unstable_pattern: pattern };
+  return { request, context: provider, params: {}, url: new URL(request.url), pattern };
 }
 
 function makeAuthClientStub(
@@ -412,12 +416,21 @@ describe('app/routes/_index loader behavior (#196)', () => {
       res && typeof res === 'object' && 'init' in res && res.init && typeof res.init === 'object'
         ? res.init
         : null;
+    const rawHeaders = rawInit && 'headers' in rawInit ? rawInit.headers : undefined;
     const responseHeaders =
       res instanceof Response
         ? res.headers
-        : new Headers(
-            rawInit && 'headers' in rawInit ? Object.assign({}, rawInit).headers : undefined,
-          );
+        : rawHeaders instanceof Headers
+          ? rawHeaders
+          : Array.isArray(rawHeaders)
+            ? new Headers(rawHeaders)
+            : rawHeaders && typeof rawHeaders === 'object'
+              ? new Headers(
+                  Object.entries(rawHeaders).filter(
+                    (entry): entry is [string, string] => typeof entry[1] === 'string',
+                  ),
+                )
+              : new Headers();
     expect(responseHeaders.get('Set-Cookie')).toContain(`guest_session=${data.userId}`);
   });
 

@@ -515,6 +515,8 @@ describe('Issue #230 list archives D1 API, reminders cron, settings & web action
     toggleForm.set('intent', 'setArchiveSuggestions');
     toggleForm.set('enabled', 'false');
     const toggleArgs: ActionFunctionArgs = {
+      url: new URL('https://synx.test/web-2'),
+      pattern: '/:id',
       request: new Request('https://synx.test/web-2', { method: 'POST', body: toggleForm }),
       params: { id: 'web-2' },
       context: makeContext(),
@@ -529,6 +531,8 @@ describe('Issue #230 list archives D1 API, reminders cron, settings & web action
     archForm.set('intent', 'archiveList');
     archForm.set('listId', 'web-2');
     const archArgs: ActionFunctionArgs = {
+      url: new URL('https://synx.test/web-2'),
+      pattern: '/:id',
       request: new Request('https://synx.test/web-2', { method: 'POST', body: archForm }),
       params: { id: 'web-2' },
       context: makeContext(),
@@ -541,6 +545,8 @@ describe('Issue #230 list archives D1 API, reminders cron, settings & web action
 
     // Loader returns archived_at and archiveSuggestionsEnabled=false
     const loaderArgs: LoaderFunctionArgs = {
+      url: new URL('https://synx.test/web-2'),
+      pattern: '/:id',
       request: new Request('https://synx.test/web-2'),
       params: { id: 'web-2' },
       context: makeContext(),
@@ -558,6 +564,8 @@ describe('Issue #230 list archives D1 API, reminders cron, settings & web action
     createForm.set('intent', 'create');
     createForm.set('text', 'Unarchive via web task');
     const createArgs: ActionFunctionArgs = {
+      url: new URL('https://synx.test/web-2'),
+      pattern: '/:id',
       request: new Request('https://synx.test/web-2', { method: 'POST', body: createForm }),
       params: { id: 'web-2' },
       context: makeContext(),

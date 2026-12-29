@@ -71,14 +71,24 @@ function toUrlStr(url: RequestInfo | URL): string {
 function parseBodyRecord(body: BodyInit | null | undefined): Record<string, unknown> {
   const parsed: unknown = JSON.parse(typeof body === 'string' ? body : '{}');
   return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
-    ? Object.assign({}, parsed)
+    ? Object.fromEntries(Object.entries(parsed))
     : {};
+}
+
+function isSentFcmMessage(value: unknown): value is SentFcmMessage {
+  return (
+    value !== null &&
+    typeof value === 'object' &&
+    !Array.isArray(value) &&
+    'token' in value &&
+    typeof value.token === 'string'
+  );
 }
 
 function extractFcmMessage(body: BodyInit | null | undefined): SentFcmMessage {
   const parsed = parseBodyRecord(body);
-  if (parsed.message && typeof parsed.message === 'object' && !Array.isArray(parsed.message)) {
-    return Object.assign({}, parsed.message);
+  if (isSentFcmMessage(parsed.message)) {
+    return parsed.message;
   }
   throw new Error('Expected FCM message object');
 }
@@ -1104,7 +1114,8 @@ describe('Stage 3: Two-tier silent FCM push, ListSyncDO throttling, and policy h
           request: new Request(`https://synx.test/${lWeb}`, { method: 'POST', body: prioForm }),
           params: { id: lWeb },
           context: makeCtx(),
-          unstable_pattern: '/:id',
+          url: new URL('https://synx.test/list-1'),
+          pattern: '/:id',
         });
         await Promise.all(waitUntilCalls.splice(0));
         expect(sent.slice(sentBeforeWebPrio).every((m) => m.android?.priority === 'normal')).toBe(
@@ -1120,7 +1131,8 @@ describe('Stage 3: Two-tier silent FCM push, ListSyncDO throttling, and policy h
           request: new Request(`https://synx.test/${lWeb}`, { method: 'POST', body: remForm }),
           params: { id: lWeb },
           context: makeCtx(),
-          unstable_pattern: '/:id',
+          url: new URL('https://synx.test/list-1'),
+          pattern: '/:id',
         });
         await Promise.all(waitUntilCalls.splice(0));
         expect(sent.slice(sentBeforeWebRem).some((m) => m.android?.priority === 'high')).toBe(true);
@@ -1182,7 +1194,8 @@ describe('Stage 3: Two-tier silent FCM push, ListSyncDO throttling, and policy h
           }),
           params: { id: lArchApi },
           context: makeCtx(),
-          unstable_pattern: '/:id',
+          url: new URL('https://synx.test/list-1'),
+          pattern: '/:id',
         });
         await Promise.all(waitUntilCalls.splice(0));
         const unarchBatch = sent.slice(sentBeforeUnarchWeb);
@@ -1198,7 +1211,8 @@ describe('Stage 3: Two-tier silent FCM push, ListSyncDO throttling, and policy h
           request: new Request(`https://synx.test/${lArchWeb}`, { method: 'POST', body: archForm }),
           params: { id: lArchWeb },
           context: makeCtx(),
-          unstable_pattern: '/:id',
+          url: new URL('https://synx.test/list-1'),
+          pattern: '/:id',
         });
         await Promise.all(waitUntilCalls.splice(0));
         const archWebBatch = sent.slice(sentBeforeArchWeb);
@@ -1309,7 +1323,8 @@ describe('Stage 3: Two-tier silent FCM push, ListSyncDO throttling, and policy h
           }),
           params: { id: targetListId },
           context: makeCtx(),
-          unstable_pattern: '/:id',
+          url: new URL('https://synx.test/list-1'),
+          pattern: '/:id',
         });
         await Promise.all(waitUntilCalls.splice(0));
         return { result, batch: sent.slice(beforeCount) };

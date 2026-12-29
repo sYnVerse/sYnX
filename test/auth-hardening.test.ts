@@ -378,7 +378,8 @@ describe('Issue #252 sYnID hardening', () => {
         }),
         params: {},
         context: createProvider(),
-        unstable_pattern: '',
+        url: new URL('https://synx.test/'),
+        pattern: '',
       };
       const res: unknown = await indexLoader(indexArgs);
       const initHeaders =
@@ -424,7 +425,8 @@ describe('Issue #252 sYnID hardening', () => {
         }),
         params: {},
         context: createProvider(),
-        unstable_pattern: '',
+        url: new URL('https://synx.test/'),
+        pattern: '',
       };
       const cbRes = await callbackLoader(cbArgs);
 
@@ -487,7 +489,8 @@ describe('Issue #252 sYnID hardening', () => {
         }),
         params: {},
         context: createProvider(),
-        unstable_pattern: '',
+        url: new URL('https://synx.test/'),
+        pattern: '',
       };
       const logoutRes = await logoutAction(logoutArgs);
 
@@ -548,7 +551,8 @@ describe('Issue #252 sYnID hardening', () => {
         }),
         params: {},
         context: createProvider(),
-        unstable_pattern: '',
+        url: new URL('https://synx.test/'),
+        pattern: '',
       };
       const centralRes = await logoutAction(centralArgs);
       expect(centralRes.headers.get('Location')).toContain(`${ISSUER}/logout`);
@@ -649,7 +653,8 @@ describe('Issue #252 sYnID hardening', () => {
         }),
         params: {},
         context: createProvider(),
-        unstable_pattern: '',
+        url: new URL('https://synx.test/'),
+        pattern: '',
       };
       await logoutLoader(logoutLoaderArgs);
 

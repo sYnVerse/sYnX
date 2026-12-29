@@ -18,7 +18,7 @@ describe('List category support and optionality (#139)', () => {
   const mockScheduleActivityLog = (
     entry: Parameters<ListActionContext['scheduleActivityLog']>[0],
   ) => {
-    loggedActivity.push({ summary: entry.summary, action: entry.action });
+    loggedActivity.push({ summary: entry.summary ?? '', action: entry.action });
   };
 
   const makeCtx = (

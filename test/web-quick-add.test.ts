@@ -271,8 +271,9 @@ describe('repeating-task toggle activity log (#101)', () => {
       pending.push(p);
     });
     const routerContext = new RouterContextProvider();
+    const testEnv = { ...env, ALLOW_DEV_TEST_AUTH: 'true' };
     routerContext.set(cloudflareContext, {
-      env: { ...env, ALLOW_DEV_TEST_AUTH: 'true' },
+      env: testEnv,
       ctx,
     });
 
@@ -281,6 +282,8 @@ describe('repeating-task toggle activity log (#101)', () => {
     formData.set('intent', 'toggle');
     formData.set('id', created.id);
     const webArgs: ActionFunctionArgs = {
+      url: new URL(`http://localhost/${listId}`),
+      pattern: '/:id',
       request: new Request(`http://localhost/${listId}`, {
         method: 'POST',
         headers: {

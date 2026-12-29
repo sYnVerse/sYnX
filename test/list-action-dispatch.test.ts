@@ -177,6 +177,8 @@ describe('account intents run before the list access gate', () => {
     const request = new Request('https://synx.test/nonexistent-list', { method: 'POST', body });
     const args: ActionFunctionArgs = {
       request,
+      url: new URL(request.url),
+      pattern: '/:id',
       params: { id: 'nonexistent-list' },
       context: makeRouterContext(),
     };
@@ -195,6 +197,8 @@ describe('account intents run before the list access gate', () => {
     const request = new Request('https://synx.test/nonexistent-list', { method: 'POST', body });
     const args: ActionFunctionArgs = {
       request,
+      url: new URL(request.url),
+      pattern: '/:id',
       params: { id: 'nonexistent-list' },
       context: makeRouterContext(),
     };
@@ -235,6 +239,8 @@ describe('intent lookup ignores Object.prototype names', () => {
     Object.defineProperty(envWithSecret, 'TEST_SECRET', { value: SECRET, enumerable: true });
     const args: ActionFunctionArgs = {
       request,
+      url: new URL(request.url),
+      pattern: '/:id',
       params: { id: 'list-1' },
       context: makeRouterContext(envWithSecret),
     };
@@ -279,14 +285,17 @@ describe('time-tracking start/cancelStart web intents (#99)', () => {
     const startForm = new FormData();
     startForm.set('intent', 'start');
     startForm.set('id', todoId);
+    const startEnv = { ...env, ALLOW_DEV_TEST_AUTH: 'true' };
     const startArgs: ActionFunctionArgs = {
+      url: new URL(`http://localhost/${listId}`),
+      pattern: '/:id',
       request: new Request(`http://localhost/${listId}`, {
         method: 'POST',
         headers: { Cookie: 'synx_auth_session=e2e_test_session:user-intent:intent@example.com' },
         body: startForm,
       }),
       params: { id: listId },
-      context: makeRouterContext({ ...env, ALLOW_DEV_TEST_AUTH: 'true' }),
+      context: makeRouterContext(startEnv),
     };
     const startRes: unknown = await action(startArgs);
     expect(startRes).toMatchObject({
@@ -297,14 +306,17 @@ describe('time-tracking start/cancelStart web intents (#99)', () => {
     const cancelForm = new FormData();
     cancelForm.set('intent', 'cancelStart');
     cancelForm.set('id', todoId);
+    const cancelEnv = { ...env, ALLOW_DEV_TEST_AUTH: 'true' };
     const cancelArgs: ActionFunctionArgs = {
+      url: new URL(`http://localhost/${listId}`),
+      pattern: '/:id',
       request: new Request(`http://localhost/${listId}`, {
         method: 'POST',
         headers: { Cookie: 'synx_auth_session=e2e_test_session:user-intent:intent@example.com' },
         body: cancelForm,
       }),
       params: { id: listId },
-      context: makeRouterContext({ ...env, ALLOW_DEV_TEST_AUTH: 'true' }),
+      context: makeRouterContext(cancelEnv),
     };
     const cancelRes: unknown = await action(cancelArgs);
     expect(cancelRes).toMatchObject({

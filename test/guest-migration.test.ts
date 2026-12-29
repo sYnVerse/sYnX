@@ -225,8 +225,9 @@ describe('guest import prompt, duplicate disambiguation & selective confirmation
       );
 
       const context = new RouterContextProvider();
+      const testEnv = { ...env, ALLOW_DEV_TEST_AUTH: 'true' };
       context.set(cloudflareContext, {
-        env: { ...env, ALLOW_DEV_TEST_AUTH: 'true' },
+        env: testEnv,
         ctx: createExecutionContext(),
       });
       const res = await listAction({
@@ -239,7 +240,8 @@ describe('guest import prompt, duplicate disambiguation & selective confirmation
         }),
         params: { id: 'existing-work' },
         context,
-        unstable_pattern: '/:id',
+        url: new URL('https://synx.test/existing-work'),
+        pattern: '/:id',
       });
 
       const rawPayload: unknown = res instanceof Response ? await res.json() : res;

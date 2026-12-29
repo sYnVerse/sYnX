@@ -83,6 +83,8 @@ function postWebListIntent(listId: string, fields: Record<string, string>) {
     form.set(key, value);
   }
   const args: ActionFunctionArgs = {
+    url: new URL(`https://synx.christran.io/${listId}`),
+    pattern: '/:id',
     request: new Request(`https://synx.christran.io/${listId}`, { method: 'POST', body: form }),
     params: { id: listId },
     context: makeRouterContext(),

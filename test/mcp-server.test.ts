@@ -300,7 +300,9 @@ describe('Remote Streamable HTTP MCP server (#497)', () => {
     expect(serverJson.name).toBe('io.christran/synx');
     expect(serverJson.version).toBeTruthy();
     expect(serverJson.description).toBeTruthy();
-    expect(serverJson.repository?.url).toBe('https://github.com/sYnVerse/sYnX');
+    expect(isRecord(serverJson.repository) ? serverJson.repository.url : undefined).toBe(
+      'https://github.com/sYnVerse/sYnX',
+    );
     expect(serverJson.remotes).toEqual([
       {
         type: 'streamable-http',
@@ -495,19 +497,23 @@ describe('Remote Streamable HTTP MCP server (#497)', () => {
     ]);
 
     const byName = new Map(tools.map((t) => [t.name, t]));
+    const toolType = (t: Record<string, unknown> | undefined) =>
+      isRecord(t?.inputSchema) ? t.inputSchema.type : undefined;
+    const toolAnn = (t: Record<string, unknown> | undefined, key: string) =>
+      isRecord(t?.annotations) ? t.annotations[key] : undefined;
     for (const tool of tools) {
-      expect(tool.inputSchema.type).toBe('object');
-      expect(tool.annotations.destructiveHint).toBe(false);
+      expect(toolType(tool)).toBe('object');
+      expect(toolAnn(tool, 'destructiveHint')).toBe(false);
     }
-    expect(byName.get('synx_list_lists')?.annotations.readOnlyHint).toBe(true);
-    expect(byName.get('synx_list_tasks')?.annotations.readOnlyHint).toBe(true);
-    expect(byName.get('synx_get_smart_view')?.annotations.readOnlyHint).toBe(true);
-    expect(byName.get('synx_search_tasks')?.annotations.readOnlyHint).toBe(true);
-    expect(byName.get('synx_create_list')?.annotations.readOnlyHint).toBe(false);
-    expect(byName.get('synx_add_task')?.annotations.readOnlyHint).toBe(false);
-    expect(byName.get('synx_update_task')?.annotations.readOnlyHint).toBe(false);
-    expect(byName.get('synx_complete_task')?.annotations.readOnlyHint).toBe(false);
-    expect(byName.get('synx_complete_task')?.annotations.idempotentHint).toBe(true);
+    expect(toolAnn(byName.get('synx_list_lists'), 'readOnlyHint')).toBe(true);
+    expect(toolAnn(byName.get('synx_list_tasks'), 'readOnlyHint')).toBe(true);
+    expect(toolAnn(byName.get('synx_get_smart_view'), 'readOnlyHint')).toBe(true);
+    expect(toolAnn(byName.get('synx_search_tasks'), 'readOnlyHint')).toBe(true);
+    expect(toolAnn(byName.get('synx_create_list'), 'readOnlyHint')).toBe(false);
+    expect(toolAnn(byName.get('synx_add_task'), 'readOnlyHint')).toBe(false);
+    expect(toolAnn(byName.get('synx_update_task'), 'readOnlyHint')).toBe(false);
+    expect(toolAnn(byName.get('synx_complete_task'), 'readOnlyHint')).toBe(false);
+    expect(toolAnn(byName.get('synx_complete_task'), 'idempotentHint')).toBe(true);
   });
 
   it('exercises all 8 tools end-to-end including recurring anchor preservation and DO broadcasts', async () => {

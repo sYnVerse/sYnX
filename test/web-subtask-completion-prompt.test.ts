@@ -654,15 +654,17 @@ describe('web subtask completion prompt (#213)', () => {
         body: formData,
       });
       const context = new RouterContextProvider();
+      const testEnv = { ...env, ALLOW_DEV_TEST_AUTH: 'true' };
       context.set(cloudflareContext, {
-        env: { ...env, ALLOW_DEV_TEST_AUTH: 'true' },
+        env: testEnv,
         ctx: createExecutionContext(),
       });
       const args: ActionFunctionArgs = {
         request: req,
         params: { id: listId },
         context,
-        unstable_pattern: '',
+        url: new URL(`https://synx.test/${listId}`),
+        pattern: '',
       };
       const res = await listAction(args);
       return res instanceof Response
