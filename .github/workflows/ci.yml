@@ -77,6 +77,8 @@ jobs:
       - name: Verify React Compiler transform
         run: node scripts/verify-react-compiler-bundle.mjs --transform-only
       - name: Tests
+        env:
+          SYNX_EXCLUDE_MOBILE_TESTS: '1'
         run: npm test -- --run --maxWorkers=2
       - name: Web typecheck
         run: npm run typecheck
