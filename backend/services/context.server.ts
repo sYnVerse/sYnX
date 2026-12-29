@@ -15,7 +15,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function isCloudflarePlatformContext(value: unknown): value is CloudflarePlatformContext {
-  return isRecord(value) && 'env' in value && 'ctx' in value;
+  return isRecord(value) && 'env' in value;
 }
 
 function hasContextGetter(value: unknown): value is { get: (key: unknown) => unknown } {

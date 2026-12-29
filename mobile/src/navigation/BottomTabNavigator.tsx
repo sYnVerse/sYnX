@@ -32,6 +32,7 @@ import { useMainAppRealtimeSync } from '../hooks/useGoogleTasksMobileIntegration
 import { showAppAlert } from '../utils/appAlert';
 import {
   API_ENDPOINTS,
+  getErrorMessage,
   shouldShowSettingsUpdateBadge,
   type SmartViewKind,
   type SmartViewTask,
@@ -200,18 +201,6 @@ function promptUnsavedSettings(options: { actions: SettingsDirtyActions; proceed
       },
     ],
   );
-}
-
-function toRecord(value: unknown): Record<string, unknown> | null {
-  return value && typeof value === 'object' ? Object.fromEntries(Object.entries(value)) : null;
-}
-
-function extractTestLoginError(e: unknown): string {
-  const errObj = toRecord(e);
-  const dataObj = toRecord(toRecord(errObj?.response)?.data);
-  if (typeof dataObj?.error === 'string' && dataObj.error) return dataObj.error;
-  if (typeof errObj?.message === 'string' && errObj.message) return errObj.message;
-  return 'Test sign in failed.';
 }
 
 const MainAppContent: React.FC<BottomTabNavigatorProps> = ({ onNavigationReady }) => {
@@ -495,7 +484,7 @@ const MainAppContent: React.FC<BottomTabNavigatorProps> = ({ onNavigationReady }
     try {
       await action();
     } catch (e: unknown) {
-      setTestLoginError(extractTestLoginError(e));
+      setTestLoginError(getErrorMessage(e, 'Test sign in failed.'));
     }
   }, []);
 

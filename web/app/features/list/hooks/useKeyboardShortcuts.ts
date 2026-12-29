@@ -78,7 +78,7 @@ export function isEditableTarget(target: EventTarget | null): boolean {
 /**
  * Returns true if any modal dialog is currently open in the document.
  */
-export function hasOpenModalInDom(doc: Document | undefined): boolean {
+export function hasOpenModalInDom(doc: Pick<Document, 'querySelector'> | undefined): boolean {
   if (!doc || typeof doc.querySelector !== 'function') return false;
   return Boolean(doc.querySelector('[aria-modal="true"], [role="dialog"], dialog[open]'));
 }
