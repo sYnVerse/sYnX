@@ -1,3 +1,4 @@
+import type { ComponentProps } from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { type El, findFirst, findAll, invokeProp, isRecord } from './helpers/jsxTree';
 

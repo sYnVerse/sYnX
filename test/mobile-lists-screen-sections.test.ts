@@ -770,6 +770,14 @@ describe('ListsScreen decluttered menu rows & collapsible sections (#462)', () =
   });
 
   it('drives RefreshControl strictly from manual pull-to-refresh state, not background isRefetching', async () => {
+    const hasRefreshProps = (
+      node: unknown,
+    ): node is { props: { refreshing?: boolean; onRefresh?: () => void } } =>
+      typeof node === 'object' &&
+      node !== null &&
+      'props' in node &&
+      typeof node.props === 'object' &&
+      node.props !== null;
     const getRefreshControlProps = (tree: ReturnType<typeof renderListsScreen>) => {
       const control = findFirst(tree, (n) => n.props.testID === 'section-list')?.props
         .refreshControl;

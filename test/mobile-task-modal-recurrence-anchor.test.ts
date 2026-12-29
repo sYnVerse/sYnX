@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { findFirst } from './helpers/jsxTree';
-import type { TaskEditMeta } from '../mobile/src/components/TaskModal';
 
 const mocks = vi.hoisted(() => {
   Object.defineProperty(globalThis, '__DEV__', {
@@ -212,7 +211,7 @@ describe('mobile TaskModal recurrence anchor scope toggle (#435)', () => {
   });
 
   it('hides scope toggle initially, shows when reminder changes on recurring task, and passes updateRecurrenceAnchor: false', () => {
-    const onSave = vi.fn<(text: string, meta?: TaskEditMeta) => void>();
+    const onSave = vi.fn();
     const initialReminder = Date.parse('2026-12-01T09:00:00Z');
     const renderModal = () => {
       mocks.resetState();
@@ -275,7 +274,7 @@ describe('mobile TaskModal recurrence anchor scope toggle (#435)', () => {
   });
 
   it("omits updateRecurrenceAnchor: false when saving with default 'Update recurring schedule'", () => {
-    const onSave = vi.fn<(text: string, meta?: TaskEditMeta) => void>();
+    const onSave = vi.fn();
     const initialReminder = Date.parse('2026-12-01T09:00:00Z');
     const renderModal = () => {
       mocks.resetState();
@@ -333,7 +332,7 @@ describe('mobile TaskModal recurrence anchor scope toggle (#435)', () => {
   });
 
   it('restores updateRecurrenceAnchor: false when reopening a recovered draft', () => {
-    const onSave = vi.fn<(text: string, meta?: TaskEditMeta) => void>();
+    const onSave = vi.fn();
     const initialReminder = Date.parse('2026-12-01T09:00:00Z');
     const draftReminder = Date.parse('2026-12-16T09:00:00Z');
     const recoveredDraft: RecoveredTaskDraft = {

@@ -454,7 +454,7 @@ describe('mobile UX rendered component checks', () => {
       invokeProp(card, 'onPress');
       expect(onEdit).toHaveBeenCalledWith(itemWithSubtasks);
 
-      expectinvokePropinvokeProp(findFirst(tree, (el) => el.type === mocks.Pencil)).toBeNull();
+      expect(findFirst(tree, (el) => el.type === mocks.Pencil)).toBeNull();
       expect(findFirst(tree, (el) => el.type === mocks.Trash2)).toBeNull();
 
       // Add subtask button is moved off the default task row into TaskModal.

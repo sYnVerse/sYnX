@@ -120,7 +120,7 @@ const harness = vi.hoisted(() => {
     const [, forceUpdate] = useState(0);
     const snap = getSnapshot();
     useEffect(() => {
-      return subscribe(() => forceUpdate((n) => n + 1));
+      return subscribe(() => forceUpdate((n: number) => n + 1));
     }, [subscribe]);
     return snap;
   }

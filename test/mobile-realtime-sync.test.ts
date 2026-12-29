@@ -138,7 +138,7 @@ class MockWebSocket implements WebSocket {
   readonly bufferedAmount = 0;
   readonly extensions = '';
   readonly protocol = '';
-  readyState = 0; // CONNECTING
+  readyState: 0 | 1 | 2 | 3 = 0; // CONNECTING
   sent: string[] = [];
   closedWith: Array<{ code?: number; reason?: string }> = [];
   onopen: ((ev: Event) => unknown) | null = null;
@@ -156,6 +156,7 @@ class MockWebSocket implements WebSocket {
   dispatchEvent() {
     return true;
   }
+  ping() {}
 
   send(data: string) {
     this.sent.push(data);
@@ -1310,9 +1311,7 @@ describe('Stage 2 mobile: 426 gate, X-sYnX-Client-Id, and realtimeSync controlle
     const { subscribeMobileNetworkStatus } = await import('../mobile/src/api/client');
     const { subscribeExpoNetworkStatus } = await import('../mobile/src/services/realtimeSync');
 
-    let listenerCb:
-      | ((state: { isConnected?: boolean | null; isInternetReachable?: boolean | null }) => void)
-      | null = null;
+    let listenerCb: Parameters<typeof Network.addNetworkStateListener>[0] | null = null;
     const removeMock = vi.fn();
     vi.mocked(Network.addNetworkStateListener).mockImplementationOnce((cb) => {
       listenerCb = cb;

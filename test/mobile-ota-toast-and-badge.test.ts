@@ -314,7 +314,7 @@ const mocks = vi.hoisted(() => {
   return {
     storage,
     appStateListeners,
-    authState: { token: 'tok-1' },
+    authState: ((): { token: string | null } => ({ token: 'tok-1' }))(),
     settingsBridge: {
       setDirty: null as ((dirty: boolean) => void) | null,
       registerActions: null as

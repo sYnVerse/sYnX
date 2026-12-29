@@ -170,14 +170,12 @@ describe('Stage 3B Mobile: widgetSync 404/403 purge vs transient error preservat
     currentListWidgetHandle.updateSnapshot({
       ...initialCurrentListSnapshot,
       listId: 'list-gone',
-      listName: 'Gone',
       tasks: [
         {
           id: 't1',
           text: 'Task 1',
           completed: false,
           priority: 'none',
-          isDueToday: false,
           isOverdue: false,
         },
       ],
@@ -192,7 +190,6 @@ describe('Stage 3B Mobile: widgetSync 404/403 purge vs transient error preservat
           text: 'Task 2',
           completed: false,
           priority: 'none',
-          isDueToday: false,
           isOverdue: false,
         },
       ],
@@ -200,7 +197,6 @@ describe('Stage 3B Mobile: widgetSync 404/403 purge vs transient error preservat
     listProgressWidgetHandle.updateSnapshot({
       ...initialListProgressSnapshot,
       listId: 'list-gone',
-      listName: 'Gone',
     });
   });
 

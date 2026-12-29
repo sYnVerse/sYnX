@@ -170,7 +170,9 @@ const harness = vi.hoisted(() => {
     };
   }
 
-  const reactMock: Record<string, unknown> = {
+  const reactMock: Record<string, unknown> & {
+    createElement: typeof createElement;
+  } = {
     default: null,
     Fragment,
     createContext,

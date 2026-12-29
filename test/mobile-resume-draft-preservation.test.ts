@@ -129,11 +129,10 @@ const harness = vi.hoisted(() => {
     }
   }
 
-  function useEffectEvent<T extends (...args: any[]) => any>(fn: T): T {
+  function useEffectEvent(fn: (...args: any[]) => any): (...args: any[]) => any {
     const ref = useRef(fn);
     ref.current = fn;
-    const stable: (...args: any[]) => any = (...args: any[]) => ref.current(...args);
-    return useCallback(stable, []);
+    return useCallback((...args: any[]) => ref.current(...args), [ref]);
   }
 
   function useId(): string {

@@ -1193,7 +1193,7 @@ describe('reminder Complete on a task with open subtasks asks in the app first (
     it('checks the task off normally when the server has no open subtasks', async () => {
       mocks.client.apiClient.get.mockResolvedValueOnce({ data: { todos: [parent, doneSub] } });
       mocks.client.apiClient.post.mockResolvedValueOnce({
-        data: { todo: { ...promptParent, completed: true } },
+        data: { todo: { ...parent, completed: true } },
       });
 
       await handleReminderNotificationAction(
@@ -1264,7 +1264,7 @@ describe('reminder Complete on a task with open subtasks asks in the app first (
         ]),
       );
       mocks.client.apiClient.get.mockResolvedValueOnce({
-        data: { todos: [promptParent] },
+        data: { todos: [parent] },
       });
       mocks.client.apiClient.post.mockRejectedValueOnce({
         response: {
@@ -1354,10 +1354,10 @@ describe('reminder Complete on a task with open subtasks asks in the app first (
       ]),
     );
     mocks.client.apiClient.get.mockResolvedValueOnce({
-      data: { todos: [promptParent] },
+      data: { todos: [parent] },
     });
     mocks.client.apiClient.post.mockResolvedValueOnce({
-      data: { todo: { ...promptParent, completed: true } },
+      data: { todo: { ...parent, completed: true } },
     });
 
     await drainAndReplayPendingNotificationOps(new QueryClient());

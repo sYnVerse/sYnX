@@ -574,7 +574,7 @@ describe('TasksScreen list archive and delete success callbacks', () => {
       ) {
         throw new Error('expected rendered element');
       }
-      return Object.assign({}, rendered.props);
+      return Object.fromEntries(Object.entries(rendered.props));
     };
 
     const callFn = (fn: unknown, ...args: unknown[]) => {

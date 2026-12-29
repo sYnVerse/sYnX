@@ -276,6 +276,17 @@ import {
 } from '../mobile/src/components/SmartViewPane';
 import { resetSmartViewLocksForTest, useSmartViews } from '../mobile/src/hooks/useSmartViews';
 
+function getAlertButtons(index: number) {
+  const buttons = mocks.alert.mock.calls[index]?.[2];
+  if (!buttons) throw new Error(`Expected alert buttons at call ${index}`);
+  return buttons;
+}
+function getAlertOptions(index: number) {
+  const options = mocks.alert.mock.calls[index]?.[3];
+  if (!options) throw new Error(`Expected alert options at call ${index}`);
+  return options;
+}
+
 describe('mobile SmartViewPane (#394)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -736,7 +747,8 @@ describe('mobile useSmartViews', () => {
     expect(mocks.showError).not.toHaveBeenCalled();
     expect(mocks.syncAllWidgets).not.toHaveBeenCalled();
     expect(mocks.alert).toHaveBeenCalledTimes(1);
-    const [title, message, buttons] = mocks.alert.mock.calls[0];
+    const [title, message] = mocks.alert.mock.calls[0];
+    const buttons = getAlertButtons(0);
     expect(title).toBe('Complete subtasks too?');
     expect(message).toContain('2 incomplete subtasks');
     expect(message).toContain('1 waiting for delete approval');
@@ -769,7 +781,7 @@ describe('mobile useSmartViews', () => {
     const { toggleComplete } = useSmartViews();
     await toggleComplete(task);
 
-    const buttons = mocks.alert.mock.calls[0][2];
+    const buttons = getAlertButtons(0);
     const completeBtn = buttons.find((b) => b.text === 'Yes, complete all');
     expect(completeBtn).toBeTruthy();
     completeBtn!.onPress!();
@@ -818,7 +830,7 @@ describe('mobile useSmartViews', () => {
     const { toggleComplete } = useSmartViews();
     await toggleComplete(task);
 
-    const buttons = mocks.alert.mock.calls[0][2];
+    const buttons = getAlertButtons(0);
     const promoteBtn = buttons.find((b) => b.text === 'No, keep open');
     expect(promoteBtn).toBeTruthy();
     promoteBtn!.onPress!();
@@ -863,7 +875,7 @@ describe('mobile useSmartViews', () => {
     const { toggleComplete } = useSmartViews();
     await toggleComplete(task);
 
-    const buttons = mocks.alert.mock.calls[0][2];
+    const buttons = getAlertButtons(0);
     const cancelBtn = buttons.find((b) => b.text === 'Cancel');
     expect(cancelBtn?.style).toBe('cancel');
     cancelBtn?.onPress?.();
@@ -895,7 +907,7 @@ describe('mobile useSmartViews', () => {
     const { toggleComplete } = useSmartViews();
     await toggleComplete(task);
 
-    const buttons = mocks.alert.mock.calls[0][2];
+    const buttons = getAlertButtons(0);
     buttons.find((b) => b.text === 'Yes, complete all')!.onPress!();
 
     await vi.waitFor(() => {
@@ -962,7 +974,7 @@ describe('mobile useSmartViews', () => {
     const { toggleComplete } = useSmartViews();
     await toggleComplete(task);
 
-    const buttons = mocks.alert.mock.calls[0][2];
+    const buttons = getAlertButtons(0);
     const completeBtn = buttons.find((b) => b.text === 'Yes, complete all')!;
 
     // Invoke twice while first retry is still pending
@@ -1041,7 +1053,7 @@ describe('mobile useSmartViews', () => {
     expect(mocks.alert).toHaveBeenCalledTimes(1);
     expect(mocks.apiClient.post).toHaveBeenCalledTimes(1);
 
-    const firstPromptButtons = mocks.alert.mock.calls[0][2];
+    const firstPromptButtons = getAlertButtons(0);
 
     // Start retry with "Yes, complete all" on hook 1's prompt
     firstPromptButtons.find((b) => b.text === 'Yes, complete all')!.onPress!();
@@ -1070,7 +1082,7 @@ describe('mobile useSmartViews', () => {
     expect(mocks.alert).toHaveBeenCalledTimes(2);
     expect(mocks.apiClient.post).toHaveBeenCalledTimes(4);
 
-    const secondPromptButtons = mocks.alert.mock.calls[1][2];
+    const secondPromptButtons = getAlertButtons(1);
     mocks.syncAllWidgets.mockClear();
     secondPromptButtons.find((b) => b.text === 'No, keep open')!.onPress!();
     await vi.waitFor(() => {
@@ -1125,7 +1137,7 @@ describe('mobile useSmartViews', () => {
     expect(mocks.apiClient.post).toHaveBeenCalledTimes(1);
     expect(mocks.alert).toHaveBeenCalledTimes(1);
 
-    const firstButtons = mocks.alert.mock.calls[0][2];
+    const firstButtons = getAlertButtons(0);
     firstButtons.find((b) => b.style === 'cancel')!.onPress!();
 
     // 2. After Cancel, task can be completed again -> second prompt opens -> blocked until dismissed
@@ -1137,7 +1149,7 @@ describe('mobile useSmartViews', () => {
     expect(mocks.apiClient.post).toHaveBeenCalledTimes(2);
     expect(mocks.alert).toHaveBeenCalledTimes(2);
 
-    const secondOptions = mocks.alert.mock.calls[1][3];
+    const secondOptions = getAlertOptions(1);
     expect(secondOptions.cancelable).toBe(true);
     expect(typeof secondOptions.onDismiss).toBe('function');
     secondOptions.onDismiss!();
@@ -1215,7 +1227,7 @@ describe('mobile useSmartViews', () => {
     expect(mocks.apiClient.post).toHaveBeenCalledTimes(2);
 
     // Choose "Yes, complete all" and wait for retry to settle
-    const buttons = mocks.alert.mock.calls[0][2];
+    const buttons = getAlertButtons(0);
     mocks.syncAllWidgets.mockClear();
     buttons.find((b) => b.text === 'Yes, complete all')!.onPress!();
     await vi.waitFor(() => {
@@ -1291,10 +1303,10 @@ describe('mobile useSmartViews', () => {
     // Immediately updated synchronously before cancelQueries/POST resolve
     const optimisticAll = mocks.getQueryData(['todos', 'all']);
     const optimisticList = mocks.getQueryData(['todos', 'list-opt']);
-    expect(optimisticAll.find((t) => t.id === 'opt-1')?.completed).toBe(true);
-    expect(optimisticAll.find((t) => t.id === 'opt-1')?.startedAt).toBeUndefined();
-    expect(optimisticAll.find((t) => t.id === 'opt-2')?.completed).toBe(false);
-    expect(optimisticList.find((t) => t.id === 'opt-1')?.completed).toBe(true);
+    expect(optimisticAll.find((t: SmartViewTask) => t.id === 'opt-1')?.completed).toBe(true);
+    expect(optimisticAll.find((t: SmartViewTask) => t.id === 'opt-1')?.startedAt).toBeUndefined();
+    expect(optimisticAll.find((t: SmartViewTask) => t.id === 'opt-2')?.completed).toBe(false);
+    expect(optimisticList.find((t: SmartViewTask) => t.id === 'opt-1')?.completed).toBe(true);
     expect(mocks.notificationAsync).toHaveBeenCalledWith('Success');
     expect(mocks.cancelQueries).toHaveBeenCalledWith({ queryKey: ['todos', 'all'] });
     expect(mocks.cancelQueries).toHaveBeenCalledWith({ queryKey: ['todos', 'list-opt'] });
@@ -1324,7 +1336,7 @@ describe('mobile useSmartViews', () => {
     await pendingToggle;
 
     const confirmedAll = mocks.getQueryData(['todos', 'all']);
-    const confirmedTask = confirmedAll.find((t) => t.id === 'opt-1');
+    const confirmedTask = confirmedAll.find((t: SmartViewTask) => t.id === 'opt-1');
     expect(confirmedTask?.completed).toBe(true);
     expect(confirmedTask?.version).toBe(3);
     expect(confirmedTask?.listName).toBe('Work');
@@ -1392,7 +1404,9 @@ describe('mobile useSmartViews', () => {
     await vi.waitFor(() => {
       expect(mocks.apiClient.post).toHaveBeenCalledTimes(1);
     });
-    expect(mocks.getQueryData(['todos', 'all']).find((t) => t.id === 'rb-1')?.completed).toBe(true);
+    expect(
+      mocks.getQueryData(['todos', 'all']).find((t: SmartViewTask) => t.id === 'rb-1')?.completed,
+    ).toBe(true);
 
     // Simulate a concurrent sibling update while rb-1 is in flight
     mocks.setQueryData(['todos', 'all'], (prev: SmartViewTask[]) =>
@@ -1404,9 +1418,9 @@ describe('mobile useSmartViews', () => {
 
     const rolledBackAll = mocks.getQueryData(['todos', 'all']);
     const rolledBackList = mocks.getQueryData(['todos', 'list-rb']);
-    expect(rolledBackAll.find((t) => t.id === 'rb-1')?.completed).toBe(false);
-    expect(rolledBackAll.find((t) => t.id === 'rb-2')?.completed).toBe(true);
-    expect(rolledBackList.find((t) => t.id === 'rb-1')?.completed).toBe(false);
+    expect(rolledBackAll.find((t: SmartViewTask) => t.id === 'rb-1')?.completed).toBe(false);
+    expect(rolledBackAll.find((t: SmartViewTask) => t.id === 'rb-2')?.completed).toBe(true);
+    expect(rolledBackList.find((t: SmartViewTask) => t.id === 'rb-1')?.completed).toBe(false);
     expect(mocks.triggerErrorHaptic).toHaveBeenCalledWith(true);
     expect(mocks.showError).toHaveBeenCalledWith('Network error');
   });
@@ -1495,12 +1509,15 @@ describe('mobile useSmartViews', () => {
     expect(mocks.apiClient.post).not.toHaveBeenCalled();
     expect(mocks.notificationAsync).not.toHaveBeenCalled();
     expect(mocks.alert).toHaveBeenCalledTimes(1);
-    const [title, message, buttons, options] = mocks.alert.mock.calls[0];
+    const [title, message] = mocks.alert.mock.calls[0];
+    const buttons = getAlertButtons(0);
+    const options = getAlertOptions(0);
     expect(title).toBe('Complete subtasks too?');
     expect(message).toContain('1 incomplete subtask waiting for delete approval');
     expect(options.cancelable).toBe(true);
     expect(
-      mocks.getQueryData(['todos', 'all']).find((t) => t.id === 'local-parent')?.completed,
+      mocks.getQueryData(['todos', 'all']).find((t: SmartViewTask) => t.id === 'local-parent')
+        ?.completed,
     ).toBe(false);
 
     // Duplicate tap while prompt is open is blocked
@@ -1512,7 +1529,7 @@ describe('mobile useSmartViews', () => {
     await hook.toggleComplete(parent);
     expect(mocks.alert).toHaveBeenCalledTimes(2);
     expect(mocks.apiClient.post).not.toHaveBeenCalled();
-    const secondOptions = mocks.alert.mock.calls[1][3];
+    const secondOptions = getAlertOptions(1);
     secondOptions.onDismiss!();
 
     // 3. Choose 'Yes, complete all' -> optimistic complete for parent + sub1, then rollback on failure
@@ -1524,7 +1541,7 @@ describe('mobile useSmartViews', () => {
         rejectComplete = rej;
       }),
     );
-    const thirdButtons = mocks.alert.mock.calls[2][2];
+    const thirdButtons = getAlertButtons(2);
     thirdButtons.find((b) => b.text === 'Yes, complete all')!.onPress!();
 
     await vi.waitFor(() => {
@@ -1532,10 +1549,16 @@ describe('mobile useSmartViews', () => {
     });
     const optCompleteAll = mocks.getQueryData(['todos', 'all']);
     const optCompleteList = mocks.getQueryData(['todos', 'list-sub']);
-    expect(optCompleteAll.find((t) => t.id === 'local-parent')?.completed).toBe(true);
-    expect(optCompleteAll.find((t) => t.id === 'local-sub-1')?.completed).toBe(true);
-    expect(optCompleteList.find((t) => t.id === 'local-parent')?.completed).toBe(true);
-    expect(optCompleteList.find((t) => t.id === 'local-sub-1')?.completed).toBe(true);
+    expect(optCompleteAll.find((t: SmartViewTask) => t.id === 'local-parent')?.completed).toBe(
+      true,
+    );
+    expect(optCompleteAll.find((t: SmartViewTask) => t.id === 'local-sub-1')?.completed).toBe(true);
+    expect(optCompleteList.find((t: SmartViewTask) => t.id === 'local-parent')?.completed).toBe(
+      true,
+    );
+    expect(optCompleteList.find((t: SmartViewTask) => t.id === 'local-sub-1')?.completed).toBe(
+      true,
+    );
     expect(mocks.notificationAsync).toHaveBeenCalledWith('Success');
 
     rejectComplete(new Error('Complete all failed'));
@@ -1544,10 +1567,10 @@ describe('mobile useSmartViews', () => {
     });
     const rolledAll = mocks.getQueryData(['todos', 'all']);
     const rolledList = mocks.getQueryData(['todos', 'list-sub']);
-    expect(rolledAll.find((t) => t.id === 'local-parent')?.completed).toBe(false);
-    expect(rolledAll.find((t) => t.id === 'local-sub-1')?.completed).toBe(false);
-    expect(rolledList.find((t) => t.id === 'local-parent')?.completed).toBe(false);
-    expect(rolledList.find((t) => t.id === 'local-sub-1')?.completed).toBe(false);
+    expect(rolledAll.find((t: SmartViewTask) => t.id === 'local-parent')?.completed).toBe(false);
+    expect(rolledAll.find((t: SmartViewTask) => t.id === 'local-sub-1')?.completed).toBe(false);
+    expect(rolledList.find((t: SmartViewTask) => t.id === 'local-parent')?.completed).toBe(false);
+    expect(rolledList.find((t: SmartViewTask) => t.id === 'local-sub-1')?.completed).toBe(false);
 
     // 4. Choose 'No, keep open' ('promote') -> optimistic promote, then server confirm preserves null parentId & SmartViewTask fields
     seedCaches();
@@ -1559,15 +1582,17 @@ describe('mobile useSmartViews', () => {
     );
     await hook.toggleComplete(parent);
     expect(mocks.alert).toHaveBeenCalledTimes(4);
-    const fourthButtons = mocks.alert.mock.calls[3][2];
+    const fourthButtons = getAlertButtons(3);
     fourthButtons.find((b) => b.text === 'No, keep open')!.onPress!();
 
     await vi.waitFor(() => {
       expect(mocks.apiClient.post).toHaveBeenCalledTimes(2);
     });
     const optPromoteAll = mocks.getQueryData(['todos', 'all']);
-    expect(optPromoteAll.find((t) => t.id === 'local-parent')?.completed).toBe(true);
-    expect(optPromoteAll.find((t) => t.id === 'local-sub-1')?.parentId).toBeUndefined();
+    expect(optPromoteAll.find((t: SmartViewTask) => t.id === 'local-parent')?.completed).toBe(true);
+    expect(
+      optPromoteAll.find((t: SmartViewTask) => t.id === 'local-sub-1')?.parentId,
+    ).toBeUndefined();
 
     resolvePromote({
       data: {
@@ -1601,7 +1626,7 @@ describe('mobile useSmartViews', () => {
       expect(mocks.invalidateQueries).toHaveBeenCalledWith({ queryKey: ['todos', 'all'] });
     });
     const finalAll = mocks.getQueryData(['todos', 'all']);
-    const finalPromotedSub = finalAll.find((t) => t.id === 'local-sub-1');
+    const finalPromotedSub = finalAll.find((t: SmartViewTask) => t.id === 'local-sub-1');
     expect(finalPromotedSub?.parentId).toBeNull();
     expect(finalPromotedSub?.listName).toBe('Inbox');
     expect(finalPromotedSub?.canEdit).toBe(true);
@@ -1646,10 +1671,13 @@ describe('mobile useSmartViews', () => {
     await toggleComplete(parent);
 
     expect(
-      mocks.getQueryData(['todos', 'all']).find((t) => t.id === 'stale-parent')?.completed,
+      mocks.getQueryData(['todos', 'all']).find((t: SmartViewTask) => t.id === 'stale-parent')
+        ?.completed,
     ).toBe(false);
     expect(
-      mocks.getQueryData(['todos', 'list-stale']).find((t) => t.id === 'stale-parent')?.completed,
+      mocks
+        .getQueryData(['todos', 'list-stale'])
+        .find((t: SmartViewTask) => t.id === 'stale-parent')?.completed,
     ).toBe(false);
     expect(mocks.showError).not.toHaveBeenCalled();
     expect(mocks.triggerErrorHaptic).not.toHaveBeenCalled();
@@ -1763,8 +1791,8 @@ describe('mobile useSmartViews', () => {
 
     const optAll = mocks.getQueryData(['todos', 'all']);
     const optList = mocks.getQueryData(['todos', 'list-qs']);
-    expect(typeof optAll.find((t) => t.id === 'qs-1')?.reminderAt).toBe('number');
-    expect(optAll.find((t) => t.id === 'qs-2')?.reminderAt).toBeNull();
+    expect(typeof optAll.find((t: SmartViewTask) => t.id === 'qs-1')?.reminderAt).toBe('number');
+    expect(optAll.find((t: SmartViewTask) => t.id === 'qs-2')?.reminderAt).toBeNull();
     expect(typeof optList[0].reminderAt).toBe('number');
     expect(mocks.triggerImpactHaptic).toHaveBeenCalledWith(true);
 
@@ -1811,8 +1839,8 @@ describe('mobile useSmartViews', () => {
 
     const rolledAll = mocks.getQueryData(['todos', 'all']);
     const rolledList = mocks.getQueryData(['todos', 'list-qs']);
-    expect(rolledAll.find((t) => t.id === 'qs-1')?.reminderAt).toBeNull();
-    expect(rolledAll.find((t) => t.id === 'qs-2')?.completed).toBe(true);
+    expect(rolledAll.find((t: SmartViewTask) => t.id === 'qs-1')?.reminderAt).toBeNull();
+    expect(rolledAll.find((t: SmartViewTask) => t.id === 'qs-2')?.completed).toBe(true);
     expect(rolledList[0].reminderAt).toBeUndefined();
     expect(mocks.triggerErrorHaptic).toHaveBeenCalledWith(true);
     expect(mocks.showError).toHaveBeenCalledWith('Schedule failed');
@@ -2009,8 +2037,8 @@ describe('mobile useSmartViews', () => {
 
     expect(mocks.getQueryData(['todos', 'all'])[0].text).toBe('Old title');
     expect(mocks.getQueryData(['todos', 'all'])[0].listId).toBe('list-a');
-    expectmocks.getQueryData(['todos', 'list-a']).toHaveLength(1);
-    expectmocks.getQueryData(['todos', 'list-b']).toHaveLength(0);
+    expect(mocks.getQueryData(['todos', 'list-a'])).toHaveLength(1);
+    expect(mocks.getQueryData(['todos', 'list-b'])).toHaveLength(0);
     expect(mocks.triggerErrorHaptic).toHaveBeenCalledWith(true);
     expect(mocks.showError).toHaveBeenCalledWith('Save failed');
   });

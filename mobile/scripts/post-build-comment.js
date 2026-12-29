@@ -97,8 +97,12 @@ function normalizePrivateKey(rawKey) {
  * hold a path to the uploaded file instead of its contents, so read it when the
  * value is an existing file path rather than PEM text.
  */
+/**
+ * @param {string} rawValue
+ * @param {{ existsSync: (p: string) => boolean; readFileSync: (p: string, enc: string) => string }} [fsImpl]
+ */
 function loadPrivateKey(rawValue, fsImpl = fs) {
-  const value = String(rawValue || '').trim();
+  const value = (rawValue || '').trim();
   if (!value || value.includes('-----BEGIN')) return value;
   const looksLikePath =
     /^(\/|\.{1,2}[\\/]|[A-Za-z]:[\\/]|~[\\/])/.test(value) || /\.pem$/i.test(value);
@@ -183,6 +187,11 @@ async function resolveInstallationId(jwt, repo, env = process.env, fetchImpl = g
 /**
  * Resolves a GitHub token from App credentials (preferred) or PAT fallback.
  * Returns `{ token, source }` or `null` when neither credential set is present.
+ */
+/**
+ * @param {Record<string, string | undefined>} [env]
+ * @param {typeof globalThis.fetch} [fetchImpl]
+ * @param {{ existsSync: (p: string) => boolean; readFileSync: (p: string, enc: string) => string }} [fsImpl]
  */
 async function getInstallationToken(env = process.env, fetchImpl = globalThis.fetch, fsImpl = fs) {
   const appId = (env.SYNX_GITHUB_APP_ID || env.GITHUB_APP_ID || '').trim();

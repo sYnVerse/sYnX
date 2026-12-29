@@ -155,6 +155,14 @@ const cal = vi.hoisted(() => {
   };
 });
 vi.mock('expo-calendar', () => cal.module);
+
+function getMockEvent(id: string | undefined) {
+  if (!id) throw new Error('Expected calendar event id');
+  const ev = cal.state.events.get(id);
+  if (!ev) throw new Error(`Expected calendar event ${id}`);
+  return ev;
+}
+
 vi.mock('../node_modules/expo-calendar', () => cal.module);
 
 import {
@@ -355,7 +363,7 @@ describe('task event create/update/delete', () => {
     const id = await syncTaskToNativeCalendar(task({ recurrence: 'weekly' }));
     expect(id).toBe('evt-2');
     expect(JSON.parse(storage.get(MAPPINGS_KEY)!)).toEqual({ t1: 'evt-2' });
-    const event = cal.state.events.get('evt-2');
+    const event = getMockEvent('evt-2');
     expect(event.title).toBe('Write report');
     expect(event.recurrenceRule).toEqual({ frequency: 'weekly' });
     expect(event.endDate.getTime() - event.startDate.getTime()).toBe(30 * 60 * 1000);
@@ -363,7 +371,7 @@ describe('task event create/update/delete', () => {
 
   it('maps biweekly and custom intervals to Calendar.RecurrenceRule frequency and interval (#301)', async () => {
     const biId = await syncTaskToNativeCalendar(task({ id: 't-bi', recurrence: 'biweekly' }));
-    expect(cal.state.events.get(biId!).recurrenceRule).toEqual({
+    expect(getMockEvent(biId!).recurrenceRule).toEqual({
       frequency: 'weekly',
       interval: 2,
     });
@@ -371,7 +379,7 @@ describe('task event create/update/delete', () => {
     const daysId = await syncTaskToNativeCalendar(
       task({ id: 't-days', recurrence: 'every:3:days' }),
     );
-    expect(cal.state.events.get(daysId!).recurrenceRule).toEqual({
+    expect(getMockEvent(daysId!).recurrenceRule).toEqual({
       frequency: 'daily',
       interval: 3,
     });
@@ -379,7 +387,7 @@ describe('task event create/update/delete', () => {
     const monthsId = await syncTaskToNativeCalendar(
       task({ id: 't-mo', recurrence: 'every:2:months' }),
     );
-    expect(cal.state.events.get(monthsId!).recurrenceRule).toEqual({
+    expect(getMockEvent(monthsId!).recurrenceRule).toEqual({
       frequency: 'monthly',
       interval: 2,
     });
@@ -387,14 +395,14 @@ describe('task event create/update/delete', () => {
     const yearlyId = await syncTaskToNativeCalendar(
       task({ id: 't-yr', recurrence: 'every:1:years' }),
     );
-    expect(cal.state.events.get(yearlyId!).recurrenceRule).toEqual({
+    expect(getMockEvent(yearlyId!).recurrenceRule).toEqual({
       frequency: 'yearly',
     });
 
     const twoYearsId = await syncTaskToNativeCalendar(
       task({ id: 't-2yr', recurrence: 'every:2:years' }),
     );
-    expect(cal.state.events.get(twoYearsId!).recurrenceRule).toEqual({
+    expect(getMockEvent(twoYearsId!).recurrenceRule).toEqual({
       frequency: 'yearly',
       interval: 2,
     });
@@ -403,7 +411,7 @@ describe('task event create/update/delete', () => {
   it('creates a zero-length event when the task has no duration', async () => {
     for (const [i, durationMinutes] of [null, undefined, 0].entries()) {
       const id = await syncTaskToNativeCalendar(task({ id: `t-none-${i}`, durationMinutes }));
-      const event = cal.state.events.get(id!);
+      const event = getMockEvent(id!);
       expect(event.startDate.getTime()).toBe(task().reminderAt);
       expect(event.endDate.getTime()).toBe(event.startDate.getTime());
     }
@@ -412,19 +420,19 @@ describe('task event create/update/delete', () => {
   it('shrinks an existing event to zero length when the duration is cleared', async () => {
     const id = await syncTaskToNativeCalendar(task());
     await syncTaskToNativeCalendar(task({ durationMinutes: null }));
-    const event = cal.state.events.get(id!);
+    const event = getMockEvent(id!);
     expect(event.endDate.getTime()).toBe(event.startDate.getTime());
   });
 
   it('puts the list name and a priority marker in the event description', async () => {
     const id = await syncTaskToNativeCalendar(task(), { listName: 'Groceries' });
-    expect(cal.state.events.get(id!).notes).toBe('sYnX Task · Groceries | Priority: 🔴 HIGH');
+    expect(getMockEvent(id!).notes).toBe('sYnX Task · Groceries | Priority: 🔴 HIGH');
   });
 
   it('updates the description when the priority changes', async () => {
     const id = await syncTaskToNativeCalendar(task(), { listName: 'Groceries' });
     await syncTaskToNativeCalendar(task({ priority: 'low' }), { listName: 'Groceries' });
-    expect(cal.state.events.get(id!).notes).toBe('sYnX Task · Groceries | Priority: 🟢 LOW');
+    expect(getMockEvent(id!).notes).toBe('sYnX Task · Groceries | Priority: 🟢 LOW');
   });
 
   it("bulk sync looks up each task's list name", async () => {
@@ -446,7 +454,7 @@ describe('task event create/update/delete', () => {
     const id = await syncTaskToNativeCalendar(task());
     const again = await syncTaskToNativeCalendar(task({ text: 'Renamed' }));
     expect(again).toBe(id);
-    const event = cal.state.events.get(id!);
+    const event = getMockEvent(id!);
     expect(event.update).toHaveBeenCalledTimes(1);
     expect(event.title).toBe('Renamed');
     expect(event.recurrenceRule).toBeNull();
@@ -647,7 +655,7 @@ describe('when a task is done (completed event behavior)', () => {
       completedAt,
     });
     expect(again).toBe(id);
-    const event = cal.state.events.get(id!);
+    const event = getMockEvent(id!);
     expect(event.title).toBe('✅ Write report');
     expect(event.notes).toBe('sYnX Task · Groceries | Priority: 🔴 HIGH\nCompleted Oct 26, 2026');
     expect(JSON.parse(storage.get(MAPPINGS_KEY)!)).toEqual({ t1: id });
@@ -664,7 +672,7 @@ describe('when a task is done (completed event behavior)', () => {
       listName: 'Groceries',
       completedAt: new Date(2026, 9, 28, 12, 0).getTime(),
     });
-    const event = cal.state.events.get(id!);
+    const event = getMockEvent(id!);
     expect(event.title).toBe('✅ Write report');
     expect(event.notes.match(/Completed/g)).toHaveLength(1);
     expect(event.notes).toContain('Completed Oct 26, 2026');
@@ -675,7 +683,7 @@ describe('when a task is done (completed event behavior)', () => {
     await syncTaskToNativeCalendar(task({ completed: true }), { listName: 'Groceries' });
     const back = await syncTaskToNativeCalendar(task(), { listName: 'Groceries' });
     expect(back).toBe(id);
-    const event = cal.state.events.get(id!);
+    const event = getMockEvent(id!);
     expect(event.title).toBe('Write report');
     expect(event.notes).toBe('sYnX Task · Groceries | Priority: 🔴 HIGH');
   });
@@ -687,7 +695,7 @@ describe('when a task is done (completed event behavior)', () => {
     expect(cal.state.events.size).toBe(0);
     const recreated = await syncTaskToNativeCalendar(task());
     expect(recreated).not.toBe(id);
-    expect(cal.state.events.get(recreated!).title).toBe('Write report');
+    expect(getMockEvent(recreated!).title).toBe('Write report');
   });
 
   it('does not create an event for a task that is already done', async () => {
@@ -700,7 +708,7 @@ describe('when a task is done (completed event behavior)', () => {
     const next = task().reminderAt + 24 * 60 * 60 * 1000;
     // The server reschedules a checked-off recurring task and leaves it open.
     await syncTaskToNativeCalendar(task({ recurrence: 'daily', reminderAt: next }));
-    const event = cal.state.events.get(id!);
+    const event = getMockEvent(id!);
     expect(event.title).toBe('Write report');
     expect(event.startDate.getTime()).toBe(next);
   });
@@ -732,7 +740,7 @@ describe('reconciling outside check-offs (widget, web, other devices)', () => {
       task({ listId: 'L1', completed: true }),
     ]);
     expect(changed).toBe(1);
-    const event = cal.state.events.get(id!);
+    const event = getMockEvent(id!);
     expect(event.title).toBe('✅ Write report');
     // Without a list name it keeps the event's own description.
     expect(event.notes.startsWith('sYnX Task · Work | Priority: 🔴 HIGH\nCompleted ')).toBe(true);
@@ -750,7 +758,7 @@ describe('reconciling outside check-offs (widget, web, other devices)', () => {
 
   it('leaves tasks alone when nothing changed, and never creates events for unsynced tasks', async () => {
     const id = await syncTaskToNativeCalendar(task({ listId: 'L1' }));
-    const event = cal.state.events.get(id!);
+    const event = getMockEvent(id!);
     const changed = await reconcileTasksWithNativeCalendar([
       task({ listId: 'L1' }),
       task({ id: 'other', listId: 'L1' }),
@@ -764,7 +772,7 @@ describe('reconciling outside check-offs (widget, web, other devices)', () => {
   it('does not touch an event that is already marked done', async () => {
     const id = await syncTaskToNativeCalendar(task({ listId: 'L1' }));
     await syncTaskToNativeCalendar(task({ listId: 'L1', completed: true }));
-    const event = cal.state.events.get(id!);
+    const event = getMockEvent(id!);
     event.update.mockClear();
     expect(await reconcileTasksWithNativeCalendar([task({ listId: 'L1', completed: true })])).toBe(
       0,
@@ -776,7 +784,7 @@ describe('reconciling outside check-offs (widget, web, other devices)', () => {
     const id = await syncTaskToNativeCalendar(task({ listId: 'L1' }));
     await syncTaskToNativeCalendar(task({ listId: 'L1', completed: true }));
     await reconcileTasksWithNativeCalendar([task({ listId: 'L1' })]);
-    expect(cal.state.events.get(id!).title).toBe('Write report');
+    expect(getMockEvent(id!).title).toBe('Write report');
   });
 
   it('moves the event when the reminder changed elsewhere (recurring widget check-off)', async () => {
@@ -785,7 +793,7 @@ describe('reconciling outside check-offs (widget, web, other devices)', () => {
     await reconcileTasksWithNativeCalendar([
       task({ listId: 'L1', recurrence: 'daily', reminderAt: next }),
     ]);
-    expect(cal.state.events.get(id!).startDate.getTime()).toBe(next);
+    expect(getMockEvent(id!).startDate.getTime()).toBe(next);
   });
 
   it('checks subtasks too', async () => {
@@ -798,7 +806,7 @@ describe('reconciling outside check-offs (widget, web, other devices)', () => {
         subtasks: [task({ id: 'sub', listId: 'L1', completed: true })],
       }),
     ]);
-    expect(cal.state.events.get(id!).title).toBe('✅ Write report');
+    expect(getMockEvent(id!).title).toBe('✅ Write report');
   });
 
   it('does nothing (and never prompts) without calendar access or with sync off', async () => {
@@ -818,7 +826,7 @@ describe('reconciling outside check-offs (widget, web, other devices)', () => {
     expect(await reconcileTasksWithNativeCalendar([task({ listId: 'L1', completed: true })])).toBe(
       0,
     );
-    expect(cal.state.events.get(id!).title).toBe('Write report');
+    expect(getMockEvent(id!).title).toBe('Write report');
   });
 
   it('lists the lists that have synced events', async () => {
@@ -839,7 +847,7 @@ describe('switching the target calendar', () => {
     cal.state.calendars = [cal.makeCalendar('old', 'Old'), cal.makeCalendar('new', 'New')];
     storage.set(CAL_ID_KEY, 'old');
     const oldId = await syncTaskToNativeCalendar(task(), { listName: 'Work' });
-    const oldEvent = cal.state.events.get(oldId!);
+    const oldEvent = getMockEvent(oldId!);
     oldEvent.calendarId = 'old';
 
     await setSelectedCalendarId('new');
@@ -847,7 +855,7 @@ describe('switching the target calendar', () => {
     expect(mappings.t1).not.toBe(oldId);
     expect(cal.state.events.has(oldId!)).toBe(false);
     expect(cal.state.calendars[1].createEvent).toHaveBeenCalledTimes(1);
-    const moved = cal.state.events.get(mappings.t1);
+    const moved = getMockEvent(mappings.t1);
     expect(moved.title).toBe('Write report');
     expect(moved.notes).toBe('sYnX Task · Work | Priority: 🔴 HIGH');
     expect(cal.state.events.size).toBe(1);

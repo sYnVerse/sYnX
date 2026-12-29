@@ -277,12 +277,12 @@ function makeHandlers(): DragHandleHandlers {
 const event: GestureResponderEvent = {
   nativeEvent: {
     changedTouches: [],
-    identifier: '0',
+    identifier: 0,
     locationX: 0,
     locationY: 0,
     pageX: 0,
     pageY: 0,
-    target: '0',
+    target: 0,
     timestamp: 0,
     touches: [],
   },
@@ -312,7 +312,6 @@ const gesture = (dy: number): PanResponderGestureState => ({
   vx: 0,
   vy: 0,
   numberActiveTouches: 1,
-  _accountsForMovesUpTo: 0,
 });
 
 function setup(handlers: DragHandleHandlers | null = makeHandlers()) {

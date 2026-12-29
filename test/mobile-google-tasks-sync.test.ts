@@ -67,7 +67,7 @@ vi.mock('react-native', () => ({
 }));
 
 vi.mock('../mobile/src/api/callMobileApi', () => ({
-  callMobileApi: (...args: unknown[]) => mocks.mockCallMobileApi(...args),
+  callMobileApi: (...args: unknown[]) => Reflect.apply(mocks.mockCallMobileApi, undefined, args),
 }));
 
 vi.mock('../mobile/src/services/realtimeSync', () => ({

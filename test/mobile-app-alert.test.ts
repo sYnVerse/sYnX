@@ -223,7 +223,7 @@ function toEl(node: unknown): El {
     typeof node.props === 'object' &&
     !Array.isArray(node.props)
   ) {
-    return { type: node.type, props: Object.assign({}, node.props) };
+    return { type: node.type, props: Object.fromEntries(Object.entries(node.props)) };
   }
   throw new Error('Expected JSX element');
 }

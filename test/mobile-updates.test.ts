@@ -47,15 +47,22 @@ const mocks = vi.hoisted(() => {
         };
       }),
     },
-    application: {
+    application: ((): {
+      nativeApplicationVersion: string | null;
+      nativeBuildVersion: string | null;
+    } => ({
       nativeApplicationVersion: '4.0.0',
       nativeBuildVersion: '42',
-    },
-    constants: {
+    }))(),
+    constants: ((): {
+      nativeAppVersion: string | undefined;
+      nativeBuildVersion: string | undefined;
+      expoConfig: { version: string; android: { versionCode: number } };
+    } => ({
       nativeAppVersion: '4.0.0',
       nativeBuildVersion: '42',
       expoConfig: { version: '4.0.0', android: { versionCode: 42 } },
-    },
+    }))(),
     apiClient: {
       get: vi.fn<(...args: any[]) => any>(async () => ({ data: { updateRequired: false } })),
     },
