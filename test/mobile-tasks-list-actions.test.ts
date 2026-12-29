@@ -542,7 +542,7 @@ describe('TasksScreen list archive and delete success callbacks', () => {
     const openTree = renderTasksScreen({ listId: 'list-1' });
     const searchInput = findFirst(
       openTree,
-      (el) => el.props.accessibilityLabel === 'Search tasks' && el.props.placeholder,
+      (el) => el.props.accessibilityLabel === 'Search tasks' && Boolean(el.props.placeholder),
     );
     expect(searchInput).not.toBeNull();
     (searchInput!.props.onChangeText as (value: string) => void)('Alp');

@@ -1103,8 +1103,7 @@ describe('mobile UX rendered component checks', () => {
       const searchBtn = findFirst(
         tree,
         (el) =>
-          el.type === mocks.TouchableOpacity &&
-          el.props.accessibilityLabel === 'Search this list',
+          el.type === mocks.TouchableOpacity && el.props.accessibilityLabel === 'Search this list',
       );
       const selectBtn = findFirst(
         tree,
