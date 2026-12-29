@@ -28,7 +28,10 @@ function isApiEndpoint(value: unknown): value is ApiEndpoint {
 function createProvider(): RouterContextProvider {
   const provider = new RouterContextProvider();
   provider.set(cloudflareContext, {
-    env: workerEnv,
+    env: {
+      ...workerEnv,
+      ALLOW_DEV_TEST_AUTH: 'true',
+    },
     ctx: createExecutionContext(),
   });
   return provider;

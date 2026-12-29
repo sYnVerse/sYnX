@@ -912,14 +912,15 @@ describe('Stage 2: ListSyncDO, WS routes, 101 passthrough, and shared sync event
         const wrappedProvider = new RouterContextProvider();
         const waitUntilCalls: Promise<unknown>[] = [];
         const spyNamespace = new Proxy(baseEnv.LIST_SYNC_DO, {
-          get(target, prop, receiver) {
+          get(target, prop) {
             if (prop === 'idFromName') {
               return (name: string) => {
                 calledNames.push(name);
                 return target.idFromName(name);
               };
             }
-            return Reflect.get(target, prop, receiver);
+            const value: unknown = Reflect.get(target, prop, target);
+            return typeof value === 'function' ? value.bind(target) : value;
           },
         });
         const wrappedCtx = Object.assign(createExecutionContext(), {

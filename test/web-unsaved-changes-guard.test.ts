@@ -134,7 +134,15 @@ const mocks = vi.hoisted(() => {
       return contexts.has(ctx.id) ? contexts.get(ctx.id) : ctx.defaultValue;
     },
     useState,
-    useCallback: <T extends (...args: unknown[]) => unknown>(fn: T) => fn,
+    useCallback: <T extends (...args: unknown[]) => unknown>(fn: T, deps?: unknown[]): T => {
+      const idx = hookIndex++;
+      const prev = hookStates[idx];
+      if (prev && !depsChanged(prev.deps, deps)) {
+        return prev.fn;
+      }
+      hookStates[idx] = { fn, deps };
+      return fn;
+    },
     useMemo: <T>(fn: () => T) => fn(),
     useRef,
     useEffect,

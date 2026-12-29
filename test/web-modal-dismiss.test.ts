@@ -61,9 +61,9 @@ const mocks = vi.hoisted(() => {
     useMemo: <T>(factory: () => T) => factory(),
     useOptimistic: <T>(passthrough: T) => [passthrough, () => {}] as const,
     useContext: (ctx: unknown) =>
-      typeof ctx === 'object' && ctx !== null ? Reflect.get(ctx, 'defaultValue') : undefined,
+      typeof ctx === 'object' && ctx !== null ? Reflect.get(ctx, '_currentValue') : undefined,
     createContext: (defaultValue: unknown) => ({
-      defaultValue,
+      _currentValue: defaultValue,
       Provider: ({ children }: { children?: ReactNode }) => children,
     }),
   };

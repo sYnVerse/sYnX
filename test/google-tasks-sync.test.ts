@@ -38,23 +38,32 @@ function parseJsonBody(body: BodyInit | null | undefined): Record<string, unknow
 
 function makeFakeListSyncDo() {
   const userEvents: Array<{ channel: string; event: unknown }> = [];
+  const idToName = new Map<string, string>();
   const ns = new Proxy(env.LIST_SYNC_DO, {
-    get(target, prop, receiver) {
+    get(target, prop) {
       if (prop === 'idFromName') {
-        return (name: string) => target.idFromName(name);
+        return (name: string) => {
+          const id = target.idFromName(name);
+          idToName.set(id.toString(), name);
+          return id;
+        };
       }
       if (prop === 'get') {
-        return (id: DurableObjectId) => ({
-          broadcastUser: async (event: unknown) => {
-            userEvents.push({ channel: id.toString(), event });
-          },
-          broadcast: async () => {},
-          broadcastList: async () => {},
-          enforceListAccess: async () => {},
-          revokeSession: async () => {},
-        });
+        return (id: DurableObjectId) => {
+          const channel = idToName.get(id.toString()) ?? id.toString();
+          return {
+            broadcastUser: async (event: unknown) => {
+              userEvents.push({ channel, event });
+            },
+            broadcast: async () => {},
+            broadcastList: async () => {},
+            enforceListAccess: async () => {},
+            revokeSession: async () => {},
+          };
+        };
       }
-      return Reflect.get(target, prop, receiver);
+      const value: unknown = Reflect.get(target, prop, target);
+      return typeof value === 'function' ? value.bind(target) : value;
     },
   });
   return { ns, userEvents };

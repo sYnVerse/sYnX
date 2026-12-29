@@ -1,7 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { RouterContextProvider, type ActionFunctionArgs } from 'react-router';
-import { env } from 'cloudflare:test';
+import { createExecutionContext, env } from 'cloudflare:test';
 import { action as todosAction } from '../backend/api/v1/todos';
+import { cloudflareContext } from '../backend/services/context.server';
 
 // Skip real token verification: every request is the list owner below.
 vi.mock('../backend/services/auth.server', async (importOriginal) => {
@@ -19,6 +20,8 @@ vi.mock('../backend/services/auth.server', async (importOriginal) => {
 const OWNER_ID = 'parent-check-owner';
 
 function createTodo(body: Record<string, unknown>): Promise<Response> {
+  const provider = new RouterContextProvider();
+  provider.set(cloudflareContext, { env, ctx: createExecutionContext() });
   const args: ActionFunctionArgs = {
     request: new Request('https://synx.test/api/v1/todos', {
       method: 'POST',
@@ -26,10 +29,9 @@ function createTodo(body: Record<string, unknown>): Promise<Response> {
       body: JSON.stringify(body),
     }),
     params: {},
-    context: new RouterContextProvider(),
+    context: provider,
     unstable_pattern: '',
   };
-  Reflect.set(args.context, 'cloudflare', { env });
   return todosAction(args);
 }
 

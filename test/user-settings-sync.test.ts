@@ -23,27 +23,35 @@ import type { ListActionContext } from '../web/app/features/list/actions/context
 
 function makeFakeListSyncDo() {
   const userEvents: Array<{ channel: string; event: unknown }> = [];
-  const originalIdFromName = env.LIST_SYNC_DO.idFromName.bind(env.LIST_SYNC_DO);
-  const originalGet = env.LIST_SYNC_DO.get.bind(env.LIST_SYNC_DO);
   const idToName = new Map<string, string>();
-  vi.spyOn(env.LIST_SYNC_DO, 'idFromName').mockImplementation((name: string) => {
-    const id = originalIdFromName(name);
-    idToName.set(id.toString(), name);
-    return id;
+  const ns = new Proxy(env.LIST_SYNC_DO, {
+    get(target, prop) {
+      if (prop === 'idFromName') {
+        return (name: string) => {
+          const id = target.idFromName(name);
+          idToName.set(id.toString(), name);
+          return id;
+        };
+      }
+      if (prop === 'get') {
+        return (id: DurableObjectId) => {
+          const channel = idToName.get(id.toString()) ?? id.toString();
+          return {
+            broadcastUser: async (event: unknown) => {
+              userEvents.push({ channel, event });
+            },
+            broadcastList: async () => {},
+            closeListDeleted: async () => {},
+            enforceListAccess: async () => {},
+            revokeSession: async () => {},
+          };
+        };
+      }
+      const value: unknown = Reflect.get(target, prop, target);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
   });
-  vi.spyOn(env.LIST_SYNC_DO, 'get').mockImplementation((id: DurableObjectId) => {
-    const stub = originalGet(id);
-    const channel = idToName.get(id.toString()) ?? id.toString();
-    vi.spyOn(stub, 'broadcastUser').mockImplementation(async (event: unknown) => {
-      userEvents.push({ channel, event });
-    });
-    vi.spyOn(stub, 'broadcastList').mockResolvedValue(undefined);
-    vi.spyOn(stub, 'closeListDeleted').mockResolvedValue(undefined);
-    vi.spyOn(stub, 'enforceListAccess').mockResolvedValue(undefined);
-    vi.spyOn(stub, 'revokeSession').mockResolvedValue(undefined);
-    return stub;
-  });
-  return { ns: env.LIST_SYNC_DO, userEvents };
+  return { ns, userEvents };
 }
 
 function makeCtx() {
@@ -61,11 +69,12 @@ function makeCtx() {
 }
 
 function makeApiHarness(testUser: string, testEmail: string) {
-  const { userEvents } = makeFakeListSyncDo();
+  const { ns, userEvents } = makeFakeListSyncDo();
   const { ctx, flush } = makeCtx();
   const testEnv: Env = {
     ...env,
     ALLOW_DEV_TEST_AUTH: 'true',
+    LIST_SYNC_DO: ns,
   };
   const routerCtx = new RouterContextProvider();
   routerCtx.set(cloudflareContext, { env: testEnv, ctx });

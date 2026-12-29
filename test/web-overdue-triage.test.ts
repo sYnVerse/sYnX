@@ -46,9 +46,9 @@ const mocks = vi.hoisted(() => {
     useCallback: <T extends (...args: never[]) => unknown>(fn: T) => fn,
     useEffect: () => {},
     useContext: (ctx: unknown) =>
-      typeof ctx === 'object' && ctx !== null ? Reflect.get(ctx, 'defaultValue') : undefined,
+      typeof ctx === 'object' && ctx !== null ? Reflect.get(ctx, '_currentValue') : undefined,
     createContext: (defaultValue: unknown) => ({
-      defaultValue,
+      _currentValue: defaultValue,
       Provider: ({ children }: { children?: unknown }) => children,
     }),
     useOptimistic: <T>(passthrough: T) => [passthrough, () => {}] as const,

@@ -697,7 +697,7 @@ describe('web optimistic mutations (#170)', () => {
     const getSlowBadge = () =>
       findElements(
         currentTree,
-        (el) => el.type === 'span' && el.props['data-slow-pending'] === 'true',
+        (el) => el.type === 'output' && el.props['data-slow-pending'] === 'true',
       );
 
     submitToggle();
