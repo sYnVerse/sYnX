@@ -3,9 +3,15 @@ import { defineConfig } from 'oxlint';
 
 // `ignorePatterns` is rooted at this config file's directory, so ignoring
 // `mobile/**` unconditionally would also skip every file when mobile runs
-// `oxlint --config ../oxlint.config.ts --type-aware .` from `mobile/`.
+// `oxlint --config ../oxlint.config.ts --type-aware .` from `mobile/` or a
+// subdirectory inside `mobile/`.
+const mobileDirRelativeCwd = path.relative(
+  path.resolve(import.meta.dirname, 'mobile'),
+  path.resolve(process.cwd()),
+);
 const isMobileWorkspace =
-  path.resolve(process.cwd()) === path.resolve(import.meta.dirname, 'mobile');
+  mobileDirRelativeCwd === '' ||
+  (!mobileDirRelativeCwd.startsWith('..') && !path.isAbsolute(mobileDirRelativeCwd));
 
 export default defineConfig({
   options: {
