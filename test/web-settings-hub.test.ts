@@ -1,0 +1,212 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { collectText, expandJsxTree, findAll, findFirst } from './helpers/jsxTree';
+import {
+  SETTINGS_CATEGORIES,
+  parseSettingsCategoryParam,
+} from '../web/app/features/list/components/settings/types';
+
+const mocks = vi.hoisted(() => {
+  const hookState: unknown[] = [];
+  let hookIdx = 0;
+
+  const jsx = (type: unknown, props: Record<string, unknown> | null, key?: unknown) => ({
+    type,
+    props: props ?? {},
+    key: key ?? null,
+  });
+  const jsxRuntime = { jsx, jsxs: jsx, jsxDEV: jsx, Fragment: Symbol.for('react.fragment') };
+  const react: Record<string, unknown> = {
+    ...jsxRuntime,
+    Suspense: ({ children }: { children?: unknown }) => children ?? null,
+    useState: (initial: unknown) => {
+      const idx = hookIdx++;
+      if (!(idx in hookState)) {
+        hookState[idx] = typeof initial === 'function' ? (initial as () => unknown)() : initial;
+      }
+      const setState = (next: unknown) => {
+        hookState[idx] =
+          typeof next === 'function' ? (next as (prev: unknown) => unknown)(hookState[idx]) : next;
+      };
+      return [hookState[idx], setState] as const;
+    },
+  };
+  react.default = react;
+
+  return {
+    jsxRuntime,
+    react,
+    resetHooks: () => {
+      hookState.length = 0;
+      hookIdx = 0;
+    },
+    beginRender: () => {
+      hookIdx = 0;
+    },
+  };
+});
+
+vi.mock('react', () => mocks.react);
+vi.mock('react/jsx-runtime', () => mocks.jsxRuntime);
+vi.mock('react/jsx-dev-runtime', () => mocks.jsxRuntime);
+vi.mock('react-router', () => ({
+  Await: () => null,
+  href: (path: string) => path,
+}));
+vi.mock('~/components/WebModal', () => ({
+  WebModal: ({ children }: { children?: unknown }) => ({ type: 'WebModal', props: { children } }),
+}));
+vi.mock('~/components/SignOutConfirmModal', () => ({
+  SignOutConfirmModal: () => null,
+  useSignOutConfirm: () => ({
+    pendingSignOut: null,
+    handleSignOutSubmit: vi.fn(),
+    cancelSignOut: vi.fn(),
+    confirmSignOut: vi.fn(),
+  }),
+}));
+vi.mock('~/components/profile-avatar', () => ({
+  ProfileAvatar: () => null,
+}));
+vi.mock('~/profile-label', () => ({
+  getProfileLabel: ({ email, displayName }: { email: string; displayName?: string }) => ({
+    primary: displayName || email || 'User',
+    secondary: email,
+    initials: 'U',
+  }),
+}));
+vi.mock('../web/app/features/list/components/GoogleTasksSettingsCard', () => ({
+  GoogleTasksSettingsCard: function GoogleTasksSettingsCard() {
+    return { type: 'div', props: { 'data-testid': 'google-tasks-card' } };
+  },
+}));
+
+import { ProfileModal } from '../web/app/features/list/components/ProfileModal';
+
+function makeBaseProps() {
+  return {
+    isProfileOpen: true,
+    requestCloseProfile: vi.fn(),
+    profileLabel: { primary: 'Chris', secondary: 'chris@example.com', initials: 'C' },
+    displayNameInput: 'Chris',
+    setDisplayNameInput: vi.fn(),
+    email: 'chris@example.com',
+    userId: 'user-1',
+    showToast: vi.fn(),
+    pendingNameSuggestion: null,
+    acceptNameSuggestion: vi.fn(),
+    dismissNameSuggestion: vi.fn(),
+    isLoggedIn: true,
+    homeTimeZoneInput: 'America/Los_Angeles',
+    setHomeTimeZoneInput: vi.fn(),
+    timeZoneOptions: ['America/Los_Angeles'],
+    browserTimeZone: 'America/Los_Angeles',
+    stats: { totalLists: 2, totalTasks: 5, completedTasks: 3 },
+    theme: 'midnight',
+    changeTheme: vi.fn(),
+    emailEnabled: true,
+    setEmailEnabled: vi.fn(),
+    smsEnabled: false,
+    setSmsEnabled: vi.fn(),
+    phoneInput: '',
+    setPhoneInput: vi.fn(),
+    phoneCarrier: '',
+    setPhoneCarrier: vi.fn(),
+    discordEnabled: false,
+    setDiscordEnabled: vi.fn(),
+    discordInput: '',
+    setDiscordInput: vi.fn(),
+    handleSaveSettings: () => true,
+    setIsProfileOpen: vi.fn(),
+    setIsChangelogOpenedManually: vi.fn(),
+    handleExportData: vi.fn(),
+    handleExportCompletionsCsv: vi.fn(),
+    smartQuickAddEnabled: true,
+    setSmartQuickAddEnabled: vi.fn(),
+    archiveSuggestionsEnabled: true,
+    setArchiveSuggestionsEnabled: vi.fn(),
+    onOpenKeyboardShortcuts: vi.fn(),
+    onOpenTimeInsights: vi.fn(),
+  };
+}
+
+describe('Web Settings categorized hub (#569)', () => {
+  beforeEach(() => {
+    mocks.resetHooks();
+  });
+
+  it('parses deep-link settings query params including google-tasks -> integrations', () => {
+    expect(parseSettingsCategoryParam('google-tasks')).toBe('integrations');
+    expect(parseSettingsCategoryParam('mcp')).toBe('integrations');
+    expect(parseSettingsCategoryParam('privacy')).toBe('about');
+    expect(parseSettingsCategoryParam('appearance')).toBe('appearance');
+    expect(parseSettingsCategoryParam('TASKS')).toBe('tasks');
+    expect(parseSettingsCategoryParam('notifications')).toBe('notifications');
+    expect(parseSettingsCategoryParam('account')).toBe('account');
+    expect(parseSettingsCategoryParam('about')).toBe('about');
+    expect(parseSettingsCategoryParam('unknown')).toBeNull();
+    expect(parseSettingsCategoryParam(null)).toBeNull();
+  });
+
+  it('renders all 6 category nav items and switches focused content across categories', () => {
+    const props = makeBaseProps();
+    const render = () => {
+      mocks.beginRender();
+      return expandJsxTree(ProfileModal(props));
+    };
+
+    let tree = render();
+    const navBtns = findAll(
+      tree,
+      (el) =>
+        el.type === 'button' &&
+        typeof el.props['data-testid'] === 'string' &&
+        el.props['data-testid'].startsWith('settings-nav-'),
+    );
+    expect(navBtns).toHaveLength(SETTINGS_CATEGORIES.length);
+    expect(
+      findFirst(tree, (el) => el.props['data-testid'] === 'settings-section-account'),
+    ).not.toBeNull();
+    expect(
+      findFirst(tree, (el) => el.props['data-testid'] === 'settings-section-integrations'),
+    ).toBeNull();
+
+    // Switch to Integrations -> shows MCP & Google Tasks
+    const intBtn = findFirst(
+      tree,
+      (el) => el.props['data-testid'] === 'settings-nav-integrations',
+    )!;
+    (intBtn.props.onClick as () => void)();
+    tree = render();
+    expect(findFirst(tree, (el) => el.props['data-testid'] === 'mcp-settings-card')).not.toBeNull();
+    expect(
+      findFirst(tree, (el) => el.props['data-testid'] === 'settings-mobile-back'),
+    ).not.toBeNull();
+
+    // Clicking Back returns narrow viewport to hub list
+    const backBtn = findFirst(tree, (el) => el.props['data-testid'] === 'settings-mobile-back')!;
+    (backBtn.props.onClick as () => void)();
+    tree = render();
+    expect(findFirst(tree, (el) => el.props['data-testid'] === 'settings-mobile-back')).toBeNull();
+
+    // Switch to About -> shows Privacy Policy link & What's new button
+    const aboutBtn = findFirst(tree, (el) => el.props['data-testid'] === 'settings-nav-about')!;
+    (aboutBtn.props.onClick as () => void)();
+    tree = render();
+    expect(findFirst(tree, (el) => el.type === 'a' && el.props.href === '/privacy')).not.toBeNull();
+    expect(collectText(tree)).toContain("What's new?");
+  });
+
+  it('opens directly to Integrations when initialCategory is integrations (/?settings=google-tasks)', () => {
+    mocks.beginRender();
+    const tree = expandJsxTree(
+      ProfileModal({ ...makeBaseProps(), initialCategory: 'integrations' }),
+    );
+    expect(
+      findFirst(tree, (el) => el.props['data-testid'] === 'settings-section-integrations'),
+    ).not.toBeNull();
+    expect(findFirst(tree, (el) => el.props['data-testid'] === 'mcp-settings-card')).not.toBeNull();
+    expect(
+      findFirst(tree, (el) => el.props['data-testid'] === 'settings-mobile-back'),
+    ).not.toBeNull();
+  });
+});

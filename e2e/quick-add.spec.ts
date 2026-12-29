@@ -155,6 +155,7 @@ test.describe('Web smart quick add (#101)', () => {
 
     // Toggling Smart Quick Add off switches back to the plain placeholder
     await page.getByTitle('Profile, Statistics & Themes').click();
+    await page.getByTestId('settings-nav-tasks').click();
     await page.locator('[data-testid="smart-quick-add-toggle"]').click();
     await page.keyboard.press('Escape');
 

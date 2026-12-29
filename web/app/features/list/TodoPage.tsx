@@ -80,6 +80,7 @@ import { useWebMcpTools } from './hooks/useWebMcpTools';
 import { useSubtaskCompletionPrompt } from './hooks/useSubtaskCompletionPrompt';
 import { useRealtimeSync } from './hooks/useRealtimeSync';
 import { useGoogleTasksWebIntegration } from './hooks/useGoogleTasksWebIntegration';
+import type { SettingsCategoryId } from './components/settings/types';
 
 import { shouldAutoOpenChangelog } from './changelog-visibility';
 import { UnsavedChangesModal } from '~/components/UnsavedChangesModal';
@@ -389,6 +390,9 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
   }>({ message: '', visible: false });
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
+  const [initialSettingsCategory, setInitialSettingsCategory] = useState<
+    SettingsCategoryId | undefined
+  >(undefined);
 
   // The changelog opens by itself once per new version for returning users
   // (after hydration), or when the user opens it from the menu.
@@ -1804,6 +1808,7 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
     search: location.search,
     activeListId: effectiveActiveListId,
     setIsProfileOpen,
+    setInitialSettingsCategory,
     showToastRef,
   });
 
@@ -3410,6 +3415,7 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
           <Suspense fallback={null}>
             <ProfileModal
               isProfileOpen={isProfileOpen}
+              initialCategory={initialSettingsCategory}
               requestCloseProfile={requestCloseProfile}
               profileLabel={profileLabel}
               settings={settings}

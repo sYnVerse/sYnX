@@ -46,3 +46,27 @@ export function flattenStyle(style: unknown): Record<string, unknown> {
   }
   return {};
 }
+
+/**
+ * Recursively invokes function components in a lightweight JSX tree so
+ * assertions can inspect elements rendered by nested section components.
+ */
+export function expandJsxTree(node: unknown): unknown {
+  if (!node || typeof node !== 'object') return node;
+  if (Array.isArray(node)) return node.map(expandJsxTree);
+  const el = node as El;
+  if (typeof el.type === 'function') {
+    const rendered = (el.type as (props: Record<string, unknown>) => unknown)(el.props ?? {});
+    return expandJsxTree(rendered);
+  }
+  if (el.props && 'children' in el.props) {
+    return {
+      ...el,
+      props: {
+        ...el.props,
+        children: expandJsxTree(el.props.children),
+      },
+    };
+  }
+  return el;
+}

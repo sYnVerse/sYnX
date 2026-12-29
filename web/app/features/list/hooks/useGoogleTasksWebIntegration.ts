@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, type MutableRefObject } from 'react';
 import { API_ENDPOINTS, GOOGLE_TASKS_SYNC_REASON, GOOGLE_TASKS_TOAST_UPDATED } from '@synx/shared';
 import { callWebApi } from '~/lib/api-client';
+import { parseSettingsCategoryParam, type SettingsCategoryId } from '../components/settings/types';
 
 interface UseGoogleTasksWebIntegrationOptions {
   hydrated: boolean;
@@ -10,20 +11,27 @@ interface UseGoogleTasksWebIntegrationOptions {
   search: string;
   activeListId?: string;
   setIsProfileOpen: (open: boolean) => void;
+  setInitialSettingsCategory?: (category: SettingsCategoryId | undefined) => void;
   showToastRef: MutableRefObject<(msg: string, opts?: { durationMs?: number }) => void>;
 }
 
 function consumeOAuthQueryParams(input: {
   search: string;
   setIsProfileOpen: (open: boolean) => void;
+  setInitialSettingsCategory?: (category: SettingsCategoryId | undefined) => void;
   showToast: (msg: string, opts?: { durationMs?: number }) => void;
 }): void {
   const params = new URLSearchParams(input.search);
   const gtStatus = params.get('google_tasks');
-  const openSettings = params.get('settings') === 'google-tasks';
-  if (!gtStatus && !openSettings) return;
+  const settingsCategory = parseSettingsCategoryParam(params.get('settings'));
+  if (!gtStatus && !settingsCategory) return;
 
-  if (openSettings) queueMicrotask(() => input.setIsProfileOpen(true));
+  if (settingsCategory) {
+    queueMicrotask(() => {
+      input.setInitialSettingsCategory?.(settingsCategory);
+      input.setIsProfileOpen(true);
+    });
+  }
   if (gtStatus === 'connected') {
     input.showToast('✓ Google Tasks connected! Syncing in background…', { durationMs: 4000 });
   } else if (gtStatus === 'error') {
@@ -69,13 +77,19 @@ export function useGoogleTasksWebIntegration(options: UseGoogleTasksWebIntegrati
     search,
     activeListId,
     setIsProfileOpen,
+    setInitialSettingsCategory,
     showToastRef,
   } = options;
 
   useEffect(() => {
     if (isIndexRedirecting || typeof window === 'undefined') return;
-    consumeOAuthQueryParams({ search, setIsProfileOpen, showToast: showToastRef.current });
-  }, [isIndexRedirecting, search, setIsProfileOpen, showToastRef]);
+    consumeOAuthQueryParams({
+      search,
+      setIsProfileOpen,
+      setInitialSettingsCategory,
+      showToast: showToastRef.current,
+    });
+  }, [isIndexRedirecting, search, setInitialSettingsCategory, setIsProfileOpen, showToastRef]);
 
   const syncedUserRef = useRef<string | null>(null);
   useEffect(() => {
