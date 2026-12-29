@@ -1,10 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { QueryClient } from '@tanstack/react-query';
+import { QueryClient } from '@tanstack/react-query';
 import {
   DEFAULT_TASK_ROW_HEIGHT,
+  SUBTASK_COMPLETED_HEADER_HEIGHT,
   buildExpandedSubtaskSpanMap,
   resolveListReorderDragWithHeights,
   resolvePriorityModeDragWithHeights,
+  type SubtaskRowShape,
 } from '../mobile/src/utils/dragRowHeights';
 import { API_ENDPOINTS, type SmartViewTask, type TodoItem } from '../shared';
 
@@ -110,26 +112,27 @@ describe('height-based drag targeting', () => {
   it('accounts for expanded inline subtasks sitting between parent tasks', () => {
     const parents = [makeTask({ id: 'p1' }), makeTask({ id: 'p2' })];
     const heights = { p1: DEFAULT_TASK_ROW_HEIGHT, p2: 48, s1: 42, s2: 42 };
-    const visualRows = [
+    const visualRows: SubtaskRowShape[] = [
       { kind: 'task', task: { id: 'p1' } },
       { kind: 'task', task: { id: 'p2' } },
       { kind: 'subtask', task: { id: 's1' } },
       { kind: 'subtask', task: { id: 's2' } },
+      { kind: 'subtask-completed-header' },
     ];
     const extra = buildExpandedSubtaskSpanMap(visualRows, heights);
-    expect(extra).toEqual({ p2: 84 });
+    expect(extra).toEqual({ p2: 84 + SUBTASK_COMPLETED_HEADER_HEIGHT });
 
-    // p2 + its 2 subtasks span 48 + 84 = 132pt (midpoint 66pt).
+    // p2 + its 2 subtasks + completed header span 48 + 84 + 34 = 166pt (midpoint 83pt).
     const dragOpts = {
       sortMode: 'manual' as const,
       rowHeights: heights,
       fallbackStepPx: 48,
       extraSpanById: extra,
     };
-    expect(resolveListReorderDragWithHeights(parents, 'p1', 50, dragOpts)).toEqual({
+    expect(resolveListReorderDragWithHeights(parents, 'p1', 70, dragOpts)).toEqual({
       kind: 'none',
     });
-    expect(resolveListReorderDragWithHeights(parents, 'p1', 70, dragOpts)).toEqual({
+    expect(resolveListReorderDragWithHeights(parents, 'p1', 85, dragOpts)).toEqual({
       kind: 'reorder',
       targetIndex: 1,
       orderedIds: ['p2', 'p1'],
@@ -192,8 +195,8 @@ describe('smart-view editor Start timer and Add subtask helpers', () => {
   });
 
   it('creates a subtask under the parent task and invalidates related caches', async () => {
-    const invalidateQueries = vi.fn(async () => {});
-    const qc = { invalidateQueries } as unknown as QueryClient;
+    const qc = new QueryClient();
+    const invalidateQueries = vi.spyOn(qc, 'invalidateQueries').mockResolvedValue(undefined);
     const parent = makeSmartTask({ id: 'p-9', listId: 'l-4' });
 
     await createSmartTaskSubtask(qc, parent, {
