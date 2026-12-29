@@ -26,9 +26,8 @@ import {
   hasNativeInstallChanges,
 } from './mobile-fingerprint-helpers.mjs';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const repoRoot = path.resolve(__dirname, '../..');
+const scriptDir = path.dirname(fileURLToPath(import.meta.url));
+const repoRoot = path.resolve(scriptDir, '../..');
 const require = createRequire(import.meta.url);
 
 function runGit(args, options = {}) {
