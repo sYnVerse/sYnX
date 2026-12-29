@@ -319,6 +319,10 @@ case "$SHARD" in
     # Run every flow sequentially in original order for local end-to-end runs.
     maestro test .maestro/smoke.yaml --debug-output "$DEBUG_DIR/smoke"
     maestro test .maestro/welcome-tour.yaml --debug-output "$DEBUG_DIR/welcome-tour"
+    # Clear app data after the welcome tour and let Android finish its delayed
+    # remove-task kill before the widget seed launches.
+    adb shell pm clear io.christran.synx
+    sleep 2
     run_widget_checkoff
     run_offline_widget
     run_conflict
@@ -337,6 +341,10 @@ case "$SHARD" in
     ;;
   tour-and-widget)
     maestro test .maestro/welcome-tour.yaml --debug-output "$DEBUG_DIR/welcome-tour"
+    # Clear app data after the welcome tour and let Android finish its delayed
+    # remove-task kill before the widget seed launches.
+    adb shell pm clear io.christran.synx
+    sleep 2
     run_widget_checkoff
     run_offline_widget
     ;;
