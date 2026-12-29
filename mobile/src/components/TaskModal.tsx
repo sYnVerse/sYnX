@@ -127,6 +127,13 @@ interface TaskModalProps {
   onAddSubtask?: () => void;
 }
 
+function normalizeSingleLineTitle(value: string): string {
+  return value.replace(/\s*[\r\n]+\s*/g, (match, offset: number, str: string) => {
+    const atEdge = offset === 0 || offset + match.length === str.length;
+    return atEdge ? '' : ' ';
+  });
+}
+
 export const TaskModal: React.FC<TaskModalProps> = ({
   visible,
   onClose,
@@ -308,7 +315,8 @@ export const TaskModal: React.FC<TaskModalProps> = ({
   const handleVoiceTranscript = useCallback((transcript: string) => {
     setNow(Date.now());
     const prefix = voiceBaseTextRef.current.trim();
-    setText(prefix ? `${prefix} ${transcript}` : transcript);
+    const combined = prefix ? `${prefix} ${transcript}` : transcript;
+    setText(normalizeSingleLineTitle(combined));
     setConflictChoices((prev) => (prev.text === 'latest' ? { ...prev, text: 'mine' } : prev));
   }, []);
   const {
@@ -344,9 +352,10 @@ export const TaskModal: React.FC<TaskModalProps> = ({
   };
   const [prevOpenState, setPrevOpenState] = useState(openState);
   if (
-    (Object.keys(openState) as (keyof typeof openState)[]).some(
-      (k) => !Object.is(openState[k], prevOpenState[k]),
-    )
+    !Object.is(openState.visible, prevOpenState.visible) ||
+    !Object.is(openState.taskId, prevOpenState.taskId) ||
+    !Object.is(openState.isEditing, prevOpenState.isEditing) ||
+    !Object.is(openState.baseDay, prevOpenState.baseDay)
   ) {
     setPrevOpenState(openState);
     if (visible) {
@@ -372,7 +381,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
   }
 
   useEffect(() => {
-    if (!visible) return;
+    if (!visible) return undefined;
     let timer: ReturnType<typeof setTimeout>;
     const tick = () => {
       setNow(Date.now());
@@ -381,7 +390,9 @@ export const TaskModal: React.FC<TaskModalProps> = ({
       timer = setTimeout(tick, 60_000 - (Date.now() % 60_000) + 50);
     };
     tick();
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+    };
   }, [visible]);
 
   const quickState = computeQuickAddFormState({
@@ -430,7 +441,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
       const res = await callMobileApi<{ stats?: TaskCompletionStats }>(
         API_ENDPOINTS.todos.completions(taskId!, 20),
       );
-      return (res.data?.stats as TaskCompletionStats | undefined) ?? null;
+      return res.data?.stats ?? null;
     },
     enabled: Boolean(visible && isEditing && taskId && !isTempTodoId(taskId)),
   });
@@ -657,7 +668,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
     );
   };
 
-  const handleSave = (saveNow: number) => {
+  const handleSave = (saveNow: number, afterSuccess?: () => void) => {
     if (saveDisabled) return;
     Keyboard.dismiss();
     const reminderAt = isSubtask ? undefined : quickState.resolveEffectiveReminderAt(saveNow);
@@ -668,7 +679,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
     const shouldAskReminder =
       !isSubtask && reminderAt != null && quickState.reminderTouchedEffective;
 
-    const resolvedText = (quickState.effectiveTitle || text).trim();
+    const resolvedText = normalizeSingleLineTitle(quickState.effectiveTitle || text).trim();
     let editMeta: TaskEditMeta | undefined;
     if (isEditing) {
       const currentValues: TaskDraftValues = isSubtask
@@ -723,6 +734,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
       if (shouldAskReminder) {
         maybeAskOnReminder().catch(() => {});
       }
+      afterSuccess?.();
     };
 
     const resolvedCreateListId =
@@ -744,10 +756,10 @@ export const TaskModal: React.FC<TaskModalProps> = ({
         },
         editMeta,
       );
-      if (result && typeof (result as Promise<void>).then === 'function') {
+      if (result && typeof result.then === 'function') {
         triggerHaptic();
         setSaving(true);
-        (result as Promise<void>)
+        result
           .then(() => {
             finishSuccess();
           })
@@ -953,8 +965,9 @@ export const TaskModal: React.FC<TaskModalProps> = ({
                 placeholderTextColor={theme.inputPlaceholder}
                 value={text}
                 onChangeText={(next) => {
+                  const normalized = normalizeSingleLineTitle(next);
                   setNow(Date.now());
-                  setText(next);
+                  setText(normalized);
                   if (voiceError) clearVoiceError();
                   if (conflictChoices.text === 'latest') {
                     setConflictChoices((prev) => ({ ...prev, text: 'mine' }));
@@ -967,6 +980,8 @@ export const TaskModal: React.FC<TaskModalProps> = ({
                 }}
                 multiline
                 scrollEnabled
+                returnKeyType="done"
+                submitBehavior="blurAndSubmit"
                 autoFocus={!isEditing || isEditingTitle}
                 editable={!saving}
                 accessibilityLabel="Task description"
@@ -1108,11 +1123,20 @@ export const TaskModal: React.FC<TaskModalProps> = ({
                 onPress={() => {
                   if (saving || !onAddSubtask) return;
                   triggerHaptic();
-                  confirmDiscardIfNeeded(isDirty || hasConflictUI, () => {
-                    if (activeDraft) {
-                      onDiscardDraft?.();
-                    }
+                  if (!isDirty && !hasConflictUI) {
                     onClose();
+                    onAddSubtask();
+                    return;
+                  }
+                  if (saveDisabled) {
+                    showError(
+                      hasConflictUI && !allConflictsResolved
+                        ? 'Resolve changes before adding a subtask'
+                        : 'Finish editing the task before adding a subtask',
+                    );
+                    return;
+                  }
+                  handleSave(Date.now(), () => {
                     onAddSubtask();
                   });
                 }}
@@ -1860,9 +1884,11 @@ const styles = StyleSheet.create({
   },
   inputRowField: {
     flex: 1,
+    minWidth: 0,
   },
   titleDisplayBox: {
     justifyContent: 'center',
+    minWidth: 0,
   },
   titleDisplayText: {
     fontSize: typography.md,
