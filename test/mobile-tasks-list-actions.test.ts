@@ -521,6 +521,7 @@ describe('TasksScreen list archive and delete success callbacks', () => {
       priority: 'none',
       reminderSent: false,
       recurrence: 'none',
+      sortOrder: 0,
       createdAt: 100,
     };
     const task2 = {
@@ -531,6 +532,7 @@ describe('TasksScreen list archive and delete success callbacks', () => {
       priority: 'none',
       reminderSent: false,
       recurrence: 'none',
+      sortOrder: 1,
       createdAt: 200,
     };
     mocks.setMockTodos([task1, task2]);
