@@ -673,6 +673,7 @@ describe('mobile UX rendered component checks', () => {
       expect(text).toContain('Subtask of Plan trip');
       expect(text).toContain('Priority Level');
       expect(text).not.toContain('Recurrence Pattern');
+      expect(text).not.toContain('Deadline');
       expect(text).not.toContain('Set Quick Reminder');
       expect(findFirst(tree, (el) => el.props?.testID === 'task-modal-add-subtask-btn')).toBeNull();
       expect(
@@ -883,12 +884,30 @@ describe('mobile UX rendered component checks', () => {
         onClose: moveClose,
         onSave: moveSave,
       });
-      const targetListPill = findFirst(
+      const moveSelector = findFirst(
         moveInitTree,
+        (el) => el.props.testID === 'task-move-list-selector',
+      );
+      expect(moveSelector).not.toBeNull();
+      (moveSelector!.props.onPress as () => void)();
+      mocks.beginRender();
+      const moveSheetTree = TaskModal({
+        visible: true,
+        isEditing: true,
+        taskId: 't-move',
+        currentListId: 'list-1',
+        availableLists: moveLists,
+        initialText: 'Move me',
+        onAddSubtask: moveAddSub,
+        onClose: moveClose,
+        onSave: moveSave,
+      });
+      const targetListOption = findFirst(
+        moveSheetTree,
         (el) => el.props.testID === 'task-move-list-list-2',
       );
-      expect(targetListPill).not.toBeNull();
-      (targetListPill!.props.onPress as () => void)();
+      expect(targetListOption).not.toBeNull();
+      (targetListOption!.props.onPress as () => void)();
       mocks.beginRender();
       const movedTree = TaskModal({
         visible: true,
@@ -989,6 +1008,163 @@ describe('mobile UX rendered component checks', () => {
       expect(failingSave).toHaveBeenCalledTimes(1);
       expect(failingClose).not.toHaveBeenCalled();
       expect(failingAddSub).not.toHaveBeenCalled();
+    });
+
+    it('opens existing bi-weekly and monthly tasks under Custom without rewriting values', () => {
+      for (const tc of [
+        {
+          recurrence: 'biweekly' as const,
+          interval: '2',
+          unit: 'weeks',
+          summary: 'Repeats every 2 weeks',
+        },
+        {
+          recurrence: 'monthly' as const,
+          interval: '1',
+          unit: 'months',
+          summary: 'Repeats every 1 month',
+        },
+      ]) {
+        const onSave = vi.fn();
+        mocks.resetHooks();
+        mocks.beginRender();
+        const tree = TaskModal({
+          visible: true,
+          isEditing: true,
+          taskId: `t-${tc.recurrence}`,
+          initialText: 'Recurring item',
+          initialRecurrence: tc.recurrence,
+          onClose: vi.fn(),
+          onSave,
+        });
+
+        expect(
+          findFirst(tree, (el) => el.props.accessibilityLabel === 'Recurrence Bi-weekly'),
+        ).toBeNull();
+        expect(
+          findFirst(tree, (el) => el.props.accessibilityLabel === 'Recurrence Monthly'),
+        ).toBeNull();
+        expect(
+          findFirst(tree, (el) => el.props.accessibilityLabel === 'Recurrence None'),
+        ).not.toBeNull();
+        expect(
+          findFirst(tree, (el) => el.props.accessibilityLabel === 'Recurrence Daily'),
+        ).not.toBeNull();
+        expect(
+          findFirst(tree, (el) => el.props.accessibilityLabel === 'Recurrence Weekly'),
+        ).not.toBeNull();
+
+        const customChip = findFirst(
+          tree,
+          (el) => el.props.accessibilityLabel === 'Custom recurrence interval',
+        );
+        expect(customChip).not.toBeNull();
+        expect(customChip!.props.accessibilityState).toEqual({ selected: true });
+
+        const intervalInput = findFirst(
+          tree,
+          (el) => el.props.accessibilityLabel === 'Custom repeat interval',
+        );
+        expect(intervalInput!.props.value).toBe(tc.interval);
+
+        const unitBtn = findFirst(
+          tree,
+          (el) => el.props.accessibilityLabel === `Repeat unit ${tc.unit}`,
+        );
+        expect(unitBtn!.props.accessibilityState).toEqual({ selected: true });
+        expect(collectText(tree)).toContain(tc.summary);
+
+        const saveBtn = findFirst(tree, (el) => el.props.accessibilityLabel === 'Save task');
+        (saveBtn!.props.onPress as () => void)();
+        expect(onSave).toHaveBeenCalledWith(
+          expect.objectContaining({ recurrence: tc.recurrence }),
+          expect.objectContaining({ dirtyFields: [] }),
+        );
+      }
+    });
+
+    it('renders Deadline button and opens quick reminders modal with restore behavior', () => {
+      const renderEdit = (initialReminderAt?: number) => {
+        mocks.beginRender();
+        return TaskModal({
+          visible: true,
+          isEditing: true,
+          taskId: 't-deadline',
+          initialText: 'Call mom',
+          initialReminderAt,
+          onClose: vi.fn(),
+          onSave: vi.fn(),
+        });
+      };
+
+      mocks.resetHooks();
+      const closedTree = renderEdit();
+      const closedText = collectText(closedTree);
+      expect(closedText).toContain('Deadline');
+      expect(closedText).not.toContain('Set Quick Reminder');
+
+      const deadlineBtn = findFirst(closedTree, (el) => el.props.testID === 'task-deadline-btn');
+      expect(deadlineBtn).not.toBeNull();
+      expect(deadlineBtn!.props.accessibilityLabel).toBe('Deadline: None');
+      expect(
+        findFirst(closedTree, (el) => el.props.testID === 'task-quick-reminders-modal'),
+      ).toBeNull();
+      expect(
+        findFirst(
+          closedTree,
+          (el) => el.props.accessibilityLabel === 'Push reminder back 15 minutes',
+        ),
+      ).toBeNull();
+
+      (deadlineBtn!.props.onPress as () => void)();
+      const openTree = renderEdit();
+      const modal = findFirst(openTree, (el) => el.props.testID === 'task-quick-reminders-modal');
+      expect(modal).not.toBeNull();
+      const modalText = collectText(modal);
+      expect(modalText).toContain('None');
+      expect(modalText).toContain('+5m');
+      expect(modalText).toContain('+15m');
+      expect(modalText).toContain('+30m');
+      expect(modalText).toContain('+60m');
+      expect(modalText).toContain('Pick date & time');
+      expect(
+        findFirst(openTree, (el) => el.props.testID === 'quick-reminder-hour-9'),
+      ).not.toBeNull();
+
+      const plus15 = findFirst(
+        openTree,
+        (el) => el.props.accessibilityLabel === 'Push reminder back 15 minutes',
+      );
+      (plus15!.props.onPress as () => void)();
+      const selectedTree = renderEdit();
+      expect(
+        findFirst(
+          selectedTree,
+          (el) => el.props.accessibilityLabel === 'Push reminder back 15 minutes',
+        )!.props.accessibilityState,
+      ).toEqual({ selected: true });
+
+      // Tapping the selected offset again restores the initial reminder (None).
+      const plus15Again = findFirst(
+        selectedTree,
+        (el) => el.props.accessibilityLabel === 'Push reminder back 15 minutes',
+      );
+      (plus15Again!.props.onPress as () => void)();
+      const restoredTree = renderEdit();
+      const doneBtn = findFirst(
+        restoredTree,
+        (el) => el.props.testID === 'quick-reminders-done-btn',
+      );
+      (doneBtn!.props.onPress as () => void)();
+
+      const afterClose = renderEdit();
+      expect(
+        findFirst(afterClose, (el) => el.props.testID === 'task-quick-reminders-modal'),
+      ).toBeNull();
+      expect(
+        findFirst(afterClose, (el) => el.props.testID === 'task-deadline-btn')!.props
+          .accessibilityLabel,
+      ).toBe('Deadline: None');
     });
   });
 

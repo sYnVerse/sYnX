@@ -187,7 +187,7 @@ describe('mobile TaskModal Move to list picker (#396)', () => {
     mocks.clearStates();
   });
 
-  it('renders list pills in edit mode and includes target listId in editMeta.payload on save', () => {
+  it('opens Move to list selector sheet in edit mode and saves chosen listId', () => {
     const onSave = vi.fn();
     const renderModal = () => {
       mocks.resetState();
@@ -209,11 +209,27 @@ describe('mobile TaskModal Move to list picker (#396)', () => {
     };
 
     const tree1 = renderModal();
-    const destPill = findFirst(tree1, (node) => node.props.testID === 'task-move-list-list-b');
-    expect(destPill).toBeTruthy();
-    (destPill!.props.onPress as () => void)();
+    const selector = findFirst(tree1, (node) => node.props.testID === 'task-move-list-selector');
+    expect(selector).toBeTruthy();
+    expect(selector!.props.accessibilityLabel).toBe('Move to list: Inbox');
+    expect(findFirst(tree1, (node) => node.props.testID === 'task-move-list-list-b')).toBeNull();
+    (selector!.props.onPress as () => void)();
+
+    const sheetTree = renderModal();
+    const destOption = findFirst(
+      sheetTree,
+      (node) => node.props.testID === 'task-move-list-list-b',
+    );
+    expect(destOption).toBeTruthy();
+    (destOption!.props.onPress as () => void)();
 
     const tree2 = renderModal();
+    expect(findFirst(tree2, (node) => node.props.testID === 'task-move-list-sheet')).toBeNull();
+    const updatedSelector = findFirst(
+      tree2,
+      (node) => node.props.testID === 'task-move-list-selector',
+    );
+    expect(updatedSelector!.props.accessibilityLabel).toBe('Move to list: Work');
     const saveBtn = findFirst(tree2, (node) => node.props.accessibilityLabel === 'Save task');
     expect(saveBtn).toBeTruthy();
     (saveBtn!.props.onPress as () => void)();
