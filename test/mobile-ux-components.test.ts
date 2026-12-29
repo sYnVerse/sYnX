@@ -218,6 +218,9 @@ vi.mock('lucide-react-native', () => ({
   Calendar: mocks.IconStub,
   MoreHorizontal: mocks.IconStub,
   Circle: mocks.IconStub,
+  Search: mocks.IconStub,
+  CheckSquare: mocks.IconStub,
+  ArrowUpDown: mocks.IconStub,
 }));
 
 vi.mock('@tanstack/react-query', () => ({
@@ -1023,6 +1026,8 @@ describe('mobile UX rendered component checks', () => {
       });
 
       const text = collectText(tree);
+      expect(text).not.toContain('Tasks');
+      expect(text).toContain('List');
       expect(text).toContain('Pin to widget');
       expect(text).toContain('Share list access');
       expect(text).toContain('Edit list details');
@@ -1069,6 +1074,84 @@ describe('mobile UX rendered component checks', () => {
       expect(onDeleteList).toHaveBeenCalledTimes(1);
     });
 
+    it('renders Tasks and List sections with task callbacks invoked after close', () => {
+      vi.useFakeTimers();
+      const onClose = vi.fn();
+      const onSearchTasks = vi.fn();
+      const onSelectTasks = vi.fn();
+      const onReorderTasks = vi.fn();
+
+      const tree = ListOptionsModal({
+        visible: true,
+        list: ownedList,
+        onClose,
+        onSearchTasks,
+        onSelectTasks,
+        onReorderTasks,
+        onToggleArchive: vi.fn(),
+        onDeleteList: vi.fn(),
+      });
+
+      const text = collectText(tree);
+      expect(text).toContain('Tasks');
+      expect(text).toContain('Search this list');
+      expect(text).toContain('Select tasks');
+      expect(text).toContain('Reorder tasks');
+      expect(text).toContain('List');
+      expect(text.indexOf('Tasks')).toBeLessThan(text.indexOf('List'));
+
+      const searchBtn = findFirst(
+        tree,
+        (el) =>
+          el.type === mocks.TouchableOpacity &&
+          el.props.accessibilityLabel === 'Search this list',
+      );
+      const selectBtn = findFirst(
+        tree,
+        (el) =>
+          el.type === mocks.TouchableOpacity && el.props.accessibilityLabel === 'Select tasks',
+      );
+      const reorderBtn = findFirst(
+        tree,
+        (el) =>
+          el.type === mocks.TouchableOpacity && el.props.accessibilityLabel === 'Reorder tasks',
+      );
+      expect(searchBtn).not.toBeNull();
+      expect(selectBtn).not.toBeNull();
+      expect(reorderBtn).not.toBeNull();
+
+      (searchBtn!.props.onPress as () => void)();
+      (selectBtn!.props.onPress as () => void)();
+      (reorderBtn!.props.onPress as () => void)();
+      expect(onClose).toHaveBeenCalledTimes(3);
+      expect(onSearchTasks).not.toHaveBeenCalled();
+      expect(onSelectTasks).not.toHaveBeenCalled();
+      expect(onReorderTasks).not.toHaveBeenCalled();
+
+      vi.runAllTimers();
+      expect(onSearchTasks).toHaveBeenCalledTimes(1);
+      expect(onSelectTasks).toHaveBeenCalledTimes(1);
+      expect(onReorderTasks).toHaveBeenCalledTimes(1);
+    });
+
+    it('omits unavailable task rows while keeping the Tasks heading', () => {
+      const tree = ListOptionsModal({
+        visible: true,
+        list: ownedList,
+        onClose: vi.fn(),
+        onSearchTasks: vi.fn(),
+        onToggleArchive: vi.fn(),
+      });
+
+      const text = collectText(tree);
+      expect(text).toContain('Tasks');
+      expect(text).toContain('Search this list');
+      expect(text).not.toContain('Select tasks');
+      expect(text).not.toContain('Reorder tasks');
+      expect(text).toContain('List');
+      expect(text).toContain('Archive list');
+    });
+
     it('hides owner-only Share, Edit details, and Delete list options for non-owners', () => {
       const sharedTree = ListOptionsModal({
         visible: true,
@@ -1081,7 +1164,10 @@ describe('mobile UX rendered component checks', () => {
         onDeleteList: vi.fn(),
       });
       const text = collectText(sharedTree);
+      expect(text).not.toContain('Tasks');
+      expect(text).toContain('List');
       expect(text).toContain('Unpin from widget');
+      expect(text).toContain('Leave list');
       expect(text).not.toContain('Share list access');
       expect(text).not.toContain('Edit list details');
       expect(text).not.toContain('Delete list');
