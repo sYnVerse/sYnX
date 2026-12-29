@@ -70,6 +70,17 @@ export function resolveTargetSiblingIndex(
   return { idx, targetIndex, overflowPx: direction * Math.max(0, distance - cumulative) };
 }
 
+function getSubtaskExtraSpan(
+  row: { kind: string; task?: { id: string } },
+  rowHeights: RowHeightMap,
+  fallbackSubtaskStepPx: number,
+): number {
+  if (row.kind === 'subtask' && row.task) {
+    return rowHeights[row.task.id] || fallbackSubtaskStepPx;
+  }
+  return row.kind === 'subtask-completed-header' ? 34 : 0;
+}
+
 /**
  * Sums the vertical height of inline subtask rows rendered between top-level parent tasks.
  */
@@ -83,16 +94,11 @@ export function buildExpandedSubtaskSpanMap(
   for (const row of rows) {
     if (row.kind === 'task') {
       parentId = row.task?.id ?? null;
-    } else if (parentId) {
-      const span =
-        row.kind === 'subtask' && row.task
-          ? rowHeights[row.task.id] || fallbackSubtaskStepPx
-          : row.kind === 'subtask-completed-header'
-            ? 34
-            : 0;
-      if (span) extra[parentId] = (extra[parentId] ?? 0) + span;
-      else parentId = null;
+      continue;
     }
+    const span = parentId ? getSubtaskExtraSpan(row, rowHeights, fallbackSubtaskStepPx) : 0;
+    if (parentId && span) extra[parentId] = (extra[parentId] ?? 0) + span;
+    else parentId = null;
   }
   return extra;
 }

@@ -1250,7 +1250,8 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
     }
   }
 
-  const isReorderMode = reorderModeActive && !isSelectionMode && canReorderAny;
+  const isReorderMode =
+    reorderModeActive && prevListIdForReorder === listId && !isSelectionMode && canReorderAny;
   const enterReorderMode = React.useCallback(() => {
     if (!canReorderAny) return;
     exitSelectionMode();
