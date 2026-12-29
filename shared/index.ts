@@ -732,6 +732,8 @@ export * from './list-archive';
 
 export * from './list-permissions';
 
+export * from './mcp';
+
 export * from './mobile-ux';
 
 export * from './mobile-version';
