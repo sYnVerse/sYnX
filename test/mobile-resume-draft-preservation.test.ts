@@ -596,6 +596,7 @@ const mocks = vi.hoisted(() => {
   };
 
   const iconsMod = {
+    ArrowUpDown: icon('ArrowUpDown'),
     Search: icon('Search'),
     Plus: icon('Plus'),
     FolderKanban: icon('FolderKanban'),

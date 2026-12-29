@@ -145,6 +145,8 @@ vi.mock('lucide-react-native', () => ({
   Copy: mocks.IconStub,
   Mic: mocks.IconStub,
   MicOff: mocks.IconStub,
+  Play: mocks.IconStub,
+  Plus: mocks.IconStub,
   Trash2: mocks.IconStub,
   X: mocks.IconStub,
 }));

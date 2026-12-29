@@ -147,7 +147,6 @@ describe('TaskRow single-line title truncation (#579)', () => {
       isPending: false,
       onToggleCompleted: vi.fn(),
       onEdit,
-      onAddSubtask: vi.fn(),
       onToggleStart: vi.fn(),
     });
 
@@ -174,8 +173,42 @@ describe('TaskRow single-line title truncation (#579)', () => {
     const rowBtn = findFirst(tree, (el) => el.props.testID === `task-row-${item.id}`);
     expect(rowBtn).not.toBeNull();
     expect(rowBtn!.props.accessibilityLabel).toBe(`Edit task ${LONG_TITLE}`);
+    expect(flattenStyle(rowBtn!.props.style).paddingVertical).toBe(8);
     (rowBtn!.props.onPress as () => void)();
     expect(onEdit).toHaveBeenCalledWith(item);
+
+    // Compact checkbox layout keeps a 44pt tap target via hitSlop.
+    const checkboxBtn = findFirst(tree, (el) => el.props.accessibilityRole === 'checkbox');
+    expect(checkboxBtn).not.toBeNull();
+    const cbStyle = flattenStyle(checkboxBtn!.props.style);
+    expect(cbStyle.width).toBe(26);
+    expect(cbStyle.height).toBe(26);
+    expect(checkboxBtn!.props.hitSlop).toEqual({ top: 9, bottom: 9, left: 9, right: 9 });
+
+    // Play, add-subtask, and drag handle are absent from the default row.
+    expect(
+      findFirst(tree, (el) => el.props.accessibilityLabel === `Start timer for ${LONG_TITLE}`),
+    ).toBeNull();
+    expect(findFirst(tree, (el) => el.props.testID === `task-add-subtask-${item.id}`)).toBeNull();
+    expect(findFirst(tree, (el) => el.props.accessibilityRole === 'adjustable')).toBeNull();
+
+    // Drag handle renders compactly with 44pt hitSlop only in reorder mode.
+    const reorderTree = TaskRow({
+      item,
+      canEdit: true,
+      isOwner: true,
+      isPending: false,
+      canDragReorder: true,
+      reorderMode: true,
+      onToggleCompleted: vi.fn(),
+      onEdit: vi.fn(),
+    });
+    const handle = findFirst(reorderTree, (el) => el.props.accessibilityRole === 'adjustable');
+    expect(handle).not.toBeNull();
+    const handleStyle = flattenStyle(handle!.props.style);
+    expect(handleStyle.width).toBe(28);
+    expect(handleStyle.height).toBe(28);
+    expect(handle!.props.hitSlop).toEqual({ top: 8, bottom: 8, left: 8, right: 8 });
   });
 
   it('keeps subtask, completed, search-highlighted, and selection rows usable with 1-line ellipsis', () => {
@@ -213,6 +246,7 @@ describe('TaskRow single-line title truncation (#579)', () => {
     );
 
     const rowBtn = findFirst(subtaskTree, (el) => el.props.testID === `task-row-${subtask.id}`);
+    expect(flattenStyle(rowBtn!.props.style).paddingVertical).toBe(6);
     (rowBtn!.props.onPress as () => void)();
     expect(onToggleSelect).toHaveBeenCalledWith(subtask);
   });

@@ -449,16 +449,14 @@ describe('mobile UX rendered component checks', () => {
       expect(findFirst(tree, (el) => el.type === mocks.Pencil)).toBeNull();
       expect(findFirst(tree, (el) => el.type === mocks.Trash2)).toBeNull();
 
+      // Add subtask button is moved off the default task row into TaskModal.
       const addSubtaskBtn = findFirst(
         tree,
         (el) =>
           el.type === mocks.TouchableOpacity &&
           el.props.accessibilityLabel === 'Add subtask for Buy groceries',
       );
-      expect(addSubtaskBtn).not.toBeNull();
-      expect(findFirst(addSubtaskBtn, (el) => el.type === mocks.Plus)).not.toBeNull();
-      (addSubtaskBtn!.props.onPress as () => void)();
-      expect(onOpenSubtasks).toHaveBeenCalledWith(itemWithSubtasks);
+      expect(addSubtaskBtn).toBeNull();
 
       const chip = findFirst(
         tree,
@@ -468,7 +466,7 @@ describe('mobile UX rendered component checks', () => {
       );
       expect(chip).not.toBeNull();
       (chip!.props.onPress as () => void)();
-      expect(onOpenSubtasks).toHaveBeenCalledTimes(2);
+      expect(onOpenSubtasks).toHaveBeenCalledTimes(1);
     });
 
     it('displays formatted reminder date+time pill when reminderAt is set and omits it when null/undefined', () => {
@@ -508,10 +506,23 @@ describe('mobile UX rendered component checks', () => {
         isEditing: true,
         taskId: 'task-1',
         initialText: 'Buy groceries',
+        onAddSubtask: vi.fn(),
         onClose: vi.fn(),
         onSave: vi.fn(),
         onDelete,
       });
+      const modalAddSubtaskBtn = findFirst(
+        editTree,
+        (el) => el.props.testID === 'task-modal-add-subtask-btn',
+      );
+      expect(modalAddSubtaskBtn).not.toBeNull();
+      const modalTitleText = findFirst(
+        editTree,
+        (el) => el.props.testID === 'task-modal-title-text',
+      );
+      expect(modalTitleText).not.toBeNull();
+      expect(modalTitleText!.props.numberOfLines).toBe(2);
+      expect(modalTitleText!.props.ellipsizeMode).toBe('tail');
       const deleteBtn = findFirst(
         editTree,
         (el) => el.type === mocks.TouchableOpacity && el.props.accessibilityLabel === 'Delete task',
@@ -527,12 +538,17 @@ describe('mobile UX rendered component checks', () => {
       const editNoDeleteTree = TaskModal({
         visible: true,
         isEditing: true,
+        isCompleted: true,
         taskId: 'task-1',
         initialText: 'Buy groceries',
+        onAddSubtask: vi.fn(),
         onClose: vi.fn(),
         onSave: vi.fn(),
         onDelete: undefined,
       });
+      expect(
+        findFirst(editNoDeleteTree, (el) => el.props.testID === 'task-modal-add-subtask-btn'),
+      ).toBeNull();
       expect(
         findFirst(
           editNoDeleteTree,
@@ -640,6 +656,8 @@ describe('mobile UX rendered component checks', () => {
         initialText: 'Pack passport',
         initialDurationMinutes: 10,
         initialPriority: 'medium',
+        onAddSubtask: vi.fn(),
+        onStartTimer: vi.fn(),
         onClose,
         onSave,
       });
@@ -650,6 +668,15 @@ describe('mobile UX rendered component checks', () => {
       expect(text).toContain('Priority Level');
       expect(text).not.toContain('Recurrence Pattern');
       expect(text).not.toContain('Set Quick Reminder');
+      expect(findFirst(tree, (el) => el.props?.testID === 'task-modal-add-subtask-btn')).toBeNull();
+      expect(
+        findFirst(tree, (el) => el.props?.testID === 'task-modal-start-timer-btn'),
+      ).not.toBeNull();
+
+      const titleText = findFirst(tree, (el) => el.props?.testID === 'task-modal-title-text');
+      expect(titleText).not.toBeNull();
+      expect(titleText!.props.numberOfLines).toBe(2);
+      expect(titleText!.props.ellipsizeMode).toBe('tail');
 
       const saveBtn = findFirst(
         tree,

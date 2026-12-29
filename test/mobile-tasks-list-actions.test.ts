@@ -141,6 +141,8 @@ vi.mock('expo-haptics', () => ({
   impactAsync: vi.fn(async () => {}),
 }));
 vi.mock('lucide-react-native', () => ({
+  ArrowUpDown: mocks.Stub,
+  ChevronDown: mocks.Stub,
   Search: mocks.Stub,
   Plus: mocks.Stub,
   FolderKanban: mocks.Stub,
