@@ -669,7 +669,7 @@ describe('wearSync mobile service', () => {
   });
 
   it('splits WEAR_APP_VERSION out from MOBILE_APP_VERSION and wires Gradle to read it', () => {
-    expect(WEAR_APP_VERSION).toBe('1.0.0');
+    expect(WEAR_APP_VERSION).toBe('1.0.1');
     expect(WEAR_VERSION).toBe(`v${WEAR_APP_VERSION}`);
     expect(WEAR_APP_VERSION).not.toBe(MOBILE_APP_VERSION);
     expect(wearGradle).toContain('../src/shared/wear-version.ts');
