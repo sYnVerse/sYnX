@@ -1,13 +1,16 @@
-import type { ComponentProps, ReactNode } from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { type El, findFirst, findAll } from './helpers/jsxTree';
+import { type El, findFirst, findAll, invokeProp, isRecord } from './helpers/jsxTree';
 
 // Covers the shared mobile modal shell (MobileModal) and the discard guard
 // (confirmDiscardIfNeeded) added so ordinary sheets close on an outside tap,
 // while confirmations and permission prompts stay open until a button is pressed.
 
 const mocks = vi.hoisted(() => {
-  (globalThis as unknown as { __DEV__?: boolean }).__DEV__ = false;
+  Object.defineProperty(globalThis, '__DEV__', {
+    value: false,
+    configurable: true,
+    writable: true,
+  });
 
   let hookStates: unknown[] = [];
   let hookIndex = 0;
@@ -119,30 +122,31 @@ const mocks = vi.hoisted(() => {
   const jsxRuntime = { jsx, jsxs: jsx, jsxDEV: jsx, Fragment: Symbol.for('react.fragment') };
   const react: Record<string, unknown> = {
     ...jsxRuntime,
-    useState: <T>(initial: T | (() => T)) => {
+    useState: (initial: unknown) => {
       const idx = hookIndex++;
       if (!(idx in hookStates)) {
-        hookStates[idx] = typeof initial === 'function' ? (initial as () => T)() : initial;
-      }
-      const setState = (next: T | ((prev: T) => T)) => {
         hookStates[idx] =
-          typeof next === 'function' ? (next as (prev: T) => T)(hookStates[idx] as T) : next;
+          typeof initial === 'function' ? Reflect.apply(initial, undefined, []) : initial;
+      }
+      const setState = (next: unknown) => {
+        hookStates[idx] =
+          typeof next === 'function' ? Reflect.apply(next, undefined, [hookStates[idx]]) : next;
       };
-      return [hookStates[idx] as T, setState] as const;
+      return [hookStates[idx], setState] as const;
     },
-    useRef: <T>(initial: T) => {
+    useRef: (initial: unknown) => {
       const idx = hookIndex++;
       if (!(idx in hookStates)) {
         hookStates[idx] = { current: initial };
       }
-      return hookStates[idx] as { current: T };
+      return hookStates[idx];
     },
     useId: () => {
       const idx = hookIndex++;
       if (!(idx in hookStates)) {
         hookStates[idx] = `modal-id-${idx}`;
       }
-      return hookStates[idx] as string;
+      return typeof hookStates[idx] === 'string' ? hookStates[idx] : `modal-id-${idx}`;
     },
     useSyncExternalStore: <T>(
       _subscribe: (onStoreChange: () => void) => () => void,
@@ -335,15 +339,23 @@ import type { TodoItem, TodoList } from '../shared';
 
 const { Modal, View, TouchableOpacity, KeyboardAvoidingView } = mocks.reactNative;
 
+function toEl(node: unknown): El {
+  if (isRecord(node) && 'type' in node && isRecord(node.props)) {
+    return { type: node.type, props: node.props, key: node.key };
+  }
+  throw new Error('Expected JSX element');
+}
+
 function expandTree(node: unknown, stopAt: Set<unknown> = new Set()): unknown {
   if (node == null || typeof node !== 'object') return node;
   if (Array.isArray(node)) return node.map((child) => expandTree(child, stopAt));
-  const el = node as El;
+  if (!isRecord(node) || !('type' in node) || !isRecord(node.props)) return node;
+  const el: El = { type: node.type, props: node.props, key: node.key };
   if (typeof el.type === 'function' && !mocks.primitives.has(el.type) && !stopAt.has(el.type)) {
-    const rendered = (el.type as (props: Record<string, unknown>) => unknown)(el.props);
+    const rendered: unknown = Reflect.apply(el.type, undefined, [el.props]);
     return expandTree(rendered, stopAt);
   }
-  if (el.props?.children !== undefined) {
+  if (el.props.children !== undefined) {
     return {
       ...el,
       props: {
@@ -361,7 +373,7 @@ function renderModal(props: Partial<ComponentProps<typeof MobileModal>> = {}) {
   const tree = MobileModal({
     visible: true,
     onRequestClose,
-    children: marker as unknown as ReactNode,
+    children: marker,
     ...props,
   });
   return { tree, onRequestClose, marker };
@@ -447,7 +459,7 @@ describe('confirmDiscardIfNeeded', () => {
 describe('MobileModal', () => {
   it('renders a slide-in transparent Modal that forwards Android back to onRequestClose', () => {
     const { tree, onRequestClose } = renderModal();
-    const modal = tree as unknown as El;
+    const modal = toEl(tree);
     expect(modal.type).toBe(Modal);
     expect(modal.props.visible).toBe(true);
     expect(modal.props.transparent).toBe(true);
@@ -461,16 +473,16 @@ describe('MobileModal', () => {
     expect(backdrop).toHaveLength(1);
     expect(backdrop[0].props.accessibilityRole).toBe('button');
     expect(backdrop[0].props.accessibilityLabel).toBe('Dismiss');
-    (backdrop[0].props.onPress as () => void)();
+    invokeProp(backdrop[0], 'onPress');
     expect(onRequestClose).toHaveBeenCalledTimes(1);
   });
 
   it('closes when the dimmed area around a centered dialog is tapped', () => {
     const { tree, onRequestClose } = renderModal({ presentation: 'center' });
-    expect((tree as unknown as El).props.animationType).toBe('fade');
+    expect(toEl(tree).props.animationType).toBe('fade');
     const backdrop = findAll(tree, (el) => el.type === TouchableOpacity);
     expect(backdrop).toHaveLength(1);
-    (backdrop[0].props.onPress as () => void)();
+    invokeProp(backdrop[0], 'onPress');
     expect(onRequestClose).toHaveBeenCalledTimes(1);
   });
 
@@ -496,12 +508,12 @@ describe('MobileModal', () => {
 
   it('still forwards Android back to onRequestClose when not dismissible', () => {
     const { tree, onRequestClose } = renderModal({ dismissible: false, presentation: 'center' });
-    expect((tree as unknown as El).props.onRequestClose).toBe(onRequestClose);
+    expect(toEl(tree).props.onRequestClose).toBe(onRequestClose);
   });
 
   it('renders its children inside the modal', () => {
     const { tree, marker } = renderModal();
-    expect(findAll(tree, (el) => el === (marker as unknown as El))).toHaveLength(1);
+    expect(findAll(tree, (el) => Object.is(el, marker))).toHaveLength(1);
   });
 
   it('avoids the keyboard for sheets but not for centered dialogs by default', () => {
@@ -518,7 +530,7 @@ describe('MobileModal', () => {
       onRequestClose: () => confirmDiscardIfNeeded(dirty, onClose),
     });
     const [backdrop] = findAll(tree, (el) => el.type === TouchableOpacity);
-    (backdrop.props.onPress as () => void)();
+    invokeProp(backdrop, 'onPress');
     expect(getCurrentAppAlert()).not.toBeNull();
     expect(onClose).not.toHaveBeenCalled();
     selectAppAlertButton(getCurrentAppAlert()!.buttons[1]);
@@ -531,7 +543,7 @@ describe('MobileModal', () => {
       onRequestClose: () => confirmDiscardIfNeeded(false, onClose),
     });
     const [backdrop] = findAll(tree, (el) => el.type === TouchableOpacity);
-    (backdrop.props.onPress as () => void)();
+    invokeProp(backdrop, 'onPress');
     expect(getCurrentAppAlert()).toBeNull();
     expect(onClose).toHaveBeenCalledTimes(1);
   });
@@ -541,7 +553,7 @@ describe('MobileModal', () => {
     const { tree } = renderModal({
       onRequestClose: () => confirmDiscardIfNeeded(true, onClose),
     });
-    ((tree as unknown as El).props.onRequestClose as () => void)();
+    invokeProp(toEl(tree), 'onRequestClose');
     expect(getCurrentAppAlert()).not.toBeNull();
     expect(onClose).not.toHaveBeenCalled();
   });
@@ -603,13 +615,13 @@ describe('mobile modal wiring', () => {
     const taskShell = findFirst(taskTree, (el) => el.type === MobileModal);
     expect(taskShell).not.toBeNull();
     expect(taskShell!.props.dismissible).not.toBe(false);
-    (taskShell!.props.onRequestClose as () => void)();
+    invokeProp(taskShell, 'onRequestClose');
     expect(onTaskClose).toHaveBeenCalledTimes(1);
     expect(getCurrentAppAlert()).toBeNull();
 
     const taskInput = findFirst(taskTree, (el) => el.type === mocks.reactNative.TextInput);
     expect(taskInput).not.toBeNull();
-    (taskInput!.props.onChangeText as (v: string) => void)('Unsaved task title');
+    invokeProp(taskInput, 'onChangeText', 'Unsaved task title');
     mocks.beginRender();
     const dirtyTaskShell = findFirst(
       expandTree(
@@ -622,7 +634,7 @@ describe('mobile modal wiring', () => {
       ),
       (el) => el.type === MobileModal,
     );
-    (dirtyTaskShell!.props.onRequestClose as () => void)();
+    invokeProp(dirtyTaskShell, 'onRequestClose');
     expect(getCurrentAppAlert()?.title).toBe('Unsaved changes');
     expect(getCurrentAppAlert()?.message).toBe('You have unsaved changes. Discard them?');
     expect(onTaskClose).toHaveBeenCalledTimes(1);
@@ -647,7 +659,7 @@ describe('mobile modal wiring', () => {
     const subShell = findFirst(subTree, (el) => el.type === MobileModal);
     expect(subShell).not.toBeNull();
     expect(subShell!.props.dismissible).not.toBe(false);
-    (subShell!.props.onRequestClose as () => void)();
+    invokeProp(subShell, 'onRequestClose');
     expect(onSubtaskClose).toHaveBeenCalledTimes(1);
 
     const subTitleDisplay = findFirst(
@@ -655,7 +667,7 @@ describe('mobile modal wiring', () => {
       (el) => el.props.testID === 'task-modal-title-display',
     );
     expect(subTitleDisplay).not.toBeNull();
-    (subTitleDisplay!.props.onPress as () => void)();
+    invokeProp(subTitleDisplay, 'onPress');
     mocks.beginRender();
     const editingSubTree = expandTree(
       TaskModal({
@@ -671,7 +683,7 @@ describe('mobile modal wiring', () => {
     );
     const subInput = findFirst(editingSubTree, (el) => el.type === mocks.reactNative.TextInput);
     expect(subInput).not.toBeNull();
-    (subInput!.props.onChangeText as (v: string) => void)('Edited subtask');
+    invokeProp(subInput, 'onChangeText', 'Edited subtask');
     mocks.beginRender();
     const dirtySubShell = findFirst(
       expandTree(
@@ -688,7 +700,7 @@ describe('mobile modal wiring', () => {
       ),
       (el) => el.type === MobileModal,
     );
-    (dirtySubShell!.props.onRequestClose as () => void)();
+    invokeProp(dirtySubShell, 'onRequestClose');
     expect(getCurrentAppAlert()?.title).toBe('Unsaved changes');
     expect(getCurrentAppAlert()?.message).toBe('You have unsaved changes. Discard them?');
     expect(onSubtaskClose).toHaveBeenCalledTimes(1);
@@ -709,12 +721,12 @@ describe('mobile modal wiring', () => {
     const editListShell = findFirst(editListTree, (el) => el.type === MobileModal);
     expect(editListShell).not.toBeNull();
     expect(editListShell!.props.dismissible).not.toBe(false);
-    (editListShell!.props.onRequestClose as () => void)();
+    invokeProp(editListShell, 'onRequestClose');
     expect(onEditListClose).toHaveBeenCalledTimes(1);
 
     const listInput = findFirst(editListTree, (el) => el.type === mocks.reactNative.TextInput);
     expect(listInput).not.toBeNull();
-    (listInput!.props.onChangeText as (v: string) => void)('Renamed list');
+    invokeProp(listInput, 'onChangeText', 'Renamed list');
     mocks.beginRender();
     const dirtyListShell = findFirst(
       expandTree(
@@ -727,7 +739,7 @@ describe('mobile modal wiring', () => {
       ),
       (el) => el.type === MobileModal,
     );
-    (dirtyListShell!.props.onRequestClose as () => void)();
+    invokeProp(dirtyListShell, 'onRequestClose');
     expect(getCurrentAppAlert()).not.toBeNull();
   });
 
@@ -760,7 +772,7 @@ describe('mobile modal wiring', () => {
     const welcomeShell = findFirst(welcomeTree, (el) => el.type === MobileModal);
     expect(welcomeShell).not.toBeNull();
     expect(welcomeShell!.props.dismissible).not.toBe(false);
-    (welcomeShell!.props.onRequestClose as () => void)();
+    invokeProp(welcomeShell, 'onRequestClose');
     expect(onWelcomeComplete).toHaveBeenCalledTimes(1);
   });
 
@@ -778,7 +790,7 @@ describe('mobile modal wiring', () => {
     );
     const wishlistSwitch = findAll(tree, (el) => el.type === 'Switch')[0];
     expect(wishlistSwitch).toBeDefined();
-    (wishlistSwitch.props.onValueChange as (val: boolean) => void)(true);
+    invokeProp(wishlistSwitch, 'onValueChange', true);
 
     mocks.beginRender();
     tree = expandTree(
@@ -808,7 +820,7 @@ describe('mobile modal wiring', () => {
       mobileModalStop,
     );
     const shoppingSwitch = findAll(shoppingTree, (el) => el.type === 'Switch')[0];
-    (shoppingSwitch.props.onValueChange as (val: boolean) => void)(true);
+    invokeProp(shoppingSwitch, 'onValueChange', true);
 
     mocks.beginRender();
     shoppingTree = expandTree(
