@@ -51,7 +51,9 @@ const McpEndpointRow: React.FC<McpEndpointRowProps> = ({ onCopyUrl }) => {
         accessibilityLabel="Copy MCP endpoint URL"
       >
         <Copy size={13} color={theme.textSecondary} />
-        <Text style={[localStyles.copyUrlBtnText, { color: theme.textPrimary }]}>Copy URL</Text>
+        <Text style={[localStyles.copyUrlBtnText, { color: theme.textPrimary }]} numberOfLines={1}>
+          Copy URL
+        </Text>
       </TouchableOpacity>
     </View>
   );
@@ -70,7 +72,7 @@ const McpActionButtons: React.FC<McpActionButtonsProps> = ({
 }) => {
   const { theme } = useTheme();
   return (
-    <View style={localStyles.actionsRow}>
+    <View testID="mobile-mcp-actions-row" style={localStyles.actionsRow}>
       <TouchableOpacity
         testID="mobile-mcp-vscode-btn"
         style={[localStyles.primaryBtn, { backgroundColor: theme.accent }]}
@@ -203,6 +205,7 @@ const localStyles = StyleSheet.create({
   copyUrlBtn: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexShrink: 0,
     gap: 4,
     paddingHorizontal: 10,
     minHeight: MIN_TOUCH_TARGET,
@@ -223,11 +226,14 @@ const localStyles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
+    maxWidth: '100%',
     paddingHorizontal: 12,
+    paddingVertical: 8,
     minHeight: MIN_TOUCH_TARGET,
     borderRadius: 10,
   },
   primaryBtnText: {
+    flexShrink: 1,
     color: '#FFFFFF',
     fontSize: typography.xs,
     fontWeight: '700',
@@ -237,12 +243,15 @@ const localStyles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
+    maxWidth: '100%',
     paddingHorizontal: 12,
+    paddingVertical: 8,
     minHeight: MIN_TOUCH_TARGET,
     borderRadius: 10,
     borderWidth: 1,
   },
   secondaryBtnText: {
+    flexShrink: 1,
     fontSize: typography.xs,
     fontWeight: '700',
   },
