@@ -390,16 +390,18 @@ export function summarizeCompletionDurations(
   };
 }
 
-/**
- * Loads per-task completion timing summaries for every task in `listId`
- * scoped strictly to `callerUserId` (`COALESCE(started_by, user_id)`).
- */
-export async function getListCompletionStats(
+export type ListCompletionStatsRow = {
+  todo_id: string;
+  duration_seconds: number | null;
+  duration_minutes: number | null;
+};
+
+export function prepareListCompletionStats(
   db: D1Database,
   listId: string,
   callerUserId: string,
-): Promise<Record<string, TaskCompletionStats>> {
-  const { results } = await db
+): D1PreparedStatement {
+  return db
     .prepare(
       `SELECT tc.todo_id, tc.duration_seconds, t.duration_minutes
        FROM task_completions tc
@@ -409,18 +411,17 @@ export async function getListCompletionStats(
          AND COALESCE(tc.started_by, tc.user_id) = ?
        ORDER BY tc.completed_at DESC`,
     )
-    .bind(listId, callerUserId)
-    .all<{
-      todo_id: string;
-      duration_seconds: number | null;
-      duration_minutes: number | null;
-    }>();
+    .bind(listId, callerUserId);
+}
 
+export function buildListCompletionStats(
+  rows: readonly ListCompletionStatsRow[] | undefined,
+): Record<string, TaskCompletionStats> {
   const grouped = new Map<
     string,
     { durations: Array<number | null>; estimatedMinutes: number | null }
   >();
-  for (const row of results || []) {
+  for (const row of rows || []) {
     let bucket = grouped.get(row.todo_id);
     if (!bucket) {
       bucket = {
@@ -441,6 +442,23 @@ export async function getListCompletionStats(
     };
   }
   return statsByTodoId;
+}
+
+/**
+ * Loads per-task completion timing summaries for every task in `listId`
+ * scoped strictly to `callerUserId` (`COALESCE(started_by, user_id)`).
+ */
+export async function getListCompletionStats(
+  db: D1Database,
+  listId: string,
+  callerUserId: string,
+): Promise<Record<string, TaskCompletionStats>> {
+  const { results } = await prepareListCompletionStats(
+    db,
+    listId,
+    callerUserId,
+  ).all<ListCompletionStatsRow>();
+  return buildListCompletionStats(results);
 }
 
 /**
@@ -1174,6 +1192,7 @@ export class TodoManager {
     reminderUserId?: string | null,
     createdBy?: string | null,
     wishlistFields?: WishlistItemMetadataInput,
+    options?: { id?: string },
   ): Promise<{ todo: Todo; listRevision: number }> {
     const normalizedRecurrence = normalizeRecurrence(recurrence);
     if (!normalizedRecurrence) {
@@ -1182,7 +1201,8 @@ export class TodoManager {
     if (parentId) {
       await validateSubtaskParent(this.db, this.listId, parentId);
     }
-    const id = crypto.randomUUID();
+    const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const id = options?.id && UUID_RE.test(options.id) ? options.id : crypto.randomUUID();
     const createdAt = Date.now();
     const effectiveReminderUserId = reminderAt ? (reminderUserId ?? null) : null;
     const recurrenceAnchorAt =

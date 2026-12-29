@@ -48,16 +48,16 @@ function mapSlotRow(row: RawSlotRow): WebAccountSlot {
   };
 }
 
-/**
- * Returns non-sensitive metadata for all signed-in accounts in a browser vault,
- * ordered most-recently-used first. Never includes tokens or session IDs.
- */
-export async function listVaultAccounts(
-  db: D1Database,
-  vaultId: string,
-): Promise<WebAccountSummary[]> {
-  if (!vaultId) return [];
-  const { results } = await db
+export type VaultAccountSummaryRow = {
+  user_id: string;
+  email: string;
+  settings_display_name: string | null;
+  slot_display_name: string | null;
+  avatar_url: string | null;
+};
+
+export function prepareListVaultAccounts(db: D1Database, vaultId: string): D1PreparedStatement {
+  return db
     .prepare(
       `SELECT
          s.user_id AS user_id,
@@ -70,21 +70,31 @@ export async function listVaultAccounts(
        WHERE s.vault_id = ?
        ORDER BY s.updated_at DESC, s.user_id ASC`,
     )
-    .bind(vaultId)
-    .all<{
-      user_id: string;
-      email: string;
-      settings_display_name: string | null;
-      slot_display_name: string | null;
-      avatar_url: string | null;
-    }>();
+    .bind(vaultId);
+}
 
-  return (results || []).map((row) => ({
+export function mapVaultAccountRows(
+  rows: readonly VaultAccountSummaryRow[] | undefined,
+): WebAccountSummary[] {
+  return (rows || []).map((row) => ({
     userId: row.user_id,
     email: row.email,
     displayName: resolveDisplayName(row.settings_display_name ?? row.slot_display_name),
     avatarUrl: row.avatar_url ?? null,
   }));
+}
+
+/**
+ * Returns non-sensitive metadata for all signed-in accounts in a browser vault,
+ * ordered most-recently-used first. Never includes tokens or session IDs.
+ */
+export async function listVaultAccounts(
+  db: D1Database,
+  vaultId: string,
+): Promise<WebAccountSummary[]> {
+  if (!vaultId) return [];
+  const { results } = await prepareListVaultAccounts(db, vaultId).all<VaultAccountSummaryRow>();
+  return mapVaultAccountRows(results);
 }
 
 export async function listVaultSlots(db: D1Database, vaultId: string): Promise<WebAccountSlot[]> {

@@ -16,6 +16,7 @@ test.describe('Simplified web task row & overflow menu (#291)', () => {
     await addTask(page, 'Compact Row Task');
     const row = page.locator('li', { hasText: 'Compact Row Task' });
     await expect(row).toBeVisible();
+    await expect(row).not.toHaveAttribute('data-optimistic-pending', 'true');
 
     // Start timer button and ••• menu are directly visible without hover
     await expect(row.getByTestId('task-timer-start')).toBeVisible();
@@ -48,6 +49,7 @@ test.describe('Simplified web task row & overflow menu (#291)', () => {
 
     const subRow = page.locator('li', { hasText: 'Compact Subtask' });
     await expect(subRow).toBeVisible();
+    await expect(subRow).not.toHaveAttribute('data-optimistic-pending', 'true');
     await expect(subRow.getByTestId('task-timer-start')).toBeVisible();
     await expect(subRow.getByTestId('task-more-actions')).toBeVisible();
 

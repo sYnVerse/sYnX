@@ -67,7 +67,10 @@ export async function addTask(page: Page, text: string): Promise<void> {
   const addButton = page.getByRole('button', { name: 'Add', exact: true });
   await taskInput.fill(text);
   await addButton.click();
-  await page.locator('li', { hasText: text }).waitFor({ state: 'visible' });
+  await page
+    .locator('li:not([data-optimistic-pending="true"])', { hasText: text })
+    .first()
+    .waitFor({ state: 'visible' });
   // Wait until input has been reset after submission
   await page.waitForFunction(
     () => (document.querySelector("input[name='text']") as HTMLInputElement)?.value === '',

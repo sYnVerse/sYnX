@@ -4,6 +4,7 @@ import {
   getWishlistStorePillWebClasses,
   parseSafeHttpsUrl,
 } from '@synx/shared';
+import { isTempTodoId } from '../optimistic-ids';
 
 export interface WishlistItemView {
   id: string;
@@ -53,6 +54,8 @@ export function WishlistItemCard<T extends WishlistItemView>({
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  const isOptimisticPending = isTempTodoId(todo.id);
+  const effectiveCanEdit = canEdit && !isOptimisticPending;
   const imgFailed = failedImageUrl !== null && failedImageUrl === (todo.itemImageUrl ?? null);
   const safeImageUrl = !imgFailed ? (parseSafeHttpsUrl(todo.itemImageUrl)?.href ?? null) : null;
   const storePill = getWishlistStorePill(todo.itemUrl);
@@ -61,7 +64,7 @@ export function WishlistItemCard<T extends WishlistItemView>({
   const claimedByMe = showClaimState && Boolean(todo.claimedByMe);
 
   const handleConfirmClaim = async () => {
-    if (!onClaim || submitting) return;
+    if (isOptimisticPending || !onClaim || submitting) return;
     setSubmitting(true);
     setErrorMsg(null);
     const res = await onClaim(todo.id, claimerName.trim() || null);
@@ -75,7 +78,7 @@ export function WishlistItemCard<T extends WishlistItemView>({
   };
 
   const handleUnclaim = async () => {
-    if (!onUnclaim || submitting) return;
+    if (isOptimisticPending || !onUnclaim || submitting) return;
     setSubmitting(true);
     setErrorMsg(null);
     const res = await onUnclaim(todo.id);
@@ -88,11 +91,13 @@ export function WishlistItemCard<T extends WishlistItemView>({
   return (
     <li
       data-testid={`wishlist-card-${todo.id}`}
+      data-optimistic-pending={isOptimisticPending ? 'true' : undefined}
+      aria-busy={isOptimisticPending || undefined}
       className={`group rounded-2xl border p-3.5 transition-all duration-200 flex flex-col gap-3 ${
         isClaimed && !isOwner
           ? 'bg-emerald-500/[0.04] border-emerald-500/20'
           : 'bg-white/[0.025] hover:bg-white/[0.04] border-white/[0.06]'
-      }`}
+      } ${isOptimisticPending ? 'opacity-75' : 'opacity-100'}`}
     >
       <div className="flex items-start gap-3.5 min-w-0">
         {safeImageUrl ? (
@@ -123,7 +128,7 @@ export function WishlistItemCard<T extends WishlistItemView>({
               {todo.text}
             </h3>
 
-            {canEdit && (
+            {effectiveCanEdit && (
               <div className="flex items-center gap-1 shrink-0 opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
                 {onEdit && (
                   <button
@@ -236,7 +241,7 @@ export function WishlistItemCard<T extends WishlistItemView>({
       </div>
 
       {/* Non-owner Claim / Unclaim Controls */}
-      {!isOwner && onClaim && onUnclaim && (
+      {!isOwner && !isOptimisticPending && onClaim && onUnclaim && (
         <div className="flex flex-col gap-2 pt-2 border-t border-white/[0.05]">
           {!isClaimed && !claimFormOpen && (
             <div className="flex items-center justify-end">
