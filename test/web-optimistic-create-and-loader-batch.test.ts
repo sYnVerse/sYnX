@@ -18,7 +18,6 @@ import {
   useOptimisticCreates,
   type OptimisticCreateEntry,
   type OptimisticCreateResponse,
-  type PendingCreateSubmission,
 } from '../web/app/features/list/hooks/useOptimisticCreates';
 
 const reactHarness = vi.hoisted(() => {
@@ -1159,10 +1158,6 @@ describe('issue #575: batched listLoader', () => {
         return Object.assign({}, raw);
       }
       throw new Error('Expected loader payload object');
-    };
-    const asResponse = (raw: unknown): Response => {
-      if (raw instanceof Response) return raw;
-      throw new Error('Expected Response');
     };
 
     const req = new Request(`http://localhost/${ownedListId}`, {
