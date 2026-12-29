@@ -35,6 +35,7 @@
     "mobile-optimistic-mutations.test.ts",
     "mobile-optimistic-perf-303.test.ts",
     "mobile-settings-tab-reset.test.ts",
+    "mobile-settings-sync.test.ts",
     "mobile-share-list-message.test.ts",
     "mobile-sign-out-cleanup.test.ts",
     "mobile-updates.test.ts",

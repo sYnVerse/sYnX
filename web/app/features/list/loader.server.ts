@@ -24,6 +24,7 @@ import {
   providerProfileFields,
   syncProviderProfile,
 } from '@synx/backend/services/provider-profile.server';
+import { broadcastUserEvent } from '@synx/backend/services/list-sync-broadcast.server';
 import {
   prepareListSharedWithMe,
   recordSharedListAccess,
@@ -492,6 +493,12 @@ export const loader = async ({
               email,
               accessToken,
               issuer: getAuthSettings(request, env).issuer,
+              onProfileChanged: () => {
+                broadcastUserEvent(execCtx, env, userId, {
+                  type: 'user_settings_changed',
+                  scope: 'account',
+                });
+              },
             });
             const row = await db
               .prepare(

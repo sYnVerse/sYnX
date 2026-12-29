@@ -31,13 +31,60 @@ export type ListChannelServerEvent =
   | { type: 'list_deleted'; listId: string }
   | { type: 'access_revoked'; listId: string };
 
+export type UserSettingsSyncScope =
+  | 'account'
+  | 'notifications'
+  | 'tasks'
+  | 'appearance'
+  | 'integrations'
+  | 'all';
+
+export const USER_SETTINGS_SYNC_SCOPES: readonly UserSettingsSyncScope[] = [
+  'account',
+  'notifications',
+  'tasks',
+  'appearance',
+  'integrations',
+  'all',
+];
+
 export type UserChannelServerEvent =
   | { type: 'connected'; channel: 'user' }
   | { type: 'lists_changed'; listId?: string; reason?: string; actorClientId?: string | null }
   | { type: 'delete_requests_changed'; listId?: string; actorClientId?: string | null }
   | { type: 'list_archived'; listId: string; archived: boolean; actorClientId?: string | null }
   | { type: 'google_tasks_changed' }
+  | {
+      type: 'user_settings_changed';
+      scope: UserSettingsSyncScope;
+      actorClientId?: string | null;
+    }
   | { type: 'session_revoked' };
+
+export function isUserSettingsSyncScope(value: unknown): value is UserSettingsSyncScope {
+  return (
+    typeof value === 'string' && (USER_SETTINGS_SYNC_SCOPES as readonly string[]).includes(value)
+  );
+}
+
+/**
+ * Determines the narrowest `user_settings_changed` scope for a settings update.
+ */
+export function resolveSettingsUpdateScope(changed: {
+  hasAccountFields?: boolean;
+  hasNotificationFields?: boolean;
+  hasTaskFields?: boolean;
+  hasAppearanceFields?: boolean;
+  hasIntegrationFields?: boolean;
+}): UserSettingsSyncScope {
+  const scopes: UserSettingsSyncScope[] = [];
+  if (changed.hasAccountFields) scopes.push('account');
+  if (changed.hasNotificationFields) scopes.push('notifications');
+  if (changed.hasTaskFields) scopes.push('tasks');
+  if (changed.hasAppearanceFields) scopes.push('appearance');
+  if (changed.hasIntegrationFields) scopes.push('integrations');
+  return scopes.length === 1 ? scopes[0] : 'all';
+}
 
 export type SyncServerEvent = ListChannelServerEvent | UserChannelServerEvent;
 
@@ -181,6 +228,16 @@ function parseListSyncEvent(obj: Record<string, unknown>): SyncServerEvent | nul
   }
 }
 
+function parseUserSettingsChangedEvent(obj: Record<string, unknown>): SyncServerEvent | null {
+  const scope = obj.scope === undefined ? 'all' : obj.scope;
+  if (!isUserSettingsSyncScope(scope)) return null;
+  return {
+    type: 'user_settings_changed',
+    scope,
+    ...optionalActorField(obj.actorClientId),
+  };
+}
+
 function parseSessionOrAccessSyncEvent(obj: Record<string, unknown>): SyncServerEvent | null {
   switch (obj.type) {
     case 'connected':
@@ -191,6 +248,8 @@ function parseSessionOrAccessSyncEvent(obj: Record<string, unknown>): SyncServer
       return parseDeleteRequestsChangedEvent(obj);
     case 'google_tasks_changed':
       return { type: 'google_tasks_changed' };
+    case 'user_settings_changed':
+      return parseUserSettingsChangedEvent(obj);
     case 'session_revoked':
       return { type: 'session_revoked' };
     default:

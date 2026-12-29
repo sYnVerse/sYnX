@@ -8,9 +8,14 @@ import {
   sanitizeDisplayNameInput,
   syncUserProfileOnSignIn,
 } from '../../services/user-profile.server';
-import { UpdateSettingsSchema, resolveReminderSnoozeMinutes } from '@synx/shared';
+import {
+  UpdateSettingsSchema,
+  resolveReminderSnoozeMinutes,
+  resolveSettingsUpdateScope,
+} from '@synx/shared';
 import { phoneSettingsError } from '@synx/shared/write-limits';
 import { internalServerError, parseJsonBody } from '../../services/request-body.server';
+import { broadcastUserEvent, getRequestClientId } from '../../services/list-sync-broadcast.server';
 
 interface UserSettingsRow {
   user_id: string;
@@ -74,6 +79,12 @@ export async function loader({ request, context }: ApiRouteArgs) {
     email: user.email,
     accessToken: user.token,
     issuer: getAuthSettings(request, env).issuer,
+    onProfileChanged: () => {
+      broadcastUserEvent(getCloudflareContext(context).ctx, env, user.userId, {
+        type: 'user_settings_changed',
+        scope: 'account',
+      });
+    },
   });
 
   const row = await db
@@ -239,6 +250,30 @@ async function persistSettingsBatch(
   return batchResults[batchResults.length - 1]?.results?.[0] ?? null;
 }
 
+function broadcastSettingsUpdated(
+  context: ApiRouteArgs['context'],
+  env: ReturnType<typeof getCloudflareContext>['env'],
+  request: Request,
+  userId: string,
+  changed: {
+    hasDisplayNameField: boolean;
+    hasNotificationFields: boolean;
+    hasSnoozeMinutesField: boolean;
+    hasArchiveSuggestionsField: boolean;
+  },
+): void {
+  const scope = resolveSettingsUpdateScope({
+    hasAccountFields: changed.hasDisplayNameField,
+    hasNotificationFields: changed.hasNotificationFields || changed.hasSnoozeMinutesField,
+    hasTaskFields: changed.hasArchiveSuggestionsField,
+  });
+  broadcastUserEvent(getCloudflareContext(context).ctx, env, userId, {
+    type: 'user_settings_changed',
+    scope,
+    actorClientId: getRequestClientId(request),
+  });
+}
+
 export async function action({ request, context }: ApiRouteArgs) {
   if (request.method !== 'PUT') {
     return Response.json({ error: 'Method not allowed' }, { status: 405 });
@@ -284,6 +319,13 @@ export async function action({ request, context }: ApiRouteArgs) {
       archiveSuggestionsEnabled: body.archiveSuggestionsEnabled,
       hasSnoozeMinutesField,
       snoozeMinutes: hasSnoozeMinutesField ? body.snoozeMinutes : undefined,
+    });
+
+    broadcastSettingsUpdated(context, env, request, user.userId, {
+      hasDisplayNameField,
+      hasNotificationFields,
+      hasSnoozeMinutesField,
+      hasArchiveSuggestionsField,
     });
 
     return Response.json({

@@ -56,6 +56,64 @@ export function computeAccountInitials(displayName: string, email?: string | nul
   ).toUpperCase();
 }
 
+function useHydrateAccountSettings(input: {
+  accountLoaded: boolean;
+  initialAccount: InitialAccountSettings;
+  displayName: string;
+  hydratedRef: React.MutableRefObject<boolean>;
+  latestSavedDisplayNameRef: React.MutableRefObject<string>;
+  setDisplayName: (v: string) => void;
+  setAvatarUrl: (v: string | null) => void;
+  setSuggestedName: (v: string | null) => void;
+  setHomeTimeZoneState: (v: string | null | undefined) => void;
+  onDirtyChange?: (isDirty: boolean) => void;
+}): void {
+  const {
+    accountLoaded,
+    initialAccount,
+    displayName,
+    hydratedRef,
+    latestSavedDisplayNameRef,
+    setDisplayName,
+    setAvatarUrl,
+    setSuggestedName,
+    setHomeTimeZoneState,
+    onDirtyChange,
+  } = input;
+
+  useEffect(() => {
+    if (!accountLoaded) return;
+    if (!hydratedRef.current) {
+      hydratedRef.current = true;
+      latestSavedDisplayNameRef.current = initialAccount.displayName;
+      setDisplayName(initialAccount.displayName);
+      setAvatarUrl(initialAccount.avatarUrl);
+      setSuggestedName(initialAccount.suggestedName);
+      setHomeTimeZoneState(initialAccount.homeTimeZone ?? getKnownHomeTimeZone());
+      onDirtyChange?.(false);
+      return;
+    }
+    setAvatarUrl(initialAccount.avatarUrl);
+    setSuggestedName(initialAccount.suggestedName);
+    setHomeTimeZoneState(initialAccount.homeTimeZone ?? getKnownHomeTimeZone());
+    if (displayName === latestSavedDisplayNameRef.current) {
+      latestSavedDisplayNameRef.current = initialAccount.displayName;
+      setDisplayName(initialAccount.displayName);
+    }
+  }, [
+    accountLoaded,
+    displayName,
+    hydratedRef,
+    initialAccount,
+    latestSavedDisplayNameRef,
+    onDirtyChange,
+    setAvatarUrl,
+    setDisplayName,
+    setHomeTimeZoneState,
+    setSuggestedName,
+  ]);
+}
+
 export function useAccountSettings({
   initialAccount,
   accountLoaded,
@@ -95,18 +153,18 @@ export function useAccountSettings({
   const latestSavedDisplayName = useRef(initialAccount.displayName);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  useEffect(() => {
-    if (!accountLoaded) return;
-    if (!hydrated.current) {
-      hydrated.current = true;
-      latestSavedDisplayName.current = initialAccount.displayName;
-      setDisplayName(initialAccount.displayName);
-      setAvatarUrl(initialAccount.avatarUrl);
-      setSuggestedName(initialAccount.suggestedName);
-      setHomeTimeZoneState(initialAccount.homeTimeZone ?? getKnownHomeTimeZone());
-      onDirtyChange?.(false);
-    }
-  }, [accountLoaded, initialAccount, onDirtyChange]);
+  useHydrateAccountSettings({
+    accountLoaded,
+    initialAccount,
+    displayName,
+    hydratedRef: hydrated,
+    latestSavedDisplayNameRef: latestSavedDisplayName,
+    setDisplayName,
+    setAvatarUrl,
+    setSuggestedName,
+    setHomeTimeZoneState,
+    onDirtyChange,
+  });
 
   useEffect(() => subscribeHomeTimeZone(setHomeTimeZoneState), []);
 

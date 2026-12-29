@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { env } from 'cloudflare:test';
 import {
   acceptSuggestedDisplayName,
@@ -136,6 +136,87 @@ describe('syncProviderProfile and the display name suggestion', () => {
     await syncProviderProfile(env.DB, { ...base, now: 1_000_000 });
     await syncProviderProfile(env.DB, { ...base, now: 1_000_000 + 60_000 });
     expect(calls).toBe(1);
+  });
+
+  it('notifies onProfileChanged only when visible avatar or suggested name changes', async () => {
+    const userId = 'provider-user-5';
+    const onProfileChanged = vi.fn();
+
+    await syncProviderProfile(env.DB, {
+      userId,
+      email: 'p5@example.com',
+      accessToken: 't',
+      issuer: ISSUER,
+      now: 10_000,
+      fetchImpl: jsonFetch(200, {
+        name: 'First Name',
+        picture: 'https://lh3.googleusercontent.com/a/one',
+      }),
+      onProfileChanged,
+    });
+    expect(onProfileChanged).toHaveBeenCalledTimes(1);
+
+    // Same values (forced past throttle) -> no callback
+    await syncProviderProfile(env.DB, {
+      userId,
+      email: 'p5@example.com',
+      accessToken: 't',
+      issuer: ISSUER,
+      force: true,
+      now: 20_000,
+      fetchImpl: jsonFetch(200, {
+        name: 'First Name',
+        picture: 'https://lh3.googleusercontent.com/a/one',
+      }),
+      onProfileChanged,
+    });
+    expect(onProfileChanged).toHaveBeenCalledTimes(1);
+
+    // Updated avatar -> triggers callback
+    await syncProviderProfile(env.DB, {
+      userId,
+      email: 'p5@example.com',
+      accessToken: 't',
+      issuer: ISSUER,
+      force: true,
+      now: 30_000,
+      fetchImpl: jsonFetch(200, {
+        name: 'First Name',
+        picture: 'https://lh3.googleusercontent.com/a/two',
+      }),
+      onProfileChanged,
+    });
+    expect(onProfileChanged).toHaveBeenCalledTimes(2);
+
+    // Hidden suggestion update (user dismissed suggestion) with same avatar -> no callback
+    await dismissSuggestedDisplayName(env.DB, userId);
+    await syncProviderProfile(env.DB, {
+      userId,
+      email: 'p5@example.com',
+      accessToken: 't',
+      issuer: ISSUER,
+      force: true,
+      now: 40_000,
+      fetchImpl: jsonFetch(200, {
+        name: 'Second Name',
+        picture: 'https://lh3.googleusercontent.com/a/two',
+      }),
+      onProfileChanged,
+    });
+    expect(onProfileChanged).toHaveBeenCalledTimes(2);
+
+    // Failed fetch -> no callback
+    await syncProviderProfile(env.DB, {
+      userId,
+      email: 'p5@example.com',
+      accessToken: 't',
+      issuer: ISSUER,
+      force: true,
+      now: 50_000,
+      fetchImpl: jsonFetch(404, { error: 'not_found' }),
+      onProfileChanged,
+    });
+    expect(onProfileChanged).toHaveBeenCalledTimes(2);
   });
 });
 

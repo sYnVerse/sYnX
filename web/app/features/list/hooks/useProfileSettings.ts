@@ -216,7 +216,9 @@ export function useProfileSettings({
   const [syncedSettingsKey, setSyncedSettingsKey] = useState(savedSettingsKey);
   if (syncedSettingsKey !== savedSettingsKey) {
     setSyncedSettingsKey(savedSettingsKey);
-    resetSettings();
+    if (!isProfileOpen || !isSettingsDirty) {
+      resetSettings();
+    }
   }
 
   return {

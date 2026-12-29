@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useEffectEvent, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   View,
   Text,
@@ -28,7 +28,6 @@ import {
 } from '../services/updates';
 import { useAuth } from '../context/AuthContext';
 import { showAppAlert } from '../utils/appAlert';
-import { callMobileApi } from '../api/callMobileApi';
 import {
   getPushPermissionStatus,
   hasStoredPushToken,
@@ -36,18 +35,8 @@ import {
 } from '../services/notifications';
 import { useTheme } from '../context/ThemeContext';
 import { useTaskSortPreferences } from '../hooks/useTaskSortPreferences';
-import { setArchiveSuggestionsEnabledLocal } from '../services/archivePreferences';
-import { setSnoozeMinutesLocal } from '../services/snoozePreferences';
 import { useToast } from '../context/ToastContext';
-import {
-  resolveReminderSnoozeMinutes,
-  TASK_SORT_OPTIONS,
-  derivePushSettingsState,
-  deriveCalendarSettingsState,
-  API_ENDPOINTS,
-} from '../shared';
-import { getKnownHomeTimeZone } from '../services/timeZoneSync';
-import { subscribeDisplayNameSuggestion } from '../services/displayNameSuggestion';
+import { TASK_SORT_OPTIONS, derivePushSettingsState, deriveCalendarSettingsState } from '../shared';
 import { MOBILE_VERSION } from '../constants/changelog';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
@@ -70,10 +59,8 @@ import {
   type NotificationChannelsState,
   type SettingsSectionActions,
 } from '../hooks/settings/useNotificationsSettings';
-import {
-  computeAccountInitials,
-  type InitialAccountSettings,
-} from '../hooks/settings/useAccountSettings';
+import { computeAccountInitials } from '../hooks/settings/useAccountSettings';
+import { useSettingsHubSync } from '../hooks/settings/useSettingsHubSync';
 import { settingsStyles as styles } from '../components/settings/settingsStyles';
 
 export type SettingsSectionId =
@@ -100,19 +87,6 @@ const THEME_SUMMARY_LABELS: Record<ThemeMode, string> = {
   christmas: 'Christmas',
 };
 
-interface RemoteSettingsSnapshot extends NotificationChannelsState {
-  displayName: string;
-}
-
-const EMPTY_REMOTE_SETTINGS: RemoteSettingsSnapshot = {
-  emailEnabled: false,
-  smsEnabled: false,
-  phoneNumber: '',
-  phoneCarrier: '',
-  discordWebhookUrl: '',
-  displayName: '',
-};
-
 interface SettingsScreenProps {
   onDirtyChange?: (isDirty: boolean) => void;
   onRegisterActions?: (actions: SettingsSectionActions | null) => void;
@@ -137,12 +111,6 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
 
   const [activeSection, setActiveSection] = useState<SettingsSectionId | null>(null);
   const [activeSectionUserId, setActiveSectionUserId] = useState(user?.userId);
-  const [remoteLoaded, setRemoteLoaded] = useState(false);
-  if (activeSectionUserId !== user?.userId) {
-    setActiveSectionUserId(user?.userId);
-    setActiveSection(null);
-    setRemoteLoaded(false);
-  }
 
   // Reset to the top-level Settings hub when the user re-taps the Settings tab on phones.
   const [prevResetSignal, setPrevResetSignal] = useState(resetToHubSignal);
@@ -162,19 +130,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
     }
   }, [handledSectionRequestId, onSectionRequestHandled]);
 
-  const latestRemote = useRef<RemoteSettingsSnapshot>(EMPTY_REMOTE_SETTINGS);
-  const [initialChannels, setInitialChannels] =
-    useState<NotificationChannelsState>(EMPTY_REMOTE_SETTINGS);
-  const [initialAccount, setInitialAccount] = useState<InitialAccountSettings>({
-    displayName: '',
-    avatarUrl: null,
-    suggestedName: null,
-    homeTimeZone: getKnownHomeTimeZone(),
-  });
-
   // Hub summary state
-  const [hubDisplayName, setHubDisplayName] = useState('');
-  const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
   const [failedAvatarUrl, setFailedAvatarUrl] = useState<string | null>(null);
   const [notificationsSummary, setNotificationsSummary] = useState('Push Off');
   const [integrationsSummary, setIntegrationsSummary] = useState('Off');
@@ -214,14 +170,12 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
     [onRegisterActions],
   );
 
-  // Tells the parent the form is clean without making the load below depend on
-  // the parent's callback, so settings load once when the screen opens.
-  const markLoadedClean = useEffectEvent(() => {
+  const markLoadedClean = useCallback(() => {
     isDirtyRef.current = false;
     onDirtyChange?.(false);
-  });
+  }, [onDirtyChange]);
 
-  const refreshHubPermissionSummaries = useCallback(async () => {
+  const refreshHubPermissionSummaries = useCallback(async (channels: NotificationChannelsState) => {
     try {
       const status = await getPushPermissionStatus();
       const stored = await hasStoredPushToken();
@@ -231,7 +185,6 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
         hasStoredToken: stored,
         userDisabled,
       });
-      const channels = latestRemote.current;
       setNotificationsSummary(
         formatNotificationsSummary({
           pushEnabled: derived.pushEnabled,
@@ -264,90 +217,40 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
     }
   }, []);
 
-  useEffect(() => {
-    async function loadHubSettings() {
-      try {
-        const res = await callMobileApi<{
-          settings?: {
-            emailEnabled?: boolean;
-            smsEnabled?: boolean;
-            phoneNumber?: string;
-            phoneCarrier?: string;
-            discordWebhookUrl?: string;
-            displayNameSet?: boolean;
-            displayName?: string;
-            avatarUrl?: string | null;
-            suggestedDisplayName?: string | null;
-            timeZone?: string | null;
-            archiveSuggestionsEnabled?: boolean;
-            snoozeMinutes?: number;
-          };
-        }>(API_ENDPOINTS.settings.get());
-        if (res.data.settings) {
-          const loaded: RemoteSettingsSnapshot = {
-            emailEnabled: Boolean(res.data.settings.emailEnabled),
-            smsEnabled: Boolean(res.data.settings.smsEnabled),
-            phoneNumber: res.data.settings.phoneNumber || '',
-            phoneCarrier: res.data.settings.phoneCarrier || '',
-            discordWebhookUrl: res.data.settings.discordWebhookUrl || '',
-            displayName: res.data.settings.displayNameSet
-              ? String(res.data.settings.displayName || '')
-              : '',
-          };
-          latestRemote.current = loaded;
-          const loadedChannels: NotificationChannelsState = {
-            emailEnabled: loaded.emailEnabled,
-            smsEnabled: loaded.smsEnabled,
-            phoneNumber: loaded.phoneNumber,
-            phoneCarrier: loaded.phoneCarrier,
-            discordWebhookUrl: loaded.discordWebhookUrl,
-          };
-          const loadedAvatar =
-            typeof res.data.settings.avatarUrl === 'string' ? res.data.settings.avatarUrl : null;
-          const loadedSuggestedName =
-            typeof res.data.settings.suggestedDisplayName === 'string'
-              ? res.data.settings.suggestedDisplayName
-              : null;
-          const loadedTimeZone = res.data.settings.timeZone ?? null;
+  const {
+    latestRemote,
+    remoteLoaded,
+    setRemoteLoaded,
+    initialChannels,
+    initialAccount,
+    hubDisplayName,
+    setHubDisplayName,
+    avatarUrl,
+    handleSaveChannels,
+    handleSaveDisplayName,
+  } = useSettingsHubSync({
+    userId: user?.userId,
+    isDirtyRef,
+    onLoadedClean: markLoadedClean,
+    refreshHubPermissionSummaries,
+    showError,
+  });
 
-          setInitialChannels(loadedChannels);
-          setInitialAccount({
-            displayName: loaded.displayName,
-            avatarUrl: loadedAvatar,
-            suggestedName: loadedSuggestedName,
-            homeTimeZone: loadedTimeZone,
-          });
-          setHubDisplayName(loaded.displayName);
-          setAvatarUrl(loadedAvatar);
-          setRemoteLoaded(true);
-
-          if (typeof res.data.settings.archiveSuggestionsEnabled === 'boolean') {
-            void setArchiveSuggestionsEnabledLocal(res.data.settings.archiveSuggestionsEnabled);
-          }
-          if (typeof res.data.settings.snoozeMinutes === 'number') {
-            const resolvedSnooze = resolveReminderSnoozeMinutes(res.data.settings.snoozeMinutes);
-            void setSnoozeMinutesLocal(resolvedSnooze);
-          }
-          markLoadedClean();
-        }
-      } catch (e) {
-        console.error('Failed to load settings', e);
-      }
-
-      await refreshHubPermissionSummaries();
-    }
-    void loadHubSettings();
-  }, [refreshHubPermissionSummaries, user?.userId]);
+  if (activeSectionUserId !== user?.userId) {
+    setActiveSectionUserId(user?.userId);
+    setActiveSection(null);
+    setRemoteLoaded(false);
+  }
 
   useEffect(() => {
     if (activeSection !== null) return;
     const subscription = AppState.addEventListener('change', (state) => {
       if (state === 'active') {
-        void refreshHubPermissionSummaries();
+        void refreshHubPermissionSummaries(latestRemote.current);
       }
     });
     return () => subscription.remove();
-  }, [activeSection, refreshHubPermissionSummaries]);
+  }, [activeSection, latestRemote, refreshHubPermissionSummaries]);
 
   useEffect(() => {
     return subscribeCalendarSyncEnabled((enabled) => {
@@ -357,63 +260,6 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
       }
     });
   }, []);
-
-  useEffect(
-    () =>
-      subscribeDisplayNameSuggestion((outcome) => {
-        if (outcome.kind === 'accepted') {
-          latestRemote.current = {
-            ...latestRemote.current,
-            displayName: outcome.displayName,
-          };
-          setHubDisplayName(outcome.displayName);
-          setInitialAccount((prev) => ({
-            ...prev,
-            displayName: outcome.displayName,
-            suggestedName: null,
-          }));
-        } else {
-          setInitialAccount((prev) => ({ ...prev, suggestedName: null }));
-        }
-      }),
-    [],
-  );
-
-  const saveRemotePatch = useCallback(
-    async (patch: Partial<RemoteSettingsSnapshot>): Promise<boolean> => {
-      try {
-        const payload: RemoteSettingsSnapshot = {
-          ...latestRemote.current,
-          ...patch,
-        };
-        await callMobileApi(API_ENDPOINTS.settings.update(), payload);
-        latestRemote.current = payload;
-        setInitialChannels({
-          emailEnabled: payload.emailEnabled,
-          smsEnabled: payload.smsEnabled,
-          phoneNumber: payload.phoneNumber,
-          phoneCarrier: payload.phoneCarrier,
-          discordWebhookUrl: payload.discordWebhookUrl,
-        });
-        setInitialAccount((prev) => ({ ...prev, displayName: payload.displayName }));
-        return true;
-      } catch (e: unknown) {
-        showError(getErrorMessage(e, 'Failed to save settings'));
-        return false;
-      }
-    },
-    [showError],
-  );
-
-  const handleSaveChannels = useCallback(
-    (channels: NotificationChannelsState) => saveRemotePatch(channels),
-    [saveRemotePatch],
-  );
-
-  const handleSaveDisplayName = useCallback(
-    (displayName: string) => saveRemotePatch({ displayName }),
-    [saveRemotePatch],
-  );
 
   const handleIntegrationsSummaryChange = useCallback(
     (summary: string, warningVisible: boolean) => {

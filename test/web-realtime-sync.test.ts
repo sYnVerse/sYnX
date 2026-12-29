@@ -669,4 +669,60 @@ describe('Web useRealtimeSync hook', () => {
 
     view.unmount();
   });
+
+  it('handles user_settings_changed by revalidating, dispatching scope event, triggering google tasks refresh when appropriate, and skipping self-echoes', async () => {
+    const onUserSettingsChanged = vi.fn();
+    const onGoogleTasksChanged = vi.fn();
+    const view = mountWithProps({
+      enabled: true,
+      isLoggedIn: true,
+      userId: 'user-settings',
+      activeListId: 'list-1',
+      activeListRevision: 1,
+      isSharedServerList: false,
+      onUserSettingsChanged,
+      onGoogleTasksChanged,
+    });
+
+    const userSock = sockets.find((s) => s.url.includes('/api/v1/sync/ws'))!;
+    userSock.triggerOpen();
+    mocks.revalidator.revalidate.mockClear();
+
+    const { getWebSyncClientId } = await import('../web/app/features/list/realtime-client-id');
+    const ownClientId = getWebSyncClientId();
+
+    // Self-echo is ignored
+    userSock.triggerMessage({
+      type: 'user_settings_changed',
+      scope: 'notifications',
+      actorClientId: ownClientId,
+    });
+    await vi.advanceTimersByTimeAsync(200);
+    expect(onUserSettingsChanged).not.toHaveBeenCalled();
+    expect(mocks.revalidator.revalidate).not.toHaveBeenCalled();
+
+    // Remote notifications update revalidates and reports scope without refreshing Google Tasks
+    userSock.triggerMessage({
+      type: 'user_settings_changed',
+      scope: 'notifications',
+      actorClientId: 'other-device',
+    });
+    await vi.advanceTimersByTimeAsync(200);
+    expect(onUserSettingsChanged).toHaveBeenCalledWith('notifications');
+    expect(onGoogleTasksChanged).not.toHaveBeenCalled();
+    expect(mocks.revalidator.revalidate).toHaveBeenCalledTimes(1);
+
+    // Remote integrations update also triggers Google Tasks refresh
+    userSock.triggerMessage({
+      type: 'user_settings_changed',
+      scope: 'integrations',
+      actorClientId: 'other-device',
+    });
+    await vi.advanceTimersByTimeAsync(200);
+    expect(onUserSettingsChanged).toHaveBeenCalledWith('integrations');
+    expect(onGoogleTasksChanged).toHaveBeenCalledTimes(1);
+    expect(mocks.revalidator.revalidate).toHaveBeenCalledTimes(2);
+
+    view.unmount();
+  });
 });

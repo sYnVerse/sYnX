@@ -20,9 +20,10 @@ import {
   serializeAuthSessionIdCookie,
 } from '@synx/backend/services/auth-cookies.server';
 import { getCloudflareContext } from '@synx/backend/services/context.server';
+import { broadcastUserEvent } from '@synx/backend/services/list-sync-broadcast.server';
 
 export const loader = async ({ request, context }: Route.LoaderArgs) => {
-  const { env } = getCloudflareContext(context);
+  const { env, ctx } = getCloudflareContext(context);
   const url = new URL(request.url);
   const code = url.searchParams.get('code');
   const state = url.searchParams.get('state');
@@ -70,6 +71,12 @@ export const loader = async ({ request, context }: Route.LoaderArgs) => {
       accessToken: access,
       issuer: getAuthSettings(request, env).issuer,
       force: true,
+      onProfileChanged: () => {
+        broadcastUserEvent(ctx, env, verified.userId, {
+          type: 'user_settings_changed',
+          scope: 'account',
+        });
+      },
     });
     let sessionId: string | null = null;
     if (env.DB) {
