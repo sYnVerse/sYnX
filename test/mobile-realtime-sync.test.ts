@@ -772,11 +772,29 @@ describe('Stage 2 mobile: 426 gate, X-sYnX-Client-Id, and realtimeSync controlle
       const onSettingsListener = vi.fn();
       const unsubGt = subscribeGoogleTasksChanged(onGtListener);
       const unsubSettings = subscribeUserSettingsChanged(onSettingsListener);
+      const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries');
+
+      // 4a. Initial user-channel connect does NOT trigger settings refresh; reconnect DOES
+      userSock1.triggerMessage({ type: 'connected', channel: 'user' });
+      expect(onSettingsListener).not.toHaveBeenCalled();
+      expect(onGtListener).not.toHaveBeenCalled();
+      expect(invalidateSpy).not.toHaveBeenCalledWith({ queryKey: ['user_settings'] });
+      expect(invalidateSpy).not.toHaveBeenCalledWith({ queryKey: ['settings'] });
+
+      userSock1.triggerMessage({ type: 'connected', channel: 'user' });
+      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['lists'] });
+      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['user_settings'] });
+      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['settings'] });
+      expect(onSettingsListener).toHaveBeenCalledWith('all');
+      expect(onGtListener).toHaveBeenCalledTimes(1);
+      onSettingsListener.mockClear();
+      onGtListener.mockClear();
+      invalidateSpy.mockClear();
+
       userSock1.triggerMessage({ type: 'google_tasks_changed' });
       expect(onGtListener).toHaveBeenCalledTimes(1);
 
       // 4b. user_settings_changed invalidates settings caches, notifies listeners, skips self-echoes
-      const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries');
       userSock1.triggerMessage({
         type: 'user_settings_changed',
         scope: 'notifications',

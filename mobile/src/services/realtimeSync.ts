@@ -78,7 +78,10 @@ type MobileUserEventInput = {
 function handleMobileUserConnected(input: MobileUserEventInput): void {
   if (input.parsed.type !== 'connected' || !('channel' in input.parsed)) return;
   if (input.parsed.channel !== 'user') return;
-  if (input.userCtrl.hasConnectedOnce) input.invalidateUserLists();
+  if (input.userCtrl.hasConnectedOnce) {
+    input.invalidateUserLists();
+    emitMobileUserSettingsChanged('all', input.options.queryClient, input.options);
+  }
   input.userCtrl.hasConnectedOnce = true;
 }
 
