@@ -60,11 +60,19 @@ describe('height-based drag targeting', () => {
     const heights = { a: 48, b: 84, c: 48 };
 
     // 38pt down is less than half of b (42pt) -> stays at index 0.
-    expect(resolveListReorderDragWithHeights(siblings, 'a', 38, 'manual', heights)).toEqual({
-      kind: 'none',
-    });
+    expect(
+      resolveListReorderDragWithHeights(siblings, 'a', 38, {
+        sortMode: 'manual',
+        rowHeights: heights,
+      }),
+    ).toEqual({ kind: 'none' });
     // 46pt down passes midpoint of b (42pt) -> moves to index 1.
-    expect(resolveListReorderDragWithHeights(siblings, 'a', 46, 'manual', heights)).toEqual({
+    expect(
+      resolveListReorderDragWithHeights(siblings, 'a', 46, {
+        sortMode: 'manual',
+        rowHeights: heights,
+      }),
+    ).toEqual({
       kind: 'reorder',
       targetIndex: 1,
       orderedIds: ['b', 'a', 'c'],
@@ -72,7 +80,12 @@ describe('height-based drag targeting', () => {
       groupSize: 3,
     });
     // 100pt down is past b (84pt) but before midpoint of c (84 + 24 = 108pt) -> stays at index 1.
-    expect(resolveListReorderDragWithHeights(siblings, 'a', 100, 'manual', heights)).toEqual({
+    expect(
+      resolveListReorderDragWithHeights(siblings, 'a', 100, {
+        sortMode: 'manual',
+        rowHeights: heights,
+      }),
+    ).toEqual({
       kind: 'reorder',
       targetIndex: 1,
       orderedIds: ['b', 'a', 'c'],
@@ -80,7 +93,12 @@ describe('height-based drag targeting', () => {
       groupSize: 3,
     });
     // 112pt down crosses c -> moves to index 2.
-    expect(resolveListReorderDragWithHeights(siblings, 'a', 112, 'manual', heights)).toEqual({
+    expect(
+      resolveListReorderDragWithHeights(siblings, 'a', 112, {
+        sortMode: 'manual',
+        rowHeights: heights,
+      }),
+    ).toEqual({
       kind: 'reorder',
       targetIndex: 2,
       orderedIds: ['b', 'c', 'a'],
@@ -102,12 +120,16 @@ describe('height-based drag targeting', () => {
     expect(extra).toEqual({ p2: 84 });
 
     // p2 + its 2 subtasks span 48 + 84 = 132pt (midpoint 66pt).
-    expect(
-      resolveListReorderDragWithHeights(parents, 'p1', 50, 'manual', heights, 48, extra),
-    ).toEqual({ kind: 'none' });
-    expect(
-      resolveListReorderDragWithHeights(parents, 'p1', 70, 'manual', heights, 48, extra),
-    ).toEqual({
+    const dragOpts = {
+      sortMode: 'manual' as const,
+      rowHeights: heights,
+      fallbackStepPx: 48,
+      extraSpanById: extra,
+    };
+    expect(resolveListReorderDragWithHeights(parents, 'p1', 50, dragOpts)).toEqual({
+      kind: 'none',
+    });
+    expect(resolveListReorderDragWithHeights(parents, 'p1', 70, dragOpts)).toEqual({
       kind: 'reorder',
       targetIndex: 1,
       orderedIds: ['p2', 'p1'],
@@ -125,7 +147,7 @@ describe('height-based drag targeting', () => {
     const heights = { h1: 48, h2: 80, l1: 48 };
 
     // Inside high tier: 42pt crosses h2 (midpoint 40pt).
-    expect(resolvePriorityModeDragWithHeights(tasks, 'h1', 42, heights)).toEqual({
+    expect(resolvePriorityModeDragWithHeights(tasks, 'h1', 42, { rowHeights: heights })).toEqual({
       kind: 'reorder',
       targetIndex: 1,
       orderedGroupIds: ['h2', 'h1'],
@@ -133,12 +155,12 @@ describe('height-based drag targeting', () => {
       groupSize: 2,
     });
     // Past h2 (80pt) by 44pt -> demotes to medium.
-    expect(resolvePriorityModeDragWithHeights(tasks, 'h1', 124, heights)).toEqual({
+    expect(resolvePriorityModeDragWithHeights(tasks, 'h1', 124, { rowHeights: heights })).toEqual({
       kind: 'priority',
       nextPriority: 'medium',
     });
     // Single-item tier l1 dragged up 44pt -> promotes to medium.
-    expect(resolvePriorityModeDragWithHeights(tasks, 'l1', -44, heights)).toEqual({
+    expect(resolvePriorityModeDragWithHeights(tasks, 'l1', -44, { rowHeights: heights })).toEqual({
       kind: 'priority',
       nextPriority: 'medium',
     });

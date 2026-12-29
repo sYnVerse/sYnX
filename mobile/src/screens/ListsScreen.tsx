@@ -983,7 +983,7 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
             onSave={async (draft) => {
               if (!creatingSmartSubtaskForParent) return;
               await createSmartTaskSubtask(queryClient, creatingSmartSubtaskForParent, draft);
-              showToast('Subtask added', 'success');
+              showSuccess('Subtask added');
             }}
           />
         </>

@@ -957,17 +957,14 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
       const heights = rowHeightsRef.current;
       const expandedSpan = task.parentId
         ? undefined
-        : buildExpandedSubtaskSpanMap(taskRowsRef.current, heights);
+        : buildExpandedSubtaskSpanMap(taskRows, heights);
+      const dragOpts = {
+        rowHeights: heights,
+        fallbackStepPx: task.parentId ? DEFAULT_SUBTASK_ROW_HEIGHT : DEFAULT_TASK_ROW_HEIGHT,
+        extraSpanById: expandedSpan,
+      };
       if (taskSortMode === 'priority' && !task.parentId) {
-        const outcome = resolvePriorityModeDragWithHeights(
-          siblings,
-          task.id,
-          dy,
-          heights,
-          DEFAULT_TASK_ROW_HEIGHT,
-          undefined,
-          expandedSpan,
-        );
+        const outcome = resolvePriorityModeDragWithHeights(siblings, task.id, dy, dragOpts);
         if (outcome.kind === 'priority') {
           if (lastPreviewPriorityRef.current !== outcome.nextPriority) {
             lastPreviewPriorityRef.current = outcome.nextPriority;
@@ -993,15 +990,12 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
         return;
       }
 
-      const outcome = resolveListReorderDragWithHeights(
-        siblings,
-        task.id,
-        dy,
-        taskSortMode,
-        heights,
-        task.parentId ? DEFAULT_SUBTASK_ROW_HEIGHT : DEFAULT_TASK_ROW_HEIGHT,
-        expandedSpan,
-      );
+      const outcome = resolveListReorderDragWithHeights(siblings, task.id, dy, {
+        sortMode: taskSortMode,
+        rowHeights: heights,
+        fallbackStepPx: task.parentId ? DEFAULT_SUBTASK_ROW_HEIGHT : DEFAULT_TASK_ROW_HEIGHT,
+        extraSpanById: expandedSpan,
+      });
       if (outcome.kind === 'reorder') {
         if (lastReorderTargetRef.current !== outcome.targetIndex) {
           lastReorderTargetRef.current = outcome.targetIndex;
@@ -1013,7 +1007,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
         setDragPreviewLabel(null);
       }
     },
-    [getReorderSiblings, taskSortMode, triggerImpactHaptic],
+    [getReorderSiblings, taskRows, taskSortMode, triggerImpactHaptic],
   );
 
   const handleReorderDragEnd = React.useCallback(
@@ -1030,18 +1024,15 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
       const heights = rowHeightsRef.current;
       const expandedSpan = task.parentId
         ? undefined
-        : buildExpandedSubtaskSpanMap(taskRowsRef.current, heights);
+        : buildExpandedSubtaskSpanMap(taskRows, heights);
 
+      const dragOpts = {
+        rowHeights: heights,
+        fallbackStepPx: task.parentId ? DEFAULT_SUBTASK_ROW_HEIGHT : DEFAULT_TASK_ROW_HEIGHT,
+        extraSpanById: expandedSpan,
+      };
       if (taskSortMode === 'priority' && !task.parentId) {
-        const outcome = resolvePriorityModeDragWithHeights(
-          siblings,
-          task.id,
-          dy,
-          heights,
-          DEFAULT_TASK_ROW_HEIGHT,
-          undefined,
-          expandedSpan,
-        );
+        const outcome = resolvePriorityModeDragWithHeights(siblings, task.id, dy, dragOpts);
         if (outcome.kind === 'priority') {
           commitPriorityChange(task, outcome.nextPriority);
         } else if (outcome.kind === 'reorder') {
@@ -1050,20 +1041,17 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
         return;
       }
 
-      const outcome = resolveListReorderDragWithHeights(
-        siblings,
-        task.id,
-        dy,
-        taskSortMode,
-        heights,
-        task.parentId ? DEFAULT_SUBTASK_ROW_HEIGHT : DEFAULT_TASK_ROW_HEIGHT,
-        expandedSpan,
-      );
+      const outcome = resolveListReorderDragWithHeights(siblings, task.id, dy, {
+        sortMode: taskSortMode,
+        rowHeights: heights,
+        fallbackStepPx: task.parentId ? DEFAULT_SUBTASK_ROW_HEIGHT : DEFAULT_TASK_ROW_HEIGHT,
+        extraSpanById: expandedSpan,
+      });
       if (outcome.kind === 'reorder') {
         reorderMutation.mutate({ orderedIds: outcome.orderedIds, parentId: targetParentId });
       }
     },
-    [commitPriorityChange, getReorderSiblings, reorderMutation, taskSortMode],
+    [commitPriorityChange, getReorderSiblings, reorderMutation, taskRows, taskSortMode],
   );
 
   const handleReorderDragCancel = React.useCallback(() => {
@@ -1201,11 +1189,6 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
     deselectAll,
   } = selection;
 
-  const taskRowsRef = React.useRef<TaskListRow[]>([]);
-  React.useEffect(() => {
-    taskRowsRef.current = taskRows;
-  }, [taskRows]);
-
   // Exit selection mode if list becomes non-editable or archived.
   React.useEffect(() => {
     if (!canSelectInList && isSelectionMode) {
@@ -1268,11 +1251,14 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
       return false;
     });
   }, [activeTopLevelTasks, canEdit, isListArchived, isWishlist, taskRows, taskSortMode]);
-  React.useEffect(() => {
-    if (!canReorderAny && reorderModeActive) {
-      exitReorderMode();
+  if (!canReorderAny && reorderModeActive) {
+    setReorderModeActive(false);
+    if (draggingTask) {
+      setDraggingTask(null);
+      setDragPreviewPriority(null);
+      setDragPreviewLabel(null);
     }
-  }, [canReorderAny, exitReorderMode, reorderModeActive]);
+  }
 
   const isReorderMode = reorderModeActive && !isSelectionMode && canReorderAny;
   const enterReorderMode = React.useCallback(() => {
