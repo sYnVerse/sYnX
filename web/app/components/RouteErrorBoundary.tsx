@@ -1,4 +1,5 @@
 import { href, isRouteErrorResponse } from 'react-router';
+import { isDynamicImportError } from '~/utils/lazyWithRetry';
 
 export type RouteErrorPreset = 'list' | 'index' | 'auth' | 'mobileCallback' | 'root';
 
@@ -82,46 +83,62 @@ function extractResponseDetail(data: unknown): string | null {
   return null;
 }
 
+function describeHttpError(
+  status: number,
+  statusText: string | undefined,
+  detail: string | null,
+  preset: RouteErrorPreset,
+): DescribedRouteError {
+  if (status === 404) {
+    return {
+      statusLabel: '404 Not Found',
+      title: preset === 'list' ? 'List not found' : 'Page not found',
+      message: detail ?? "This list or page doesn't exist or is no longer available.",
+    };
+  }
+  if (status === 401) {
+    return {
+      statusLabel: '401 Unauthorized',
+      title: 'Sign-in required',
+      message: detail ?? 'Please sign in and try again.',
+    };
+  }
+  if (status === 403) {
+    return {
+      statusLabel: '403 Forbidden',
+      title: 'Access denied',
+      message: detail ?? "You don't have permission to access this resource.",
+    };
+  }
+  const defaults = PRESET_COPY[preset];
+  const trimmedStatusText = statusText?.trim();
+  return {
+    statusLabel: trimmedStatusText ? `${status} ${trimmedStatusText}` : `${status}`,
+    title: defaults.title,
+    message: detail ?? defaults.message,
+  };
+}
+
 export function describeRouteError(
   error: unknown,
   preset: RouteErrorPreset = 'root',
 ): DescribedRouteError {
-  const defaults = PRESET_COPY[preset];
-
   if (isRouteErrorResponse(error)) {
-    const status = error.status;
     const isInternal = (error as { internal?: boolean }).internal === true;
     const detail = isInternal ? null : extractResponseDetail(error.data);
-    if (status === 404) {
-      return {
-        statusLabel: '404 Not Found',
-        title: preset === 'list' ? 'List not found' : 'Page not found',
-        message: detail ?? "This list or page doesn't exist or is no longer available.",
-      };
-    }
-    if (status === 401) {
-      return {
-        statusLabel: '401 Unauthorized',
-        title: 'Sign-in required',
-        message: detail ?? 'Please sign in and try again.',
-      };
-    }
-    if (status === 403) {
-      return {
-        statusLabel: '403 Forbidden',
-        title: 'Access denied',
-        message: detail ?? "You don't have permission to access this resource.",
-      };
-    }
-    const statusText = error.statusText?.trim();
+    return describeHttpError(error.status, error.statusText, detail, preset);
+  }
+
+  if (isDynamicImportError(error)) {
     return {
-      statusLabel: statusText ? `${status} ${statusText}` : `${status}`,
-      title: defaults.title,
-      message: detail ?? defaults.message,
+      statusLabel: 'Update available',
+      title: 'New version available',
+      message: 'A newer version of sYnX is available. Reload to continue.',
     };
   }
 
   // Avoid surfacing raw internal Error messages (e.g. D1 SQL details) to users.
+  const defaults = PRESET_COPY[preset];
   return {
     statusLabel: 'Error',
     title: defaults.title,
@@ -138,6 +155,7 @@ export interface RouteErrorBoundaryProps {
 export function RouteErrorBoundary({ error, routeId, preset = 'root' }: RouteErrorBoundaryProps) {
   const copy = PRESET_COPY[preset];
   const described = describeRouteError(error, preset);
+  const isChunkError = !isRouteErrorResponse(error) && isDynamicImportError(error);
 
   return (
     <main
@@ -158,12 +176,16 @@ export function RouteErrorBoundary({ error, routeId, preset = 'root' }: RouteErr
         <div className="pt-2 flex flex-wrap gap-3">
           <button
             type="button"
-            onClick={() =>
-              window.location.assign(window.location.pathname + window.location.search)
-            }
+            onClick={() => {
+              if (isChunkError) {
+                window.location.reload();
+              } else {
+                window.location.assign(window.location.pathname + window.location.search);
+              }
+            }}
             className="px-4 py-2 rounded-lg text-sm font-semibold bg-indigo-600 hover:bg-indigo-500 text-white transition-colors cursor-pointer"
           >
-            Try again
+            {isChunkError ? 'Reload' : 'Try again'}
           </button>
           <a
             href={copy.homeHref}

@@ -1,8 +1,10 @@
+import { useEffect } from 'react';
 import { Links, Meta, Outlet, Scripts, ScrollRestoration } from 'react-router';
 import type { Route } from './+types/root';
 import { authMiddleware } from '@synx/backend/services/auth-context.server';
 import { RouteErrorBoundary } from '~/components/RouteErrorBoundary';
 import { SOFTWARE_APPLICATION_JSON_LD, buildDefaultMeta } from '~/lib/seo';
+import { tryRecoverFromChunkError } from '~/utils/lazyWithRetry';
 import { DEFAULT_WEB_THEME } from './features/list/christmas-theme';
 
 import './tailwind.css';
@@ -51,6 +53,19 @@ export function Layout({ children }: { children: React.ReactNode }) {
 }
 
 export default function App() {
+  useEffect(() => {
+    const handlePreloadError = (event: Event) => {
+      const payload = 'payload' in event ? event.payload : undefined;
+      if (tryRecoverFromChunkError(payload)) {
+        event.preventDefault();
+      }
+    };
+    window.addEventListener('vite:preloadError', handlePreloadError);
+    return () => {
+      window.removeEventListener('vite:preloadError', handlePreloadError);
+    };
+  }, []);
+
   return <Outlet />;
 }
 

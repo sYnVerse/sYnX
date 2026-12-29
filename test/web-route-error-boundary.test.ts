@@ -1,7 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describeRouteError } from '../web/app/components/RouteErrorBoundary';
+import { findFirst } from './helpers/jsxTree';
+import { RouteErrorBoundary, describeRouteError } from '../web/app/components/RouteErrorBoundary';
 import * as idRoute from '../web/app/routes/$id';
 import * as listIdRoute from '../web/app/routes/list.$id';
 import * as indexRoute from '../web/app/routes/_index';
@@ -26,6 +27,9 @@ function makeRouteErrorResponse(
 }
 
 describe('route ErrorBoundary components (#169)', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
   it('describes React Router ErrorResponse statuses clearly', () => {
     expect(
       describeRouteError(makeRouteErrorResponse(404, 'Not Found', 'List does not exist'), 'list'),
@@ -118,6 +122,69 @@ describe('route ErrorBoundary components (#169)', () => {
     );
     expect(hydrated405.statusLabel).toBe('405 Method Not Allowed');
     expect(hydrated405.message).not.toContain('routes/mobile.callback');
+  });
+
+  it('shows an update-available prompt for dynamic-import errors that reach the boundary', () => {
+    const chunkError = new TypeError(
+      'Failed to fetch dynamically imported module: https://synx.christran.io/assets/WhatsNewModal-0srROwfH.js',
+    );
+    expect(describeRouteError(chunkError, 'list')).toEqual({
+      statusLabel: 'Update available',
+      title: 'New version available',
+      message: 'A newer version of sYnX is available. Reload to continue.',
+    });
+
+    const html = renderToStaticMarkup(
+      createElement(rootRoute.ErrorBoundary, {
+        params: {},
+        loaderData: undefined,
+        actionData: undefined,
+        error: chunkError,
+      }),
+    );
+    expect(html).toContain('A newer version of sYnX is available. Reload to continue.');
+    expect(html).toContain('>Reload<');
+  });
+
+  it('calls window.location.reload for chunk errors and assign(pathname + search) for non-chunk errors', () => {
+    const reload = vi.fn();
+    const assign = vi.fn();
+    vi.stubGlobal('window', {
+      location: {
+        pathname: '/list/123',
+        search: '?view=active',
+        reload,
+        assign,
+      },
+    });
+
+    const chunkError = new TypeError(
+      'Failed to fetch dynamically imported module: https://synx.christran.io/assets/WhatsNewModal-0srROwfH.js',
+    );
+    const chunkTree = RouteErrorBoundary({ error: chunkError, routeId: 'list', preset: 'list' });
+    const chunkButton = findFirst(chunkTree, (el) => el.type === 'button');
+    const chunkOnClick = chunkButton?.props.onClick;
+    expect(typeof chunkOnClick).toBe('function');
+    if (typeof chunkOnClick === 'function') chunkOnClick();
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(assign).not.toHaveBeenCalled();
+
+    reload.mockClear();
+    assign.mockClear();
+
+    const ordinaryError = new Error('POST action failed');
+    const ordinaryTree = RouteErrorBoundary({
+      error: ordinaryError,
+      routeId: 'list',
+      preset: 'list',
+    });
+    const ordinaryButton = findFirst(ordinaryTree, (el) => el.type === 'button');
+    const ordinaryOnClick = ordinaryButton?.props.onClick;
+    expect(typeof ordinaryOnClick).toBe('function');
+    if (typeof ordinaryOnClick === 'function') ordinaryOnClick();
+    expect(assign).toHaveBeenCalledTimes(1);
+    expect(assign).toHaveBeenCalledWith('/list/123?view=active');
+    expect(reload).not.toHaveBeenCalled();
   });
 
   it('exports ErrorBoundary from $id and API-adjacent UI routes plus root', () => {
