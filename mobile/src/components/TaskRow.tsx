@@ -386,6 +386,8 @@ export const TaskRow: React.FC<TaskRowProps> = ({
               { color: theme.textPrimary },
               item.completed && [styles.todoTextCompleted, { color: theme.textMuted }],
             ]}
+            numberOfLines={1}
+            ellipsizeMode="tail"
             maxFontSizeMultiplier={1.45}
           >
             {titleSegments
@@ -700,6 +702,7 @@ const styles = StyleSheet.create({
   },
   cardContent: {
     flex: 1,
+    minWidth: 0,
     justifyContent: 'center',
   },
   todoText: {
