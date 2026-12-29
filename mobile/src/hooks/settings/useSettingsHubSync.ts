@@ -38,6 +38,16 @@ export const EMPTY_REMOTE_SETTINGS: RemoteSettingsSnapshot = {
   displayName: '',
 };
 
+function pickChannels(snapshot: RemoteSettingsSnapshot): NotificationChannelsState {
+  return {
+    emailEnabled: snapshot.emailEnabled,
+    smsEnabled: snapshot.smsEnabled,
+    phoneNumber: snapshot.phoneNumber,
+    phoneCarrier: snapshot.phoneCarrier,
+    discordWebhookUrl: snapshot.discordWebhookUrl,
+  };
+}
+
 function parseRemoteSettings(raw: RemoteSettingsPayload): {
   snapshot: RemoteSettingsSnapshot;
   channels: NotificationChannelsState;
@@ -57,13 +67,7 @@ function parseRemoteSettings(raw: RemoteSettingsPayload): {
     typeof raw.suggestedDisplayName === 'string' ? raw.suggestedDisplayName : null;
   return {
     snapshot,
-    channels: {
-      emailEnabled: snapshot.emailEnabled,
-      smsEnabled: snapshot.smsEnabled,
-      phoneNumber: snapshot.phoneNumber,
-      phoneCarrier: snapshot.phoneCarrier,
-      discordWebhookUrl: snapshot.discordWebhookUrl,
-    },
+    channels: pickChannels(snapshot),
     account: {
       displayName: snapshot.displayName,
       avatarUrl,
@@ -145,53 +149,62 @@ function startAbortableRequest(
   return { controller, requestId: ++requestSeqRef.current };
 }
 
-function isAbortIgnored(
-  requestId: number,
-  requestSeqRef: React.MutableRefObject<number>,
-  controller: AbortController | null,
-): boolean {
-  return requestId !== requestSeqRef.current || Boolean(controller?.signal.aborted);
-}
-
-async function runHubSettingsFetch(params: {
+interface HubSettingsFetchContext {
   abortControllerRef: React.MutableRefObject<AbortController | null>;
   requestSeqRef: React.MutableRefObject<number>;
   activeUserIdRef: React.MutableRefObject<string | undefined>;
   targetUserId: string | undefined;
-  latestRemote: React.MutableRefObject<RemoteSettingsSnapshot>;
+  getLatestRemote: () => RemoteSettingsSnapshot;
   applyLoadedSettings: (raw: RemoteSettingsPayload) => void;
   refreshHubPermissionSummaries: (channels: NotificationChannelsState) => Promise<void>;
-}): Promise<void> {
-  const { abortControllerRef, requestSeqRef, latestRemote, applyLoadedSettings } = params;
-  const { controller, requestId } = startAbortableRequest(abortControllerRef, requestSeqRef);
+}
+
+function isFetchStale(ctx: HubSettingsFetchContext, requestId: number): boolean {
+  return requestId !== ctx.requestSeqRef.current || ctx.targetUserId !== ctx.activeUserIdRef.current;
+}
+
+function logSettingsFetchError(
+  ctx: HubSettingsFetchContext,
+  requestId: number,
+  controller: AbortController | null,
+  error: unknown,
+): void {
+  if (isFetchStale(ctx, requestId) || controller?.signal.aborted) return;
+  console.error('Failed to load settings', error);
+}
+
+async function runHubSettingsFetch(ctx: HubSettingsFetchContext): Promise<void> {
+  const { controller, requestId } = startAbortableRequest(
+    ctx.abortControllerRef,
+    ctx.requestSeqRef,
+  );
   const config = controller ? { signal: controller.signal } : undefined;
-  const isStale = () =>
-    requestId !== requestSeqRef.current || params.targetUserId !== params.activeUserIdRef.current;
   try {
     const res = await callMobileApi<{ settings?: RemoteSettingsPayload }>(
       API_ENDPOINTS.settings.get(),
       undefined,
       config,
     );
-    if (isStale()) return;
-    if (res.data.settings) applyLoadedSettings(res.data.settings);
+    if (!isFetchStale(ctx, requestId) && res.data.settings) {
+      ctx.applyLoadedSettings(res.data.settings);
+    }
   } catch (e) {
-    if (isStale() || isAbortIgnored(requestId, requestSeqRef, controller)) return;
-    console.error('Failed to load settings', e);
+    logSettingsFetchError(ctx, requestId, controller, e);
   } finally {
-    if (abortControllerRef.current === controller) abortControllerRef.current = null;
+    if (ctx.abortControllerRef.current === controller) ctx.abortControllerRef.current = null;
   }
-  if (isStale()) return;
-  await params.refreshHubPermissionSummaries(latestRemote.current);
+  if (!isFetchStale(ctx, requestId)) {
+    await ctx.refreshHubPermissionSummaries(ctx.getLatestRemote());
+  }
 }
 
 function useSettingsRequestLoader(params: {
   userId?: string;
-  latestRemote: React.MutableRefObject<RemoteSettingsSnapshot>;
+  getLatestRemote: () => RemoteSettingsSnapshot;
   applyLoadedSettings: (raw: RemoteSettingsPayload) => void;
   refreshHubPermissionSummaries: (channels: NotificationChannelsState) => Promise<void>;
 }) {
-  const { userId, latestRemote, applyLoadedSettings, refreshHubPermissionSummaries } = params;
+  const { userId, getLatestRemote, applyLoadedSettings, refreshHubPermissionSummaries } = params;
   const requestSeqRef = useRef(0);
   const abortControllerRef = useRef<AbortController | null>(null);
   const activeUserIdRef = useRef<string | undefined>(userId);
@@ -209,11 +222,11 @@ function useSettingsRequestLoader(params: {
         requestSeqRef,
         activeUserIdRef,
         targetUserId: userId,
-        latestRemote,
+        getLatestRemote,
         applyLoadedSettings,
         refreshHubPermissionSummaries,
       }),
-    [applyLoadedSettings, latestRemote, refreshHubPermissionSummaries, userId],
+    [applyLoadedSettings, getLatestRemote, refreshHubPermissionSummaries, userId],
   );
 
   useEffect(() => {
@@ -233,21 +246,10 @@ function useSettingsRequestLoader(params: {
   return loadHubSettings;
 }
 
-export interface UseSettingsHubSyncOptions {
-  userId?: string;
-  isDirtyRef: React.MutableRefObject<boolean>;
-  onLoadedClean: () => void;
-  refreshHubPermissionSummaries: (channels: NotificationChannelsState) => Promise<void>;
-  showError: (message: string) => void;
-}
-
-export function useSettingsHubSync({
-  userId,
-  isDirtyRef,
-  onLoadedClean,
-  refreshHubPermissionSummaries,
-  showError,
-}: UseSettingsHubSyncOptions) {
+function useSettingsHubState(
+  isDirtyRef: React.MutableRefObject<boolean>,
+  onLoadedClean: () => void,
+) {
   const latestRemote = useRef<RemoteSettingsSnapshot>(EMPTY_REMOTE_SETTINGS);
   const onLoadedCleanRef = useRef(onLoadedClean);
   const [remoteLoaded, setRemoteLoaded] = useState(false);
@@ -266,6 +268,8 @@ export function useSettingsHubSync({
     onLoadedCleanRef.current = onLoadedClean;
   }, [onLoadedClean]);
 
+  const getLatestRemote = useCallback(() => latestRemote.current, []);
+
   const applyLoadedSettings = useCallback(
     (raw: RemoteSettingsPayload) => {
       const parsed = parseRemoteSettings(raw);
@@ -281,17 +285,9 @@ export function useSettingsHubSync({
     [isDirtyRef],
   );
 
-  const getLatestRemote = useCallback(() => latestRemote.current, []);
-
   const handleRemoteSaved = useCallback((payload: RemoteSettingsSnapshot) => {
     latestRemote.current = payload;
-    setInitialChannels({
-      emailEnabled: payload.emailEnabled,
-      smsEnabled: payload.smsEnabled,
-      phoneNumber: payload.phoneNumber,
-      phoneCarrier: payload.phoneCarrier,
-      discordWebhookUrl: payload.discordWebhookUrl,
-    });
+    setInitialChannels(pickChannels(payload));
     setInitialAccount((prev) => ({ ...prev, displayName: payload.displayName }));
   }, []);
 
@@ -305,22 +301,6 @@ export function useSettingsHubSync({
     setInitialAccount((prev) => ({ ...prev, suggestedName: null }));
   }, []);
 
-  const loadHubSettings = useSettingsRequestLoader({
-    userId,
-    latestRemote,
-    applyLoadedSettings,
-    refreshHubPermissionSummaries,
-  });
-  useSettingsSuggestionSync({
-    onAccepted: handleSuggestionAccepted,
-    onDismissed: handleSuggestionDismissed,
-  });
-  const { handleSaveChannels, handleSaveDisplayName } = useSettingsRemotePatch({
-    getLatestRemote,
-    onSaved: handleRemoteSaved,
-    showError,
-  });
-
   return {
     latestRemote,
     remoteLoaded,
@@ -330,6 +310,55 @@ export function useSettingsHubSync({
     hubDisplayName,
     setHubDisplayName,
     avatarUrl,
+    getLatestRemote,
+    applyLoadedSettings,
+    handleRemoteSaved,
+    handleSuggestionAccepted,
+    handleSuggestionDismissed,
+  };
+}
+
+export interface UseSettingsHubSyncOptions {
+  userId?: string;
+  isDirtyRef: React.MutableRefObject<boolean>;
+  onLoadedClean: () => void;
+  refreshHubPermissionSummaries: (channels: NotificationChannelsState) => Promise<void>;
+  showError: (message: string) => void;
+}
+
+export function useSettingsHubSync({
+  userId,
+  isDirtyRef,
+  onLoadedClean,
+  refreshHubPermissionSummaries,
+  showError,
+}: UseSettingsHubSyncOptions) {
+  const state = useSettingsHubState(isDirtyRef, onLoadedClean);
+  const loadHubSettings = useSettingsRequestLoader({
+    userId,
+    getLatestRemote: state.getLatestRemote,
+    applyLoadedSettings: state.applyLoadedSettings,
+    refreshHubPermissionSummaries,
+  });
+  useSettingsSuggestionSync({
+    onAccepted: state.handleSuggestionAccepted,
+    onDismissed: state.handleSuggestionDismissed,
+  });
+  const { handleSaveChannels, handleSaveDisplayName } = useSettingsRemotePatch({
+    getLatestRemote: state.getLatestRemote,
+    onSaved: state.handleRemoteSaved,
+    showError,
+  });
+
+  return {
+    latestRemote: state.latestRemote,
+    remoteLoaded: state.remoteLoaded,
+    setRemoteLoaded: state.setRemoteLoaded,
+    initialChannels: state.initialChannels,
+    initialAccount: state.initialAccount,
+    hubDisplayName: state.hubDisplayName,
+    setHubDisplayName: state.setHubDisplayName,
+    avatarUrl: state.avatarUrl,
     loadHubSettings,
     handleSaveChannels,
     handleSaveDisplayName,
