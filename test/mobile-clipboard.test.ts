@@ -137,6 +137,7 @@ vi.mock('lucide-react-native', () => ({
   AlertTriangle: mocks.IconMock,
   CalendarClock: mocks.IconMock,
   Check: mocks.IconMock,
+  ChevronDown: mocks.IconMock,
   Copy: mocks.IconMock,
   ExternalLink: mocks.IconMock,
   Eye: mocks.IconMock,

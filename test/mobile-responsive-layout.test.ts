@@ -556,9 +556,9 @@ describe('two-pane TasksScreen Switch lists header button', () => {
     );
   });
 
-  it('conditionally renders the Switch lists button in TasksScreen only when onSwitchLists is provided', () => {
-    expect(tasksScreenSource).toMatch(
-      /\{onSwitchLists\s*\?\s*\(\s*<TouchableOpacity[\s\S]*?accessibilityLabel="Switch lists"[\s\S]*?<FolderKanban[\s\S]*?<\/TouchableOpacity>\s*\)\s*:\s*null\}/,
-    );
+  it('removes Switch lists button while keeping list picker manager access', () => {
+    expect(tasksScreenSource).not.toContain('accessibilityLabel="Switch lists"');
+    expect(tasksScreenSource).not.toContain('<FolderKanban');
+    expect(tasksScreenSource).toContain('onOpenListsManager={onSwitchLists}');
   });
 });

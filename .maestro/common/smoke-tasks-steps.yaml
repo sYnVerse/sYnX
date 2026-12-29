@@ -144,12 +144,17 @@ appId: io.christran.synx
     notVisible: 'Maestro Edited Task'
     timeout: 15000
 
-# Verify Bi-weekly recurrence option in TaskModal (#301).
+# Verify Custom recurrence option produces Bi-weekly (every 2 weeks).
 - tapOn: 'Add task'
 - tapOn: 'What needs to be done.*'
 - inputText: 'Maestro Repeat Task'
 - hideKeyboard
-- tapOn: 'Recurrence Bi-weekly'
+- tapOn: 'Custom recurrence interval'
+- scrollUntilVisible:
+    element: 'Repeats every 2 weeks'
+    direction: DOWN
+    timeout: 15000
+- assertVisible: 'Repeats every 2 weeks'
 - tapOn: 'Create task'
 - extendedWaitUntil:
     visible: 'Maestro Repeat Task'
@@ -180,11 +185,13 @@ appId: io.christran.synx
 
 # Verify Selection Mode & Floating Bulk Action Bar (#397, #447).
 - extendedWaitUntil:
-    visible:
-      id: 'tasks-select-mode-btn'
+    visible: 'List options for Maestro Smoke List'
     timeout: 10000
-- tapOn:
-    id: 'tasks-select-mode-btn'
+- tapOn: 'List options for Maestro Smoke List'
+- extendedWaitUntil:
+    visible: 'Select tasks'
+    timeout: 10000
+- tapOn: 'Select tasks'
 - extendedWaitUntil:
     visible:
       id: 'tasks-selection-count'
