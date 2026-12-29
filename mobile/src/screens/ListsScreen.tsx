@@ -358,11 +358,20 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
 
   useEffect(() => {
     let cancelled = false;
+    const allowedIds = new Set([...(lists ?? []), ...archivedListsData].map((l) => l.id));
+    const hasLoadedLists = lists !== undefined || archivedListsData.length > 0;
     loadRecoveredDraftCountsByList({ userId: user?.userId })
       .then((counts) => {
-        if (!cancelled) {
+        if (cancelled) return;
+        if (!hasLoadedLists) {
           setDraftCountsByList(counts);
+          return;
         }
+        const next: Record<string, number> = {};
+        for (const [id, count] of Object.entries(counts)) {
+          if (allowedIds.has(id)) next[id] = count;
+        }
+        setDraftCountsByList(next);
       })
       .catch(() => {
         if (!cancelled) {
@@ -372,7 +381,7 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [user?.userId]);
+  }, [user?.userId, lists, archivedListsData]);
 
   const ownedLists = useMemo(() => (lists || []).filter((l) => l.isOwner !== false), [lists]);
   const sharedLists = useMemo(() => (lists || []).filter((l) => l.isOwner === false), [lists]);

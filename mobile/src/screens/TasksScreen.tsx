@@ -284,10 +284,17 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
   }, [clearDragState]);
 
   React.useEffect(() => {
+    let active = true;
+    const targetListId = listId;
     getPinnedWidgetConfig(user?.userId)
-      .then(setPinnedConfig)
+      .then((cfg) => {
+        if (active && targetListId) setPinnedConfig(cfg);
+      })
       .catch(() => {});
-  }, [user?.userId]);
+    return () => {
+      active = false;
+    };
+  }, [listId, user?.userId]);
   // The Completed section starts collapsed and isn't remembered; opening another list collapses it.
   const [completedOpenListId, setCompletedOpenListId] = useState<string | null>(null);
   const completedOpen = completedOpenListId === listId;
