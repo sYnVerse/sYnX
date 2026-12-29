@@ -153,7 +153,9 @@ function resolveNativeAppVersion(): string | null {
     isRecord(constants) && typeof constants.nativeAppVersion === 'string'
       ? constants.nativeAppVersion
       : null;
-  return Application.nativeApplicationVersion ?? legacyVersion ?? Constants.expoConfig?.version ?? null;
+  return (
+    Application.nativeApplicationVersion ?? legacyVersion ?? Constants.expoConfig?.version ?? null
+  );
 }
 
 function resolveNativeBuildVersion(): string | null {
@@ -524,7 +526,8 @@ export function bridgeNativeUpdatesState(nativeState: NativeUpdatesStateLike | n
   const isRollBack =
     isPending &&
     (nativeState.downloadedUpdate?.type === 'rollback' ||
-      (!nativeState.downloadedUpdate?.manifest && nativeState.availableUpdate?.type === 'rollback'));
+      (!nativeState.downloadedUpdate?.manifest &&
+        nativeState.availableUpdate?.type === 'rollback'));
   const candidateId =
     nativeState.downloadedUpdate?.manifest?.id || nativeState.downloadedUpdate?.updateId || null;
 

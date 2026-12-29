@@ -105,13 +105,11 @@ const mocks = vi.hoisted(() => {
     ...jsxRuntime,
     useState: (initial: unknown) => {
       if (!stateInitialized) {
-        stateSlot =
-          typeof initial === 'function' ? Reflect.apply(initial, undefined, []) : initial;
+        stateSlot = typeof initial === 'function' ? Reflect.apply(initial, undefined, []) : initial;
         stateInitialized = true;
       }
       const setState = (next: unknown) => {
-        stateSlot =
-          typeof next === 'function' ? Reflect.apply(next, undefined, [stateSlot]) : next;
+        stateSlot = typeof next === 'function' ? Reflect.apply(next, undefined, [stateSlot]) : next;
       };
       return [stateSlot, setState] as const;
     },

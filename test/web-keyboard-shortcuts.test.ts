@@ -104,10 +104,14 @@ describe('Web global keyboard shortcuts (#398)', () => {
   it('detects open modal dialogs in the DOM', () => {
     expect(hasOpenModalInDom(undefined)).toBe(false);
     expect(
-      hasOpenModalInDom(Object.assign(Object.create(Document.prototype), { querySelector: () => null })),
+      hasOpenModalInDom(
+        Object.assign(Object.create(Document.prototype), { querySelector: () => null }),
+      ),
     ).toBe(false);
     expect(
-      hasOpenModalInDom(Object.assign(Object.create(Document.prototype), { querySelector: () => ({}) })),
+      hasOpenModalInDom(
+        Object.assign(Object.create(Document.prototype), { querySelector: () => ({}) }),
+      ),
     ).toBe(true);
   });
 });

@@ -17,8 +17,7 @@ function makeFetcher(): ComponentProps<typeof TaskToolbar>['clearFetcher'] {
     json: undefined,
     load: vi.fn(),
     submit: vi.fn(),
-    Form: ({ children, ...rest }: ComponentProps<'form'>) =>
-      createElement('form', rest, children),
+    Form: ({ children, ...rest }: ComponentProps<'form'>) => createElement('form', rest, children),
     unstable_reset: vi.fn(),
   };
   return fetcher;

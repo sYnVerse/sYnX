@@ -101,7 +101,10 @@ describe('web batch-actions (#397, #447)', () => {
     const calls: string[][] = [];
     const mockFetcher = vi.fn<BatchApiFetcher>(async (_endpoint, opts) => {
       const idsInBody =
-        opts?.body && typeof opts.body === 'object' && 'ids' in opts.body && Array.isArray(opts.body.ids)
+        opts?.body &&
+        typeof opts.body === 'object' &&
+        'ids' in opts.body &&
+        Array.isArray(opts.body.ids)
           ? opts.body.ids.filter((id): id is string => typeof id === 'string')
           : [];
       calls.push(idsInBody);
@@ -143,7 +146,10 @@ describe('web batch-actions (#397, #447)', () => {
     const mockFetcher = vi.fn<BatchApiFetcher>(async (_endpoint, opts) => {
       attempt += 1;
       const idsInBody =
-        opts?.body && typeof opts.body === 'object' && 'ids' in opts.body && Array.isArray(opts.body.ids)
+        opts?.body &&
+        typeof opts.body === 'object' &&
+        'ids' in opts.body &&
+        Array.isArray(opts.body.ids)
           ? opts.body.ids.filter((id): id is string => typeof id === 'string')
           : [];
       if (attempt === 1) {

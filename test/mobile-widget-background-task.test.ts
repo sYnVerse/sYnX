@@ -4,15 +4,15 @@ const mocks = vi.hoisted(() => {
   const platform: { OS: 'android' | 'ios' | 'web' } = { OS: 'android' };
   return {
     platform,
-  defineTask: vi.fn(),
-  isTaskRegisteredAsync: vi.fn(),
-  registerTaskAsync: vi.fn(),
-  getActiveAccountId: vi.fn(),
-  drainAndReplayPendingNotificationOps: vi.fn(),
-  drainAndReplayPendingWidgetOps: vi.fn(),
-  syncAllWidgets: vi.fn(),
-  drainPendingWatchCompletions: vi.fn(),
-  syncWearTodayTasks: vi.fn(),
+    defineTask: vi.fn(),
+    isTaskRegisteredAsync: vi.fn(),
+    registerTaskAsync: vi.fn(),
+    getActiveAccountId: vi.fn(),
+    drainAndReplayPendingNotificationOps: vi.fn(),
+    drainAndReplayPendingWidgetOps: vi.fn(),
+    syncAllWidgets: vi.fn(),
+    drainPendingWatchCompletions: vi.fn(),
+    syncWearTodayTasks: vi.fn(),
   };
 });
 

@@ -23,7 +23,8 @@ const mocks = vi.hoisted(() => {
     useState: (initial: unknown) => {
       const idx = hookIdx++;
       if (!(idx in hookState)) {
-        hookState[idx] = typeof initial === 'function' ? Reflect.apply(initial, undefined, []) : initial;
+        hookState[idx] =
+          typeof initial === 'function' ? Reflect.apply(initial, undefined, []) : initial;
       }
       const setState = (next: unknown) => {
         hookState[idx] =

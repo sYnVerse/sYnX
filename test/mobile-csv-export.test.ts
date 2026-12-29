@@ -20,7 +20,10 @@ const mocks = vi.hoisted(() => {
 
   const react: Record<string, unknown> = {
     ...jsxRuntime,
-    useState: <T>(initial: T | (() => T)) => [isInitializer(initial) ? initial() : initial, vi.fn()],
+    useState: <T>(initial: T | (() => T)) => [
+      isInitializer(initial) ? initial() : initial,
+      vi.fn(),
+    ],
     useEffect: () => {},
     useCallback: <T extends (...args: unknown[]) => unknown>(fn: T) => fn,
     useMemo: <T>(fn: () => T) => fn(),

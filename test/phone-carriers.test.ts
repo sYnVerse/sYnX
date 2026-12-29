@@ -13,9 +13,8 @@ import * as mobileTheme from '../mobile/src/theme/theme';
 import { findAll, findFirst, collectText, expandJsxTree } from './helpers/jsxTree';
 
 const isZeroArgFn = (value: unknown): value is () => unknown => typeof value === 'function';
-const isChangeHandler = (
-  value: unknown,
-): value is (e: { target: { value: string } }) => void => typeof value === 'function';
+const isChangeHandler = (value: unknown): value is (e: { target: { value: string } }) => void =>
+  typeof value === 'function';
 
 const webMocks = vi.hoisted(() => {
   const jsx = (type: unknown, props: Record<string, unknown> | null, key?: unknown) => ({

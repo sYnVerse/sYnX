@@ -43,10 +43,7 @@ function extractKids(keyset: unknown): Set<string> {
 
 function isJsonWebKeySet(value: unknown): value is JSONWebKeySet {
   return (
-    typeof value === 'object' &&
-    value !== null &&
-    'keys' in value &&
-    Array.isArray(value.keys)
+    typeof value === 'object' && value !== null && 'keys' in value && Array.isArray(value.keys)
   );
 }
 
@@ -72,10 +69,7 @@ async function loadInitialIssuerEntry(
   issuer: string,
   fetchImpl: typeof fetch,
 ): Promise<IssuerJwksEntry> {
-  const wellKnown = await fetchJson(
-    fetchImpl,
-    `${issuer}/.well-known/oauth-authorization-server`,
-  );
+  const wellKnown = await fetchJson(fetchImpl, `${issuer}/.well-known/oauth-authorization-server`);
   if (
     typeof wellKnown !== 'object' ||
     wellKnown === null ||

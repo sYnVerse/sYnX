@@ -97,7 +97,8 @@ export function getErrorResponse(error: unknown): { status?: number; data?: unkn
   const response = error.response;
   if (!response || typeof response !== 'object') return undefined;
   return {
-    status: 'status' in response && typeof response.status === 'number' ? response.status : undefined,
+    status:
+      'status' in response && typeof response.status === 'number' ? response.status : undefined,
     data: 'data' in response ? response.data : undefined,
   };
 }

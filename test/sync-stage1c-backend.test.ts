@@ -79,9 +79,7 @@ describe('Stage 1c backend: updateTodo atomic modal action', () => {
     form.set('durationMinutes', '30');
     form.set('baseFields', JSON.stringify({ priority: 'low', durationMinutes: 15 }));
 
-    const result: unknown = await handleUpdateTodoFields(
-      makeWebCtx(form, { scheduleActivityLog }),
-    );
+    const result: unknown = await handleUpdateTodoFields(makeWebCtx(form, { scheduleActivityLog }));
     expect(result).toMatchObject({
       success: true,
       todo: {
@@ -107,9 +105,7 @@ describe('Stage 1c backend: updateTodo atomic modal action', () => {
     form.set('priority', 'medium');
     form.set('baseFields', JSON.stringify({ priority: 'medium' }));
 
-    const result: unknown = await handleUpdateTodoFields(
-      makeWebCtx(form, { scheduleActivityLog }),
-    );
+    const result: unknown = await handleUpdateTodoFields(makeWebCtx(form, { scheduleActivityLog }));
 
     expect(result).toMatchObject({ success: true, todo: { version: 1 } });
     expect(scheduleActivityLog).not.toHaveBeenCalled();

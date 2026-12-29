@@ -8,11 +8,13 @@ const mocks = vi.hoisted(() => {
     key: key ?? null,
   });
   const jsxRuntime = { jsx, jsxs: jsx, jsxDEV: jsx, Fragment: Symbol.for('react.fragment') };
-  const isInitializer = <T>(value: T | (() => T)): value is () => T =>
-    typeof value === 'function';
+  const isInitializer = <T>(value: T | (() => T)): value is () => T => typeof value === 'function';
   const react: Record<string, unknown> = {
     ...jsxRuntime,
-    useState: <T>(initial: T | (() => T)) => [isInitializer(initial) ? initial() : initial, () => {}],
+    useState: <T>(initial: T | (() => T)) => [
+      isInitializer(initial) ? initial() : initial,
+      () => {},
+    ],
     useMemo: <T>(factory: () => T) => factory(),
     useCallback: <T extends (...args: never[]) => unknown>(fn: T) => fn,
   };

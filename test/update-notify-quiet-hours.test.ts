@@ -72,9 +72,7 @@ async function makeTempApnsEnv(): Promise<Record<string, string>> {
 
 function mockFcmFetch(sentTokens: string[]) {
   return vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
-    const target = new URL(
-      typeof url === 'string' ? url : url instanceof URL ? url.href : url.url,
-    );
+    const target = new URL(typeof url === 'string' ? url : url instanceof URL ? url.href : url.url);
     if (target.hostname === 'oauth2.googleapis.com') {
       return new Response(JSON.stringify({ access_token: 'ya29.test' }), { status: 200 });
     }

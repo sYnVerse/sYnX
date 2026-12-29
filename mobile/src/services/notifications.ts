@@ -517,8 +517,7 @@ function getActionDedupKey(
   actionIdentifier: string,
 ): string {
   const root = asRecord(rawEvent);
-  const event =
-    root && typeof root.actionIdentifier === 'string' ? root : asRecord(root?.data);
+  const event = root && typeof root.actionIdentifier === 'string' ? root : asRecord(root?.data);
   const notification = asRecord(event?.notification);
   const dateTag = typeof notification?.date === 'number' ? String(notification.date) : '';
   return `${notificationId || todoId}:${actionIdentifier}:${dateTag}`;

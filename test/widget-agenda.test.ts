@@ -471,9 +471,7 @@ describe('AgendaWidget (#346)', () => {
     expect(collectText(emptyTree)).toContain('All caught up for today');
 
     const buttons = collectNodes(emptyTree, (n) => n.type === 'Button');
-    const targets = buttons.map((b) =>
-      typeof b.props?.target === 'string' ? b.props.target : '',
-    );
+    const targets = buttons.map((b) => (typeof b.props?.target === 'string' ? b.props.target : ''));
     const openUrls = buttons.map((b) => getOpenUrl(b)).filter((u): u is string => Boolean(u));
     expect(targets.some((t) => t.startsWith('open:'))).toBe(false);
     expect(openUrls).toContain(OPEN_CALENDAR_URL);

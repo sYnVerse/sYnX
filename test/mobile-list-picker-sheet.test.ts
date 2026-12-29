@@ -48,7 +48,8 @@ const mocks = vi.hoisted(() => {
     useState: (initial: unknown) => {
       const idx = hookIdx++;
       if (!(idx in hookState)) {
-        hookState[idx] = typeof initial === 'function' ? Reflect.apply(initial, undefined, []) : initial;
+        hookState[idx] =
+          typeof initial === 'function' ? Reflect.apply(initial, undefined, []) : initial;
       }
       const setState = (next: unknown) => {
         hookState[idx] =
@@ -256,19 +257,22 @@ describe('Mobile Lists & Tasks hub picker (#578)', () => {
     tree = render();
     const workRow = findFirst(tree, (el) => el.props.testID === 'list-picker-item-l-2')!;
     expect(typeof workRow.props.onPress).toBe('function');
-    if (typeof workRow.props.onPress === 'function') Reflect.apply(workRow.props.onPress, undefined, []);
+    if (typeof workRow.props.onPress === 'function')
+      Reflect.apply(workRow.props.onPress, undefined, []);
     expect(onSelectList).toHaveBeenCalledWith('l-2');
     expect(onClose).toHaveBeenCalledTimes(1);
 
     // Footer actions remain reachable
     const newBtn = findFirst(tree, (el) => el.props.testID === 'list-picker-new-list-btn')!;
     expect(typeof newBtn.props.onPress).toBe('function');
-    if (typeof newBtn.props.onPress === 'function') Reflect.apply(newBtn.props.onPress, undefined, []);
+    if (typeof newBtn.props.onPress === 'function')
+      Reflect.apply(newBtn.props.onPress, undefined, []);
     expect(onCreateList).toHaveBeenCalledTimes(1);
 
     const manageBtn = findFirst(tree, (el) => el.props.testID === 'list-picker-manage-btn')!;
     expect(typeof manageBtn.props.onPress).toBe('function');
-    if (typeof manageBtn.props.onPress === 'function') Reflect.apply(manageBtn.props.onPress, undefined, []);
+    if (typeof manageBtn.props.onPress === 'function')
+      Reflect.apply(manageBtn.props.onPress, undefined, []);
     expect(onOpenListsManager).toHaveBeenCalledTimes(1);
   });
 
@@ -287,7 +291,8 @@ describe('Mobile Lists & Tasks hub picker (#578)', () => {
     expect(phoneTitleText!.props.numberOfLines).toBe(2);
     expect(phoneTitleText!.props.ellipsizeMode).toBe('tail');
     expect(typeof trigger!.props.onPress).toBe('function');
-    if (typeof trigger!.props.onPress === 'function') Reflect.apply(trigger!.props.onPress, undefined, []);
+    if (typeof trigger!.props.onPress === 'function')
+      Reflect.apply(trigger!.props.onPress, undefined, []);
     expect(onPressPicker).toHaveBeenCalledTimes(1);
 
     const tabletTree = TasksHeaderTitle({

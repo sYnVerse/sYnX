@@ -52,8 +52,7 @@ async function runListLoader(listId: string): Promise<LoaderDataPayload> {
       },
     },
   });
-  const unwrapped =
-    result && typeof result === 'object' && 'data' in result ? result.data : result;
+  const unwrapped = result && typeof result === 'object' && 'data' in result ? result.data : result;
   if (!unwrapped || unwrapped instanceof Response) {
     throw new Error('Expected listLoader to return loader payload rather than Response');
   }

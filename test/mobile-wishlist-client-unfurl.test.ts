@@ -235,9 +235,7 @@ describe('mobile wishlistClientUnfurl', () => {
   });
 });
 
-function isElementLike(
-  node: unknown,
-): node is { type: unknown; props?: Record<string, unknown> } {
+function isElementLike(node: unknown): node is { type: unknown; props?: Record<string, unknown> } {
   return typeof node === 'object' && node !== null && 'type' in node;
 }
 

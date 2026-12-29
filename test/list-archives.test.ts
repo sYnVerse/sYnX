@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { RouterContextProvider, type ActionFunctionArgs, type LoaderFunctionArgs } from 'react-router';
+import {
+  RouterContextProvider,
+  type ActionFunctionArgs,
+  type LoaderFunctionArgs,
+} from 'react-router';
 import { createExecutionContext, env as workerEnv } from 'cloudflare:test';
 import {
   canArchiveList,

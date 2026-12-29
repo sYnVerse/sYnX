@@ -207,8 +207,7 @@ const mocks = vi.hoisted(() => {
     });
     return ctx;
   };
-  const isInitializer = <T>(value: T | (() => T)): value is () => T =>
-    typeof value === 'function';
+  const isInitializer = <T>(value: T | (() => T)): value is () => T => typeof value === 'function';
   const isUpdater = <T>(value: T | ((prev: T) => T)): value is (prev: T) => T =>
     typeof value === 'function';
   const react: Record<string, unknown> = {

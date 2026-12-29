@@ -24,9 +24,8 @@ const mocks = vi.hoisted(() => {
     mockAppState,
     effectCleanups,
     refs,
-    mockCallMobileApi: vi.fn<
-      (endpoint: { path: string }, body?: unknown) => Promise<{ data: unknown }>
-    >(),
+    mockCallMobileApi:
+      vi.fn<(endpoint: { path: string }, body?: unknown) => Promise<{ data: unknown }>>(),
     resetHooks() {
       while (effectCleanups.length > 0) {
         effectCleanups.pop()?.();

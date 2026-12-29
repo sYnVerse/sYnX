@@ -745,7 +745,9 @@ export function useSmartViews(options?: {
                 ? task.priority
                 : 'none',
             reminderAt:
-              'reminderAt' in payload ? (nextReminderAt ?? undefined) : (task.reminderAt ?? undefined),
+              'reminderAt' in payload
+                ? (nextReminderAt ?? undefined)
+                : (task.reminderAt ?? undefined),
             reminderSent: false,
             parentId: task.parentId ?? null,
             recurrence: isValidRecurrence(payload.recurrence)

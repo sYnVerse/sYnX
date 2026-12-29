@@ -48,8 +48,7 @@ export function CurrentListWidget(
   const isRecurringTask = (task: WidgetTaskItem) =>
     task.recurrence != null && task.recurrence !== 'none';
 
-  const isTaskDone = (task: WidgetTaskItem) =>
-    task.pendingCompletedAt != null || task.completed;
+  const isTaskDone = (task: WidgetTaskItem) => task.pendingCompletedAt != null || task.completed;
 
   const renderTaskMeta = (task: WidgetTaskItem) => {
     if (!task.isRunning && !task.subtaskProgress && !task.reminderLabel) {

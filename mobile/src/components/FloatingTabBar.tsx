@@ -86,10 +86,7 @@ export const FloatingTabBar: React.FC<FloatingTabBarProps> = ({
               paused={!isAppActive}
               trackWidth={barWidth}
             />
-            <ChristmasSnowman
-              bounceSeq={taskCompletedSeq ?? 0}
-              animate={festiveAnimationsActive}
-            />
+            <ChristmasSnowman bounceSeq={taskCompletedSeq ?? 0} animate={festiveAnimationsActive} />
           </>
         ) : null}
         <BlurView

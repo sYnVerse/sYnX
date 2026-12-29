@@ -15,7 +15,9 @@ describe('List category support and optionality (#139)', () => {
   let db: D1Database;
   const loggedActivity: Array<{ summary: string; action: string }> = [];
 
-  const mockScheduleActivityLog = (entry: Parameters<ListActionContext['scheduleActivityLog']>[0]) => {
+  const mockScheduleActivityLog = (
+    entry: Parameters<ListActionContext['scheduleActivityLog']>[0],
+  ) => {
     loggedActivity.push({ summary: entry.summary, action: entry.action });
   };
 

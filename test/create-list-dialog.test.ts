@@ -137,8 +137,7 @@ function makeMockFetcher(): ComponentProps<typeof ListDialogs>['listFetcher'] {
     json: undefined,
     load: vi.fn(),
     submit: vi.fn(),
-    Form: ({ children, ...rest }: ComponentProps<'form'>) =>
-      createElement('form', rest, children),
+    Form: ({ children, ...rest }: ComponentProps<'form'>) => createElement('form', rest, children),
     unstable_reset: vi.fn(),
   };
 }

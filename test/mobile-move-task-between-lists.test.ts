@@ -3,7 +3,11 @@ import { findFirst } from './helpers/jsxTree';
 import type { TaskEditMeta } from '../mobile/src/components/TaskModal';
 
 const mocks = vi.hoisted(() => {
-  Object.defineProperty(globalThis, '__DEV__', { value: false, configurable: true, writable: true });
+  Object.defineProperty(globalThis, '__DEV__', {
+    value: false,
+    configurable: true,
+    writable: true,
+  });
   const isZeroArgFn = (value: unknown): value is () => unknown => typeof value === 'function';
   const isUnaryFn = (value: unknown): value is (prev: unknown) => unknown =>
     typeof value === 'function';

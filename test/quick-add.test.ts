@@ -454,7 +454,9 @@ describe('shared/quick-add parser (#98)', () => {
         expect({
           wall: wall(res.reminderAt),
           elapsedHours:
-            tc.expectedElapsedHours !== undefined ? (res.reminderAt! - tc.now) / 3_600_000 : undefined,
+            tc.expectedElapsedHours !== undefined
+              ? (res.reminderAt! - tc.now) / 3_600_000
+              : undefined,
         }).toEqual({
           wall: tc.expectedWall,
           elapsedHours: tc.expectedElapsedHours,

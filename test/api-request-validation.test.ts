@@ -100,7 +100,10 @@ function makeFailingWriteDb(
   });
 }
 
-function makeAlwaysFailingDb(realDb: D1Database, secretMsg = 'D1_ERROR: SQLITE_BUSY: secret'): D1Database {
+function makeAlwaysFailingDb(
+  realDb: D1Database,
+  secretMsg = 'D1_ERROR: SQLITE_BUSY: secret',
+): D1Database {
   const fail = async () => {
     throw new Error(secretMsg);
   };

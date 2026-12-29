@@ -161,7 +161,9 @@ describe("switching the Pinned List widget's list (#108)", () => {
     const openUrls = buttons.map((b) => getOpenUrl(b));
 
     expect(
-      buttons.every((b) => typeof b.props.target !== 'string' || !b.props.target.startsWith('open:')),
+      buttons.every(
+        (b) => typeof b.props.target !== 'string' || !b.props.target.startsWith('open:'),
+      ),
     ).toBe(true);
     expect(openUrls).toContain(PICK_PINNED_LIST_URL);
     expect(openUrls).toContain(`synx://list/${baseSnapshot.listId}`);
@@ -195,7 +197,9 @@ describe("switching the Pinned List widget's list (#108)", () => {
     const openUrls = buttons.map((b) => getOpenUrl(b));
 
     expect(
-      buttons.every((b) => typeof b.props.target !== 'string' || !b.props.target.startsWith('open:')),
+      buttons.every(
+        (b) => typeof b.props.target !== 'string' || !b.props.target.startsWith('open:'),
+      ),
     ).toBe(true);
     expect(openUrls).not.toContain(PICK_PINNED_LIST_URL);
     expect(openUrls).toContain(`synx://list/${baseSnapshot.listId}`);

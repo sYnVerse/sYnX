@@ -352,11 +352,15 @@ async function runBroadcastListUpdate(
   await Promise.allSettled(tasks);
 
   if (ownerId && env.DB) {
-    scheduleGoogleTasksPushForList(ctx, { ...env, DB: env.DB }, {
-      listId: options.listId,
-      ownerId,
-      reason: options.reason,
-    });
+    scheduleGoogleTasksPushForList(
+      ctx,
+      { ...env, DB: env.DB },
+      {
+        listId: options.listId,
+        ownerId,
+        reason: options.reason,
+      },
+    );
   }
 }
 
