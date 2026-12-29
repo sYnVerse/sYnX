@@ -138,9 +138,8 @@ export function isOwnTaskTree(
   const seen = new Set<string>([taskId]);
   const queue = [taskId];
 
-  while (queue.length > 0) {
-    const current = queue.shift();
-    if (current === undefined) continue;
+  for (let i = 0; i < queue.length; i++) {
+    const current = queue[i];
     for (const child of childrenByParent.get(current) ?? []) {
       if (seen.has(child.id)) continue;
       if (child.createdBy !== userId) return false;

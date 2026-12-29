@@ -89,6 +89,22 @@ export async function isListFull(db: D1Database, listId: string): Promise<boolea
   return (row?.n ?? 0) >= MAX_TASKS_PER_LIST;
 }
 
+function extractStringIds(rows: readonly unknown[]): string[] {
+  const ids: string[] = [];
+  for (const row of rows) {
+    if (
+      typeof row === 'object' &&
+      row !== null &&
+      'id' in row &&
+      typeof row.id === 'string' &&
+      row.id
+    ) {
+      ids.push(row.id);
+    }
+  }
+  return ids;
+}
+
 /** Guest-created D1 lists were given a 24-hour expiration_ttl (in seconds). */
 const DEFAULT_GUEST_LIST_TTL_SECONDS = 86400;
 const CLOSE_EXPIRED_LIST_DO_BATCH_SIZE = 10;
@@ -128,12 +144,7 @@ export async function deleteExpiredGuestLists(
       )
       .bind(GUEST_ID_GLOB, now),
   ]);
-  const deletedIds: string[] = [];
-  for (const row of results[2]?.results ?? []) {
-    if (typeof row === 'object' && row !== null && 'id' in row && typeof row.id === 'string' && row.id) {
-      deletedIds.push(row.id);
-    }
-  }
+  const deletedIds = extractStringIds(results[2]?.results ?? []);
   const deleted = deletedIds.length || (results[2]?.meta?.changes ?? 0);
 
   if (deletedIds.length > 0 && options?.env?.LIST_SYNC_DO) {

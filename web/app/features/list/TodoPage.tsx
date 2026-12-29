@@ -210,10 +210,15 @@ function getResponseError(data: unknown): string | undefined {
 }
 
 function toTodoPriority(value: string | null | undefined): Todo['priority'] {
-  if (value === 'low' || value === 'medium' || value === 'high' || value === 'none') {
-    return value;
+  switch (value) {
+    case 'low':
+    case 'medium':
+    case 'high':
+    case 'none':
+      return value;
+    default:
+      return 'none';
   }
-  return 'none';
 }
 
 function TodoPageNavigationGuard() {

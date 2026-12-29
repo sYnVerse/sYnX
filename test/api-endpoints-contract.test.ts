@@ -38,6 +38,14 @@ function createProvider(): RouterContextProvider {
  * Collects every endpoint builder in `API_ENDPOINTS` so adding a new endpoint
  * automatically includes it in the router contract suite.
  */
+function invokeEndpointBuilder(name: string, fn: unknown, sampleId: string): ApiEndpoint {
+  const result: unknown = Reflect.apply(fn, undefined, [sampleId]);
+  if (!isApiEndpoint(result)) {
+    throw new Error(`Endpoint ${name} did not return an ApiEndpoint`);
+  }
+  return result;
+}
+
 function collectAllEndpoints(): Array<{ name: string; endpoint: ApiEndpoint }> {
   const sampleId = 'sample-id';
   const entries: Array<{ name: string; endpoint: ApiEndpoint }> = [];
@@ -60,11 +68,7 @@ function collectAllEndpoints(): Array<{ name: string; endpoint: ApiEndpoint }> {
       } else if (name === 'lists.activity') {
         entries.push({ name, endpoint: API_ENDPOINTS.lists.activity(sampleId, 'limit=20') });
       } else {
-        const result: unknown = Reflect.apply(fn, undefined, [sampleId]);
-        if (!isApiEndpoint(result)) {
-          throw new Error(`Endpoint ${name} did not return an ApiEndpoint`);
-        }
-        entries.push({ name, endpoint: result });
+        entries.push({ name, endpoint: invokeEndpointBuilder(name, fn, sampleId) });
       }
     }
   }

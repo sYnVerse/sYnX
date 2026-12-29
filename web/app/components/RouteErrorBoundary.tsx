@@ -59,27 +59,25 @@ function isFrameworkDebugString(value: string): boolean {
   );
 }
 
+function readTrimmedStringProp(data: object, key: string): string | null {
+  if (!(key in data)) return null;
+  const value: unknown = Reflect.get(data, key);
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  return trimmed || null;
+}
+
 function extractResponseDetail(data: unknown): string | null {
-  if (data instanceof Error) {
-    return null;
-  }
+  if (data instanceof Error) return null;
   if (typeof data === 'string') {
     const trimmed = data.trim();
-    if (!trimmed || isFrameworkDebugString(trimmed)) {
-      return null;
-    }
+    if (!trimmed || isFrameworkDebugString(trimmed)) return null;
     return trimmed;
   }
-  if (data && typeof data === 'object') {
-    for (const key of ['error', 'message'] as const) {
-      if (key in data) {
-        const value = Reflect.get(data, key);
-        if (typeof value === 'string' && value.trim()) {
-          const trimmed = value.trim();
-          return isFrameworkDebugString(trimmed) ? null : trimmed;
-        }
-      }
-    }
+  if (!data || typeof data !== 'object') return null;
+  for (const key of ['error', 'message'] as const) {
+    const trimmed = readTrimmedStringProp(data, key);
+    if (trimmed) return isFrameworkDebugString(trimmed) ? null : trimmed;
   }
   return null;
 }

@@ -202,6 +202,21 @@ function promptUnsavedSettings(options: { actions: SettingsDirtyActions; proceed
   );
 }
 
+function extractTestLoginError(e: unknown): string {
+  const errObj = e && typeof e === 'object' ? Object.fromEntries(Object.entries(e)) : null;
+  const respObj =
+    errObj?.response && typeof errObj.response === 'object'
+      ? Object.fromEntries(Object.entries(errObj.response))
+      : null;
+  const dataObj =
+    respObj?.data && typeof respObj.data === 'object'
+      ? Object.fromEntries(Object.entries(respObj.data))
+      : null;
+  if (typeof dataObj?.error === 'string' && dataObj.error) return dataObj.error;
+  if (typeof errObj?.message === 'string' && errObj.message) return errObj.message;
+  return 'Test sign in failed.';
+}
+
 const MainAppContent: React.FC<BottomTabNavigatorProps> = ({ onNavigationReady }) => {
   const {
     token,
@@ -483,22 +498,7 @@ const MainAppContent: React.FC<BottomTabNavigatorProps> = ({ onNavigationReady }
     try {
       await action();
     } catch (e: unknown) {
-      const errObj = e && typeof e === 'object' ? Object.fromEntries(Object.entries(e)) : null;
-      const respObj =
-        errObj?.response && typeof errObj.response === 'object'
-          ? Object.fromEntries(Object.entries(errObj.response))
-          : null;
-      const dataObj =
-        respObj?.data && typeof respObj.data === 'object'
-          ? Object.fromEntries(Object.entries(respObj.data))
-          : null;
-      const errText =
-        typeof dataObj?.error === 'string' && dataObj.error
-          ? dataObj.error
-          : typeof errObj?.message === 'string' && errObj.message
-            ? errObj.message
-            : 'Test sign in failed.';
-      setTestLoginError(errText);
+      setTestLoginError(extractTestLoginError(e));
     }
   }, []);
 

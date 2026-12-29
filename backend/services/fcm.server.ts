@@ -145,47 +145,56 @@ export async function sendFCMSilentDataPush(
  * or INVALID_ARGUMENT that points at the token. Other INVALID_ARGUMENT errors
  * (a bad payload) are not the token's fault and keep it.
  */
-export function isInvalidTokenResponse(body: string): boolean {
-  let status: string | undefined;
-  let message = '';
-  let details: unknown[] = [];
+function parseFcmErrorBody(body: string): {
+  status?: string;
+  message: string;
+  details: unknown[];
+} {
   try {
     const parsed: unknown = JSON.parse(body);
-    if (typeof parsed === 'object' && parsed !== null && 'error' in parsed) {
-      const error = parsed.error;
-      if (typeof error === 'object' && error !== null) {
-        if ('status' in error && typeof error.status === 'string') {
-          status = error.status;
-        }
-        if ('message' in error && typeof error.message === 'string') {
-          message = error.message;
-        }
-        if ('details' in error && Array.isArray(error.details)) {
-          details = error.details;
-        }
-      }
+    if (typeof parsed !== 'object' || parsed === null || !('error' in parsed)) {
+      return { message: '', details: [] };
     }
+    const error = parsed.error;
+    if (typeof error !== 'object' || error === null) {
+      return { message: '', details: [] };
+    }
+    return {
+      status: 'status' in error && typeof error.status === 'string' ? error.status : undefined,
+      message: 'message' in error && typeof error.message === 'string' ? error.message : '',
+      details: 'details' in error && Array.isArray(error.details) ? error.details : [],
+    };
   } catch {
-    // Non-JSON error body
+    return { message: '', details: [] };
   }
-  const errorCodes = details.map((d) =>
-    typeof d === 'object' && d !== null && 'errorCode' in d && typeof d.errorCode === 'string'
-      ? d.errorCode
-      : undefined,
+}
+
+function getFcmErrorCode(detail: unknown): string | undefined {
+  if (typeof detail !== 'object' || detail === null || !('errorCode' in detail)) {
+    return undefined;
+  }
+  return typeof detail.errorCode === 'string' ? detail.errorCode : undefined;
+}
+
+function hasTokenFieldViolation(detail: unknown): boolean {
+  if (typeof detail !== 'object' || detail === null || !('fieldViolations' in detail)) {
+    return false;
+  }
+  if (!Array.isArray(detail.fieldViolations)) return false;
+  return detail.fieldViolations.some(
+    (f) => typeof f === 'object' && f !== null && 'field' in f && f.field === 'message.token',
   );
+}
+
+export function isInvalidTokenResponse(body: string): boolean {
+  const { status, message, details } = parseFcmErrorBody(body);
+  const errorCodes = details.map(getFcmErrorCode);
 
   // Require FCM's UNREGISTERED code: a bare 404 can also mean a wrong project
   // ID, and that must not wipe every token.
   if (errorCodes.includes('UNREGISTERED')) return true;
   if (status === 'INVALID_ARGUMENT' || errorCodes.includes('INVALID_ARGUMENT')) {
-    const pointsAtToken = details.some((d) => {
-      if (typeof d !== 'object' || d === null || !('fieldViolations' in d)) return false;
-      if (!Array.isArray(d.fieldViolations)) return false;
-      return d.fieldViolations.some(
-        (f) => typeof f === 'object' && f !== null && 'field' in f && f.field === 'message.token',
-      );
-    });
-    return pointsAtToken || /registration token/i.test(message);
+    return details.some(hasTokenFieldViolation) || /registration token/i.test(message);
   }
   return false;
 }
