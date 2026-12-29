@@ -1,10 +1,25 @@
 import type { ReleaseNote } from '@synx/shared/changelog';
 
-export const WEB_VERSION = 'v7.9.0';
+export const WEB_VERSION = 'v7.9.1';
 
 export const WEB_CHANGELOG: ReleaseNote[] = [
   {
     version: WEB_VERSION,
+    date: '2026-12-29',
+    title: "What's new?",
+    changes: [
+      {
+        type: 'FIX',
+        text: 'Automatically reloads stale browser tabs when a new version is deployed instead of showing a module-load error.',
+      },
+      {
+        type: 'FIX',
+        text: 'Fixed the malformed Share List icon in the web task toolbar.',
+      },
+    ],
+  },
+  {
+    version: 'v7.9.0',
     date: '2026-12-29',
     title: "What's new?",
     changes: [
