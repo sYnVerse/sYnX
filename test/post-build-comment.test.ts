@@ -470,9 +470,9 @@ describe('post-build-comment script', () => {
           readFileSync: vi.fn(() => privateKey),
         };
 
-        expect(
-          loadPrivateKey('/home/expo/env/SYNX_GITHUB_APP_PRIVATE_KEY.pem', fakeFs),
-        ).toBe(privateKey);
+        expect(loadPrivateKey('/home/expo/env/SYNX_GITHUB_APP_PRIVATE_KEY.pem', fakeFs)).toBe(
+          privateKey,
+        );
         expect(fakeFs.readFileSync).toHaveBeenCalledWith(
           '/home/expo/env/SYNX_GITHUB_APP_PRIVATE_KEY.pem',
           'utf8',
@@ -581,7 +581,7 @@ describe('post-build-comment script', () => {
           return new Response(JSON.stringify({ token: 'ghs_app_install_tok' }), { status: 201 });
         }
         throw new Error(`Unexpected fetch URL: ${url}`);
-      }) as unknown as typeof fetch;
+      };
 
       const result = await getInstallationToken(
         {
@@ -789,7 +789,7 @@ describe('post-build-comment script', () => {
           );
         }
         throw new Error(`Unexpected URL: ${url}`);
-      }) as unknown as typeof fetch;
+      };
 
       await main(
         {
