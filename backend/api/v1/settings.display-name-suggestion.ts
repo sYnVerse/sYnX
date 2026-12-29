@@ -8,6 +8,7 @@ import {
 } from '../../services/provider-profile.server';
 import { resolveDisplayName } from '../../services/user-profile.server';
 import { internalServerError, parseJsonBody } from '../../services/request-body.server';
+import { broadcastUserEvent, getRequestClientId } from '../../services/list-sync-broadcast.server';
 
 /**
  * POST /api/v1/settings/display-name-suggestion
@@ -17,6 +18,21 @@ import { internalServerError, parseJsonBody } from '../../services/request-body.
  * only when none is set yet. Both answers stop the suggestion from being offered
  * again. Responds with { success, displayName, displayNameSet }.
  */
+function broadcastSuggestionUpdate(
+  context: ApiRouteArgs['context'],
+  env: ReturnType<typeof getCloudflareContext>['env'],
+  request: Request,
+  userId: string,
+  shouldBroadcast: boolean,
+): void {
+  if (!shouldBroadcast) return;
+  broadcastUserEvent(getCloudflareContext(context).ctx, env, userId, {
+    type: 'user_settings_changed',
+    scope: 'account',
+    actorClientId: getRequestClientId(request),
+  });
+}
+
 export async function action({ request, context }: ApiRouteArgs) {
   if (request.method !== 'POST') {
     return Response.json({ error: 'Method not allowed' }, { status: 405 });
@@ -44,9 +60,12 @@ export async function action({ request, context }: ApiRouteArgs) {
       .bind(user.userId)
       .first<{ display_name?: string | null }>();
     const displayNameSet = Boolean(row?.display_name && String(row.display_name).trim());
+    const success = decision === 'dismiss' || saved;
+
+    broadcastSuggestionUpdate(context, env, request, user.userId, success);
 
     return Response.json({
-      success: decision === 'dismiss' || saved,
+      success,
       displayName: resolveDisplayName(row?.display_name),
       displayNameSet,
     });

@@ -4,6 +4,7 @@ import { getCloudflareContext } from '../../services/context.server';
 import { getRequestApiAuth } from '../../services/auth-context.server';
 import { setUserTimeZone } from '../../services/user-profile.server';
 import { internalServerError, parseJsonBody } from '../../services/request-body.server';
+import { broadcastUserEvent, getRequestClientId } from '../../services/list-sync-broadcast.server';
 
 /**
  * PUT /api/v1/settings/time-zone
@@ -38,6 +39,12 @@ export async function action({ request, context }: ApiRouteArgs) {
     if (!stored) {
       return Response.json({ error: 'Invalid time zone' }, { status: 400 });
     }
+
+    broadcastUserEvent(getCloudflareContext(context).ctx, env, user.userId, {
+      type: 'user_settings_changed',
+      scope: 'account',
+      actorClientId: getRequestClientId(request),
+    });
 
     return Response.json({ success: true, timeZone: stored });
   } catch (err: unknown) {

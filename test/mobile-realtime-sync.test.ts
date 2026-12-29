@@ -766,10 +766,41 @@ describe('Stage 2 mobile: 426 gate, X-sYnX-Client-Id, and realtimeSync controlle
       // 4. google_tasks_changed on user channel notifies Settings subscribers & callback without closing sockets
       const { subscribeGoogleTasksChanged } =
         await import('../mobile/src/services/googleTasksSync');
+      const { subscribeUserSettingsChanged } =
+        await import('../mobile/src/services/userSettingsSync');
       const onGtListener = vi.fn();
+      const onSettingsListener = vi.fn();
       const unsubGt = subscribeGoogleTasksChanged(onGtListener);
+      const unsubSettings = subscribeUserSettingsChanged(onSettingsListener);
       userSock1.triggerMessage({ type: 'google_tasks_changed' });
       expect(onGtListener).toHaveBeenCalledTimes(1);
+
+      // 4b. user_settings_changed invalidates settings caches, notifies listeners, skips self-echoes
+      const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries');
+      userSock1.triggerMessage({
+        type: 'user_settings_changed',
+        scope: 'notifications',
+        actorClientId: 'mob-obs',
+      });
+      expect(onSettingsListener).not.toHaveBeenCalled();
+      userSock1.triggerMessage({
+        type: 'user_settings_changed',
+        scope: 'notifications',
+        actorClientId: 'other-web-tab',
+      });
+      expect(onSettingsListener).toHaveBeenCalledWith('notifications');
+      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['user_settings'] });
+      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['settings'] });
+      expect(onGtListener).toHaveBeenCalledTimes(1);
+      userSock1.triggerMessage({
+        type: 'user_settings_changed',
+        scope: 'all',
+        actorClientId: 'other-web-tab',
+      });
+      expect(onSettingsListener).toHaveBeenCalledWith('all');
+      expect(onGtListener).toHaveBeenCalledTimes(2);
+      invalidateSpy.mockRestore();
+      unsubSettings();
       unsubGt();
 
       // 5. session_revoked on user channel closes BOTH user and list sockets and stops reconnecting

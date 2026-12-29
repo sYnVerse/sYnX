@@ -49,6 +49,19 @@ export interface UseNotificationsSettingsOptions {
   triggerImpact: () => void;
 }
 
+function isNotificationChannelsEqual(
+  a: NotificationChannelsState,
+  b: NotificationChannelsState,
+): boolean {
+  return (
+    a.emailEnabled === b.emailEnabled &&
+    a.smsEnabled === b.smsEnabled &&
+    a.phoneNumber === b.phoneNumber &&
+    a.phoneCarrier === b.phoneCarrier &&
+    a.discordWebhookUrl === b.discordWebhookUrl
+  );
+}
+
 export function formatNotificationsSummary(params: {
   pushEnabled: boolean;
   pushStatusLabel: string;
@@ -64,6 +77,73 @@ export function formatNotificationsSummary(params: {
     return `${params.pushEnabled ? 'Push On' : params.pushStatusLabel} · ${activeChannels.join(', ')}`;
   }
   return params.pushEnabled ? 'Push On' : params.pushStatusLabel;
+}
+
+function getInitialCustomSnoozeInput(snoozeMinutes: number): string {
+  return (REMINDER_SNOOZE_PRESET_MINUTES as readonly number[]).includes(snoozeMinutes)
+    ? ''
+    : String(snoozeMinutes);
+}
+
+function useHydrateNotificationChannels(input: {
+  channelsLoaded: boolean;
+  initialChannels: NotificationChannelsState;
+  current: NotificationChannelsState;
+  hydratedRef: React.MutableRefObject<boolean>;
+  latestSavedRef: React.MutableRefObject<NotificationChannelsState>;
+  setters: {
+    setEmailEnabled: (v: boolean) => void;
+    setSmsEnabled: (v: boolean) => void;
+    setPhoneNumber: (v: string) => void;
+    setPhoneCarrier: (v: string) => void;
+    setDiscordWebhookUrl: (v: string) => void;
+  };
+  onDirtyChange?: (isDirty: boolean) => void;
+}): void {
+  const {
+    channelsLoaded,
+    initialChannels,
+    current,
+    hydratedRef,
+    latestSavedRef,
+    setters,
+    onDirtyChange,
+  } = input;
+  const { setEmailEnabled, setSmsEnabled, setPhoneNumber, setPhoneCarrier, setDiscordWebhookUrl } =
+    setters;
+  useEffect(() => {
+    if (!channelsLoaded) return;
+    const apply = (next: NotificationChannelsState) => {
+      setEmailEnabled(next.emailEnabled);
+      setSmsEnabled(next.smsEnabled);
+      setPhoneNumber(next.phoneNumber);
+      setPhoneCarrier(next.phoneCarrier);
+      setDiscordWebhookUrl(next.discordWebhookUrl);
+    };
+    if (!hydratedRef.current) {
+      hydratedRef.current = true;
+      latestSavedRef.current = initialChannels;
+      apply(initialChannels);
+      onDirtyChange?.(false);
+      return;
+    }
+    if (isNotificationChannelsEqual(current, latestSavedRef.current)) {
+      latestSavedRef.current = initialChannels;
+      apply(initialChannels);
+    }
+  }, [
+    channelsLoaded,
+    current,
+    hydratedRef,
+    initialChannels,
+    latestSavedRef,
+    onDirtyChange,
+    setDiscordWebhookUrl,
+    setEmailEnabled,
+    setPhoneCarrier,
+    setPhoneNumber,
+    setSmsEnabled,
+  ]);
 }
 
 export function useNotificationsSettings({
@@ -84,9 +164,7 @@ export function useNotificationsSettings({
   const [pushHydrated, setPushHydrated] = useState(false);
 
   const [customSnoozeInput, setCustomSnoozeInput] = useState(() =>
-    (REMINDER_SNOOZE_PRESET_MINUTES as readonly number[]).includes(snoozeMinutes)
-      ? ''
-      : String(snoozeMinutes),
+    getInitialCustomSnoozeInput(snoozeMinutes),
   );
   const [customSnoozeError, setCustomSnoozeError] = useState<string | null>(null);
   const [snoozeBusy, setSnoozeBusy] = useState(false);
@@ -103,20 +181,21 @@ export function useNotificationsSettings({
   const latestSaved = useRef<NotificationChannelsState>(initialChannels);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Sync if remote settings finish loading after this section mounts
-  useEffect(() => {
-    if (!channelsLoaded) return;
-    if (!hydrated.current) {
-      hydrated.current = true;
-      latestSaved.current = initialChannels;
-      setEmailEnabled(initialChannels.emailEnabled);
-      setSmsEnabled(initialChannels.smsEnabled);
-      setPhoneNumber(initialChannels.phoneNumber);
-      setPhoneCarrier(initialChannels.phoneCarrier);
-      setDiscordWebhookUrl(initialChannels.discordWebhookUrl);
-      onDirtyChange?.(false);
-    }
-  }, [channelsLoaded, initialChannels, onDirtyChange]);
+  useHydrateNotificationChannels({
+    channelsLoaded,
+    initialChannels,
+    current: { emailEnabled, smsEnabled, phoneNumber, phoneCarrier, discordWebhookUrl },
+    hydratedRef: hydrated,
+    latestSavedRef: latestSaved,
+    setters: {
+      setEmailEnabled,
+      setSmsEnabled,
+      setPhoneNumber,
+      setPhoneCarrier,
+      setDiscordWebhookUrl,
+    },
+    onDirtyChange,
+  });
 
   const refreshPushState = useCallback(async () => {
     const status = await getPushPermissionStatus();

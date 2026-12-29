@@ -48,6 +48,7 @@ import {
 } from '../shared';
 import { getKnownHomeTimeZone } from '../services/timeZoneSync';
 import { subscribeDisplayNameSuggestion } from '../services/displayNameSuggestion';
+import { subscribeUserSettingsChanged } from '../services/userSettingsSync';
 import { MOBILE_VERSION } from '../constants/changelog';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
@@ -264,8 +265,8 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
     }
   }, []);
 
-  useEffect(() => {
-    async function loadHubSettings() {
+  const loadHubSettings = useCallback(
+    async (onLoadedClean?: () => void) => {
       try {
         const res = await callMobileApi<{
           settings?: {
@@ -328,16 +329,30 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
             const resolvedSnooze = resolveReminderSnoozeMinutes(res.data.settings.snoozeMinutes);
             void setSnoozeMinutesLocal(resolvedSnooze);
           }
-          markLoadedClean();
+          if (!isDirtyRef.current) {
+            onLoadedClean?.();
+          }
         }
       } catch (e) {
         console.error('Failed to load settings', e);
       }
 
       await refreshHubPermissionSummaries();
-    }
-    void loadHubSettings();
-  }, [refreshHubPermissionSummaries, user?.userId]);
+    },
+    [refreshHubPermissionSummaries],
+  );
+
+  useEffect(() => {
+    void Promise.resolve().then(() => loadHubSettings(() => markLoadedClean()));
+  }, [loadHubSettings, user?.userId]);
+
+  useEffect(
+    () =>
+      subscribeUserSettingsChanged(() => {
+        void loadHubSettings(() => markLoadedClean());
+      }),
+    [loadHubSettings],
+  );
 
   useEffect(() => {
     if (activeSection !== null) return;
