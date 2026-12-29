@@ -13,7 +13,17 @@ import {
 import { useQuery } from '@tanstack/react-query';
 import * as Haptics from 'expo-haptics';
 import { DateTimePicker } from '@expo/ui/community/datetime-picker';
-import { CalendarClock, Check, Copy, Mic, MicOff, Trash2, X } from 'lucide-react-native';
+import {
+  CalendarClock,
+  Check,
+  Copy,
+  Mic,
+  MicOff,
+  Play,
+  Plus,
+  Trash2,
+  X,
+} from 'lucide-react-native';
 import { callMobileApi } from '../api/callMobileApi';
 import {
   API_ENDPOINTS,
@@ -94,6 +104,7 @@ interface TaskModalProps {
       listId?: string;
     },
     editMeta?: TaskEditMeta,
+    options?: { waitForSave?: boolean },
   ) => void | Promise<void>;
   onDelete?: () => void | Promise<void>;
   initialText?: string;
@@ -111,6 +122,17 @@ interface TaskModalProps {
   availableLists?: { id: string; name: string }[];
   isSubtask?: boolean;
   parentTaskTitle?: string;
+  isCompleted?: boolean;
+  isTimerRunning?: boolean;
+  onStartTimer?: () => void;
+  onAddSubtask?: () => void;
+}
+
+function normalizeSingleLineTitle(value: string): string {
+  return value.replace(/\s*[\r\n]+\s*/g, (match, offset: number, str: string) => {
+    const atEdge = offset === 0 || offset + match.length === str.length;
+    return atEdge ? '' : ' ';
+  });
 }
 
 export const TaskModal: React.FC<TaskModalProps> = ({
@@ -133,6 +155,10 @@ export const TaskModal: React.FC<TaskModalProps> = ({
   availableLists,
   isSubtask = false,
   parentTaskTitle,
+  isCompleted = false,
+  isTimerRunning = false,
+  onStartTimer,
+  onAddSubtask,
 }) => {
   const { theme, hapticsEnabled } = useTheme();
   const { showError, showSuccess } = useToast();
@@ -262,6 +288,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
     initialSetup.fromDraftSavedAt,
   );
   const [text, setText] = useState(initialSetup.nextText);
+  const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [dismissedTokens, setDismissedTokens] = useState<string[]>([]);
   const [manualPriority, setManualPriority] = useState<PriorityLevel | null>(
     initialSetup.nextManualPriority,
@@ -289,7 +316,8 @@ export const TaskModal: React.FC<TaskModalProps> = ({
   const handleVoiceTranscript = useCallback((transcript: string) => {
     setNow(Date.now());
     const prefix = voiceBaseTextRef.current.trim();
-    setText(prefix ? `${prefix} ${transcript}` : transcript);
+    const combined = prefix ? `${prefix} ${transcript}` : transcript;
+    setText(normalizeSingleLineTitle(combined));
     setConflictChoices((prev) => (prev.text === 'latest' ? { ...prev, text: 'mine' } : prev));
   }, []);
   const {
@@ -325,9 +353,10 @@ export const TaskModal: React.FC<TaskModalProps> = ({
   };
   const [prevOpenState, setPrevOpenState] = useState(openState);
   if (
-    (Object.keys(openState) as (keyof typeof openState)[]).some(
-      (k) => !Object.is(openState[k], prevOpenState[k]),
-    )
+    !Object.is(openState.visible, prevOpenState.visible) ||
+    !Object.is(openState.taskId, prevOpenState.taskId) ||
+    !Object.is(openState.isEditing, prevOpenState.isEditing) ||
+    !Object.is(openState.baseDay, prevOpenState.baseDay)
   ) {
     setPrevOpenState(openState);
     if (visible) {
@@ -336,6 +365,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
       setOpenSaveBaseValues(next.saveBase);
       setOpenDraftSavedAt(next.fromDraftSavedAt);
       setText(next.nextText);
+      setIsEditingTitle(false);
       setDismissedTokens([]);
       setManualPriority(next.nextManualPriority);
       setManualRecurrence(next.nextManualRecurrence);
@@ -352,7 +382,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
   }
 
   useEffect(() => {
-    if (!visible) return;
+    if (!visible) return undefined;
     let timer: ReturnType<typeof setTimeout>;
     const tick = () => {
       setNow(Date.now());
@@ -361,7 +391,9 @@ export const TaskModal: React.FC<TaskModalProps> = ({
       timer = setTimeout(tick, 60_000 - (Date.now() % 60_000) + 50);
     };
     tick();
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+    };
   }, [visible]);
 
   const quickState = computeQuickAddFormState({
@@ -410,7 +442,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
       const res = await callMobileApi<{ stats?: TaskCompletionStats }>(
         API_ENDPOINTS.todos.completions(taskId!, 20),
       );
-      return (res.data?.stats as TaskCompletionStats | undefined) ?? null;
+      return res.data?.stats ?? null;
     },
     enabled: Boolean(visible && isEditing && taskId && !isTempTodoId(taskId)),
   });
@@ -637,7 +669,11 @@ export const TaskModal: React.FC<TaskModalProps> = ({
     );
   };
 
-  const handleSave = (saveNow: number) => {
+  const handleSave = (
+    saveNow: number,
+    afterSuccess?: () => void,
+    saveOptions?: { waitForSave?: boolean },
+  ) => {
     if (saveDisabled) return;
     Keyboard.dismiss();
     const reminderAt = isSubtask ? undefined : quickState.resolveEffectiveReminderAt(saveNow);
@@ -648,7 +684,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
     const shouldAskReminder =
       !isSubtask && reminderAt != null && quickState.reminderTouchedEffective;
 
-    const resolvedText = (quickState.effectiveTitle || text).trim();
+    const resolvedText = normalizeSingleLineTitle(quickState.effectiveTitle || text).trim();
     let editMeta: TaskEditMeta | undefined;
     if (isEditing) {
       const currentValues: TaskDraftValues = isSubtask
@@ -703,6 +739,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
       if (shouldAskReminder) {
         maybeAskOnReminder().catch(() => {});
       }
+      afterSuccess?.();
     };
 
     const resolvedCreateListId =
@@ -713,21 +750,21 @@ export const TaskModal: React.FC<TaskModalProps> = ({
         : undefined;
 
     try {
-      const result = onSave(
-        {
-          text: resolvedText,
-          priority,
-          reminderAt,
-          recurrence,
-          durationMinutes: resolvedDurationMinutes,
-          ...(resolvedCreateListId ? { listId: resolvedCreateListId } : {}),
-        },
-        editMeta,
-      );
-      if (result && typeof (result as Promise<void>).then === 'function') {
+      const savePayload = {
+        text: resolvedText,
+        priority,
+        reminderAt,
+        recurrence,
+        durationMinutes: resolvedDurationMinutes,
+        ...(resolvedCreateListId ? { listId: resolvedCreateListId } : {}),
+      };
+      const result = saveOptions
+        ? onSave(savePayload, editMeta, saveOptions)
+        : onSave(savePayload, editMeta);
+      if (result && typeof result.then === 'function') {
         triggerHaptic();
         setSaving(true);
-        (result as Promise<void>)
+        result
           .then(() => {
             finishSuccess();
           })
@@ -750,6 +787,8 @@ export const TaskModal: React.FC<TaskModalProps> = ({
   const listChanged = Boolean(
     isEditing && !isSubtask && currentListId && targetListId && targetListId !== currentListId,
   );
+  const canShowStartTimer = Boolean(isEditing && !isCompleted && !isTimerRunning && onStartTimer);
+  const canShowAddSubtask = Boolean(isEditing && !isSubtask && !isCompleted && onAddSubtask);
   const isDirty = isEditing
     ? listChanged ||
       text.trim() !== openSaveBaseValues.text.trim() ||
@@ -883,31 +922,76 @@ export const TaskModal: React.FC<TaskModalProps> = ({
         >
           <Text style={[styles.label, { color: theme.textMuted }]}>Task Description</Text>
           <View style={styles.inputRow}>
-            <TextInput
-              style={[
-                styles.input,
-                styles.inputRowField,
-                {
-                  color: theme.textPrimary,
-                  backgroundColor: theme.inputBg,
-                  borderColor: conflictFields.includes('text') ? '#F59E0B' : theme.inputBorder,
-                },
-              ]}
-              placeholder={getTaskInputPlaceholder(!isEditing && effectiveSmartEnabled)}
-              placeholderTextColor={theme.inputPlaceholder}
-              value={text}
-              onChangeText={(next) => {
-                setNow(Date.now());
-                setText(next);
-                if (voiceError) clearVoiceError();
-                if (conflictChoices.text === 'latest') {
-                  setConflictChoices((prev) => ({ ...prev, text: 'mine' }));
-                }
-              }}
-              autoFocus={!isEditing}
-              editable={!saving}
-              accessibilityLabel="Task description"
-            />
+            {isEditing && !isEditingTitle && text.length > 0 ? (
+              <TouchableOpacity
+                testID="task-modal-title-display"
+                style={[
+                  styles.input,
+                  styles.inputRowField,
+                  styles.titleDisplayBox,
+                  {
+                    backgroundColor: theme.inputBg,
+                    borderColor: conflictFields.includes('text') ? '#F59E0B' : theme.inputBorder,
+                  },
+                ]}
+                onPress={() => {
+                  if (saving) return;
+                  triggerHaptic();
+                  setIsEditingTitle(true);
+                }}
+                disabled={saving}
+                activeOpacity={0.75}
+                accessibilityRole="button"
+                accessibilityLabel={`Task description: ${text}. Tap to edit`}
+              >
+                <Text
+                  testID="task-modal-title-text"
+                  style={[styles.titleDisplayText, { color: theme.textPrimary }]}
+                  numberOfLines={2}
+                  ellipsizeMode="tail"
+                  maxFontSizeMultiplier={1.35}
+                >
+                  {text}
+                </Text>
+              </TouchableOpacity>
+            ) : (
+              <TextInput
+                style={[
+                  styles.input,
+                  styles.inputRowField,
+                  styles.titleInputMultiline,
+                  {
+                    color: theme.textPrimary,
+                    backgroundColor: theme.inputBg,
+                    borderColor: conflictFields.includes('text') ? '#F59E0B' : theme.inputBorder,
+                  },
+                ]}
+                placeholder={getTaskInputPlaceholder(!isEditing && effectiveSmartEnabled)}
+                placeholderTextColor={theme.inputPlaceholder}
+                value={text}
+                onChangeText={(next) => {
+                  const normalized = normalizeSingleLineTitle(next);
+                  setNow(Date.now());
+                  setText(normalized);
+                  if (voiceError) clearVoiceError();
+                  if (conflictChoices.text === 'latest') {
+                    setConflictChoices((prev) => ({ ...prev, text: 'mine' }));
+                  }
+                }}
+                onBlur={() => {
+                  if (isEditing && text.trim().length > 0) {
+                    setIsEditingTitle(false);
+                  }
+                }}
+                multiline
+                scrollEnabled
+                returnKeyType="done"
+                submitBehavior="blurAndSubmit"
+                autoFocus={!isEditing || isEditingTitle}
+                editable={!saving}
+                accessibilityLabel="Task description"
+              />
+            )}
             {voiceEnabled && (
               <TouchableOpacity
                 testID="quick-add-voice-btn"
@@ -1003,6 +1087,84 @@ export const TaskModal: React.FC<TaskModalProps> = ({
             ))}
           </View>
         )}
+
+        {canShowStartTimer || canShowAddSubtask ? (
+          <View style={styles.editorQuickActionsRow}>
+            {canShowStartTimer ? (
+              <TouchableOpacity
+                testID="task-modal-start-timer-btn"
+                style={[
+                  styles.editorQuickActionBtn,
+                  {
+                    backgroundColor: theme.accentLight,
+                    borderColor: `${theme.accent}55`,
+                  },
+                ]}
+                onPress={() => {
+                  if (saving || !onStartTimer) return;
+                  triggerHaptic();
+                  onStartTimer();
+                }}
+                disabled={saving}
+                accessibilityRole="button"
+                accessibilityLabel="Start timer"
+              >
+                <Play size={15} color={theme.accent} />
+                <Text style={[styles.editorQuickActionText, { color: theme.accent }]}>
+                  Start timer
+                </Text>
+              </TouchableOpacity>
+            ) : null}
+            {canShowAddSubtask ? (
+              <TouchableOpacity
+                testID="task-modal-add-subtask-btn"
+                style={[
+                  styles.editorQuickActionBtn,
+                  {
+                    backgroundColor: theme.inputBg,
+                    borderColor: theme.inputBorder,
+                  },
+                ]}
+                onPress={() => {
+                  if (saving || !onAddSubtask) return;
+                  triggerHaptic();
+                  if (!isDirty && !hasConflictUI) {
+                    onClose();
+                    onAddSubtask();
+                    return;
+                  }
+                  if (listChanged) {
+                    showError('Save the list move before adding a subtask');
+                    return;
+                  }
+                  if (saveDisabled) {
+                    showError(
+                      hasConflictUI && !allConflictsResolved
+                        ? 'Resolve changes before adding a subtask'
+                        : 'Finish editing the task before adding a subtask',
+                    );
+                    return;
+                  }
+                  handleSave(
+                    Date.now(),
+                    () => {
+                      onAddSubtask();
+                    },
+                    { waitForSave: true },
+                  );
+                }}
+                disabled={saving}
+                accessibilityRole="button"
+                accessibilityLabel="Add subtask"
+              >
+                <Plus size={16} color={theme.textPrimary} />
+                <Text style={[styles.editorQuickActionText, { color: theme.textPrimary }]}>
+                  Add subtask
+                </Text>
+              </TouchableOpacity>
+            ) : null}
+          </View>
+        ) : null}
 
         <View
           style={
@@ -1730,11 +1892,46 @@ const styles = StyleSheet.create({
   },
   inputRow: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-start',
     gap: 8,
   },
   inputRowField: {
     flex: 1,
+    minWidth: 0,
+  },
+  titleDisplayBox: {
+    justifyContent: 'center',
+    minWidth: 0,
+  },
+  titleDisplayText: {
+    fontSize: typography.md,
+    lineHeight: 22,
+  },
+  titleInputMultiline: {
+    maxHeight: 120,
+    textAlignVertical: 'top',
+  },
+  editorQuickActionsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginTop: spacing.xs,
+    marginBottom: 4,
+  },
+  editorQuickActionBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 12,
+    borderWidth: 1,
+    minHeight: MIN_TOUCH_TARGET,
+  },
+  editorQuickActionText: {
+    fontSize: typography.sm,
+    fontWeight: '600',
   },
   voiceButton: {
     width: MIN_TOUCH_TARGET,

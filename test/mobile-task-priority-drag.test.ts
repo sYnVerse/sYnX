@@ -285,6 +285,7 @@ describe('mobile drag-and-drop task priority helpers (#109)', () => {
       isOwner: true,
       isPending: false,
       canDragPriority: true,
+      reorderMode: true,
       onPriorityDragStart,
       onPriorityDragHover,
       onPriorityDragEnd,

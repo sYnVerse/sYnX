@@ -79,8 +79,6 @@ import {
   type CategoryOption,
   type GlobalSearchTodo,
   type ListActivityEntry,
-  type PriorityLevel,
-  type RecurrencePattern,
   type SmartViewKind,
   type SmartViewTask,
   API_ENDPOINTS,
@@ -104,6 +102,13 @@ import { getErrorMessage, triggerErrorHaptic } from '../utils/feedback';
 import { confirmDiscardIfNeeded } from '../utils/confirmDiscard';
 import { formatListRowMeta, buildListPreviewTasks } from '../utils/format';
 import { buildCategorizedListName } from '../shared/mobile-ux';
+import {
+  canAddSmartTaskSubtask,
+  canStartSmartTaskTimer,
+  createSmartTaskSubtask,
+  parseSmartTaskPriority,
+  parseSmartTaskRecurrence,
+} from '../utils/smartTaskEditorActions';
 
 interface ListsScreenProps {
   activeListId: string;
@@ -198,13 +203,13 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
 
   useEffect(() => {
     let cancelled = false;
-    getPinnedWidgetConfig(user?.userId).then((cfg) => {
+    void getPinnedWidgetConfig(user?.userId).then((cfg) => {
       if (!cancelled) setPinnedConfig(cfg);
     });
-    getListsViewMode().then((mode) => {
+    void getListsViewMode().then((mode) => {
       if (!cancelled) setViewMode(mode);
     });
-    getListsSectionPreferences(user?.userId).then((prefs) => {
+    void getListsSectionPreferences(user?.userId).then((prefs) => {
       if (!cancelled) {
         setSectionPrefsState((prev) =>
           prev.userId === user?.userId && !prev.dirty ? { ...prev, prefs } : prev,
@@ -229,7 +234,7 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
   useEffect(() => {
     if (handledPickRequestId === null) return;
     // Re-read the widget's setting so the PINNED badge and its view are current.
-    getPinnedWidgetConfig(user?.userId).then(setPinnedConfig);
+    void getPinnedWidgetConfig(user?.userId).then(setPinnedConfig);
     onPickPinnedListHandled?.();
   }, [handledPickRequestId, onPickPinnedListHandled, user?.userId]);
 
@@ -277,6 +282,15 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
   }, [handledSearchRequestId, onSearchQueryRequestHandled]);
   const [localSmartView, setLocalSmartView] = useState<SmartViewKind | null>(null);
   const [editingSmartTask, setEditingSmartTask] = useState<SmartViewTask | null>(null);
+  const [creatingSmartSubtaskForParent, setCreatingSmartSubtaskForParent] =
+    useState<SmartViewTask | null>(null);
+  const smartEditorMountedRef = React.useRef(true);
+  useEffect(() => {
+    smartEditorMountedRef.current = true;
+    return () => {
+      smartEditorMountedRef.current = false;
+    };
+  }, []);
   const [localTimeInsights, setLocalTimeInsights] = useState(false);
   const activeTimeInsights = isTwoPane ? Boolean(controlledTimeInsights) : localTimeInsights;
   const setTimeInsights = (active: boolean) => {
@@ -306,7 +320,7 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
       activeTimeInsights ||
       typeof BackHandler?.addEventListener !== 'function'
     ) {
-      return;
+      return undefined;
     }
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       setSearchQuery('');
@@ -326,7 +340,7 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
     queryKey: ['lists', 'all'],
     queryFn: async () => {
       const res = await callMobileApi<{ lists: TodoList[] }>(API_ENDPOINTS.lists.listAll());
-      return res.data.lists as TodoList[];
+      return res.data.lists;
     },
   });
 
@@ -336,7 +350,7 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
       const res = await callMobileApi<{ lists: TodoList[] }>(
         API_ENDPOINTS.lists.listAll({ archivedOnly: true }),
       );
-      return res.data.lists as TodoList[];
+      return res.data.lists;
     },
   });
 
@@ -344,11 +358,20 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
 
   useEffect(() => {
     let cancelled = false;
+    const allowedIds = new Set([...(lists ?? []), ...archivedListsData].map((l) => l.id));
+    const hasLoadedLists = lists !== undefined || archivedListsData.length > 0;
     loadRecoveredDraftCountsByList({ userId: user?.userId })
       .then((counts) => {
-        if (!cancelled) {
+        if (cancelled) return;
+        if (!hasLoadedLists) {
           setDraftCountsByList(counts);
+          return;
         }
+        const next: Record<string, number> = {};
+        for (const [id, count] of Object.entries(counts)) {
+          if (allowedIds.has(id)) next[id] = count;
+        }
+        setDraftCountsByList(next);
       })
       .catch(() => {
         if (!cancelled) {
@@ -429,9 +452,9 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
     queryFn: async () => {
       if (!activeListId) return [];
       const res = await callMobileApi<{ todos: TodoItem[] }>(
-        API_ENDPOINTS.todos.list(activeListId!),
+        API_ENDPOINTS.todos.list(activeListId),
       );
-      return res.data.todos as TodoItem[];
+      return res.data.todos;
     },
     enabled: !!activeListId,
   });
@@ -447,9 +470,9 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
   }, [activeListTodos, activeListSortMode]);
 
   useEffect(() => {
-    refetch();
+    void refetch();
     if (activeListId) {
-      refetchPreview();
+      void refetchPreview();
     }
   }, [activeListId, refetch, refetchPreview]);
 
@@ -586,7 +609,7 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
         payload.hideClaimsFromOwner = hideClaimsFromOwner ?? true;
       }
       const res = await callMobileApi<{ list: TodoList }>(API_ENDPOINTS.lists.create(), payload);
-      return res.data.list as TodoList;
+      return res.data.list;
     },
     onMutate: () => {
       triggerImpactHaptic();
@@ -595,7 +618,7 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
       queryClient.setQueryData<TodoList[]>(['lists', 'all'], (old) =>
         old ? [...old, newList] : [newList],
       );
-      queryClient.invalidateQueries({ queryKey: ['lists'] });
+      void queryClient.invalidateQueries({ queryKey: ['lists'] });
       onSelectList(newList.id);
       setNewListName('');
       setCustomCategoryText('');
@@ -755,9 +778,7 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
       const res = await callMobileApi<{ entries?: ListActivityEntry[] }>(
         API_ENDPOINTS.lists.activity(listId, params),
       );
-      let rawEntries = res.data.entries;
-      if (!rawEntries) rawEntries = [];
-      const entries = rawEntries as ListActivityEntry[];
+      const entries = res.data.entries ?? [];
       setActivityEntries((prev) => {
         if (replace) return entries;
         const seen = new Set(prev.map((e) => e.id));
@@ -928,15 +949,50 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
             currentListId={editingSmartTask?.listId}
             availableLists={availableSmartViewLists}
             initialText={editingSmartTask?.text}
-            initialPriority={(editingSmartTask?.priority as PriorityLevel) ?? 'none'}
-            initialRecurrence={(editingSmartTask?.recurrence as RecurrencePattern) ?? 'none'}
+            initialPriority={parseSmartTaskPriority(editingSmartTask?.priority)}
+            initialRecurrence={parseSmartTaskRecurrence(editingSmartTask?.recurrence)}
             initialDurationMinutes={editingSmartTask?.durationMinutes ?? null}
             initialReminderAt={editingSmartTask?.reminderAt ?? undefined}
+            isCompleted={Boolean(editingSmartTask?.completed)}
+            isTimerRunning={editingSmartTask?.startedAt != null}
+            onStartTimer={
+              editingSmartTask && canStartSmartTaskTimer(editingSmartTask)
+                ? () => {
+                    const target = editingSmartTask;
+                    void toggleSmartTimer(target);
+                    setEditingSmartTask({ ...target, startedAt: Date.now() });
+                  }
+                : undefined
+            }
+            onAddSubtask={
+              editingSmartTask && canAddSmartTaskSubtask(editingSmartTask)
+                ? () => {
+                    const parent = editingSmartTask;
+                    setTimeout(() => {
+                      if (!smartEditorMountedRef.current) return;
+                      setCreatingSmartSubtaskForParent(parent);
+                    }, 120);
+                  }
+                : undefined
+            }
             onClose={() => setEditingSmartTask(null)}
             onSave={async (updated, editMeta) => {
               if (!editingSmartTask) return;
-              const payload = editMeta ? editMeta.payload : updated;
-              await saveSmartEditedTask(editingSmartTask, payload as Record<string, unknown>);
+              const payload = editMeta ? { ...editMeta.payload } : { ...updated };
+              await saveSmartEditedTask(editingSmartTask, payload);
+            }}
+          />
+          <TaskModal
+            visible={Boolean(creatingSmartSubtaskForParent)}
+            isSubtask
+            parentTaskTitle={creatingSmartSubtaskForParent?.text}
+            currentListId={creatingSmartSubtaskForParent?.listId}
+            availableLists={availableSmartViewLists}
+            onClose={() => setCreatingSmartSubtaskForParent(null)}
+            onSave={async (draft) => {
+              if (!creatingSmartSubtaskForParent) return;
+              await createSmartTaskSubtask(queryClient, creatingSmartSubtaskForParent, draft);
+              showSuccess('Subtask added');
             }}
           />
         </>
@@ -1397,17 +1453,17 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
                     }
                     unsavedDraftCount={draftCountsByList[item.id] ?? 0}
                     previewData={isActive ? activeListPreview : null}
-                    onPress={(item) => {
+                    onPress={(pressedItem) => {
                       if (pickingPinnedList) {
-                        void pickPinnedList(item);
+                        void pickPinnedList(pressedItem);
                         return;
                       }
                       triggerImpactHaptic();
-                      if (viewMode === 'details' && item.id !== activeListId) {
-                        onSelectList(item.id, { stayOnListsTab: true });
+                      if (viewMode === 'details' && pressedItem.id !== activeListId) {
+                        onSelectList(pressedItem.id, { stayOnListsTab: true });
                         return;
                       }
-                      onSelectList(item.id);
+                      onSelectList(pressedItem.id);
                     }}
                     onOpenActions={(target) => {
                       triggerImpactHaptic();

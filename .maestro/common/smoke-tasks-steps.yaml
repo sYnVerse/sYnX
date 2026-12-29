@@ -29,8 +29,10 @@ appId: io.christran.synx
     visible: 'Copied!'
     timeout: 10000
 - tapOn:
-    text: 'Task description'
-    point: '95%,50%'
+    id: 'task-modal-title-display'
+- extendedWaitUntil:
+    visible: 'Task description'
+    timeout: 10000
 - eraseText: 25
 - inputText: 'Maestro Edited Task'
 - hideKeyboard
@@ -62,8 +64,10 @@ appId: io.christran.synx
     visible: 'Edit Task'
     timeout: 10000
 - tapOn:
-    text: 'Task description'
-    point: '95%,50%'
+    id: 'task-modal-title-display'
+- extendedWaitUntil:
+    visible: 'Task description'
+    timeout: 10000
 - eraseText: 25
 - inputText: 'Maestro Edited Task'
 - hideKeyboard
@@ -72,7 +76,16 @@ appId: io.christran.synx
     visible: 'Maestro Edited Task'
     timeout: 15000
 
-- tapOn: 'Add subtask for Maestro Edited Task'
+- tapOn: 'Maestro Edited Task'
+- extendedWaitUntil:
+    visible: 'Edit Task'
+    timeout: 10000
+- extendedWaitUntil:
+    visible:
+      id: 'task-modal-add-subtask-btn'
+    timeout: 10000
+- tapOn:
+    id: 'task-modal-add-subtask-btn'
 - extendedWaitUntil:
     visible: 'New Subtask'
     timeout: 10000
@@ -88,8 +101,10 @@ appId: io.christran.synx
     visible: 'Edit Subtask'
     timeout: 10000
 - tapOn:
-    text: 'Task description'
-    point: '95%,50%'
+    id: 'task-modal-title-display'
+- extendedWaitUntil:
+    visible: 'Task description'
+    timeout: 10000
 - eraseText: 20
 - inputText: 'Maestro Edited Sub'
 - hideKeyboard
@@ -101,10 +116,6 @@ appId: io.christran.synx
 - extendedWaitUntil:
     visible: 'Edit Subtask'
     timeout: 10000
-- tapOn:
-    text: 'Task description'
-    point: '95%,50%'
-- hideKeyboard
 - extendedWaitUntil:
     visible: 'Delete subtask'
     timeout: 10000
@@ -121,10 +132,6 @@ appId: io.christran.synx
 - extendedWaitUntil:
     visible: 'Edit Task'
     timeout: 10000
-- tapOn:
-    text: 'Task description'
-    point: '95%,50%'
-- hideKeyboard
 - extendedWaitUntil:
     visible: 'Delete task'
     timeout: 10000

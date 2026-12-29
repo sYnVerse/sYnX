@@ -1,5 +1,6 @@
-import React, { createContext, useContext, useEffect, useRef } from 'react';
+import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { BackHandler, StyleSheet, View } from 'react-native';
+import { useQueryClient } from '@tanstack/react-query';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { TasksScreen } from '../screens/TasksScreen';
 import { CalendarScreen } from '../screens/CalendarScreen';
@@ -10,11 +11,17 @@ import { SmartViewPane } from '../components/SmartViewPane';
 import { TimeInsightsPane } from '../components/TimeInsightsPane';
 import { TaskModal } from '../components/TaskModal';
 import { useTheme } from '../context/ThemeContext';
+import { useToast } from '../context/ToastContext';
+import {
+  canAddSmartTaskSubtask,
+  canStartSmartTaskTimer,
+  createSmartTaskSubtask,
+  parseSmartTaskPriority,
+  parseSmartTaskRecurrence,
+} from '../utils/smartTaskEditorActions';
 import type {
   OverdueRescheduleTarget,
-  PriorityLevel,
   QuickScheduleTarget,
-  RecurrencePattern,
   SmartViewKind,
   SmartViewTask,
 } from '../shared';
@@ -138,30 +145,78 @@ const TimeInsightsMainPane: React.FC<{ shell: NavigatorShellContextValue }> = ({
 );
 
 const SmartTaskEditorModal: React.FC<{ shell: NavigatorShellContextValue }> = ({ shell }) => {
+  const queryClient = useQueryClient();
+  const { showToast } = useToast();
+  const [creatingSubtaskForParent, setCreatingSubtaskForParent] = useState<SmartViewTask | null>(
+    null,
+  );
+  const isMountedRef = useRef(true);
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
   const editing = shell.editingSmartTask;
-  const priority: PriorityLevel = (editing?.priority as PriorityLevel) ?? 'none';
-  const recurrence: RecurrencePattern = (editing?.recurrence as RecurrencePattern) ?? 'none';
+  const priority = parseSmartTaskPriority(editing?.priority);
+  const recurrence = parseSmartTaskRecurrence(editing?.recurrence);
 
   return (
-    <TaskModal
-      visible={Boolean(editing)}
-      isEditing
-      isSubtask={Boolean(editing?.parentId)}
-      taskId={editing?.id}
-      currentListId={editing?.listId}
-      availableLists={shell.availableSmartViewLists}
-      initialText={editing?.text}
-      initialPriority={priority}
-      initialRecurrence={recurrence}
-      initialDurationMinutes={editing?.durationMinutes ?? null}
-      initialReminderAt={editing?.reminderAt ?? undefined}
-      onClose={() => shell.setEditingSmartTask(null)}
-      onSave={async (updated, editMeta) => {
-        if (!editing) return;
-        const payload = editMeta ? editMeta.payload : updated;
-        await shell.onSaveSmartEditedTask(editing, payload as Record<string, unknown>);
-      }}
-    />
+    <>
+      <TaskModal
+        visible={Boolean(editing)}
+        isEditing
+        isSubtask={Boolean(editing?.parentId)}
+        taskId={editing?.id}
+        currentListId={editing?.listId}
+        availableLists={shell.availableSmartViewLists}
+        initialText={editing?.text}
+        initialPriority={priority}
+        initialRecurrence={recurrence}
+        initialDurationMinutes={editing?.durationMinutes ?? null}
+        initialReminderAt={editing?.reminderAt ?? undefined}
+        isCompleted={Boolean(editing?.completed)}
+        isTimerRunning={editing?.startedAt != null}
+        onStartTimer={
+          editing && canStartSmartTaskTimer(editing)
+            ? () => {
+                shell.onToggleSmartTimer(editing);
+                shell.setEditingSmartTask({ ...editing, startedAt: Date.now() });
+              }
+            : undefined
+        }
+        onAddSubtask={
+          editing && canAddSmartTaskSubtask(editing)
+            ? () => {
+                const parent = editing;
+                setTimeout(() => {
+                  if (!isMountedRef.current) return;
+                  setCreatingSubtaskForParent(parent);
+                }, 120);
+              }
+            : undefined
+        }
+        onClose={() => shell.setEditingSmartTask(null)}
+        onSave={async (updated, editMeta) => {
+          if (!editing) return;
+          const payload = editMeta ? { ...editMeta.payload } : { ...updated };
+          await shell.onSaveSmartEditedTask(editing, payload);
+        }}
+      />
+      <TaskModal
+        visible={Boolean(creatingSubtaskForParent)}
+        isSubtask
+        parentTaskTitle={creatingSubtaskForParent?.text}
+        currentListId={creatingSubtaskForParent?.listId}
+        availableLists={shell.availableSmartViewLists}
+        onClose={() => setCreatingSubtaskForParent(null)}
+        onSave={async (draft) => {
+          if (!creatingSubtaskForParent) return;
+          await createSmartTaskSubtask(queryClient, creatingSubtaskForParent, draft);
+          showToast('Subtask added', 'success');
+        }}
+      />
+    </>
   );
 };
 
@@ -225,6 +280,8 @@ const TasksListMainPane: React.FC<{ shell: NavigatorShellContextValue }> = ({ sh
       onOpenTaskRequestHandled={shell.clearOpenTaskRequest}
       onGoToMyLists={shell.onGoToMyLists}
       onSwitchLists={shell.isTwoPane ? undefined : () => shell.handleTabSwitch('lists')}
+      onSelectList={shell.isTwoPane ? undefined : (id) => shell.selectOwnedOrOtherList(id)}
+      onCreateList={shell.isTwoPane ? undefined : () => shell.handleTabSwitch('lists')}
     />
   );
 };
@@ -356,7 +413,7 @@ export function useUnsavedSettingsBackGuard(options: UnsavedSettingsBackGuardOpt
 
   useEffect(() => {
     if (!shouldBlock || typeof BackHandler?.addEventListener !== 'function') {
-      return;
+      return undefined;
     }
     const sub = BackHandler.addEventListener('hardwareBackPress', () => handlerRef.current());
     return () => sub.remove();

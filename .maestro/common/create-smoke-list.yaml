@@ -17,6 +17,5 @@ appId: io.christran.synx
 - tapOn: 'Create List'
 
 - extendedWaitUntil:
-    visible: 'Maestro Smoke List'
+    visible: 'List options for Maestro Smoke List'
     timeout: 15000
-- tapOn: 'Maestro Smoke List'
