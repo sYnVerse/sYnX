@@ -50,7 +50,7 @@ function parseRemoteSettings(raw: RemoteSettingsPayload): {
     phoneNumber: raw.phoneNumber || '',
     phoneCarrier: raw.phoneCarrier || '',
     discordWebhookUrl: raw.discordWebhookUrl || '',
-    displayName: raw.displayNameSet ? String(raw.displayName || '') : '',
+    displayName: raw.displayNameSet ? raw.displayName || '' : '',
   };
   const avatarUrl = typeof raw.avatarUrl === 'string' ? raw.avatarUrl : null;
   const suggestedName =
@@ -84,58 +84,42 @@ function syncRemotePreferences(raw: RemoteSettingsPayload, isDirty: boolean): vo
 }
 
 function useSettingsSuggestionSync(params: {
-  latestRemote: React.MutableRefObject<RemoteSettingsSnapshot>;
-  setHubDisplayName: (name: string) => void;
-  setInitialAccount: React.Dispatch<React.SetStateAction<InitialAccountSettings>>;
+  onAccepted: (displayName: string) => void;
+  onDismissed: () => void;
 }): void {
-  const { latestRemote, setHubDisplayName, setInitialAccount } = params;
+  const { onAccepted, onDismissed } = params;
   useEffect(
     () =>
       subscribeDisplayNameSuggestion((outcome) => {
         if (outcome.kind === 'accepted') {
-          latestRemote.current = { ...latestRemote.current, displayName: outcome.displayName };
-          setHubDisplayName(outcome.displayName);
-          setInitialAccount((prev) => ({
-            ...prev,
-            displayName: outcome.displayName,
-            suggestedName: null,
-          }));
+          onAccepted(outcome.displayName);
           return;
         }
-        setInitialAccount((prev) => ({ ...prev, suggestedName: null }));
+        onDismissed();
       }),
-    [latestRemote, setHubDisplayName, setInitialAccount],
+    [onAccepted, onDismissed],
   );
 }
 
 function useSettingsRemotePatch(params: {
-  latestRemote: React.MutableRefObject<RemoteSettingsSnapshot>;
-  setInitialChannels: (channels: NotificationChannelsState) => void;
-  setInitialAccount: React.Dispatch<React.SetStateAction<InitialAccountSettings>>;
+  getLatestRemote: () => RemoteSettingsSnapshot;
+  onSaved: (snapshot: RemoteSettingsSnapshot) => void;
   showError: (message: string) => void;
 }) {
-  const { latestRemote, setInitialChannels, setInitialAccount, showError } = params;
+  const { getLatestRemote, onSaved, showError } = params;
   const saveRemotePatch = useCallback(
     async (patch: Partial<RemoteSettingsSnapshot>): Promise<boolean> => {
       try {
-        const payload: RemoteSettingsSnapshot = { ...latestRemote.current, ...patch };
+        const payload: RemoteSettingsSnapshot = { ...getLatestRemote(), ...patch };
         await callMobileApi(API_ENDPOINTS.settings.update(), payload);
-        latestRemote.current = payload;
-        setInitialChannels({
-          emailEnabled: payload.emailEnabled,
-          smsEnabled: payload.smsEnabled,
-          phoneNumber: payload.phoneNumber,
-          phoneCarrier: payload.phoneCarrier,
-          discordWebhookUrl: payload.discordWebhookUrl,
-        });
-        setInitialAccount((prev) => ({ ...prev, displayName: payload.displayName }));
+        onSaved(payload);
         return true;
       } catch (e: unknown) {
         showError(getErrorMessage(e, 'Failed to save settings'));
         return false;
       }
     },
-    [latestRemote, setInitialAccount, setInitialChannels, showError],
+    [getLatestRemote, onSaved, showError],
   );
 
   const handleSaveChannels = useCallback(
@@ -172,6 +156,8 @@ function isAbortIgnored(
 async function runHubSettingsFetch(params: {
   abortControllerRef: React.MutableRefObject<AbortController | null>;
   requestSeqRef: React.MutableRefObject<number>;
+  activeUserIdRef: React.MutableRefObject<string | undefined>;
+  targetUserId: string | undefined;
   latestRemote: React.MutableRefObject<RemoteSettingsSnapshot>;
   applyLoadedSettings: (raw: RemoteSettingsPayload) => void;
   refreshHubPermissionSummaries: (channels: NotificationChannelsState) => Promise<void>;
@@ -179,21 +165,23 @@ async function runHubSettingsFetch(params: {
   const { abortControllerRef, requestSeqRef, latestRemote, applyLoadedSettings } = params;
   const { controller, requestId } = startAbortableRequest(abortControllerRef, requestSeqRef);
   const config = controller ? { signal: controller.signal } : undefined;
+  const isStale = () =>
+    requestId !== requestSeqRef.current || params.targetUserId !== params.activeUserIdRef.current;
   try {
     const res = await callMobileApi<{ settings?: RemoteSettingsPayload }>(
       API_ENDPOINTS.settings.get(),
       undefined,
       config,
     );
-    if (requestId !== requestSeqRef.current) return;
+    if (isStale()) return;
     if (res.data.settings) applyLoadedSettings(res.data.settings);
   } catch (e) {
-    if (isAbortIgnored(requestId, requestSeqRef, controller)) return;
+    if (isStale() || isAbortIgnored(requestId, requestSeqRef, controller)) return;
     console.error('Failed to load settings', e);
   } finally {
     if (abortControllerRef.current === controller) abortControllerRef.current = null;
   }
-  if (requestId !== requestSeqRef.current) return;
+  if (isStale()) return;
   await params.refreshHubPermissionSummaries(latestRemote.current);
 }
 
@@ -206,6 +194,7 @@ function useSettingsRequestLoader(params: {
   const { userId, latestRemote, applyLoadedSettings, refreshHubPermissionSummaries } = params;
   const requestSeqRef = useRef(0);
   const abortControllerRef = useRef<AbortController | null>(null);
+  const activeUserIdRef = useRef<string | undefined>(userId);
 
   const cancelInFlightLoad = useCallback(() => {
     requestSeqRef.current += 1;
@@ -218,14 +207,17 @@ function useSettingsRequestLoader(params: {
       runHubSettingsFetch({
         abortControllerRef,
         requestSeqRef,
+        activeUserIdRef,
+        targetUserId: userId,
         latestRemote,
         applyLoadedSettings,
         refreshHubPermissionSummaries,
       }),
-    [applyLoadedSettings, latestRemote, refreshHubPermissionSummaries],
+    [applyLoadedSettings, latestRemote, refreshHubPermissionSummaries, userId],
   );
 
   useEffect(() => {
+    activeUserIdRef.current = userId;
     let cancelled = false;
     void Promise.resolve().then(() => {
       if (!cancelled) void loadHubSettings();
@@ -289,17 +281,43 @@ export function useSettingsHubSync({
     [isDirtyRef],
   );
 
+  const getLatestRemote = useCallback(() => latestRemote.current, []);
+
+  const handleRemoteSaved = useCallback((payload: RemoteSettingsSnapshot) => {
+    latestRemote.current = payload;
+    setInitialChannels({
+      emailEnabled: payload.emailEnabled,
+      smsEnabled: payload.smsEnabled,
+      phoneNumber: payload.phoneNumber,
+      phoneCarrier: payload.phoneCarrier,
+      discordWebhookUrl: payload.discordWebhookUrl,
+    });
+    setInitialAccount((prev) => ({ ...prev, displayName: payload.displayName }));
+  }, []);
+
+  const handleSuggestionAccepted = useCallback((displayName: string) => {
+    latestRemote.current = { ...latestRemote.current, displayName };
+    setHubDisplayName(displayName);
+    setInitialAccount((prev) => ({ ...prev, displayName, suggestedName: null }));
+  }, []);
+
+  const handleSuggestionDismissed = useCallback(() => {
+    setInitialAccount((prev) => ({ ...prev, suggestedName: null }));
+  }, []);
+
   const loadHubSettings = useSettingsRequestLoader({
     userId,
     latestRemote,
     applyLoadedSettings,
     refreshHubPermissionSummaries,
   });
-  useSettingsSuggestionSync({ latestRemote, setHubDisplayName, setInitialAccount });
+  useSettingsSuggestionSync({
+    onAccepted: handleSuggestionAccepted,
+    onDismissed: handleSuggestionDismissed,
+  });
   const { handleSaveChannels, handleSaveDisplayName } = useSettingsRemotePatch({
-    latestRemote,
-    setInitialChannels,
-    setInitialAccount,
+    getLatestRemote,
+    onSaved: handleRemoteSaved,
     showError,
   });
 
