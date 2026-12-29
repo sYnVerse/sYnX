@@ -11,7 +11,7 @@ import {
 } from '@synx/backend/services/guest-migration';
 import {
   sanitizeDisplayNameInput,
-  setUserTimeZone,
+  setUserTimeZoneWithResult,
 } from '@synx/backend/services/user-profile.server';
 import {
   acceptSuggestedDisplayName,
@@ -187,17 +187,23 @@ export async function handleSetTimeZone(ctx: ListActionContext) {
   if (!isLoggedIn) {
     return Response.json({ error: 'Sign in required' }, { status: 401 });
   }
-  const stored = await setUserTimeZone(db, userId, email, formData.get('timeZone'), {
-    onlyIfUnset: false,
-  });
+  const { timeZone: stored, changed } = await setUserTimeZoneWithResult(
+    db,
+    userId,
+    email,
+    formData.get('timeZone'),
+    { onlyIfUnset: false },
+  );
   if (!stored) {
     return Response.json({ error: 'Invalid time zone' }, { status: 400 });
   }
-  broadcastUserEvent({ waitUntil }, env, userId, {
-    type: 'user_settings_changed',
-    scope: 'account',
-    actorClientId,
-  });
+  if (changed) {
+    broadcastUserEvent({ waitUntil }, env, userId, {
+      type: 'user_settings_changed',
+      scope: 'account',
+      actorClientId,
+    });
+  }
   return Response.json({ success: true, timeZone: stored });
 }
 
@@ -206,17 +212,23 @@ export async function handleInitTimeZone(ctx: ListActionContext) {
   if (!isLoggedIn) {
     return Response.json({ error: 'Sign in required' }, { status: 401 });
   }
-  const stored = await setUserTimeZone(db, userId, email, formData.get('timeZone'), {
-    onlyIfUnset: true,
-  });
+  const { timeZone: stored, changed } = await setUserTimeZoneWithResult(
+    db,
+    userId,
+    email,
+    formData.get('timeZone'),
+    { onlyIfUnset: true },
+  );
   if (!stored) {
     return Response.json({ error: 'Invalid time zone' }, { status: 400 });
   }
-  broadcastUserEvent({ waitUntil }, env, userId, {
-    type: 'user_settings_changed',
-    scope: 'account',
-    actorClientId,
-  });
+  if (changed) {
+    broadcastUserEvent({ waitUntil }, env, userId, {
+      type: 'user_settings_changed',
+      scope: 'account',
+      actorClientId,
+    });
+  }
   return Response.json({ success: true, timeZone: stored });
 }
 

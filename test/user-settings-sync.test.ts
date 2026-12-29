@@ -12,6 +12,7 @@ import { handleApiRequest } from '../backend/api/router';
 import {
   handleAcceptSuggestedDisplayName,
   handleDismissSuggestedDisplayName,
+  handleInitTimeZone,
   handleSetArchiveSuggestions,
   handleSetTimeZone,
   handleUpdateSettings,
@@ -279,5 +280,64 @@ describe('backend and web user settings broadcast emission (#572)', () => {
         event: { type: 'user_settings_changed', scope: 'all', actorClientId: 'web-5' },
       },
     ]);
+  });
+
+  it('skips broadcasting when initTimeZone or onlyIfUnset finds an existing time zone', async () => {
+    const { ns, userEvents } = makeFakeListSyncDo();
+    const { waitUntil, flush } = makeCtx();
+
+    const makeActionCtx = (form: Record<string, string>, clientId: string): ListActionContext => {
+      const formData = new FormData();
+      for (const [k, v] of Object.entries(form)) formData.set(k, v);
+      return {
+        isLoggedIn: true,
+        db: env.DB,
+        userId: TEST_USER,
+        email: TEST_EMAIL,
+        formData,
+        env: { ...env, LIST_SYNC_DO: ns } as unknown as Env,
+        waitUntil,
+        actorClientId: clientId,
+        actorDeviceId: null,
+        activeListId: 'list-1',
+        listRow: null,
+        isOwner: false,
+        scheduleActivityLog: vi.fn(),
+      } as unknown as ListActionContext;
+    };
+
+    const first = await handleInitTimeZone(
+      makeActionCtx({ timeZone: 'America/Los_Angeles' }, 'web-init-1'),
+    );
+    expect(await first.json()).toEqual({ success: true, timeZone: 'America/Los_Angeles' });
+
+    const second = await handleInitTimeZone(
+      makeActionCtx({ timeZone: 'Asia/Tokyo' }, 'web-init-2'),
+    );
+    expect(await second.json()).toEqual({ success: true, timeZone: 'America/Los_Angeles' });
+
+    const sameExplicit = await handleSetTimeZone(
+      makeActionCtx({ timeZone: 'America/Los_Angeles' }, 'web-set-same'),
+    );
+    expect(await sameExplicit.json()).toEqual({ success: true, timeZone: 'America/Los_Angeles' });
+
+    const { send, userEvents: apiEvents } = makeApiHarness(TEST_USER, TEST_EMAIL);
+    const apiRes = await send(
+      '/api/v1/settings/time-zone',
+      'PUT',
+      { timeZone: 'Europe/London', onlyIfUnset: true },
+      'mob-init-1',
+    );
+    expect(await apiRes.json()).toEqual({ success: true, timeZone: 'America/Los_Angeles' });
+
+    await flush();
+
+    expect(userEvents).toEqual([
+      {
+        channel: `user:${TEST_USER}`,
+        event: { type: 'user_settings_changed', scope: 'account', actorClientId: 'web-init-1' },
+      },
+    ]);
+    expect(apiEvents).toEqual([]);
   });
 });

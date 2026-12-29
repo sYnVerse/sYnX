@@ -2,7 +2,7 @@ import type { ApiRouteArgs } from '../types';
 import { UpdateTimeZoneSchema } from '@synx/shared';
 import { getCloudflareContext } from '../../services/context.server';
 import { getRequestApiAuth } from '../../services/auth-context.server';
-import { setUserTimeZone } from '../../services/user-profile.server';
+import { setUserTimeZoneWithResult } from '../../services/user-profile.server';
 import { internalServerError, parseJsonBody } from '../../services/request-body.server';
 import { broadcastUserEvent, getRequestClientId } from '../../services/list-sync-broadcast.server';
 
@@ -33,18 +33,24 @@ export async function action({ request, context }: ApiRouteArgs) {
   const { timeZone, onlyIfUnset } = bodyResult.data;
 
   try {
-    const stored = await setUserTimeZone(db, user.userId, user.email, timeZone, {
-      onlyIfUnset: onlyIfUnset === true,
-    });
+    const { timeZone: stored, changed } = await setUserTimeZoneWithResult(
+      db,
+      user.userId,
+      user.email,
+      timeZone,
+      { onlyIfUnset: onlyIfUnset === true },
+    );
     if (!stored) {
       return Response.json({ error: 'Invalid time zone' }, { status: 400 });
     }
 
-    broadcastUserEvent(getCloudflareContext(context).ctx, env, user.userId, {
-      type: 'user_settings_changed',
-      scope: 'account',
-      actorClientId: getRequestClientId(request),
-    });
+    if (changed) {
+      broadcastUserEvent(getCloudflareContext(context).ctx, env, user.userId, {
+        type: 'user_settings_changed',
+        scope: 'account',
+        actorClientId: getRequestClientId(request),
+      });
+    }
 
     return Response.json({ success: true, timeZone: stored });
   } catch (err: unknown) {
