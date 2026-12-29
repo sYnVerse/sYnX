@@ -5,6 +5,7 @@ import {
   MCP_CLAUDE_CODE_COMMAND,
   MCP_ENDPOINT_URL,
   MCP_SETUP_GUIDES_URL,
+  MCP_VSCODE_CONFIG,
   MCP_VSCODE_INSTALL_URL,
 } from '../../shared';
 import { useTheme } from '../../context/ThemeContext';
@@ -58,17 +59,22 @@ const McpEndpointRow: React.FC<McpEndpointRowProps> = ({ onCopyUrl }) => {
 
 interface McpActionButtonsProps {
   onCopy: (value: string, label: string) => void;
-  onOpenUrl: (url: string, errorMessage: string) => void;
+  onOpenVsCode: () => void;
+  onOpenGuides: () => void;
 }
 
-const McpActionButtons: React.FC<McpActionButtonsProps> = ({ onCopy, onOpenUrl }) => {
+const McpActionButtons: React.FC<McpActionButtonsProps> = ({
+  onCopy,
+  onOpenVsCode,
+  onOpenGuides,
+}) => {
   const { theme } = useTheme();
   return (
     <View style={localStyles.actionsRow}>
       <TouchableOpacity
         testID="mobile-mcp-vscode-btn"
         style={[localStyles.primaryBtn, { backgroundColor: theme.accent }]}
-        onPress={() => onOpenUrl(MCP_VSCODE_INSTALL_URL, "Couldn't open VS Code install link")}
+        onPress={onOpenVsCode}
         accessibilityRole="link"
         accessibilityLabel="Install in VS Code"
       >
@@ -98,7 +104,7 @@ const McpActionButtons: React.FC<McpActionButtonsProps> = ({ onCopy, onOpenUrl }
           localStyles.secondaryBtn,
           { backgroundColor: theme.cardBg, borderColor: theme.inputBorder },
         ]}
-        onPress={() => onOpenUrl(MCP_SETUP_GUIDES_URL, "Couldn't open MCP setup guides")}
+        onPress={onOpenGuides}
         accessibilityRole="link"
         accessibilityLabel="All setup guides"
       >
@@ -125,10 +131,21 @@ export const McpSettingsCard: React.FC<McpSettingsCardProps> = ({ triggerImpact 
     });
   };
 
-  const handleOpenUrl = (url: string, errorMessage: string) => {
+  const handleOpenVsCode = () => {
     triggerImpact();
-    Linking.openURL(url).catch(() => {
-      showError(errorMessage);
+    Linking.openURL(MCP_VSCODE_INSTALL_URL).catch(() => {
+      void copyToClipboard(MCP_VSCODE_CONFIG, {
+        hapticsEnabled: false,
+        showSuccess: () => showSuccess('VS Code MCP config copied — paste it on your computer'),
+        showError,
+      });
+    });
+  };
+
+  const handleOpenGuides = () => {
+    triggerImpact();
+    Linking.openURL(MCP_SETUP_GUIDES_URL).catch(() => {
+      showError("Couldn't open MCP setup guides");
     });
   };
 
@@ -151,7 +168,11 @@ export const McpSettingsCard: React.FC<McpSettingsCardProps> = ({ triggerImpact 
         </Text>
 
         <McpEndpointRow onCopyUrl={() => handleCopy(MCP_ENDPOINT_URL, 'MCP endpoint URL')} />
-        <McpActionButtons onCopy={handleCopy} onOpenUrl={handleOpenUrl} />
+        <McpActionButtons
+          onCopy={handleCopy}
+          onOpenVsCode={handleOpenVsCode}
+          onOpenGuides={handleOpenGuides}
+        />
       </View>
     </>
   );
