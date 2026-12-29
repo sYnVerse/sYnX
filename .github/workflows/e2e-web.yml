@@ -1,4 +1,4 @@
-name: E2E
+name: e2e-web
 
 # Playwright E2E smoke tests against local wrangler dev and local D1.
 # Runs on every pull request when web, backend, shared, or e2e files change.
@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: web-e2e-${{ github.ref }}
+  group: e2e-web-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -40,7 +40,7 @@ jobs:
               - 'package-lock.json'
               - '.npmrc'
               - '.nvmrc'
-              - '.github/workflows/web-e2e.yml'
+              - '.github/workflows/e2e-web.yml'
 
   e2e:
     name: Web (Playwright)

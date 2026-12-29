@@ -12,7 +12,7 @@ name: CI
 #             test typecheck.
 # Changes that only touch docs, graphify-out/, or other workflow files run
 # none. If you add branch protection, require the "Backend", "Web", and
-# "Mobile" checks (plus "E2E / Web (Playwright)" and "E2E / Mobile (Maestro)"
+# "Mobile" checks (plus "e2e-web / Web (Playwright)" and "e2e-mobile / Mobile (Maestro)"
 # from their respective workflows); a job skipped by its `if` counts as passing.
 
 on:

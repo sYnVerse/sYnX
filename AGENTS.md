@@ -14,7 +14,7 @@ Task management monorepo (`sYnX`) with:
 
 ## Commands & Checks
 
-CI (`.github/workflows/ci.yml` and `.github/workflows/web-e2e.yml`) runs these checks:
+CI (`.github/workflows/ci.yml`, `.github/workflows/e2e-web.yml`, and `.github/workflows/e2e-mobile.yml`) runs these checks:
 
 - `npm run lint` — Type-aware Oxlint (`oxlint --type-aware`) using `oxlint.config.ts` (`correctness: 'error'`, `suspicious: 'warn'`).
 - `npm run fmt` — Format the repository with oxfmt (`oxfmt --write .`) using `oxfmt.config.ts` and `.editorconfig` (2-space indent, single quotes, trailing commas, `printWidth: 100`, LF). Run `cd mobile && npm run sync-version` after formatting `shared/` so `mobile/src/shared/` stays byte-identical.

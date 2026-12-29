@@ -1,4 +1,4 @@
-name: E2E
+name: e2e-mobile
 
 # Required Android E2E suite running on standard hosted ubuntu-latest runners
 # with KVM enabled, against a local Wrangler + local D1 backend (zero EAS build
@@ -7,7 +7,7 @@ name: E2E
 # Architecture:
 # - Triggers on every pull_request (no trigger-level paths filter), push to main
 #   and release/**, and manual workflow_dispatch so the required
-#   "E2E / Mobile (Maestro)" check always reports on every PR.
+#   "e2e-mobile / Mobile (Maestro)" check always reports on every PR.
 # - `changes` detects mobile/shared/Maestro/test-login/package changes via
 #   dorny/paths-filter@v4 (excluding **/*.md).
 # - `build-apk` computes a native cache key using @expo/fingerprint plus
@@ -57,7 +57,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: mobile-e2e-${{ github.ref }}
+  group: e2e-mobile-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/') }}
 
 env:
@@ -105,7 +105,7 @@ jobs:
               - 'backend/services/auth.server.ts'
               - 'backend/services/auth-context.server.ts'
               - '.github/scripts/**'
-              - '.github/workflows/mobile-e2e.yml'
+              - '.github/workflows/e2e-mobile.yml'
               - '!**/*.md'
               - '!mobile/.eas/**'
               - '!mobile/scripts/post-build-comment.js'
@@ -735,7 +735,7 @@ jobs:
               echo "::error::Downstream job failed or was cancelled despite mobile=false."
               exit 1
             fi
-            echo "No mobile changes detected; E2E / Mobile (Maestro) gate passed."
+            echo "No mobile changes detected; e2e-mobile / Mobile (Maestro) gate passed."
             exit 0
           fi
 
