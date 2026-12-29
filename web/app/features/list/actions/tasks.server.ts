@@ -30,6 +30,23 @@ import {
 } from '@synx/backend/services/list-sync-broadcast.server';
 import { validateWishlistItemFields } from '@synx/backend/services/wishlist.server';
 
+function getFormString(formData: FormData, key: string): string {
+  const value = formData.get(key);
+  return typeof value === 'string' ? value : '';
+}
+
+function getOptionalFormString(formData: FormData, key: string): string | undefined {
+  if (!formData.has(key)) return undefined;
+  return getFormString(formData, key);
+}
+
+function toPriorityLevel(value: FormDataEntryValue | null): 'low' | 'medium' | 'high' | 'none' {
+  if (value === 'low' || value === 'medium' || value === 'high' || value === 'none') {
+    return value;
+  }
+  return 'none';
+}
+
 export async function handleCreateTask(ctx: ListActionContext) {
   const {
     formData,
@@ -48,10 +65,10 @@ export async function handleCreateTask(ctx: ListActionContext) {
     actorDeviceId,
   } = ctx;
   const text = formData.get('text');
-  const priority = (formData.get('priority') as 'low' | 'medium' | 'high' | 'none') || 'none';
+  const priority = toPriorityLevel(formData.get('priority'));
   const reminderAtVal = formData.get('reminderAt');
   const reminderAt = reminderAtVal ? Number(reminderAtVal) : undefined;
-  const parentId = (formData.get('parentId') as string) || undefined;
+  const parentId = getFormString(formData, 'parentId') || undefined;
   const rawRecurrence = formData.get('recurrence');
   const recurrence =
     rawRecurrence === null || rawRecurrence === '' ? 'none' : normalizeRecurrence(rawRecurrence);
@@ -88,12 +105,10 @@ export async function handleCreateTask(ctx: ListActionContext) {
   }
 
   const wishlistValidation = validateWishlistItemFields({
-    itemUrl: formData.has('itemUrl') ? String(formData.get('itemUrl') ?? '') : undefined,
-    itemPrice: formData.has('itemPrice') ? String(formData.get('itemPrice') ?? '') : undefined,
-    itemImageUrl: formData.has('itemImageUrl')
-      ? String(formData.get('itemImageUrl') ?? '')
-      : undefined,
-    itemNotes: formData.has('itemNotes') ? String(formData.get('itemNotes') ?? '') : undefined,
+    itemUrl: getOptionalFormString(formData, 'itemUrl'),
+    itemPrice: getOptionalFormString(formData, 'itemPrice'),
+    itemImageUrl: getOptionalFormString(formData, 'itemImageUrl'),
+    itemNotes: getOptionalFormString(formData, 'itemNotes'),
   });
   if (!wishlistValidation.ok) {
     return Response.json({ error: wishlistValidation.error }, { status: 400 });
@@ -191,7 +206,7 @@ export async function handleToggleTask(ctx: ListActionContext) {
     actorClientId,
     actorDeviceId,
   } = ctx;
-  const id = formData.get('id') as string;
+  const id = getFormString(formData, 'id');
   const reminderRow = await db
     .prepare('SELECT reminder_user_id FROM todos WHERE id = ? AND list_id = ?')
     .bind(id, activeListId)
@@ -541,7 +556,7 @@ export async function handleDeleteTask(ctx: ListActionContext) {
     actorClientId,
     actorDeviceId,
   } = ctx;
-  const id = formData.get('id') as string;
+  const id = getFormString(formData, 'id');
   const existing = await db
     .prepare('SELECT text, reminder_at FROM todos WHERE id = ? AND list_id = ?')
     .bind(id, activeListId)

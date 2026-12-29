@@ -5,13 +5,14 @@ import { RouteErrorBoundary } from '~/components/RouteErrorBoundary';
 import { SOFTWARE_APPLICATION_JSON_LD, buildDefaultMeta } from '~/lib/seo';
 import { DEFAULT_WEB_THEME } from './features/list/christmas-theme';
 
-import './tailwind.css';
+import tailwindStyles from './tailwind.css?url';
 
 export const middleware: Route.MiddlewareFunction[] = [authMiddleware];
 
 export const meta: Route.MetaFunction = () => buildDefaultMeta();
 
 export const links: Route.LinksFunction = () => [
+  { rel: 'stylesheet', href: tailwindStyles },
   { rel: 'icon', type: 'image/svg+xml', href: '/favicon.svg' },
   { rel: 'icon', href: '/favicon.ico', sizes: 'any' },
   { rel: 'icon', type: 'image/png', sizes: '32x32', href: '/favicon-32x32.png' },

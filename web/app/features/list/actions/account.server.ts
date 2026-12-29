@@ -38,17 +38,28 @@ import {
   getListCollaboratorUserIds,
 } from '@synx/backend/services/list-sync-broadcast.server';
 
+function getFormString(formData: FormData, key: string): string {
+  const value = formData.get(key);
+  return typeof value === 'string' ? value : '';
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
+function isGuestTodo(value: unknown): value is Partial<Todo> & { text: string } {
+  return isRecord(value) && typeof value.text === 'string' && value.text.trim().length > 0;
+}
+
 export async function handleListActivity(ctx: ListActionContext) {
   const { isLoggedIn, formData, activeListId, db, userId } = ctx;
   if (!isLoggedIn) {
     return Response.json({ error: 'Sign in required' }, { status: 401 });
   }
-  const listId = (formData.get('listId') as string) || activeListId;
+  const listId = getFormString(formData, 'listId') || activeListId;
   const beforeRaw = formData.get('before');
-  const before =
-    beforeRaw != null && String(beforeRaw) !== '' && Number.isFinite(Number(beforeRaw))
-      ? Number(beforeRaw)
-      : null;
+  const beforeStr = typeof beforeRaw === 'string' ? beforeRaw : '';
+  const before = beforeStr !== '' && Number.isFinite(Number(beforeStr)) ? Number(beforeStr) : null;
   const result = await listActivityForOwner(db, listId, userId, { limit: 50, before });
   if (result.kind === 'not_found') {
     return Response.json({ error: result.error }, { status: 404 });
@@ -63,16 +74,11 @@ export async function handleMigrateGuestLists(ctx: ListActionContext) {
   const { isLoggedIn, formData, db, userId, env, waitUntil, actorClientId } = ctx;
   const importedIds: string[] = [];
   if (isLoggedIn) {
-    const rawLists = formData.get('guestLists') as string;
+    const rawLists = getFormString(formData, 'guestLists');
     if (rawLists) {
       try {
-        const guestLists = JSON.parse(rawLists) as Array<{
-          id?: unknown;
-          name?: unknown;
-          created_at?: unknown;
-          category?: unknown;
-          todos?: unknown[];
-        }>;
+        const parsedGuestLists: unknown = JSON.parse(rawLists);
+        const guestLists = Array.isArray(parsedGuestLists) ? parsedGuestLists.filter(isRecord) : [];
         const { results: existingRows } = await db
           .prepare('SELECT name FROM lists WHERE owner_id = ?')
           .bind(userId)
@@ -81,15 +87,9 @@ export async function handleMigrateGuestLists(ctx: ListActionContext) {
 
         for (const gList of guestLists) {
           const guestListId = typeof gList.id === 'string' ? gList.id : '';
-          const rawName = (String(gList.name || '') || 'My Tasks').trim();
+          const rawName = ((typeof gList.name === 'string' ? gList.name : '') || 'My Tasks').trim();
           const todos = (Array.isArray(gList.todos) ? gList.todos : [])
-            .filter((todo): todo is Partial<Todo> & { text: string } =>
-              Boolean(
-                todo &&
-                typeof (todo as { text?: unknown }).text === 'string' &&
-                (todo as { text: string }).text.trim(),
-              ),
-            )
+            .filter(isGuestTodo)
             .slice(0, MAX_TASKS_PER_LIST);
           if ((rawName || 'My Tasks') === 'My Tasks' && todos.length === 0) {
             if (guestListId) importedIds.push(guestListId);
@@ -296,9 +296,9 @@ export async function handleUpdateSettings(ctx: ListActionContext) {
 
   const emailEnabled = formData.get('emailEnabled') === 'true';
   const smsEnabled = formData.get('smsEnabled') === 'true';
-  const phoneNumber = (formData.get('phoneNumber') as string) || '';
-  const phoneCarrier = (formData.get('phoneCarrier') as string) || '';
-  const discordWebhookUrlRaw = (formData.get('discordWebhookUrl') as string) || '';
+  const phoneNumber = getFormString(formData, 'phoneNumber');
+  const phoneCarrier = getFormString(formData, 'phoneCarrier');
+  const discordWebhookUrlRaw = getFormString(formData, 'discordWebhookUrl');
   const discordWebhookUrl = discordWebhookUrlRaw.trim();
   const displayName = sanitizeDisplayNameInput(formData.get('displayName'));
 
@@ -359,7 +359,7 @@ export async function handleRemoveSharedList(ctx: ListActionContext) {
   if (!isLoggedIn) {
     return Response.json({ error: 'Sign in required' }, { status: 401 });
   }
-  const listId = (formData.get('listId') as string) || '';
+  const listId = getFormString(formData, 'listId');
   if (!listId) {
     return Response.json({ error: 'List ID is required' }, { status: 400 });
   }
@@ -398,7 +398,7 @@ export async function handleApproveDeleteRequest(ctx: ListActionContext) {
   if (!isLoggedIn) {
     return Response.json({ error: 'Sign in required' }, { status: 401 });
   }
-  const requestId = formData.get('requestId') as string;
+  const requestId = getFormString(formData, 'requestId');
   if (!requestId) {
     return Response.json({ error: 'Request ID is required' }, { status: 400 });
   }
@@ -488,7 +488,7 @@ export async function handleDeclineDeleteRequest(ctx: ListActionContext) {
   if (!isLoggedIn) {
     return Response.json({ error: 'Sign in required' }, { status: 401 });
   }
-  const requestId = formData.get('requestId') as string;
+  const requestId = getFormString(formData, 'requestId');
   if (!requestId) {
     return Response.json({ error: 'Request ID is required' }, { status: 400 });
   }

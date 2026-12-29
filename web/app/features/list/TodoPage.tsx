@@ -36,6 +36,7 @@ import {
   isValidDeepLinkDate,
   getLocalTimeZone,
   markArchivePromptDismissed,
+  normalizeRecurrence,
   parseDismissedArchivePrompts,
   resolveTaskSortMode,
   serializeDismissedArchivePrompts,
@@ -200,6 +201,21 @@ import {
   type UrlViewParam,
 } from './url-view-state';
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
+function getResponseError(data: unknown): string | undefined {
+  return isRecord(data) && typeof data.error === 'string' ? data.error : undefined;
+}
+
+function toTodoPriority(value: string | null | undefined): Todo['priority'] {
+  if (value === 'low' || value === 'medium' || value === 'high' || value === 'none') {
+    return value;
+  }
+  return 'none';
+}
+
 function TodoPageNavigationGuard() {
   const hasUnsavedChanges = useHasUnsavedChanges();
   const isCurrentlyDirty = useIsCurrentlyDirty();
@@ -310,7 +326,7 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
     const zone = getLocalTimeZone();
     if (!zone) return;
     initTimeZoneSent.current = true;
-    submitTimeZoneFetcher({ intent: 'initTimeZone', timeZone: zone }, { method: 'post' });
+    void submitTimeZoneFetcher({ intent: 'initTimeZone', timeZone: zone }, { method: 'post' });
   }, [isLoggedIn, isIndexRedirecting, settings?.timeZone, submitTimeZoneFetcher]);
 
   const {
@@ -353,7 +369,7 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
         location.hash,
       );
       if (targetUrl === `${location.pathname}${location.search}${location.hash}`) return;
-      navigate(targetUrl);
+      void navigate(targetUrl);
     },
     [location.hash, location.pathname, location.search, navigate],
   );
@@ -470,7 +486,7 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
     const form = new FormData();
     form.append('intent', 'migrateGuestLists');
     form.append('guestLists', JSON.stringify(chosen));
-    guestImportFetcher.submit(form, { method: 'post' });
+    void guestImportFetcher.submit(form, { method: 'post' });
   };
 
   const handleCloseChangelog = () => {
@@ -544,7 +560,11 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
 
   useEffect(() => {
     function handleClickOutside(e: MouseEvent) {
-      if (sharePopoverRef.current && !sharePopoverRef.current.contains(e.target as Node)) {
+      if (
+        sharePopoverRef.current &&
+        e.target instanceof Node &&
+        !sharePopoverRef.current.contains(e.target)
+      ) {
         setShowSharePopover(false);
       }
     }
@@ -927,7 +947,7 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
         return;
       }
       pendingWishlistToastRef.current = draft.id ? '✓ Gift updated' : '✓ Gift added';
-      createFetcher.submit(payload, { method: 'post' });
+      void createFetcher.submit(payload, { method: 'post' });
     },
     [
       createFetcher,
@@ -952,15 +972,15 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
           credentials: 'include',
           body: JSON.stringify({ name }),
         });
-        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        const data: unknown = await res.json().catch(() => ({}));
         if (!res.ok) {
           if (res.status === 409) {
-            revalidator.revalidate();
+            void revalidator.revalidate();
           }
-          return { ok: false, error: data.error || 'Could not claim gift' };
+          return { ok: false, error: getResponseError(data) || 'Could not claim gift' };
         }
         showToast('✓ Gift claimed!');
-        revalidator.revalidate();
+        void revalidator.revalidate();
         return { ok: true };
       } catch {
         return { ok: false, error: 'Network error — please try again.' };
@@ -979,12 +999,12 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
           method: 'DELETE',
           credentials: 'include',
         });
-        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        const data: unknown = await res.json().catch(() => ({}));
         if (!res.ok) {
-          return { ok: false, error: data.error || 'Could not unclaim gift' };
+          return { ok: false, error: getResponseError(data) || 'Could not unclaim gift' };
         }
         showToast('Gift unclaimed');
-        revalidator.revalidate();
+        void revalidator.revalidate();
         return { ok: true };
       } catch {
         return { ok: false, error: 'Network error — please try again.' };
@@ -1007,7 +1027,7 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
       const needsApproval =
         isLoggedIn && !isOwner && isSharedServerList && todo.canDeleteDirectly === false;
       pendingWishlistToastRef.current = needsApproval ? null : 'Gift removed';
-      createFetcher.submit({ intent: 'delete', id: todo.id }, { method: 'post' });
+      void createFetcher.submit({ intent: 'delete', id: todo.id }, { method: 'post' });
     },
     [createFetcher, handleGuestAction, isLoggedIn, isOwner, isSharedServerList, showToast],
   );
@@ -1085,13 +1105,15 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
     prevIsCreatingList.current = isCreatingList;
   }, [isCreatingList]);
 
+  const lastSmartViewRefreshKeyRef = useRef('');
   useEffect(() => {
-    if (!isLoggedIn) return;
+    lastSmartViewRefreshKeyRef.current = `${smartViewRefreshSeq}:${todos.length}`;
+    if (!isLoggedIn) return undefined;
     let cancelled = false;
     callWebApi(API_ENDPOINTS.todos.listAll())
       .then(async (res) => {
         if (!res.ok) return null;
-        return (await res.json()) as { todos?: SmartViewTask[] };
+        return res.json<{ todos?: SmartViewTask[] }>();
       })
       .then((data) => {
         if (!cancelled && data && Array.isArray(data.todos)) {
@@ -1178,7 +1200,7 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
             triggerSnowmanBounce();
           }
           setSmartViewRefreshSeq((s) => s + 1);
-          revalidator.revalidate();
+          void revalidator.revalidate();
         },
         onError: (message) => {
           showToast(message);
@@ -1271,7 +1293,7 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
         prev.map((t) => (t.id === task.id ? { ...t, reminderAt } : t)),
       );
       setSmartViewRefreshSeq((s) => s + 1);
-      revalidator.revalidate();
+      void revalidator.revalidate();
       showToast(`⏰ Scheduled for ${targetLabel}`);
     } catch {
       showToast("Couldn't schedule task");
@@ -1298,7 +1320,7 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
     await toggleSmartViewTimer(task, nowMs, {
       onSuccess: () => {
         setSmartViewRefreshSeq((s) => s + 1);
-        revalidator.revalidate();
+        void revalidator.revalidate();
       },
       onError: (message) => {
         showToast(message);
@@ -1312,7 +1334,7 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
       handleGuestAction,
       onSuccess: () => {
         setSmartViewRefreshSeq((s) => s + 1);
-        revalidator.revalidate();
+        void revalidator.revalidate();
       },
       onError: (message) => {
         showToast(message);
@@ -1348,14 +1370,14 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
         },
       });
       if (!res.ok) {
-        const errData = (await res.json().catch(() => null)) as { error?: string } | null;
-        showToast(errData?.error || "Couldn't reschedule overdue tasks");
+        const errData: unknown = await res.json().catch(() => null);
+        showToast(getResponseError(errData) || "Couldn't reschedule overdue tasks");
         return;
       }
-      const data = (await res.json().catch(() => null)) as { updatedCount?: number } | null;
-      const count = data?.updatedCount ?? 0;
+      const data: unknown = await res.json().catch(() => null);
+      const count = isRecord(data) && typeof data.updatedCount === 'number' ? data.updatedCount : 0;
       setSmartViewRefreshSeq((s) => s + 1);
-      revalidator.revalidate();
+      void revalidator.revalidate();
       showToast(
         count > 0
           ? `Rescheduled ${count} overdue task${count === 1 ? '' : 's'} to ${targetLabel}`
@@ -1386,7 +1408,7 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
     const params = new URLSearchParams(location.search);
     params.delete('task');
     const nextSearch = params.toString();
-    navigate(`${location.pathname}${nextSearch ? `?${nextSearch}` : ''}`, {
+    void navigate(`${location.pathname}${nextSearch ? `?${nextSearch}` : ''}`, {
       replace: true,
     });
   }, [handledTaskParam, location.pathname, location.search, navigate, taskParam]);
@@ -1451,7 +1473,7 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
 
     if (changed) {
       const nextSearch = params.toString();
-      navigate(`${location.pathname}${nextSearch ? `?${nextSearch}` : ''}${location.hash}`, {
+      void navigate(`${location.pathname}${nextSearch ? `?${nextSearch}` : ''}${location.hash}`, {
         replace: true,
       });
     }
@@ -1490,7 +1512,7 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
         }
         setForgottenTimerPrompt(null);
         setSmartViewRefreshSeq((s) => s + 1);
-        revalidator.revalidate();
+        void revalidator.revalidate();
         showToast(
           durationMinutes === null
             ? 'Cleared logged duration'
@@ -1542,7 +1564,7 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
             testId: `toast-duration-${mins}`,
             variant: 'primary',
             onClick: () => {
-              submitCompletionAction(
+              void submitCompletionAction(
                 {
                   intent: 'setCompletionDuration',
                   completionId: completion.id,
@@ -1567,7 +1589,7 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
           testId: 'toast-undo-repeat',
           variant: 'ghost',
           onClick: () => {
-            submitCompletionAction(
+            void submitCompletionAction(
               {
                 intent: 'undoRepeat',
                 id: todo.id,
@@ -1816,7 +1838,8 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
         document.querySelectorAll<HTMLElement>('[data-task-nav-item="true"]'),
       );
       if (items.length === 0) return;
-      const activeEl = document.activeElement as HTMLElement | null;
+      const activeEl =
+        document.activeElement instanceof HTMLElement ? document.activeElement : null;
       const currentIndex = activeEl
         ? items.findIndex((el) => el === activeEl || el.contains(activeEl))
         : -1;
@@ -1859,12 +1882,13 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
       ? getEditableOverdueTasks(optimisticTodos, smartViewNow, smartViewTimeZone).length
       : 0;
   const runningTimers = useMemo(() => {
-    const byId = new Map<string, SmartViewTask>();
+    const byId = new Map<string, SmartViewTask & { startedAt: number }>();
     const listNameById = new Map(lists.map((l) => [l.id, l.name]));
     for (const t of optimisticTodos) {
       if (t.startedAt != null && !t.completed) {
         byId.set(t.id, {
           ...t,
+          startedAt: t.startedAt,
           listName: listNameById.get(t.listId) ?? '',
         });
       }
@@ -1872,15 +1896,15 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
     for (const t of smartViewSourceTodos) {
       if (t.listId === effectiveActiveListId) continue;
       if (t.startedAt != null && !t.completed && !byId.has(t.id)) {
-        byId.set(t.id, t);
+        byId.set(t.id, { ...t, startedAt: t.startedAt });
       }
     }
-    return Array.from(byId.values()).sort((a, b) => (b.startedAt ?? 0) - (a.startedAt ?? 0));
+    return Array.from(byId.values()).sort((a, b) => b.startedAt - a.startedAt);
   }, [effectiveActiveListId, lists, optimisticTodos, smartViewSourceTodos]);
   const hasRunningTimer = runningTimers.length > 0;
   const timerTickIntervalMs = 1_000;
   useEffect(() => {
-    if (!hasRunningTimer) return;
+    if (!hasRunningTimer) return undefined;
     let timerId: number;
     const tick = () => {
       const now = Date.now();
@@ -1893,17 +1917,19 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
     return () => {
       window.clearTimeout(timerId);
     };
-  }, [hasRunningTimer, timerTickIntervalMs]);
+  }, [hasRunningTimer, timerTickIntervalMs, setTimerNow]);
 
+  const lastStatsRefreshSeqRef = useRef(smartViewRefreshSeq);
   useEffect(() => {
-    if (!isLoggedIn || activeSmartView !== 'today') return;
+    lastStatsRefreshSeqRef.current = smartViewRefreshSeq;
+    if (!isLoggedIn || activeSmartView !== 'today') return undefined;
     const controller = new AbortController();
     let cancelled = false;
     const tz = getLocalTimeZone();
     const params = new URLSearchParams({ range: '7d' });
     if (tz) params.set('tz', tz);
     callWebApi(API_ENDPOINTS.stats.time(params), { signal: controller.signal })
-      .then(async (res) => (res.ok ? ((await res.json()) as TimeStatsResponse) : null))
+      .then(async (res) => (res.ok ? res.json<TimeStatsResponse>() : null))
       .then((data) => {
         if (cancelled || !data?.dailySeries?.length) return;
         const last = data.dailySeries[data.dailySeries.length - 1];
@@ -2013,7 +2039,7 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
       if (parentId) {
         submitData.parentId = parentId;
       }
-      reorderFetcher.submit(submitData, { method: 'post' });
+      void reorderFetcher.submit(submitData, { method: 'post' });
     },
     [canEdit, isLoggedIn, isSharedServerList, handleGuestAction, reorderFetcher],
   );
@@ -2065,7 +2091,7 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
         setIsEditingTitle(false);
         return;
       }
-      listFetcher.submit(
+      void listFetcher.submit(
         { intent: 'renameList', listId: activeListId || '', newName: titleInput.trim() },
         { method: 'post' },
       );
@@ -2086,7 +2112,7 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
       prevTotalTodos.current = totalCount;
       setIsEditingTitle(false);
       setShowSharePopover(false);
-      return;
+      return undefined;
     }
 
     if (
@@ -2101,6 +2127,7 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
     }
     prevCompletedCount.current = completedCount;
     prevTotalTodos.current = totalCount;
+    return undefined;
   }, [completedCount, totalCount, effectiveActiveListId]);
 
   const canArchive = canArchiveList({
@@ -2202,13 +2229,13 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
         ),
       );
     }
-    listFetcher.submit({ intent: 'archiveList', listId: targetListId }, { method: 'post' });
+    void listFetcher.submit({ intent: 'archiveList', listId: targetListId }, { method: 'post' });
     showToast('✓ List archived');
   };
 
   const handleUnarchiveList = (targetListId: string) => {
     if (!isLoggedIn || !targetListId) return;
-    listFetcher.submit({ intent: 'unarchiveList', listId: targetListId }, { method: 'post' });
+    void listFetcher.submit({ intent: 'unarchiveList', listId: targetListId }, { method: 'post' });
     showToast('✓ List unarchived');
   };
 
@@ -2310,7 +2337,7 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
 
   const refreshAfterBatch = useCallback(() => {
     if (isLoggedIn || isSharedServerList) {
-      revalidator.revalidate();
+      void revalidator.revalidate();
     }
     setSmartViewRefreshSeq((s) => s + 1);
   }, [isLoggedIn, isSharedServerList, revalidator]);
@@ -2734,7 +2761,7 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
           lists={lists}
           activeListId={activeListId}
           userId={userId}
-          pendingDeleteRequests={pendingDeleteRequests as PendingDeleteRequest[]}
+          pendingDeleteRequests={pendingDeleteRequests}
           ownedPendingDeleteRequests={ownedPendingDeleteRequests}
           providerProfile={providerProfile}
           setListToDelete={setListToDelete}
@@ -3113,7 +3140,7 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
                 onBack={() => setUrlView(null)}
                 onExportCsv={handleExportCompletionsCsv}
                 onJumpToList={(targetId) => {
-                  navigate(href('/:id', { id: targetId }));
+                  void navigate(href('/:id', { id: targetId }));
                 }}
                 refreshSignal={smartViewRefreshSeq}
               />
@@ -3132,7 +3159,7 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
                 loggedTodaySeconds={loggedTodaySeconds}
                 onBack={() => setUrlView(null)}
                 onJumpToList={(targetId) => {
-                  navigate(href('/:id', { id: targetId }));
+                  void navigate(href('/:id', { id: targetId }));
                 }}
                 onToggleComplete={(task) => void handleSmartViewToggleComplete(task)}
                 onToggleTimer={(task, nowMs) => void handleSmartViewToggleTimer(task, nowMs)}
@@ -3363,10 +3390,10 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
                             canEdit={canEdit && !isActiveListArchived}
                             isWishlistSurpriseMode={activeHideClaimsFromOwner}
                             onEdit={(t) => {
-                              setEditingWishlistTodo(t as Todo);
+                              setEditingWishlistTodo(t);
                               setWishlistModalOpen(true);
                             }}
-                            onDelete={(t) => handleDeleteWishlistItem(t as Todo)}
+                            onDelete={(t) => handleDeleteWishlistItem(t)}
                             onClaim={handleClaimWishlistItem}
                             onUnclaim={handleUnclaimWishlistItem}
                           />
@@ -3438,10 +3465,10 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
                           canEdit={canEdit && !isActiveListArchived}
                           isWishlistSurpriseMode={activeHideClaimsFromOwner}
                           onEdit={(t) => {
-                            setEditingWishlistTodo(t as Todo);
+                            setEditingWishlistTodo(t);
                             setWishlistModalOpen(true);
                           }}
-                          onDelete={(t) => handleDeleteWishlistItem(t as Todo)}
+                          onDelete={(t) => handleDeleteWishlistItem(t)}
                           onClaim={handleClaimWishlistItem}
                           onUnclaim={handleUnclaimWishlistItem}
                         />
@@ -3527,7 +3554,7 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
           )}
 
           <StickyActiveTimerBar
-            runningTimers={runningTimers as Array<SmartViewTask & { startedAt: number }>}
+            runningTimers={runningTimers}
             nowMs={timerNow}
             onComplete={(task) => void handleSmartViewToggleComplete(task)}
             onStop={(task) => void handleSmartViewToggleTimer(task, Date.now())}
@@ -3657,13 +3684,16 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
             }
           }}
           dismissible={!forgottenTimerSaving}
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="forgotten-timer-title"
           panelClassName="max-w-md w-full p-5"
         >
           {forgottenTimerPrompt && (
-            <div data-testid="forgotten-timer-modal" className="space-y-4">
+            <dialog
+              open
+              aria-modal="true"
+              aria-labelledby="forgotten-timer-title"
+              data-testid="forgotten-timer-modal"
+              className="static block w-full space-y-4 bg-transparent text-inherit p-0 border-0 max-w-none max-h-none m-0"
+            >
               <div>
                 <h3 id="forgotten-timer-title" className="text-base font-bold text-white">
                   Timer ran for {formatCompletionDurationLabel(forgottenTimerPrompt.elapsedSeconds)}
@@ -3716,7 +3746,7 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
                   Clear duration
                 </button>
               </div>
-            </div>
+            </dialog>
           )}
         </WebModal>
 
@@ -3746,7 +3776,7 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
               activeListName={activeListName}
               canQuickAdd={canEdit && Boolean(effectiveActiveListId)}
               onSelectList={(targetId) => {
-                navigate(href('/:id', { id: targetId }));
+                void navigate(href('/:id', { id: targetId }));
               }}
               onSelectTask={(todo) => {
                 if (todo.listId === effectiveActiveListId) {
@@ -3755,7 +3785,7 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
                   }
                   setDetailsTodoId(todo.id);
                 } else {
-                  navigate(
+                  void navigate(
                     `${href('/:id', { id: todo.listId })}?task=${encodeURIComponent(todo.id)}`,
                   );
                 }
@@ -3930,7 +3960,7 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
                   listId: smartViewSubtaskPrompt.task.listId,
                   text: smartViewSubtaskPrompt.task.text,
                   completed: smartViewSubtaskPrompt.task.completed,
-                  priority: (smartViewSubtaskPrompt.task.priority as Todo['priority']) ?? 'none',
+                  priority: toTodoPriority(smartViewSubtaskPrompt.task.priority),
                   createdAt: smartViewSubtaskPrompt.task.createdAt ?? 0,
                 },
                 incompleteCount: smartViewSubtaskPrompt.openSubtaskCount,
@@ -4005,8 +4035,8 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
                 listId: editingSmartViewTodo.listId,
                 text: editingSmartViewTodo.text,
                 completed: editingSmartViewTodo.completed,
-                priority: (editingSmartViewTodo.priority as Todo['priority']) ?? 'none',
-                recurrence: (editingSmartViewTodo.recurrence as Todo['recurrence']) ?? 'none',
+                priority: toTodoPriority(editingSmartViewTodo.priority),
+                recurrence: normalizeRecurrence(editingSmartViewTodo.recurrence) ?? 'none',
                 recurrenceAnchorAt: editingSmartViewTodo.recurrenceAnchorAt ?? undefined,
                 reminderAt: editingSmartViewTodo.reminderAt ?? undefined,
                 reminderUserId: editingSmartViewTodo.reminderUserId ?? undefined,
@@ -4037,13 +4067,12 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
         />
 
         {isSubtaskCompletionSlowPending && (
-          <div
-            role="status"
+          <output
             data-slow-pending="true"
-            className="fixed bottom-16 left-1/2 -translate-x-1/2 z-40 px-3 py-1 rounded-lg text-xs font-medium text-amber-300 bg-slate-900/95 border border-amber-400/25 shadow-lg animate-pulse"
+            className="block fixed bottom-16 left-1/2 -translate-x-1/2 z-40 px-3 py-1 rounded-lg text-xs font-medium text-amber-300 bg-slate-900/95 border border-amber-400/25 shadow-lg animate-pulse"
           >
             Saving…
-          </div>
+          </output>
         )}
 
         {/* One-time display name offer outside Profile (Profile shows it inline). */}
@@ -4053,10 +4082,7 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
           !subtaskPromptState &&
           !smartViewSubtaskPrompt &&
           !detailsTodo && (
-            <div
-              role="status"
-              className="fixed bottom-20 left-4 right-4 sm:left-auto sm:right-6 sm:w-80 z-40 rounded-xl border border-themeAccentRing/30 bg-slate-900/95 backdrop-blur p-3.5 shadow-2xl text-left"
-            >
+            <output className="block fixed bottom-20 left-4 right-4 sm:left-auto sm:right-6 sm:w-80 z-40 rounded-xl border border-themeAccentRing/30 bg-slate-900/95 backdrop-blur p-3.5 shadow-2xl text-left">
               <p className="text-xs text-slate-200 leading-relaxed">
                 Use <span className="font-semibold">&ldquo;{pendingNameSuggestion}&rdquo;</span> as
                 your display name? It will be visible to people you share lists with.
@@ -4077,17 +4103,16 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
                   No thanks
                 </button>
               </div>
-            </div>
+            </output>
           )}
 
         {syncStatusText && (
-          <div
-            role="status"
+          <output
             data-testid="sync-status-pill"
-            className="fixed bottom-4 left-4 z-40 pointer-events-none select-none rounded-full border border-white/10 bg-slate-900/90 px-3 py-1 text-xs font-medium text-slate-300 shadow-lg backdrop-blur"
+            className="block fixed bottom-4 left-4 z-40 pointer-events-none select-none rounded-full border border-white/10 bg-slate-900/90 px-3 py-1 text-xs font-medium text-slate-300 shadow-lg backdrop-blur"
           >
             {syncStatusText}
-          </div>
+          </output>
         )}
 
         {/* Toast Notification */}
