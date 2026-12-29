@@ -1,10 +1,21 @@
 import type { ReleaseNote } from '@synx/shared/changelog';
 
-export const WEB_VERSION = 'v7.9.1';
+export const WEB_VERSION = 'v7.9.2';
 
 export const WEB_CHANGELOG: ReleaseNote[] = [
   {
     version: WEB_VERSION,
+    date: '2026-12-29',
+    title: "What's new?",
+    changes: [
+      {
+        type: 'FIX',
+        text: 'Reduced Google Tasks daily API quota usage by caching OAuth access tokens, excluding token refreshes from the daily sync quota, and spacing background pulls to 30 minutes.',
+      },
+    ],
+  },
+  {
+    version: 'v7.9.1',
     date: '2026-12-29',
     title: "What's new?",
     changes: [
