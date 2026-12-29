@@ -159,8 +159,6 @@ describe('Private list activity log & access control (#231)', () => {
       request: new Request(`https://synx.christran.io/${listId}`),
       params: { id: listId },
       context: makeCtx(),
-      url: new URL(`https://synx.christran.io/${listId}`),
-      pattern: '/:id',
     });
     expect(ownerRes).not.toBeInstanceOf(Response);
     const extractListActivity = async (res: unknown): Promise<unknown[]> => {
@@ -193,8 +191,6 @@ describe('Private list activity log & access control (#231)', () => {
       request: new Request(`https://synx.christran.io/guest-only-list`),
       params: { id: 'guest-only-list' },
       context: makeCtx(),
-      url: new URL('https://synx.christran.io/guest-only-list'),
-      pattern: '/:id',
     });
     expect(guestRes).not.toBeInstanceOf(Response);
     expect(await extractListActivity(guestRes)).toEqual([]);

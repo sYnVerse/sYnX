@@ -497,8 +497,6 @@ describe('Issue #212 task sort_order D1 migration semantics, API, web actions & 
       request: new Request('https://synx.test/web-sort-1'),
       params: { id: 'web-sort-1' },
       context: makeContext(),
-      url: new URL('https://synx.test/'),
-      pattern: '',
     });
     if (loaded instanceof Response || !('todos' in loaded) || !Array.isArray(loaded.todos)) {
       throw new Error('Expected loader payload with todos');

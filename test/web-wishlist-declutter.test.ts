@@ -20,7 +20,7 @@ function makeFetcher(): ComponentProps<typeof TaskToolbar>['clearFetcher'] {
     Form: forwardRef<HTMLFormElement, ComponentProps<'form'>>(({ children, ...rest }, ref) =>
       createElement('form', { ...rest, ref }, children),
     ),
-    unstable_reset: vi.fn(),
+    reset: vi.fn(),
   };
   return fetcher;
 }

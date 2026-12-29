@@ -141,7 +141,7 @@ function makeMockFetcher(): ComponentProps<typeof ListDialogs>['listFetcher'] {
       ({ children, ...rest }: ComponentProps<'form'>) => createElement('form', rest, children),
       { $$typeof: Symbol.for('react.forward_ref'), render: () => null },
     ),
-    unstable_reset: vi.fn(),
+    reset: vi.fn(),
   };
 }
 

@@ -184,7 +184,6 @@ describe('Stage 3B Mobile: widgetSync 404/403 purge vs transient error preservat
     pinnedListWidgetHandle.updateSnapshot({
       ...initialPinnedListSnapshot,
       listId: 'list-pinned-gone',
-      listName: 'Pinned Gone',
       tasks: [
         {
           id: 't2',

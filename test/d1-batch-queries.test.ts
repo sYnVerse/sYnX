@@ -103,7 +103,7 @@ function createCountingD1(rawDb: D1Database): { db: D1Database; stats: RoundTrip
 
 function makeLoaderArgs<
   P extends Record<string, string | undefined> = Record<string, string | undefined>,
->(url: string, db: D1Database, params: P): ApiRouteArgs<P>;
+>(url: string, db: D1Database, params?: P): ApiRouteArgs<P>;
 function makeLoaderArgs(
   url: string,
   db: D1Database,

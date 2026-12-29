@@ -337,21 +337,41 @@ describe('mobile version API and download routes', () => {
     });
 
     it('exports Open Graph meta tags for link previews', () => {
+      const availableData = {
+        available: true,
+        downloadUrl: 'https://apk.christran.io/synx/synx-5.7.0-41e83f9d.apk',
+        fileName: 'synx-5.7.0-41e83f9d.apk',
+        version: '5.7.0',
+        autoDownload: false,
+      };
+      const unavailableData = {
+        available: false,
+        downloadUrl: null,
+        fileName: null,
+        version: MOBILE_APP_VERSION,
+        autoDownload: false,
+      };
+      const makeMatches = (
+        loaderData: typeof availableData | typeof unavailableData,
+      ): Parameters<typeof downloadMeta>[0]['matches'] => [
+        { id: 'root', params: {}, pathname: '/', meta: [], loaderData: undefined },
+        {
+          id: 'routes/download.android',
+          params: {},
+          pathname: '/download/android',
+          meta: [],
+          loaderData,
+        },
+      ];
       const baseMetaArgs = {
         params: {},
         location: { pathname: '/download/android', search: '', hash: '', state: null, key: 'k' },
-        matches: [],
         error: undefined,
       };
       const availableMeta = downloadMeta({
         ...baseMetaArgs,
-        loaderData: {
-          available: true,
-          downloadUrl: 'https://apk.christran.io/synx/synx-5.7.0-41e83f9d.apk',
-          fileName: 'synx-5.7.0-41e83f9d.apk',
-          version: '5.7.0',
-          autoDownload: false,
-        },
+        matches: makeMatches(availableData),
+        loaderData: availableData,
       });
 
       expect(availableMeta).toContainEqual({ title: 'Download sYnX for Android (v5.7.0)' });
@@ -375,13 +395,8 @@ describe('mobile version API and download routes', () => {
 
       const unavailableMeta = downloadMeta({
         ...baseMetaArgs,
-        loaderData: {
-          available: false,
-          downloadUrl: null,
-          fileName: null,
-          version: MOBILE_APP_VERSION,
-          autoDownload: false,
-        },
+        matches: makeMatches(unavailableData),
+        loaderData: unavailableData,
       });
 
       expect(unavailableMeta).toContainEqual({
