@@ -6,7 +6,7 @@ import {
   resolveListReorderDragWithHeights,
   resolvePriorityModeDragWithHeights,
 } from '../mobile/src/utils/dragRowHeights';
-import type { SmartViewTask, TodoItem } from '../shared';
+import { API_ENDPOINTS, type SmartViewTask, type TodoItem } from '../shared';
 
 vi.mock('../mobile/src/api/callMobileApi', () => ({
   callMobileApi: vi.fn(async () => ({ data: { todo: { id: 'sub-new' } } })),
@@ -187,7 +187,7 @@ describe('smart-view editor Start timer and Add subtask helpers', () => {
     expect(parseSmartTaskPriority('high')).toBe('high');
     expect(parseSmartTaskPriority('invalid')).toBe('none');
     expect(parseSmartTaskRecurrence('weekly')).toBe('weekly');
-    expect(parseSmartTaskRecurrence('custom:3:days')).toBe('custom:3:days');
+    expect(parseSmartTaskRecurrence('every:3:days')).toBe('every:3:days');
     expect(parseSmartTaskRecurrence('bogus')).toBe('none');
   });
 
@@ -202,7 +202,7 @@ describe('smart-view editor Start timer and Add subtask helpers', () => {
       durationMinutes: 20,
     });
 
-    expect(callMobileApi).toHaveBeenCalledWith(expect.any(String), {
+    expect(callMobileApi).toHaveBeenCalledWith(API_ENDPOINTS.todos.create(), {
       listId: 'l-4',
       parentId: 'p-9',
       text: 'Write tests',

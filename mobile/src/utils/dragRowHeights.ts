@@ -79,17 +79,19 @@ export function buildExpandedSubtaskSpanMap(
   fallbackSubtaskStepPx = DEFAULT_SUBTASK_ROW_HEIGHT,
 ): Record<string, number> {
   const extra: Record<string, number> = {};
-  let currentParentId: string | null = null;
+  let parentId: string | null = null;
   for (const row of rows) {
     if (row.kind === 'task') {
-      currentParentId = row.task?.id ?? null;
-    } else if (row.kind === 'subtask' && row.task && currentParentId) {
-      const span = rowHeights[row.task.id] || fallbackSubtaskStepPx;
-      extra[currentParentId] = (extra[currentParentId] ?? 0) + span;
-    } else if (row.kind === 'subtask-completed-header' && currentParentId) {
-      extra[currentParentId] = (extra[currentParentId] ?? 0) + 34;
-    } else {
-      currentParentId = null;
+      parentId = row.task?.id ?? null;
+    } else if (parentId) {
+      const span =
+        row.kind === 'subtask' && row.task
+          ? rowHeights[row.task.id] || fallbackSubtaskStepPx
+          : row.kind === 'subtask-completed-header'
+            ? 34
+            : 0;
+      if (span) extra[parentId] = (extra[parentId] ?? 0) + span;
+      else parentId = null;
     }
   }
   return extra;
@@ -107,13 +109,23 @@ function findGroupBounds<T>(
   return { start, end };
 }
 
-function nextPriorityForOverflow(
-  priority: PriorityLevel,
-  overflowPx: number,
-  stepPx: number,
-): PriorityLevel | null {
-  const next = resolvePriorityFromVerticalOffset(priority, overflowPx, stepPx);
-  return next === priority ? null : next;
+function buildReorderOutcome(
+  items: readonly { id: string }[],
+  fromIdx: number,
+  toIdx: number,
+  start = 0,
+  groupSize = items.length,
+): { targetIndex: number; orderedIds: string[]; positionInGroup: number; groupSize: number } {
+  return {
+    targetIndex: toIdx,
+    orderedIds: moveItemInArray(
+      items.map((t) => t.id),
+      fromIdx,
+      toIdx,
+    ),
+    positionInGroup: toIdx - start + 1,
+    groupSize,
+  };
 }
 
 export function resolvePriorityModeDragWithHeights(
@@ -126,37 +138,36 @@ export function resolvePriorityModeDragWithHeights(
   if (idx === -1) return { kind: 'none' };
 
   const currentPriority: PriorityLevel = activeTasks[idx].priority || 'none';
-  const stepPx = options.priorityStepPx ?? PRIORITY_STEP_PX;
   const { start, end } = findGroupBounds(
     activeTasks,
     idx,
     (a, b) => (a.priority || 'none') === (b.priority || 'none'),
   );
-
   const groupSlice = activeTasks.slice(start, end + 1);
   const resolved = resolveTargetSiblingIndex(groupSlice, taskId, dy, options);
   if (!resolved) return { kind: 'none' };
 
-  const promoted = nextPriorityForOverflow(currentPriority, resolved.overflowPx, stepPx);
-  if (promoted) return { kind: 'priority', nextPriority: promoted };
+  const nextPriority = resolvePriorityFromVerticalOffset(
+    currentPriority,
+    resolved.overflowPx,
+    options.priorityStepPx ?? PRIORITY_STEP_PX,
+  );
+  if (nextPriority !== currentPriority) return { kind: 'priority', nextPriority };
 
   const localIdx = idx - start;
   if (resolved.targetIndex === localIdx) return { kind: 'none' };
+  const result = buildReorderOutcome(groupSlice, localIdx, resolved.targetIndex);
   return {
     kind: 'reorder',
-    targetIndex: start + resolved.targetIndex,
-    orderedGroupIds: moveItemInArray(
-      groupSlice.map((t) => t.id),
-      localIdx,
-      resolved.targetIndex,
-    ),
-    positionInGroup: resolved.targetIndex + 1,
-    groupSize: groupSlice.length,
+    targetIndex: start + result.targetIndex,
+    orderedGroupIds: result.orderedIds,
+    positionInGroup: result.positionInGroup,
+    groupSize: result.groupSize,
   };
 }
 
-export function resolveListReorderDragWithHeights<T extends SortableTask & { id: string }>(
-  activeSiblings: readonly T[],
+export function resolveListReorderDragWithHeights(
+  activeSiblings: readonly (SortableTask & { id: string })[],
   taskId: string,
   dy: number,
   options: ListReorderDragOptions,
@@ -177,13 +188,6 @@ export function resolveListReorderDragWithHeights<T extends SortableTask & { id:
   if (clamped === idx) return { kind: 'none' };
   return {
     kind: 'reorder',
-    targetIndex: clamped,
-    orderedIds: moveItemInArray(
-      activeSiblings.map((t) => t.id),
-      idx,
-      clamped,
-    ),
-    positionInGroup: clamped - start + 1,
-    groupSize: end - start + 1,
+    ...buildReorderOutcome(activeSiblings, idx, clamped, start, end - start + 1),
   };
 }

@@ -240,7 +240,12 @@ vi.mock('../mobile/src/context/AuthContext', () => ({
   useAuth: () => ({ user: { userId: 'user-1', email: 'u@test.local' } }),
 }));
 vi.mock('../mobile/src/context/ToastContext', () => ({
-  useToast: () => ({ showToast: vi.fn(), showError: vi.fn(), showSuccess: vi.fn() }),
+  useToast: () => ({
+    showToast: vi.fn(),
+    dismissToast: vi.fn(),
+    showError: vi.fn(),
+    showSuccess: vi.fn(),
+  }),
 }));
 vi.mock('../mobile/src/hooks/useTaskSortPreferences', () => ({
   useTaskSortPreferences: () => ({ appDefault: 'manual', overrides: {} }),

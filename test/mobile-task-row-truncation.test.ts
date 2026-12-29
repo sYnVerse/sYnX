@@ -228,8 +228,9 @@ describe('TaskRow single-line title truncation (#579)', () => {
     expect(reorderCheckbox!.props.accessibilityState).toEqual({ checked: false, disabled: true });
 
     // Outer Animated.View reports measured layout height for height-based drag math.
-    expect(typeof reorderTree.props.onLayout).toBe('function');
-    (reorderTree.props.onLayout as (e: { nativeEvent: { layout: { height: number } } }) => void)({
+    const layoutNode = findFirst(reorderTree, (el) => typeof el.props.onLayout === 'function');
+    expect(layoutNode).not.toBeNull();
+    (layoutNode!.props.onLayout as (e: { nativeEvent: { layout: { height: number } } }) => void)({
       nativeEvent: { layout: { height: 74 } },
     });
     expect(onRowLayout).toHaveBeenCalledWith(item.id, 74);
