@@ -750,18 +750,17 @@ export const TaskModal: React.FC<TaskModalProps> = ({
         : undefined;
 
     try {
-      const result = onSave(
-        {
-          text: resolvedText,
-          priority,
-          reminderAt,
-          recurrence,
-          durationMinutes: resolvedDurationMinutes,
-          ...(resolvedCreateListId ? { listId: resolvedCreateListId } : {}),
-        },
-        editMeta,
-        saveOptions,
-      );
+      const savePayload = {
+        text: resolvedText,
+        priority,
+        reminderAt,
+        recurrence,
+        durationMinutes: resolvedDurationMinutes,
+        ...(resolvedCreateListId ? { listId: resolvedCreateListId } : {}),
+      };
+      const result = saveOptions
+        ? onSave(savePayload, editMeta, saveOptions)
+        : onSave(savePayload, editMeta);
       if (result && typeof result.then === 'function') {
         triggerHaptic();
         setSaving(true);

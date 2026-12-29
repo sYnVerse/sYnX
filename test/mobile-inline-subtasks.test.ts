@@ -624,7 +624,10 @@ describe('Issue #295: mobile inline subtasks, parent prompt, reorder guard, and 
       );
       expect(interactivePill).not.toBeNull();
       expect(interactivePill?.type).toBe(mocks.TouchableOpacity);
-      expect(interactivePill?.props.accessibilityState).toEqual({ expanded: true });
+      expect(interactivePill?.props.accessibilityState).toEqual({
+        expanded: true,
+        disabled: false,
+      });
     });
   });
 });

@@ -108,6 +108,31 @@ const mocks = vi.hoisted(() => {
   const getPinnedWidgetConfig = vi.fn(async () => null);
   const updateMutationMutate = vi.fn();
 
+  const queryClient = {
+    invalidateQueries: vi.fn(),
+    getQueryData: vi.fn(() => undefined),
+    setQueryData: vi.fn(),
+  };
+  const listMetaCache = new Map<string, Record<string, unknown>>();
+  const getStableListMeta = (listId: string, canEdit: boolean) => {
+    const key = `${listId}:${canEdit}`;
+    let meta = listMetaCache.get(key);
+    if (!meta) {
+      meta = {
+        id: listId,
+        name: 'Tasks',
+        ownerId: 'user-1',
+        canEdit,
+        isOwner: true,
+        shareMode: 'private',
+      };
+      listMetaCache.set(key, meta);
+    }
+    return meta;
+  };
+  const emptyList: Record<string, unknown>[] = [];
+  const refetchStub = vi.fn(async () => ({}));
+
   return {
     resetHooks,
     resetCursor,
@@ -123,6 +148,10 @@ const mocks = vi.hoisted(() => {
     clearDismissedArchivePromptForList,
     getPinnedWidgetConfig,
     updateMutationMutate,
+    queryClient,
+    getStableListMeta,
+    emptyList,
+    refetchStub,
   };
 });
 
@@ -151,27 +180,17 @@ vi.mock('react-native', () => ({
   Keyboard: { dismiss: () => {} },
 }));
 vi.mock('@tanstack/react-query', () => ({
-  useQueryClient: () => ({
-    invalidateQueries: vi.fn(),
-    getQueryData: vi.fn(() => undefined),
-    setQueryData: vi.fn(),
-  }),
+  useQueryClient: () => mocks.queryClient,
   useQuery: ({ queryKey }: { queryKey: unknown[] }) => {
     const key = queryKey[0];
     if (key === 'list_meta') {
+      const id = typeof queryKey[1] === 'string' ? queryKey[1] : 'list-1';
       return {
-        data: {
-          id: queryKey[1] ?? 'list-1',
-          name: 'Tasks',
-          ownerId: 'user-1',
-          canEdit: mocks.getMockCanEdit(),
-          isOwner: true,
-          shareMode: 'private',
-        },
+        data: mocks.getStableListMeta(id, mocks.getMockCanEdit()),
         error: null,
         isLoading: false,
         isError: false,
-        refetch: vi.fn(async () => ({})),
+        refetch: mocks.refetchStub,
       };
     }
     if (key === 'todos') {
@@ -182,17 +201,17 @@ vi.mock('@tanstack/react-query', () => ({
         isRefetching: false,
         isFetching: false,
         isError: false,
-        refetch: vi.fn(async () => ({})),
+        refetch: mocks.refetchStub,
       };
     }
     return {
-      data: [],
+      data: mocks.emptyList,
       error: null,
       isLoading: false,
       isRefetching: false,
       isFetching: false,
       isError: false,
-      refetch: vi.fn(async () => ({})),
+      refetch: mocks.refetchStub,
     };
   },
 }));
@@ -302,7 +321,11 @@ vi.mock('../mobile/src/hooks/useSetTodoCompleted', () => ({
   }),
 }));
 vi.mock('../mobile/src/hooks/useStartTodo', () => ({
-  useStartTodo: () => ({ toggleStart: vi.fn(), isPendingId: () => false }),
+  useStartTodo: () => ({
+    toggleStart: vi.fn(),
+    isPendingId: () => false,
+    isSlowPendingId: () => false,
+  }),
 }));
 vi.mock('../mobile/src/hooks/useListMutations', () => ({
   useListMutations: (options?: CapturedListOptions) => {
@@ -323,6 +346,7 @@ vi.mock('../mobile/src/hooks/useTaskMutations', () => ({
     updateMutation: { mutate: mocks.updateMutationMutate, isPending: false },
     deleteMutation: { mutate: vi.fn(), isPending: false },
     reorderMutation: { mutate: vi.fn(), isPending: false },
+    isSlowPendingId: () => false,
   }),
 }));
 vi.mock('../mobile/src/hooks/useModalDraftRecovery', () => ({
@@ -609,15 +633,16 @@ describe('TasksScreen list archive and delete success callbacks', () => {
   });
 
   it('reloads pinned widget config when switching lists', () => {
+    // Both the pinned-config effect (line 289) and widget sync effect (line 499) read config on listId change.
     renderTasksScreen({ listId: 'list-1' });
-    expect(mocks.getPinnedWidgetConfig).toHaveBeenCalledTimes(1);
-
-    // Re-rendering the same listId does not re-run the effect.
-    renderTasksScreen({ listId: 'list-1' });
-    expect(mocks.getPinnedWidgetConfig).toHaveBeenCalledTimes(1);
-
-    // Switching listId re-runs the effect.
-    renderTasksScreen({ listId: 'list-2' });
     expect(mocks.getPinnedWidgetConfig).toHaveBeenCalledTimes(2);
+
+    // Re-rendering the same listId does not re-run either effect.
+    renderTasksScreen({ listId: 'list-1' });
+    expect(mocks.getPinnedWidgetConfig).toHaveBeenCalledTimes(2);
+
+    // Switching listId re-runs both effects.
+    renderTasksScreen({ listId: 'list-2' });
+    expect(mocks.getPinnedWidgetConfig).toHaveBeenCalledTimes(4);
   });
 });
