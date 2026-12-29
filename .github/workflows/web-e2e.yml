@@ -1,4 +1,4 @@
-name: e2e-web
+name: E2E
 
 # Playwright E2E smoke tests against local wrangler dev and local D1.
 # Runs on every pull request when web, backend, shared, or e2e files change.
@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: e2e-web-${{ github.ref }}
+  group: web-e2e-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:

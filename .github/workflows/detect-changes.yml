@@ -1,6 +1,6 @@
 name: Detect changes
 
-# Reusable path-filter workflow shared by ci.yml, e2e-web.yml, and e2e-mobile.yml.
+# Reusable path-filter workflow shared by ci.yml, web-e2e.yml, and mobile-e2e.yml.
 # On pull requests it runs dorny/paths-filter@v4 against the base branch using
 # predicate-quantifier: 'some-with-excludes' (identical to 'some' for filters
 # without `!` excludes, and preserving the Maestro excludes on mobile_e2e).
@@ -113,7 +113,7 @@ jobs:
               - 'package-lock.json'
               - '.npmrc'
               - '.nvmrc'
-              - '.github/workflows/e2e-web.yml'
+              - '.github/workflows/web-e2e.yml'
               - '.github/workflows/detect-changes.yml'
             mobile_e2e:
               - 'mobile/**'
@@ -127,7 +127,7 @@ jobs:
               - 'backend/services/auth.server.ts'
               - 'backend/services/auth-context.server.ts'
               - '.github/scripts/**'
-              - '.github/workflows/e2e-mobile.yml'
+              - '.github/workflows/mobile-e2e.yml'
               - '.github/workflows/detect-changes.yml'
               - '!**/*.md'
               - '!mobile/.eas/**'

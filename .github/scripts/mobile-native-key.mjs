@@ -8,7 +8,7 @@
  *   - EXPO_PUBLIC_* env vars
  *   - dummy google-services.json
  *   - target ABI (x86_64)
- *   - workflow build-apk env/step spec from .github/workflows/e2e-mobile.yml
+ *   - workflow build-apk env/step spec from .github/workflows/mobile-e2e.yml
  *   - installed react-native / hermes-compiler / expo / expo-widgets versions
  *   - native icon/splash/notification asset paths referenced by mobile/app.json
  *     (notification-icon.png is omitted by @expo/fingerprint)
@@ -104,11 +104,11 @@ function readNativeAssetsFromAppJson() {
 function readWorkflowBuildSpec() {
   const yamlPkg = require.resolve('js-yaml', { paths: [repoRoot, mobileDir] });
   const yaml = require(yamlPkg);
-  const workflowPath = path.join(repoRoot, '.github/workflows/e2e-mobile.yml');
+  const workflowPath = path.join(repoRoot, '.github/workflows/mobile-e2e.yml');
   const doc = yaml.load(fs.readFileSync(workflowPath, 'utf8'));
   const buildJob = doc?.jobs?.['build-apk'];
   if (!buildJob) {
-    throw new Error('build-apk job not found in .github/workflows/e2e-mobile.yml');
+    throw new Error('build-apk job not found in .github/workflows/mobile-e2e.yml');
   }
   const steps = buildJob.steps || [];
   const nativeStepNames = [
@@ -122,7 +122,7 @@ function readWorkflowBuildSpec() {
   const missingSteps = nativeStepNames.filter((name) => !stepByName.has(name));
   if (missingSteps.length > 0) {
     throw new Error(
-      `Missing expected build-apk steps in .github/workflows/e2e-mobile.yml: ${missingSteps.join(', ')}`,
+      `Missing expected build-apk steps in .github/workflows/mobile-e2e.yml: ${missingSteps.join(', ')}`,
     );
   }
   const nativeStepSet = new Set(nativeStepNames);
