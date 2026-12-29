@@ -36,10 +36,15 @@ import {
 import { useTheme } from '../context/ThemeContext';
 import { useTimeFormatPreference } from '../hooks/useTimeFormatPreference';
 import { ChristmasSparkleBurst } from './ChristmasSparkleBurst';
-import { typography, MIN_TOUCH_TARGET } from '../theme/theme';
+import { typography } from '../theme/theme';
 import { createDragHandleGesture } from '../utils/dragHandleGesture';
 import { formatReminderPillLabel, priorityColor } from '../utils/format';
 import { isTempTodoId } from '../utils/optimisticIds';
+
+const CHECKBOX_HIT_SIZE = 26;
+const CHECKBOX_HIT_SLOP = { top: 9, bottom: 9, left: 9, right: 9 };
+const COMPACT_ACTION_SIZE = 28;
+const COMPACT_ACTION_HIT_SLOP = { top: 8, bottom: 8, left: 8, right: 8 };
 
 export interface TaskRowProps {
   item: TodoItem;
@@ -229,6 +234,18 @@ export const TaskRow: React.FC<TaskRowProps> = ({
       : reminderTimingState === 'passed_today'
         ? warningColor
         : theme.accent;
+  const hasAnyBadge = Boolean(
+    (item.startedAt && !item.completed) ||
+    (!isSubtask && item.reminderAt) ||
+    item.durationMinutes ||
+    hasUnsavedDraft ||
+    item.pendingDelete ||
+    isSlowPending ||
+    (!isSubtask && item.recurrence !== 'none') ||
+    (!isSubtask && subtaskCount > 0) ||
+    (!isSubtask && isDraggingPriority && dragPreviewPriority) ||
+    (isDraggingReorder && dragPreviewLabel),
+  );
 
   return (
     <Animated.View
@@ -294,7 +311,7 @@ export const TaskRow: React.FC<TaskRowProps> = ({
           <TouchableOpacity
             testID={`task-select-checkbox-${item.id}`}
             disabled={!isSelectable || isOptimisticPending}
-            style={styles.checkboxHit}
+            style={[styles.checkboxHit, isSubtask && styles.subtaskCheckboxHit]}
             onPress={() => {
               if (!isSelectable || isOptimisticPending) return;
               onToggleSelect?.(item);
@@ -305,7 +322,7 @@ export const TaskRow: React.FC<TaskRowProps> = ({
               disabled: !isSelectable || isOptimisticPending,
             }}
             accessibilityLabel={`${isSelected ? 'Deselect' : 'Select'} ${item.text}`}
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            hitSlop={CHECKBOX_HIT_SLOP}
           >
             <View
               style={[
@@ -324,6 +341,7 @@ export const TaskRow: React.FC<TaskRowProps> = ({
             disabled={!canEdit || isOptimisticPending || cannotReopenUnderCompletedParent}
             style={[
               styles.checkboxHit,
+              isSubtask && styles.subtaskCheckboxHit,
               (!canEdit ||
                 isPending ||
                 isOptimisticPending ||
@@ -353,7 +371,7 @@ export const TaskRow: React.FC<TaskRowProps> = ({
                     : `Mark subtask ${item.text} ${item.completed ? 'incomplete' : 'complete'}`
                   : `Mark ${item.text} ${item.completed ? 'incomplete' : 'complete'}`
             }
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            hitSlop={CHECKBOX_HIT_SLOP}
           >
             <View
               style={[
@@ -411,171 +429,176 @@ export const TaskRow: React.FC<TaskRowProps> = ({
               : item.text}
           </Text>
 
-          <View style={styles.badgeRow}>
-            {item.startedAt && !item.completed ? (
-              !selectionMode && canEdit && onToggleStart && !isOptimisticPending ? (
-                <TouchableOpacity
-                  style={[styles.pillBadge, { backgroundColor: theme.accent }]}
-                  onPress={() => onToggleStart(item, Date.now())}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Stop timer for ${item.text}`}
-                  hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
-                >
-                  <Text style={[styles.pillBadgeText, { color: '#FFFFFF' }]}>
-                    {formatElapsedTimerLabel(item.startedAt, now ?? item.startedAt)}
+          {hasAnyBadge ? (
+            <View style={styles.badgeRow}>
+              {item.startedAt && !item.completed ? (
+                !selectionMode && canEdit && onToggleStart && !isOptimisticPending ? (
+                  <TouchableOpacity
+                    style={[styles.pillBadge, { backgroundColor: theme.accent }]}
+                    onPress={() => onToggleStart(item, Date.now())}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Stop timer for ${item.text}`}
+                    hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                  >
+                    <Text style={[styles.pillBadgeText, { color: '#FFFFFF' }]}>
+                      {formatElapsedTimerLabel(item.startedAt, now ?? item.startedAt)}
+                    </Text>
+                  </TouchableOpacity>
+                ) : (
+                  <View style={[styles.pillBadge, { backgroundColor: theme.accentLight }]}>
+                    <Text style={[styles.pillBadgeText, { color: theme.accent }]}>
+                      {formatElapsedTimerLabel(item.startedAt, now ?? item.startedAt)}
+                    </Text>
+                  </View>
+                )
+              ) : null}
+
+              {!isSubtask && item.reminderAt ? (
+                <View style={[styles.pillBadge, { backgroundColor: reminderPillBg }]}>
+                  <Bell size={11} color={reminderPillColor} />
+                  <Text style={[styles.pillBadgeText, { color: reminderPillColor }]}>
+                    {formatReminderPillLabel(item.reminderAt, undefined, use24Hour)}
                   </Text>
-                </TouchableOpacity>
-              ) : (
+                </View>
+              ) : null}
+
+              {item.durationMinutes ? (
                 <View style={[styles.pillBadge, { backgroundColor: theme.accentLight }]}>
+                  <Clock size={11} color={theme.accent} />
                   <Text style={[styles.pillBadgeText, { color: theme.accent }]}>
-                    {formatElapsedTimerLabel(item.startedAt, now ?? item.startedAt)}
+                    {item.durationMinutes}m
                   </Text>
                 </View>
-              )
-            ) : null}
+              ) : null}
 
-            {!isSubtask && item.reminderAt ? (
-              <View style={[styles.pillBadge, { backgroundColor: reminderPillBg }]}>
-                <Bell size={11} color={reminderPillColor} />
-                <Text style={[styles.pillBadgeText, { color: reminderPillColor }]}>
-                  {formatReminderPillLabel(item.reminderAt, undefined, use24Hour)}
-                </Text>
-              </View>
-            ) : null}
-
-            {item.durationMinutes ? (
-              <View style={[styles.pillBadge, { backgroundColor: theme.accentLight }]}>
-                <Clock size={11} color={theme.accent} />
-                <Text style={[styles.pillBadgeText, { color: theme.accent }]}>
-                  {item.durationMinutes}m
-                </Text>
-              </View>
-            ) : null}
-
-            {hasUnsavedDraft ? (
-              <View
-                style={[
-                  styles.pillBadge,
-                  {
-                    backgroundColor: 'rgba(245, 158, 11, 0.18)',
-                    borderColor: 'rgba(245, 158, 11, 0.35)',
-                    borderWidth: 1,
-                  },
-                ]}
-                accessibilityLabel={UNSAVED_EDIT_BADGE_LABEL}
-              >
-                <Text
-                  style={[
-                    styles.pillBadgeText,
-                    { color: resolvedMode === 'dark' ? '#F59E0B' : '#B45309' },
-                  ]}
-                >
-                  {UNSAVED_EDIT_BADGE_LABEL}
-                </Text>
-              </View>
-            ) : null}
-
-            {item.pendingDelete ? (
-              <View style={[styles.pillBadge, { backgroundColor: 'rgba(245, 158, 11, 0.18)' }]}>
-                <Text style={[styles.pillBadgeText, { color: '#F59E0B' }]}>Delete requested</Text>
-              </View>
-            ) : null}
-
-            {isSlowPending ? (
-              <View style={[styles.pillBadge, { backgroundColor: theme.accentLight }]}>
-                <ActivityIndicator size="small" color={theme.accent} />
-                <Text style={[styles.pillBadgeText, { color: theme.accent }]}>Saving…</Text>
-              </View>
-            ) : null}
-
-            {!isSubtask && item.recurrence !== 'none' && (
-              <View style={[styles.pillBadge, { backgroundColor: theme.accentLight }]}>
-                <Repeat size={11} color={theme.accent} />
-                <Text style={[styles.pillBadgeText, { color: theme.accent }]}>
-                  {formatRecurrenceLabel(item.recurrence)}
-                </Text>
-              </View>
-            )}
-
-            {!isSubtask &&
-              subtaskCount > 0 &&
-              (effectiveCanToggleSubtasks ? (
-                <TouchableOpacity
-                  testID={`task-subtask-toggle-${item.id}`}
-                  disabled={selectionMode || isOptimisticPending}
-                  style={[styles.pillBadge, { backgroundColor: theme.accentLight }]}
-                  onPress={() => {
-                    if (isOptimisticPending) return;
-                    if (onToggleSubtasksExpanded) {
-                      onToggleSubtasksExpanded(item);
-                    } else {
-                      onOpenSubtasks?.(item);
-                    }
-                  }}
-                  accessibilityRole="button"
-                  accessibilityState={{ expanded: subtasksExpanded }}
-                  accessibilityLabel={`${subtasksExpanded ? 'Collapse' : 'Expand'} ${completedSubtasks} of ${subtaskCount} subtasks for ${item.text}`}
-                  hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
-                >
-                  <ListTree size={11} color={theme.accent} />
-                  <Text style={[styles.pillBadgeText, { color: theme.accent }]}>
-                    {completedSubtasks}/{subtaskCount} subtasks
-                  </Text>
-                  {subtasksExpanded ? (
-                    <ChevronDown size={11} color={theme.accent} />
-                  ) : (
-                    <ChevronRight size={11} color={theme.accent} />
-                  )}
-                </TouchableOpacity>
-              ) : (
+              {hasUnsavedDraft ? (
                 <View
-                  testID={`task-subtask-toggle-${item.id}`}
-                  style={[styles.pillBadge, { backgroundColor: theme.accentLight, opacity: 0.72 }]}
-                  accessibilityLabel={`${completedSubtasks} of ${subtaskCount} subtasks for ${item.text}`}
+                  style={[
+                    styles.pillBadge,
+                    {
+                      backgroundColor: 'rgba(245, 158, 11, 0.18)',
+                      borderColor: 'rgba(245, 158, 11, 0.35)',
+                      borderWidth: 1,
+                    },
+                  ]}
+                  accessibilityLabel={UNSAVED_EDIT_BADGE_LABEL}
                 >
-                  <ListTree size={11} color={theme.accent} />
-                  <Text style={[styles.pillBadgeText, { color: theme.accent }]}>
-                    {completedSubtasks}/{subtaskCount} subtasks
+                  <Text
+                    style={[
+                      styles.pillBadgeText,
+                      { color: resolvedMode === 'dark' ? '#F59E0B' : '#B45309' },
+                    ]}
+                  >
+                    {UNSAVED_EDIT_BADGE_LABEL}
                   </Text>
                 </View>
-              ))}
+              ) : null}
 
-            {!isSubtask && isDraggingPriority && dragPreviewPriority ? (
-              <View
-                style={[
-                  styles.pillBadge,
-                  {
-                    backgroundColor:
-                      dragPreviewPriority === 'none'
-                        ? theme.inputBg
-                        : priorityColor(dragPreviewPriority, theme) + '22',
-                  },
-                ]}
-              >
-                <Text
+              {item.pendingDelete ? (
+                <View style={[styles.pillBadge, { backgroundColor: 'rgba(245, 158, 11, 0.18)' }]}>
+                  <Text style={[styles.pillBadgeText, { color: '#F59E0B' }]}>Delete requested</Text>
+                </View>
+              ) : null}
+
+              {isSlowPending ? (
+                <View style={[styles.pillBadge, { backgroundColor: theme.accentLight }]}>
+                  <ActivityIndicator size="small" color={theme.accent} />
+                  <Text style={[styles.pillBadgeText, { color: theme.accent }]}>Saving…</Text>
+                </View>
+              ) : null}
+
+              {!isSubtask && item.recurrence !== 'none' && (
+                <View style={[styles.pillBadge, { backgroundColor: theme.accentLight }]}>
+                  <Repeat size={11} color={theme.accent} />
+                  <Text style={[styles.pillBadgeText, { color: theme.accent }]}>
+                    {formatRecurrenceLabel(item.recurrence)}
+                  </Text>
+                </View>
+              )}
+
+              {!isSubtask &&
+                subtaskCount > 0 &&
+                (effectiveCanToggleSubtasks ? (
+                  <TouchableOpacity
+                    testID={`task-subtask-toggle-${item.id}`}
+                    disabled={selectionMode || isOptimisticPending}
+                    style={[styles.pillBadge, { backgroundColor: theme.accentLight }]}
+                    onPress={() => {
+                      if (isOptimisticPending) return;
+                      if (onToggleSubtasksExpanded) {
+                        onToggleSubtasksExpanded(item);
+                      } else {
+                        onOpenSubtasks?.(item);
+                      }
+                    }}
+                    accessibilityRole="button"
+                    accessibilityState={{ expanded: subtasksExpanded }}
+                    accessibilityLabel={`${subtasksExpanded ? 'Collapse' : 'Expand'} ${completedSubtasks} of ${subtaskCount} subtasks for ${item.text}`}
+                    hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                  >
+                    <ListTree size={11} color={theme.accent} />
+                    <Text style={[styles.pillBadgeText, { color: theme.accent }]}>
+                      {completedSubtasks}/{subtaskCount} subtasks
+                    </Text>
+                    {subtasksExpanded ? (
+                      <ChevronDown size={11} color={theme.accent} />
+                    ) : (
+                      <ChevronRight size={11} color={theme.accent} />
+                    )}
+                  </TouchableOpacity>
+                ) : (
+                  <View
+                    testID={`task-subtask-toggle-${item.id}`}
+                    style={[
+                      styles.pillBadge,
+                      { backgroundColor: theme.accentLight, opacity: 0.72 },
+                    ]}
+                    accessibilityLabel={`${completedSubtasks} of ${subtaskCount} subtasks for ${item.text}`}
+                  >
+                    <ListTree size={11} color={theme.accent} />
+                    <Text style={[styles.pillBadgeText, { color: theme.accent }]}>
+                      {completedSubtasks}/{subtaskCount} subtasks
+                    </Text>
+                  </View>
+                ))}
+
+              {!isSubtask && isDraggingPriority && dragPreviewPriority ? (
+                <View
                   style={[
-                    styles.pillBadgeText,
+                    styles.pillBadge,
                     {
-                      color:
+                      backgroundColor:
                         dragPreviewPriority === 'none'
-                          ? theme.textSecondary
-                          : priorityColor(dragPreviewPriority, theme),
+                          ? theme.inputBg
+                          : priorityColor(dragPreviewPriority, theme) + '22',
                     },
                   ]}
                 >
-                  Priority: {PRIORITY_DROP_LABELS[dragPreviewPriority]}
-                </Text>
-              </View>
-            ) : null}
+                  <Text
+                    style={[
+                      styles.pillBadgeText,
+                      {
+                        color:
+                          dragPreviewPriority === 'none'
+                            ? theme.textSecondary
+                            : priorityColor(dragPreviewPriority, theme),
+                      },
+                    ]}
+                  >
+                    Priority: {PRIORITY_DROP_LABELS[dragPreviewPriority]}
+                  </Text>
+                </View>
+              ) : null}
 
-            {isDraggingReorder && dragPreviewLabel ? (
-              <View style={[styles.pillBadge, { backgroundColor: theme.accentLight }]}>
-                <Text style={[styles.pillBadgeText, { color: theme.accent }]}>
-                  {dragPreviewLabel}
-                </Text>
-              </View>
-            ) : null}
-          </View>
+              {isDraggingReorder && dragPreviewLabel ? (
+                <View style={[styles.pillBadge, { backgroundColor: theme.accentLight }]}>
+                  <Text style={[styles.pillBadgeText, { color: theme.accent }]}>
+                    {dragPreviewLabel}
+                  </Text>
+                </View>
+              ) : null}
+            </View>
+          ) : null}
         </View>
 
         {!selectionMode && canEdit && !item.completed && !item.startedAt && onToggleStart ? (
@@ -588,7 +611,7 @@ export const TaskRow: React.FC<TaskRowProps> = ({
             }}
             accessibilityRole="button"
             accessibilityLabel={`Start timer for ${item.text}`}
-            hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
+            hitSlop={COMPACT_ACTION_HIT_SLOP}
           >
             <Play size={16} color={theme.accent} />
           </TouchableOpacity>
@@ -609,7 +632,7 @@ export const TaskRow: React.FC<TaskRowProps> = ({
             }}
             accessibilityRole="button"
             accessibilityLabel={`Add subtask for ${item.text}`}
-            hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
+            hitSlop={COMPACT_ACTION_HIT_SLOP}
           >
             <Plus size={18} color={theme.textMuted} />
           </TouchableOpacity>
@@ -618,6 +641,7 @@ export const TaskRow: React.FC<TaskRowProps> = ({
         {isDragEnabled && (
           <View
             style={styles.actionBtn}
+            hitSlop={COMPACT_ACTION_HIT_SLOP}
             {...panResponder.panHandlers}
             accessibilityRole="adjustable"
             accessibilityLabel={
@@ -646,38 +670,41 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: 0,
     top: 0,
-    bottom: 8,
+    bottom: 6,
     width: 2,
     borderRadius: 1,
   },
   todoCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 12,
-    paddingHorizontal: 14,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
     borderRadius: 16,
     borderWidth: 1,
-    marginBottom: 8,
-    gap: 10,
+    marginBottom: 6,
+    gap: 8,
     elevation: 2,
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.06,
     shadowRadius: 6,
   },
   subtaskCard: {
-    paddingVertical: 10,
-    paddingHorizontal: 12,
+    paddingVertical: 6,
+    paddingHorizontal: 10,
     borderRadius: 14,
     elevation: 1,
     shadowOpacity: 0.04,
   },
   checkboxHit: {
-    width: MIN_TOUCH_TARGET,
-    height: MIN_TOUCH_TARGET,
+    width: CHECKBOX_HIT_SIZE,
+    height: CHECKBOX_HIT_SIZE,
     alignItems: 'center',
     justifyContent: 'center',
     alignSelf: 'flex-start',
-    marginTop: -2,
+    marginTop: -3,
+  },
+  subtaskCheckboxHit: {
+    marginTop: -4,
   },
   checkbox: {
     width: 22,
@@ -735,8 +762,8 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   actionBtn: {
-    width: MIN_TOUCH_TARGET,
-    height: MIN_TOUCH_TARGET,
+    width: COMPACT_ACTION_SIZE,
+    height: COMPACT_ACTION_SIZE,
     alignItems: 'center',
     justifyContent: 'center',
   },
