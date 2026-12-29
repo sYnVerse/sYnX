@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const harness = vi.hoisted(() => {
+  (globalThis as unknown as { __DEV__?: boolean }).__DEV__ = false;
   type HookState = {
     hooks: any[];
     effects: { deps?: any[]; cleanup?: () => void; fn: () => void | (() => void) }[];

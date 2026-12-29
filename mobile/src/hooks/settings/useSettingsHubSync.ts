@@ -160,7 +160,9 @@ interface HubSettingsFetchContext {
 }
 
 function isFetchStale(ctx: HubSettingsFetchContext, requestId: number): boolean {
-  return requestId !== ctx.requestSeqRef.current || ctx.targetUserId !== ctx.activeUserIdRef.current;
+  return (
+    requestId !== ctx.requestSeqRef.current || ctx.targetUserId !== ctx.activeUserIdRef.current
+  );
 }
 
 function logSettingsFetchError(
