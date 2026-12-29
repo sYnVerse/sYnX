@@ -1,4 +1,11 @@
+import path from 'node:path';
 import { defineConfig } from 'oxlint';
+
+// `ignorePatterns` is rooted at this config file's directory, so ignoring
+// `mobile/**` unconditionally would also skip every file when mobile runs
+// `oxlint --config ../oxlint.config.ts --type-aware .` from `mobile/`.
+const isMobileWorkspace =
+  path.resolve(process.cwd()) === path.resolve(import.meta.dirname, 'mobile');
 
 export default defineConfig({
   options: {
@@ -30,6 +37,9 @@ export default defineConfig({
     'mobile/android/**',
     'mobile/ios/**',
     'mobile/src/shared/**',
+    // Root `npm run lint` skips `mobile/`; mobile runs its own lint check via
+    // `npm --workspace=mobile run lint`.
+    ...(isMobileWorkspace ? [] : ['mobile/**']),
   ],
   env: {
     browser: true,
