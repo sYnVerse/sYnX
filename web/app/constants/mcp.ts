@@ -1,31 +1,16 @@
-export const MCP_ENDPOINT_URL = 'https://synx.christran.io/mcp';
+import {
+  MCP_CLAUDE_CODE_COMMAND,
+  MCP_ENDPOINT_URL,
+  MCP_VSCODE_CONFIG,
+  MCP_VSCODE_INSTALL_URL,
+} from '@synx/shared/mcp';
+
+export { MCP_CLAUDE_CODE_COMMAND, MCP_ENDPOINT_URL, MCP_VSCODE_CONFIG, MCP_VSCODE_INSTALL_URL };
+
 export const MCP_RESOURCE_METADATA_URL =
   'https://synx.christran.io/.well-known/oauth-protected-resource';
 export const MCP_SERVER_CARD_URL = 'https://synx.christran.io/.well-known/mcp/server-card.json';
 export const MCP_MANIFEST_URL = 'https://synx.christran.io/.well-known/mcp';
-
-export const MCP_CLAUDE_CODE_COMMAND = `claude mcp add --transport http synx ${MCP_ENDPOINT_URL}`;
-
-export const MCP_VSCODE_CONFIG = JSON.stringify(
-  {
-    servers: {
-      synx: {
-        type: 'http',
-        url: MCP_ENDPOINT_URL,
-      },
-    },
-  },
-  null,
-  2,
-);
-
-export const MCP_VSCODE_INSTALL_URL = `vscode:mcp/install?${encodeURIComponent(
-  JSON.stringify({
-    name: 'synx',
-    type: 'http',
-    url: MCP_ENDPOINT_URL,
-  }),
-)}`;
 
 export const MCP_CURSOR_CONFIG = JSON.stringify(
   {
