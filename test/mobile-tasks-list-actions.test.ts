@@ -14,16 +14,33 @@ const mocks = vi.hoisted(() => {
   let refIndex = 0;
   const refs: { current: unknown }[] = [];
 
+  let effectCallbacks: (() => void)[] = [];
   const resetHooks = () => {
     hookStates = [];
     hookIndex = 0;
     refIndex = 0;
     refs.length = 0;
+    effectCallbacks = [];
   };
   const resetCursor = () => {
     hookIndex = 0;
     refIndex = 0;
+    effectCallbacks = [];
   };
+  const flushEffects = () => {
+    const queue = effectCallbacks.splice(0);
+    for (const cb of queue) cb();
+  };
+  let mockTodos: Record<string, unknown>[] = [];
+  let mockCanEdit = true;
+  const setMockTodos = (next: Record<string, unknown>[]) => {
+    mockTodos = next;
+  };
+  const getMockTodos = () => mockTodos;
+  const setMockCanEdit = (next: boolean) => {
+    mockCanEdit = next;
+  };
+  const getMockCanEdit = () => mockCanEdit;
 
   const jsx = (type: unknown, props: Record<string, unknown> | null, key?: unknown) => ({
     type,
@@ -53,7 +70,9 @@ const mocks = vi.hoisted(() => {
       }
       return refs[idx] as { current: T };
     },
-    useEffect: () => {},
+    useEffect: (fn: () => void) => {
+      effectCallbacks.push(fn);
+    },
   };
   react.default = react;
 
@@ -66,6 +85,11 @@ const mocks = vi.hoisted(() => {
   return {
     resetHooks,
     resetCursor,
+    flushEffects,
+    setMockTodos,
+    getMockTodos,
+    setMockCanEdit,
+    getMockCanEdit,
     jsxRuntime,
     react,
     Stub,
@@ -109,15 +133,26 @@ vi.mock('@tanstack/react-query', () => ({
     if (key === 'list_meta') {
       return {
         data: {
-          id: 'list-1',
+          id: queryKey[1] ?? 'list-1',
           name: 'Tasks',
           ownerId: 'user-1',
-          canEdit: true,
+          canEdit: mocks.getMockCanEdit(),
           isOwner: true,
           shareMode: 'private',
         },
         error: null,
         isLoading: false,
+        isError: false,
+        refetch: vi.fn(async () => ({})),
+      };
+    }
+    if (key === 'todos') {
+      return {
+        data: mocks.getMockTodos(),
+        error: null,
+        isLoading: false,
+        isRefetching: false,
+        isFetching: false,
         isError: false,
         refetch: vi.fn(async () => ({})),
       };
@@ -142,6 +177,7 @@ vi.mock('expo-haptics', () => ({
 }));
 vi.mock('lucide-react-native', () => ({
   ArrowUpDown: mocks.Stub,
+  CheckSquare: mocks.Stub,
   ChevronDown: mocks.Stub,
   Search: mocks.Stub,
   Plus: mocks.Stub,
@@ -282,14 +318,18 @@ vi.mock('../mobile/src/utils/feedback', () => ({
   triggerErrorHaptic: vi.fn(),
 }));
 
+import { findFirst } from './helpers/jsxTree';
 import { TasksScreen } from '../mobile/src/screens/TasksScreen';
 
 function renderTasksScreen(props: {
+  listId?: string;
   onGoToMyLists?: () => void | Promise<void>;
   onSwitchLists?: () => void;
 }) {
   mocks.resetCursor();
-  TasksScreen({ listId: 'list-1', ...props });
+  const tree = TasksScreen({ listId: 'list-1', ...props });
+  mocks.flushEffects();
+  return tree;
 }
 
 describe('TasksScreen list archive and delete success callbacks', () => {
@@ -338,5 +378,77 @@ describe('TasksScreen list archive and delete success callbacks', () => {
     await mocks.captured.onDeleteSuccess?.({ id: 'list-1', pendingApproval: false });
 
     expect(onSwitchLists).toHaveBeenCalledTimes(1);
+  });
+
+  it('clears reorder mode when switching lists and when reorder becomes unavailable', () => {
+    mocks.setMockCanEdit(true);
+    mocks.setMockTodos([
+      {
+        id: 't-1',
+        listId: 'list-1',
+        text: 'First',
+        completed: false,
+        priority: 'high',
+        reminderSent: false,
+        recurrence: 'none',
+        createdAt: 100,
+      },
+      {
+        id: 't-2',
+        listId: 'list-1',
+        text: 'Second',
+        completed: false,
+        priority: 'low',
+        reminderSent: false,
+        recurrence: 'none',
+        createdAt: 200,
+      },
+    ]);
+
+    const initial = renderTasksScreen({ listId: 'list-1' });
+    const reorderBtn = findFirst(initial, (el) => el.props.testID === 'tasks-reorder-mode-btn');
+    expect(reorderBtn).not.toBeNull();
+    (reorderBtn!.props.onPress as () => void)();
+
+    const reordered = renderTasksScreen({ listId: 'list-1' });
+    expect(findFirst(reordered, (el) => el.props.testID === 'tasks-reorder-header')).not.toBeNull();
+
+    // Switching to another list and returning to list-1 must NOT restore reorder mode.
+    const otherList = renderTasksScreen({ listId: 'list-2' });
+    expect(findFirst(otherList, (el) => el.props.testID === 'tasks-reorder-header')).toBeNull();
+    const backToOriginal = renderTasksScreen({ listId: 'list-1' });
+    expect(
+      findFirst(backToOriginal, (el) => el.props.testID === 'tasks-reorder-header'),
+    ).toBeNull();
+
+    // Re-enter reorder mode, then make reorder unavailable (read-only): it must stay off when edit returns.
+    const reorderAgainBtn = findFirst(
+      backToOriginal,
+      (el) => el.props.testID === 'tasks-reorder-mode-btn',
+    );
+    (reorderAgainBtn!.props.onPress as () => void)();
+    expect(
+      findFirst(
+        renderTasksScreen({ listId: 'list-1' }),
+        (el) => el.props.testID === 'tasks-reorder-header',
+      ),
+    ).not.toBeNull();
+
+    mocks.setMockCanEdit(false);
+    expect(
+      findFirst(
+        renderTasksScreen({ listId: 'list-1' }),
+        (el) => el.props.testID === 'tasks-reorder-header',
+      ),
+    ).toBeNull();
+    mocks.setMockCanEdit(true);
+    expect(
+      findFirst(
+        renderTasksScreen({ listId: 'list-1' }),
+        (el) => el.props.testID === 'tasks-reorder-header',
+      ),
+    ).toBeNull();
+
+    mocks.setMockTodos([]);
   });
 });

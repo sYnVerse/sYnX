@@ -695,6 +695,244 @@ describe('mobile UX rendered component checks', () => {
         expect.any(Object),
       );
     });
+
+    it('strips line breaks on title input and save and configures Return to blur', () => {
+      const onSave = vi.fn();
+      mocks.resetHooks();
+      mocks.beginRender();
+      const createTree = TaskModal({
+        visible: true,
+        isEditing: false,
+        initialText: 'Buy\r\nmilk',
+        onClose: vi.fn(),
+        onSave,
+      });
+      const input = findFirst(
+        createTree,
+        (el) => el.props.accessibilityLabel === 'Task description',
+      );
+      expect(input).not.toBeNull();
+      expect(input!.props.returnKeyType).toBe('done');
+      expect(input!.props.submitBehavior).toBe('blurAndSubmit');
+
+      // Trailing newline is dropped cleanly; embedded newline becomes a single space.
+      (input!.props.onChangeText as (v: string) => void)('Buy milk\n');
+      mocks.beginRender();
+      const afterTrailing = TaskModal({
+        visible: true,
+        isEditing: false,
+        initialText: 'Buy\r\nmilk',
+        onClose: vi.fn(),
+        onSave,
+      });
+      expect(
+        findFirst(afterTrailing, (el) => el.props.accessibilityLabel === 'Task description')!.props
+          .value,
+      ).toBe('Buy milk');
+
+      (input!.props.onChangeText as (v: string) => void)('Buy\nmilk');
+      mocks.beginRender();
+      const afterEmbedded = TaskModal({
+        visible: true,
+        isEditing: false,
+        initialText: 'Buy\r\nmilk',
+        onClose: vi.fn(),
+        onSave,
+      });
+      expect(
+        findFirst(afterEmbedded, (el) => el.props.accessibilityLabel === 'Task description')!.props
+          .value,
+      ).toBe('Buy milk');
+
+      // Save also normalizes any line breaks carried in from initialText.
+      mocks.resetHooks();
+      mocks.beginRender();
+      const dirtyInitialTree = TaskModal({
+        visible: true,
+        isEditing: true,
+        taskId: 't-nl',
+        initialText: 'Line one\r\nLine two',
+        onClose: vi.fn(),
+        onSave,
+      });
+      const saveBtn = findFirst(
+        dirtyInitialTree,
+        (el) => el.type === mocks.TouchableOpacity && collectText(el).includes('Save Task'),
+      );
+      (saveBtn!.props.onPress as () => void)();
+      expect(onSave).toHaveBeenCalledWith(
+        expect.objectContaining({ text: 'Line one Line two' }),
+        expect.any(Object),
+      );
+    });
+
+    it('saves valid dirty edits before opening Add subtask instead of discarding them', async () => {
+      // 1. Clean task opens Add subtask directly without calling onSave.
+      const cleanSave = vi.fn();
+      const cleanClose = vi.fn();
+      const cleanAddSub = vi.fn();
+      mocks.resetHooks();
+      mocks.beginRender();
+      const cleanTree = TaskModal({
+        visible: true,
+        isEditing: true,
+        taskId: 't-clean',
+        initialText: 'Original',
+        onAddSubtask: cleanAddSub,
+        onClose: cleanClose,
+        onSave: cleanSave,
+      });
+      const cleanAddBtn = findFirst(
+        cleanTree,
+        (el) => el.props.testID === 'task-modal-add-subtask-btn',
+      );
+      (cleanAddBtn!.props.onPress as () => void)();
+      expect(cleanSave).not.toHaveBeenCalled();
+      expect(cleanClose).toHaveBeenCalledTimes(1);
+      expect(cleanAddSub).toHaveBeenCalledTimes(1);
+
+      // 2. Dirty valid task saves edits first, then closes and opens Add subtask.
+      const callOrder: string[] = [];
+      const dirtySave = vi.fn(() => {
+        callOrder.push('save');
+      });
+      const dirtyClose = vi.fn(() => {
+        callOrder.push('close');
+      });
+      const dirtyAddSub = vi.fn(() => {
+        callOrder.push('addSubtask');
+      });
+      mocks.resetHooks();
+      mocks.beginRender();
+      const initialEditTree = TaskModal({
+        visible: true,
+        isEditing: true,
+        taskId: 't-dirty',
+        initialText: 'Original',
+        onAddSubtask: dirtyAddSub,
+        onClose: dirtyClose,
+        onSave: dirtySave,
+      });
+      const titleDisplay = findFirst(
+        initialEditTree,
+        (el) => el.props.testID === 'task-modal-title-display',
+      );
+      (titleDisplay!.props.onPress as () => void)();
+      mocks.beginRender();
+      const editingTree = TaskModal({
+        visible: true,
+        isEditing: true,
+        taskId: 't-dirty',
+        initialText: 'Original',
+        onAddSubtask: dirtyAddSub,
+        onClose: dirtyClose,
+        onSave: dirtySave,
+      });
+      const titleInput = findFirst(
+        editingTree,
+        (el) => el.props.accessibilityLabel === 'Task description',
+      );
+      (titleInput!.props.onChangeText as (v: string) => void)('Renamed task');
+      mocks.beginRender();
+      const readyTree = TaskModal({
+        visible: true,
+        isEditing: true,
+        taskId: 't-dirty',
+        initialText: 'Original',
+        onAddSubtask: dirtyAddSub,
+        onClose: dirtyClose,
+        onSave: dirtySave,
+      });
+      const dirtyAddBtn = findFirst(
+        readyTree,
+        (el) => el.props.testID === 'task-modal-add-subtask-btn',
+      );
+      (dirtyAddBtn!.props.onPress as () => void)();
+      expect(dirtySave).toHaveBeenCalledWith(
+        expect.objectContaining({ text: 'Renamed task' }),
+        expect.any(Object),
+      );
+      expect(callOrder).toEqual(['save', 'close', 'addSubtask']);
+
+      // 3. Invalid dirty edit (empty title) stays open and keeps edits intact.
+      const invalidSave = vi.fn();
+      const invalidClose = vi.fn();
+      const invalidAddSub = vi.fn();
+      (titleInput!.props.onChangeText as (v: string) => void)('   ');
+      mocks.beginRender();
+      const invalidTree = TaskModal({
+        visible: true,
+        isEditing: true,
+        taskId: 't-dirty',
+        initialText: 'Original',
+        onAddSubtask: invalidAddSub,
+        onClose: invalidClose,
+        onSave: invalidSave,
+      });
+      const invalidAddBtn = findFirst(
+        invalidTree,
+        (el) => el.props.testID === 'task-modal-add-subtask-btn',
+      );
+      (invalidAddBtn!.props.onPress as () => void)();
+      expect(invalidSave).not.toHaveBeenCalled();
+      expect(invalidClose).not.toHaveBeenCalled();
+      expect(invalidAddSub).not.toHaveBeenCalled();
+
+      // 4. Rejected async save keeps the editor open and does not open Add subtask.
+      const failingSave = vi.fn(async () => {
+        throw new Error('Network error');
+      });
+      const failingClose = vi.fn();
+      const failingAddSub = vi.fn();
+      mocks.resetHooks();
+      mocks.beginRender();
+      const failInitTree = TaskModal({
+        visible: true,
+        isEditing: true,
+        taskId: 't-fail',
+        initialText: 'Before',
+        onAddSubtask: failingAddSub,
+        onClose: failingClose,
+        onSave: failingSave,
+      });
+      (
+        findFirst(failInitTree, (el) => el.props.testID === 'task-modal-title-display')!.props
+          .onPress as () => void
+      )();
+      mocks.beginRender();
+      const failEditTree = TaskModal({
+        visible: true,
+        isEditing: true,
+        taskId: 't-fail',
+        initialText: 'Before',
+        onAddSubtask: failingAddSub,
+        onClose: failingClose,
+        onSave: failingSave,
+      });
+      (
+        findFirst(failEditTree, (el) => el.props.accessibilityLabel === 'Task description')!.props
+          .onChangeText as (v: string) => void
+      )('After');
+      mocks.beginRender();
+      const failReadyTree = TaskModal({
+        visible: true,
+        isEditing: true,
+        taskId: 't-fail',
+        initialText: 'Before',
+        onAddSubtask: failingAddSub,
+        onClose: failingClose,
+        onSave: failingSave,
+      });
+      (
+        findFirst(failReadyTree, (el) => el.props.testID === 'task-modal-add-subtask-btn')!.props
+          .onPress as () => void
+      )();
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(failingSave).toHaveBeenCalledTimes(1);
+      expect(failingClose).not.toHaveBeenCalled();
+      expect(failingAddSub).not.toHaveBeenCalled();
+    });
   });
 
   describe('ListOptionsModal', () => {

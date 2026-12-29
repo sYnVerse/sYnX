@@ -47,6 +47,7 @@
     "test/mobile-resume-draft-preservation.test.ts",
     "test/mobile-reminder-notification-actions.test.ts",
     "test/mobile-task-priority-drag.test.ts",
+    "test/mobile-drag-row-heights.test.ts",
     "test/mobile-task-row-truncation.test.ts",
     "test/mobile-task-cross-list-move.test.ts",
     "test/mobile-task-modal-recurrence-anchor.test.ts",

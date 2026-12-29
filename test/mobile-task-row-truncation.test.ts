@@ -192,9 +192,53 @@ describe('TaskRow single-line title truncation (#579)', () => {
     expect(findFirst(tree, (el) => el.props.testID === `task-add-subtask-${item.id}`)).toBeNull();
     expect(findFirst(tree, (el) => el.props.accessibilityRole === 'adjustable')).toBeNull();
 
-    // Drag handle renders compactly with 44pt hitSlop only in reorder mode.
+    // Drag handle renders as a touchable control with compact box + 44pt hitSlop only in reorder mode.
+    const onRowLayout = vi.fn();
     const reorderTree = TaskRow({
       item,
+      canEdit: true,
+      isOwner: true,
+      isPending: false,
+      canDragReorder: true,
+      reorderMode: true,
+      onRowLayout,
+      onToggleCompleted: vi.fn(),
+      onEdit: vi.fn(),
+    });
+    const handle = findFirst(reorderTree, (el) => el.props.accessibilityRole === 'adjustable');
+    expect(handle).not.toBeNull();
+    expect(handle!.type).toBe(mocks.TouchableOpacity);
+    expect(handle!.props.testID).toBe(`task-drag-handle-${item.id}`);
+    const handleStyle = flattenStyle(handle!.props.style);
+    expect(handleStyle.width).toBe(28);
+    expect(handleStyle.height).toBe(28);
+    expect(handle!.props.hitSlop).toEqual({ top: 8, bottom: 8, left: 8, right: 8 });
+    expect(typeof handle!.props.onStartShouldSetPanResponder).toBe('function');
+
+    // In reorder mode, row describes reordering and both row and checkbox expose disabled state.
+    const reorderRow = findFirst(reorderTree, (el) => el.props.testID === `task-row-${item.id}`);
+    expect(reorderRow).not.toBeNull();
+    expect(reorderRow!.props.accessibilityLabel).toBe(`Reorder task ${LONG_TITLE}`);
+    expect(reorderRow!.props.accessibilityState).toEqual({ disabled: true });
+    const reorderCheckbox = findFirst(
+      reorderTree,
+      (el) => el.props.accessibilityRole === 'checkbox',
+    );
+    expect(reorderCheckbox).not.toBeNull();
+    expect(reorderCheckbox!.props.accessibilityState).toEqual({ checked: false, disabled: true });
+
+    // Outer Animated.View reports measured layout height for height-based drag math.
+    expect(typeof reorderTree.props.onLayout).toBe('function');
+    (reorderTree.props.onLayout as (e: { nativeEvent: { layout: { height: number } } }) => void)({
+      nativeEvent: { layout: { height: 74 } },
+    });
+    expect(onRowLayout).toHaveBeenCalledWith(item.id, 74);
+
+    // Subtask reorder row also announces reordering rather than editing.
+    const subtaskReorderTree = TaskRow({
+      item: makeTask({ id: 'sub-reorder', parentId: item.id }),
+      isSubtask: true,
+      parentTitle: 'Parent',
       canEdit: true,
       isOwner: true,
       isPending: false,
@@ -203,12 +247,11 @@ describe('TaskRow single-line title truncation (#579)', () => {
       onToggleCompleted: vi.fn(),
       onEdit: vi.fn(),
     });
-    const handle = findFirst(reorderTree, (el) => el.props.accessibilityRole === 'adjustable');
-    expect(handle).not.toBeNull();
-    const handleStyle = flattenStyle(handle!.props.style);
-    expect(handleStyle.width).toBe(28);
-    expect(handleStyle.height).toBe(28);
-    expect(handle!.props.hitSlop).toEqual({ top: 8, bottom: 8, left: 8, right: 8 });
+    const subReorderRow = findFirst(
+      subtaskReorderTree,
+      (el) => el.props.testID === 'task-row-sub-reorder',
+    );
+    expect(subReorderRow!.props.accessibilityLabel).toBe(`Reorder subtask ${LONG_TITLE} of Parent`);
   });
 
   it('keeps subtask, completed, search-highlighted, and selection rows usable with 1-line ellipsis', () => {

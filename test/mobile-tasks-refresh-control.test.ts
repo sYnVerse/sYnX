@@ -63,6 +63,7 @@ const mocks = vi.hoisted(() => {
   };
   const icons = {
     ArrowUpDown: Stub,
+    CheckSquare: Stub,
     ChevronDown: Stub,
     Search: Stub,
     Plus: Stub,
