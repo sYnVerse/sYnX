@@ -60,7 +60,6 @@ import {
 import {
   DEFAULT_SUBTASK_ROW_HEIGHT,
   DEFAULT_TASK_ROW_HEIGHT,
-  TASK_ROW_MARGIN_BOTTOM,
   buildExpandedSubtaskSpanMap,
   resolveListReorderDragWithHeights,
   resolvePriorityModeDragWithHeights,
@@ -269,7 +268,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
   const rowHeightsRef = React.useRef<Record<string, number>>({});
   const handleRowLayout = React.useCallback((taskId: string, height: number) => {
     if (Number.isFinite(height) && height > 0) {
-      rowHeightsRef.current[taskId] = height + TASK_ROW_MARGIN_BOTTOM;
+      rowHeightsRef.current[taskId] = height;
     }
   }, []);
   const clearDragState = React.useCallback(() => {

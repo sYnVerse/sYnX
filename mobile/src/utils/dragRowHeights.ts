@@ -9,11 +9,13 @@ import {
   type TaskSortMode,
   type TodoItem,
 } from '../shared';
+import { MIN_TOUCH_TARGET } from '../theme/theme';
 
-export const TASK_ROW_MARGIN_BOTTOM = 6;
 export const DEFAULT_TASK_ROW_HEIGHT = 48;
 export const DEFAULT_SUBTASK_ROW_HEIGHT = 42;
-export const SUBTASK_COMPLETED_HEADER_HEIGHT = 34;
+export const COMPLETED_SECTION_HEADER_MARGIN_BOTTOM = 4;
+export const SUBTASK_COMPLETED_HEADER_HEIGHT =
+  MIN_TOUCH_TARGET + COMPLETED_SECTION_HEADER_MARGIN_BOTTOM;
 export const PRIORITY_STEP_PX = 44;
 
 export type TaskId = TodoItem['id'];
@@ -66,11 +68,21 @@ interface ReorderOutcomeFields {
   groupSize: number;
 }
 
-function getRowSpan(id: TaskId, options: DragMeasurementOptions): number {
+function getBaseRowSpan(id: TaskId, options: DragMeasurementOptions): number {
   const fallback = options.fallbackStepPx ?? DEFAULT_TASK_ROW_HEIGHT;
-  const base = options.rowHeights[id] ?? fallback;
-  const extra = options.extraSpanById?.[id] ?? 0;
-  return base + extra;
+  return options.rowHeights[id] ?? fallback;
+}
+
+function getStepSpan(
+  siblings: readonly IdentifiableTask[],
+  fromIdx: number,
+  toIdx: number,
+  options: DragMeasurementOptions,
+): { betweenExtra: number; targetBase: number } {
+  const extraOwnerId = toIdx > fromIdx ? siblings[fromIdx].id : siblings[toIdx].id;
+  const betweenExtra = options.extraSpanById?.[extraOwnerId] ?? 0;
+  const targetBase = getBaseRowSpan(siblings[toIdx].id, options);
+  return { betweenExtra, targetBase };
 }
 
 function hasIndex(siblings: readonly IdentifiableTask[], index: number): boolean {
@@ -83,7 +95,7 @@ function getOverflow(direction: 1 | -1, distance: number, cumulative: number): n
 
 /**
  * Computes the target sibling index crossed by dragging `taskId` vertically by `dy` pixels
- * using actual measured row heights (including rows with badges and expanded subtasks).
+ * using actual measured row heights and the expanded subtask rows sitting between siblings.
  */
 export function resolveTargetSiblingIndex(
   siblings: readonly IdentifiableTask[],
@@ -102,11 +114,11 @@ export function resolveTargetSiblingIndex(
   let nextIdx = idx + direction;
 
   while (hasIndex(siblings, nextIdx)) {
-    const span = getRowSpan(siblings[nextIdx].id, options);
-    if (distance < cumulative + span / 2) {
+    const { betweenExtra, targetBase } = getStepSpan(siblings, targetIndex, nextIdx, options);
+    if (distance < cumulative + betweenExtra + targetBase / 2) {
       return { idx, targetIndex, overflowPx: 0 };
     }
-    cumulative += span;
+    cumulative += betweenExtra + targetBase;
     targetIndex = nextIdx;
     nextIdx += direction;
   }
@@ -118,7 +130,7 @@ function getSubtaskSpan(row: SubtaskRowShape, options: DragMeasurementOptions): 
   if (row.kind === 'subtask-completed-header') return SUBTASK_COMPLETED_HEADER_HEIGHT;
   if (row.kind !== 'subtask') return 0;
   if (!row.task) return 0;
-  return getRowSpan(row.task.id, options);
+  return getBaseRowSpan(row.task.id, options);
 }
 
 function addParentSpan(extra: Record<TaskId, number>, parentId: TaskId, span: number): void {
