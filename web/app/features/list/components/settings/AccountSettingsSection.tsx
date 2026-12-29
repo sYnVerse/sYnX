@@ -360,11 +360,7 @@ function AccountSwitcherCard({
             );
           }
           return (
-            <SwitchAccountRow
-              key={account.userId}
-              account={account}
-              accountLabel={accountLabel}
-            />
+            <SwitchAccountRow key={account.userId} account={account} accountLabel={accountLabel} />
           );
         })}
         <AddAccountButton accountCount={accountsList.length} />
