@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Await,
   Link,
@@ -91,51 +91,52 @@ import type { SettingsCategoryId } from './components/settings/types';
 import { shouldAutoOpenChangelog } from './changelog-visibility';
 import { UnsavedChangesModal } from '~/components/UnsavedChangesModal';
 import { WebModal } from '~/components/WebModal';
+import { lazyWithRetry } from '~/utils/lazyWithRetry';
 
-const CalendarView = lazy(() =>
+const CalendarView = lazyWithRetry(() =>
   import('~/components/calendar-view').then((m) => ({ default: m.CalendarView })),
 );
-const EditTaskModal = lazy(() =>
+const EditTaskModal = lazyWithRetry(() =>
   import('~/components/calendar/EditTaskModal').then((m) => ({ default: m.EditTaskModal })),
 );
-const ProfileModal = lazy(() =>
+const ProfileModal = lazyWithRetry(() =>
   import('./components/ProfileModal').then((m) => ({ default: m.ProfileModal })),
 );
-const ActivityLogModal = lazy(() =>
+const ActivityLogModal = lazyWithRetry(() =>
   import('./components/ActivityLogModal').then((m) => ({ default: m.ActivityLogModal })),
 );
-const WhatsNewModal = lazy(() =>
+const WhatsNewModal = lazyWithRetry(() =>
   import('./components/WhatsNewModal').then((m) => ({ default: m.WhatsNewModal })),
 );
-const KeyboardShortcutsModal = lazy(() =>
+const KeyboardShortcutsModal = lazyWithRetry(() =>
   import('./components/KeyboardShortcutsModal').then((m) => ({
     default: m.KeyboardShortcutsModal,
   })),
 );
-const GlobalSearchModal = lazy(() =>
+const GlobalSearchModal = lazyWithRetry(() =>
   import('./components/GlobalSearchModal').then((m) => ({ default: m.GlobalSearchModal })),
 );
-const SmartViewPanel = lazy(() =>
+const SmartViewPanel = lazyWithRetry(() =>
   import('./components/SmartViewPanel').then((m) => ({ default: m.SmartViewPanel })),
 );
-const TimeInsightsPanel = lazy(() =>
+const TimeInsightsPanel = lazyWithRetry(() =>
   import('./components/TimeInsightsPanel').then((m) => ({ default: m.TimeInsightsPanel })),
 );
-const ListDialogs = lazy(() =>
+const ListDialogs = lazyWithRetry(() =>
   import('./components/ListDialogs').then((m) => ({ default: m.ListDialogs })),
 );
-const WishlistItemModal = lazy(() =>
+const WishlistItemModal = lazyWithRetry(() =>
   import('./components/WishlistItemModal').then((m) => ({ default: m.WishlistItemModal })),
 );
-const GuestImportModal = lazy(() =>
+const GuestImportModal = lazyWithRetry(() =>
   import('./components/GuestImportModal').then((m) => ({ default: m.GuestImportModal })),
 );
-const SubtaskCompletionModal = lazy(() =>
+const SubtaskCompletionModal = lazyWithRetry(() =>
   import('./components/SubtaskCompletionModal').then((m) => ({
     default: m.SubtaskCompletionModal,
   })),
 );
-const BulkDeleteConfirmModal = lazy(() =>
+const BulkDeleteConfirmModal = lazyWithRetry(() =>
   import('./components/BulkDeleteConfirmModal').then((m) => ({
     default: m.BulkDeleteConfirmModal,
   })),

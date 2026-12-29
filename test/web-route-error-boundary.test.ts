@@ -120,6 +120,28 @@ describe('route ErrorBoundary components (#169)', () => {
     expect(hydrated405.message).not.toContain('routes/mobile.callback');
   });
 
+  it('shows an update-available prompt for dynamic-import errors that reach the boundary', () => {
+    const chunkError = new TypeError(
+      'Failed to fetch dynamically imported module: https://synx.christran.io/assets/WhatsNewModal-0srROwfH.js',
+    );
+    expect(describeRouteError(chunkError, 'list')).toEqual({
+      statusLabel: 'Update available',
+      title: 'New version available',
+      message: 'A newer version of sYnX is available. Reload to continue.',
+    });
+
+    const html = renderToStaticMarkup(
+      createElement(rootRoute.ErrorBoundary, {
+        params: {},
+        loaderData: undefined,
+        actionData: undefined,
+        error: chunkError,
+      }),
+    );
+    expect(html).toContain('A newer version of sYnX is available. Reload to continue.');
+    expect(html).toContain('>Reload<');
+  });
+
   it('exports ErrorBoundary from $id and API-adjacent UI routes plus root', () => {
     const routes = [
       { routeId: '$id', mod: idRoute, expectedTitle: 'Couldn&#x27;t load this list' },
