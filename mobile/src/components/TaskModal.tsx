@@ -172,12 +172,14 @@ export const TaskModal: React.FC<TaskModalProps> = ({
   const [copiedTask, setCopiedTask] = useState(false);
   const [targetListId, setTargetListId] = useState<string | undefined>(currentListId);
   const [manualTargetListSet, setManualTargetListSet] = useState(false);
+  const [moveListPickerVisible, setMoveListPickerVisible] = useState(false);
   const listResetKey = `${visible}:${taskId ?? ''}:${currentListId ?? ''}`;
   const [prevListResetKey, setPrevListResetKey] = useState(listResetKey);
   if (listResetKey !== prevListResetKey) {
     setPrevListResetKey(listResetKey);
     setTargetListId(currentListId);
     setManualTargetListSet(false);
+    setMoveListPickerVisible(false);
   }
   const copiedTaskTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mountedRef = useRef(true);
@@ -805,12 +807,110 @@ export const TaskModal: React.FC<TaskModalProps> = ({
 
   const requestClose = () => {
     if (saving) return;
+    if (moveListPickerVisible) {
+      setMoveListPickerVisible(false);
+      return;
+    }
     confirmDiscardIfNeeded(isDirty || hasConflictUI, () => {
       if (activeDraft) {
         onDiscardDraft?.();
       }
       onClose();
     });
+  };
+
+  const showMoveToList = Boolean(
+    isEditing && !isSubtask && availableLists && availableLists.length > 1,
+  );
+  const selectedMoveListId = targetListId ?? currentListId;
+  const selectedMoveListName =
+    availableLists?.find((list) => list.id === selectedMoveListId)?.name ??
+    availableLists?.[0]?.name ??
+    'Select list';
+
+  const renderMoveListSheet = () => {
+    if (!showMoveToList || !moveListPickerVisible || !availableLists) return null;
+    return (
+      <View style={styles.subModalBackdrop} testID="task-move-list-sheet">
+        <TouchableOpacity
+          style={styles.subModalDismiss}
+          activeOpacity={1}
+          onPress={() => setMoveListPickerVisible(false)}
+          accessibilityRole="button"
+          accessibilityLabel="Close list selector"
+        />
+        <View
+          style={[
+            styles.subModalSheet,
+            {
+              backgroundColor: theme.surface,
+              borderColor: theme.cardBorder,
+              paddingBottom: getSheetBottomPadding(insets.bottom, spacing.md),
+            },
+          ]}
+        >
+          <View style={styles.subModalHeader}>
+            <Text style={[styles.subModalTitle, { color: theme.textPrimary }]}>Move to list</Text>
+            <TouchableOpacity
+              onPress={() => setMoveListPickerVisible(false)}
+              accessibilityRole="button"
+              accessibilityLabel="Close list selector"
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            >
+              <X size={18} color={theme.textMuted} />
+            </TouchableOpacity>
+          </View>
+          <ScrollView
+            style={styles.subModalScroll}
+            contentContainerStyle={styles.subModalOptionsList}
+            keyboardShouldPersistTaps="handled"
+            accessibilityRole="radiogroup"
+            accessibilityLabel="Move to list"
+          >
+            {availableLists.map((list) => {
+              const selected = selectedMoveListId === list.id;
+              return (
+                <TouchableOpacity
+                  key={list.id}
+                  testID={`task-move-list-${list.id}`}
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected }}
+                  accessibilityLabel={list.name}
+                  style={[
+                    styles.selectorOptionRow,
+                    {
+                      backgroundColor: selected ? theme.accentLight : theme.inputBg,
+                      borderColor: selected ? theme.accent : theme.inputBorder,
+                    },
+                  ]}
+                  onPress={() => {
+                    Keyboard.dismiss();
+                    triggerHaptic();
+                    setTargetListId(list.id);
+                    setManualTargetListSet(true);
+                    setMoveListPickerVisible(false);
+                  }}
+                  disabled={saving}
+                >
+                  <Text
+                    style={[
+                      styles.selectorOptionText,
+                      { color: selected ? theme.accent : theme.textPrimary },
+                      selected && { fontWeight: '700' },
+                    ]}
+                    numberOfLines={1}
+                    maxFontSizeMultiplier={1.3}
+                  >
+                    {list.name}
+                  </Text>
+                  {selected ? <Check size={16} color={theme.accent} /> : null}
+                </TouchableOpacity>
+              );
+            })}
+          </ScrollView>
+        </View>
+      </View>
+    );
   };
 
   return (
@@ -1227,53 +1327,34 @@ export const TaskModal: React.FC<TaskModalProps> = ({
           </TouchableOpacity>
         ) : null}
 
-        {isEditing && !isSubtask && availableLists && availableLists.length > 1 ? (
+        {showMoveToList ? (
           <View style={{ marginBottom: spacing.sm }}>
             <Text style={[styles.label, { color: theme.textMuted }]}>Move to list</Text>
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={{ gap: 8, paddingVertical: 4 }}
-              accessibilityRole="radiogroup"
-              accessibilityLabel="Move to list"
+            <TouchableOpacity
+              testID="task-move-list-selector"
+              accessibilityRole="button"
+              accessibilityState={{ expanded: moveListPickerVisible }}
+              accessibilityLabel={`Move to list: ${selectedMoveListName}`}
+              style={[
+                styles.selectorButton,
+                { backgroundColor: theme.inputBg, borderColor: theme.inputBorder },
+              ]}
+              onPress={() => {
+                Keyboard.dismiss();
+                triggerHaptic();
+                setMoveListPickerVisible(true);
+              }}
+              disabled={saving}
             >
-              {availableLists.map((list) => {
-                const selected = (targetListId ?? currentListId) === list.id;
-                return (
-                  <TouchableOpacity
-                    key={list.id}
-                    testID={`task-move-list-${list.id}`}
-                    accessibilityRole="radio"
-                    accessibilityState={{ selected }}
-                    style={[
-                      styles.pill,
-                      {
-                        backgroundColor: selected ? theme.accent : theme.inputBg,
-                        borderColor: selected ? theme.accent : theme.inputBorder,
-                      },
-                    ]}
-                    onPress={() => {
-                      Keyboard.dismiss();
-                      triggerHaptic();
-                      setTargetListId(list.id);
-                      setManualTargetListSet(true);
-                    }}
-                    disabled={saving}
-                  >
-                    <Text
-                      style={[
-                        styles.pillText,
-                        { color: selected ? '#FFFFFF' : theme.textSecondary },
-                        selected && { fontWeight: '700' },
-                      ]}
-                      maxFontSizeMultiplier={1.3}
-                    >
-                      {list.name}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </ScrollView>
+              <Text
+                style={[styles.selectorButtonText, { color: theme.textPrimary }]}
+                numberOfLines={1}
+                maxFontSizeMultiplier={1.3}
+              >
+                {selectedMoveListName}
+              </Text>
+              <Text style={[styles.selectorChevron, { color: theme.textMuted }]}>▾</Text>
+            </TouchableOpacity>
           </View>
         ) : null}
 
@@ -1829,6 +1910,8 @@ export const TaskModal: React.FC<TaskModalProps> = ({
           </Text>
         </TouchableOpacity>
       ) : null}
+
+      {renderMoveListSheet()}
     </MobileModal>
   );
 };
@@ -2165,5 +2248,86 @@ const styles = StyleSheet.create({
   conflictChoiceBtnText: {
     fontSize: typography.xs,
     fontWeight: '700',
+  },
+  selectorButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    minHeight: MIN_TOUCH_TARGET,
+  },
+  selectorButtonText: {
+    flex: 1,
+    minWidth: 0,
+    fontSize: typography.md,
+    fontWeight: '500',
+  },
+  selectorChevron: {
+    fontSize: typography.sm,
+    fontWeight: '700',
+  },
+  subModalBackdrop: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    justifyContent: 'flex-end',
+    zIndex: 20,
+    elevation: 20,
+  },
+  subModalDismiss: {
+    flex: 1,
+  },
+  subModalSheet: {
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    borderWidth: 1,
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.md,
+    maxHeight: '100%',
+    flexShrink: 1,
+  },
+  subModalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+    marginBottom: spacing.sm,
+  },
+  subModalTitle: {
+    fontSize: typography.lg,
+    fontWeight: '700',
+  },
+  subModalScroll: {
+    maxHeight: 320,
+  },
+  subModalOptionsList: {
+    gap: 8,
+    paddingBottom: spacing.xs,
+  },
+  selectorOptionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    minHeight: MIN_TOUCH_TARGET,
+  },
+  selectorOptionText: {
+    flex: 1,
+    minWidth: 0,
+    fontSize: typography.md,
+    fontWeight: '500',
   },
 });
