@@ -39,6 +39,7 @@ test.describe("Web Christmas ('Winter Night') theme", () => {
 
     // Toggle Festive animations off in Settings / Profile modal
     await page.getByTitle('Guest Statistics & Themes').click();
+    await page.getByTestId('settings-nav-appearance').click();
     const toggle = page.getByTestId('festive-animations-toggle');
     await expect(toggle).toHaveAttribute('aria-checked', 'true');
     await toggle.click();
@@ -53,6 +54,7 @@ test.describe("Web Christmas ('Winter Night') theme", () => {
 
     // Switching away to Midnight Indigo persists across reload
     await page.getByTitle('Guest Statistics & Themes').click();
+    await page.getByTestId('settings-nav-appearance').click();
     await page.getByRole('button', { name: /Midnight Indigo/i }).click();
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'midnight');
     await page.reload();
@@ -87,6 +89,7 @@ test.describe("Web Christmas ('Winter Night') theme", () => {
 
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'christmas');
     await page.getByTitle('Guest Statistics & Themes').click();
+    await page.getByTestId('settings-nav-appearance').click();
     await expect(page.getByText(/OS Reduce Motion is enabled/i)).toBeVisible();
     await expect(page.getByTestId('christmas-snow-overlay')).toHaveCount(0);
     await expect(page.getByTestId('christmas-sleigh-glide')).toHaveCount(0);

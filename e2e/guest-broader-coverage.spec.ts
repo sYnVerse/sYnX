@@ -112,12 +112,14 @@ test.describe('Guest Broader Coverage', () => {
 
     // Open guest statistics & themes modal
     await page.getByTitle('Guest Statistics & Themes').click();
-    await expect(page.getByText('Usage Metrics')).toBeVisible();
-    await expect(page.getByText('Lists', { exact: true })).toBeVisible();
-    await expect(page.getByText('Tasks', { exact: true })).toBeVisible();
-    await expect(page.getByText('Done', { exact: true })).toBeVisible();
+    const accountSection = page.getByTestId('settings-section-account');
+    await expect(accountSection.getByText('Usage Metrics')).toBeVisible();
+    await expect(accountSection.getByText('Lists', { exact: true })).toBeVisible();
+    await expect(accountSection.getByText('Tasks', { exact: true })).toBeVisible();
+    await expect(accountSection.getByText('Done', { exact: true })).toBeVisible();
 
     // Test Theme switching
+    await page.getByTestId('settings-nav-appearance').click();
     await page.getByRole('button', { name: /Emerald Forest/i }).click();
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'emerald');
 
@@ -134,6 +136,6 @@ test.describe('Guest Broader Coverage', () => {
       .filter({ has: page.locator("svg path[d*='M6 18']") })
       .first()
       .click();
-    await expect(page.getByText('Usage Metrics')).not.toBeVisible();
+    await expect(page.getByTestId('settings-section-appearance')).not.toBeVisible();
   });
 });

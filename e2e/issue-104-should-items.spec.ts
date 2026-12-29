@@ -45,6 +45,7 @@ test.describe('Issue #104 Should items (Web)', () => {
     // Reload preserves disabled preference, then turning back ON resumes chip detection
     await page.reload();
     await page.getByTitle('Profile, Statistics & Themes').click();
+    await page.getByTestId('settings-nav-tasks').click();
     await expect(toggle).toHaveAttribute('aria-checked', 'false');
     await toggle.click();
     await expect(toggle).toHaveAttribute('aria-checked', 'true');
