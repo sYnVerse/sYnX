@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { RouterContextProvider } from 'react-router';
-import { env } from 'cloudflare:test';
+import { createExecutionContext, env } from 'cloudflare:test';
 
 let currentApiUser: { userId: string; email: string | null } | null = null;
 vi.mock('../backend/services/auth-context.server', async (importOriginal) => {
@@ -59,7 +59,7 @@ import { X_SYNX_DEVICE_ID_HEADER } from '../shared';
 function makeApiContext(userId: string) {
   currentApiUser = { userId, email: `${userId}@example.com` };
   const ctx = new RouterContextProvider();
-  ctx.set(cloudflareContext, { env, ctx: { waitUntil: () => {} } as unknown as ExecutionContext });
+  ctx.set(cloudflareContext, { env, ctx: createExecutionContext() });
   return { ctx, userId };
 }
 
@@ -97,7 +97,7 @@ describe('Stage 1a: versions, revisions, field-level merge, and device_id', () =
       .prepare('SELECT revision FROM lists WHERE id = ?')
       .bind(listId)
       .first<{ revision: number }>();
-    return Number(row?.revision ?? 0);
+    return row?.revision ?? 0;
   }
 
   it('initializes todos.version = 1 and lists.revision = 0', async () => {
@@ -155,7 +155,8 @@ describe('Stage 1a: versions, revisions, field-level merge, and device_id', () =
     }
 
     expect(caught).toBeInstanceOf(VersionConflictError);
-    const conflict = caught as VersionConflictError;
+    if (!(caught instanceof VersionConflictError)) return;
+    const conflict = caught;
     expect(conflict.code).toBe('version_conflict');
     expect(conflict.currentTodo.text).toBe('Device A text');
     expect(conflict.currentTodo.version).toBe(2);
@@ -268,7 +269,7 @@ describe('Stage 1a: versions, revisions, field-level merge, and device_id', () =
       context: ctx,
     });
     expect(res200.status).toBe(200);
-    const body = (await res200.json()) as {
+    const body = await res200.json<{
       success: boolean;
       todo: {
         listId: string;
@@ -277,7 +278,7 @@ describe('Stage 1a: versions, revisions, field-level merge, and device_id', () =
         reminderUserId?: string;
         reminderSent?: boolean;
       };
-    };
+    }>();
     expect(body.success).toBe(true);
     expect(body.todo.listId).toBe(listId);
     expect(body.todo.priority).toBe('high');
@@ -328,11 +329,11 @@ describe('Stage 1a: versions, revisions, field-level merge, and device_id', () =
       context: ctx,
     });
     expect(conflictRes.status).toBe(409);
-    const conflictBody = (await conflictRes.json()) as {
+    const conflictBody = await conflictRes.json<{
       code: string;
       conflictingFields?: string[];
       todo: { completed: boolean; version: number };
-    };
+    }>();
     expect(conflictBody.code).toBe('version_conflict');
     expect(conflictBody.conflictingFields).toEqual(['completed']);
     expect(conflictBody.todo.completed).toBe(false);
@@ -363,10 +364,10 @@ describe('Stage 1a: versions, revisions, field-level merge, and device_id', () =
       context: ctx,
     });
     expect(okRes.status).toBe(200);
-    const okBody = (await okRes.json()) as {
+    const okBody = await okRes.json<{
       todo: { completed: boolean; version: number };
       updatedSubtasks: Array<{ id: string; completed: boolean; version: number }>;
-    };
+    }>();
     expect(okBody.todo.completed).toBe(true);
     expect(okBody.todo.version).toBe(3);
     expect(okBody.updatedSubtasks).toHaveLength(2);
@@ -389,9 +390,9 @@ describe('Stage 1a: versions, revisions, field-level merge, and device_id', () =
       context: ctx,
     });
     expect(uncompleteConflict.status).toBe(409);
-    const uncompleteConflictBody = (await uncompleteConflict.json()) as {
+    const uncompleteConflictBody = await uncompleteConflict.json<{
       conflictingFields?: string[];
-    };
+    }>();
     expect(uncompleteConflictBody.conflictingFields).toEqual(['completed']);
     const activeParentComp = await db
       .prepare('SELECT voided_at FROM task_completions WHERE todo_id = ?')
@@ -463,7 +464,7 @@ describe('Stage 1a: versions, revisions, field-level merge, and device_id', () =
       context: ctx,
     });
     expect(idleRes.status).toBe(200);
-    const idleBody = (await idleRes.json()) as { todo: { version: number } };
+    const idleBody = await idleRes.json<{ todo: { version: number } }>();
     expect(idleBody.todo.version).toBe(2);
     expect(await getListRevision()).toBe(revBeforeIdleCancel);
 
@@ -480,9 +481,9 @@ describe('Stage 1a: versions, revisions, field-level merge, and device_id', () =
       context: ctx,
     });
     expect(startBadReminder.status).toBe(409);
-    const startBadReminderBody = (await startBadReminder.json()) as {
+    const startBadReminderBody = await startBadReminder.json<{
       conflictingFields?: string[];
-    };
+    }>();
     expect(startBadReminderBody.conflictingFields).toEqual(['reminderAt']);
 
     // Start rejects wrong baseFields.startedAt with non-empty conflictingFields
@@ -496,7 +497,7 @@ describe('Stage 1a: versions, revisions, field-level merge, and device_id', () =
       context: ctx,
     });
     expect(startBadBase.status).toBe(409);
-    const startBadBaseBody = (await startBadBase.json()) as { conflictingFields: string[] };
+    const startBadBaseBody = await startBadBase.json<{ conflictingFields: string[] }>();
     expect(startBadBaseBody.conflictingFields).toEqual(['startedAt']);
 
     // Start succeeds with matching baseFields even after unrelated text edit (v2 -> v3)
@@ -512,7 +513,7 @@ describe('Stage 1a: versions, revisions, field-level merge, and device_id', () =
       context: ctx,
     });
     expect(startOk.status).toBe(200);
-    const startOkBody = (await startOk.json()) as { todo: { version: number; startedAt?: number } };
+    const startOkBody = await startOk.json<{ todo: { version: number; startedAt?: number } }>();
     expect(startOkBody.todo.version).toBe(3);
     expect(startOkBody.todo.startedAt).toBeTruthy();
 
@@ -527,9 +528,9 @@ describe('Stage 1a: versions, revisions, field-level merge, and device_id', () =
       context: ctx,
     });
     expect(startAlreadyRunningConflict.status).toBe(409);
-    const runningConflictBody = (await startAlreadyRunningConflict.json()) as {
+    const runningConflictBody = await startAlreadyRunningConflict.json<{
       conflictingFields: string[];
-    };
+    }>();
     expect(runningConflictBody.conflictingFields).toEqual(['startedAt']);
 
     // DELETE /start reads query param ONLY (ignores body) and returns 409 on stale baseStartedAt
@@ -546,7 +547,7 @@ describe('Stage 1a: versions, revisions, field-level merge, and device_id', () =
       context: ctx,
     });
     expect(cancelConflict.status).toBe(409);
-    const cancelConflictBody = (await cancelConflict.json()) as { conflictingFields: string[] };
+    const cancelConflictBody = await cancelConflict.json<{ conflictingFields: string[] }>();
     expect(cancelConflictBody.conflictingFields).toEqual(['startedAt']);
 
     // Unrelated priority edit moves version 3 -> 4
@@ -562,9 +563,9 @@ describe('Stage 1a: versions, revisions, field-level merge, and device_id', () =
       context: ctx,
     });
     expect(cancelOk.status).toBe(200);
-    const cancelOkBody = (await cancelOk.json()) as {
+    const cancelOkBody = await cancelOk.json<{
       todo: { version: number; startedAt?: number };
-    };
+    }>();
     expect(cancelOkBody.todo.version).toBe(5);
     expect(cancelOkBody.todo.startedAt).toBeUndefined();
 
@@ -590,7 +591,7 @@ describe('Stage 1a: versions, revisions, field-level merge, and device_id', () =
       context: ctx,
     });
     expect(undoConflict.status).toBe(409);
-    const undoConflictBody = (await undoConflict.json()) as { conflictingFields: string[] };
+    const undoConflictBody = await undoConflict.json<{ conflictingFields: string[] }>();
     expect(undoConflictBody.conflictingFields).toEqual(['reminderAt']);
     const stillUnvoided = await db
       .prepare('SELECT voided_at FROM task_completions WHERE id = ?')
@@ -612,10 +613,10 @@ describe('Stage 1a: versions, revisions, field-level merge, and device_id', () =
       context: ctx,
     });
     expect(undoOk.status).toBe(200);
-    const undoOkBody = (await undoOk.json()) as {
+    const undoOkBody = await undoOk.json<{
       undone: boolean;
       todo: { version: number; reminderAt?: number };
-    };
+    }>();
     expect(undoOkBody.undone).toBe(true);
     expect(undoOkBody.todo.version).toBe(8);
     expect(undoOkBody.todo.reminderAt).toBe(reminderAt);
@@ -634,9 +635,9 @@ describe('Stage 1a: versions, revisions, field-level merge, and device_id', () =
       context: ctx,
     });
     expect(createListRes.status).toBe(201);
-    const createdListBody = (await createListRes.json()) as {
+    const createdListBody = await createListRes.json<{
       list: { id: string; revision: number };
-    };
+    }>();
     expect(createdListBody.list.revision).toBe(0);
     const newListId = createdListBody.list.id;
 
@@ -650,7 +651,7 @@ describe('Stage 1a: versions, revisions, field-level merge, and device_id', () =
       params: { id: newListId },
       context: ctx,
     });
-    expect(((await noopRename.json()) as { list: { revision: number } }).list.revision).toBe(0);
+    expect((await noopRename.json<{ list: { revision: number } }>()).list.revision).toBe(0);
 
     const renameRes = await listByIdAction({
       request: new Request(`https://example.com/api/v1/lists/${newListId}`, {
@@ -661,7 +662,7 @@ describe('Stage 1a: versions, revisions, field-level merge, and device_id', () =
       params: { id: newListId },
       context: ctx,
     });
-    expect(((await renameRes.json()) as { list: { revision: number } }).list.revision).toBe(1);
+    expect((await renameRes.json<{ list: { revision: number } }>()).list.revision).toBe(1);
 
     const shareRes = await listShareModeAction({
       request: new Request(`https://example.com/api/v1/lists/${newListId}/share-mode`, {
@@ -672,7 +673,7 @@ describe('Stage 1a: versions, revisions, field-level merge, and device_id', () =
       params: { id: newListId },
       context: ctx,
     });
-    expect(((await shareRes.json()) as { list: { revision: number } }).list.revision).toBe(2);
+    expect((await shareRes.json<{ list: { revision: number } }>()).list.revision).toBe(2);
 
     const postTodoRes = await todosAction({
       request: new Request('https://example.com/api/v1/todos', {
@@ -684,10 +685,10 @@ describe('Stage 1a: versions, revisions, field-level merge, and device_id', () =
       context: ctx,
     });
     expect(postTodoRes.status).toBe(201);
-    const postTodoBody = (await postTodoRes.json()) as {
+    const postTodoBody = await postTodoRes.json<{
       listRevision: number;
       todo: { id: string };
-    };
+    }>();
     expect(postTodoBody.listRevision).toBe(3);
 
     const getTodosRes = await todosLoader({
@@ -695,7 +696,7 @@ describe('Stage 1a: versions, revisions, field-level merge, and device_id', () =
       params: {},
       context: ctx,
     });
-    expect(((await getTodosRes.json()) as { listRevision: number }).listRevision).toBe(3);
+    expect((await getTodosRes.json<{ listRevision: number }>()).listRevision).toBe(3);
 
     // Collaborator requests delete -> bumps revision (3 -> 4); owner declines -> bumps revision (4 -> 5)
     const req1 = await requestOrPerformDelete(db, {
@@ -734,10 +735,10 @@ describe('Stage 1a: versions, revisions, field-level merge, and device_id', () =
       targetId: secondTodo.id,
     }); // rev 7
     await db.prepare('DELETE FROM todos WHERE id = ?').bind(secondTodo.id).run();
-    if (req2.kind === 'requested') {
-      const approved = await approvePendingDelete(db, req2.requestId, ownerId);
-      expect(approved.kind).toBe('approved');
-    }
+    expect(req2.kind).toBe('requested');
+    const approved =
+      req2.kind === 'requested' ? await approvePendingDelete(db, req2.requestId, ownerId) : null;
+    expect(approved?.kind).toBe('approved');
     const revRowAfterStaleApprove = await db
       .prepare('SELECT revision FROM lists WHERE id = ?')
       .bind(newListId)
@@ -769,10 +770,14 @@ describe('Stage 1a: versions, revisions, field-level merge, and device_id', () =
     });
 
     // Invalid expectedReminderAt -> 400 on start
+    const expectResponse = (res: unknown): Response => {
+      if (!(res instanceof Response)) throw new Error('Expected Response');
+      return res;
+    };
     const badStartForm = new FormData();
     badStartForm.set('id', todo.id);
     badStartForm.set('expectedReminderAt', 'not-a-number');
-    const badStartRes = (await handleStartTask(makeWebCtx(badStartForm))) as Response;
+    const badStartRes = expectResponse(await handleStartTask(makeWebCtx(badStartForm)));
     expect(badStartRes.status).toBe(400);
 
     // Invalid baseFields -> 400
@@ -780,7 +785,7 @@ describe('Stage 1a: versions, revisions, field-level merge, and device_id', () =
     badBaseForm.set('id', todo.id);
     badBaseForm.set('priority', 'high');
     badBaseForm.set('baseFields', '{bad-json');
-    const badBaseRes = (await handleUpdatePriority(makeWebCtx(badBaseForm))) as Response;
+    const badBaseRes = expectResponse(await handleUpdatePriority(makeWebCtx(badBaseForm)));
     expect(badBaseRes.status).toBe(400);
 
     // Conflicting baseFields -> 409
@@ -788,13 +793,13 @@ describe('Stage 1a: versions, revisions, field-level merge, and device_id', () =
     conflictForm.set('id', todo.id);
     conflictForm.set('priority', 'high');
     conflictForm.set('baseFields', JSON.stringify({ priority: 'none' }));
-    const conflictRes = (await handleUpdatePriority(makeWebCtx(conflictForm))) as Response;
+    const conflictRes = expectResponse(await handleUpdatePriority(makeWebCtx(conflictForm)));
     expect(conflictRes.status).toBe(409);
-    const conflictPayload = (await conflictRes.json()) as {
+    const conflictPayload = await conflictRes.json<{
       code: string;
       conflictingFields?: string[];
       todo: { priority: string; version: number };
-    };
+    }>();
     expect(conflictPayload.code).toBe('version_conflict');
     expect(conflictPayload.conflictingFields).toEqual(['priority']);
     expect(conflictPayload.todo.priority).toBe('low');
@@ -805,31 +810,29 @@ describe('Stage 1a: versions, revisions, field-level merge, and device_id', () =
     textForm.set('id', todo.id);
     textForm.set('text', 'Web task edited');
     textForm.set('baseFields', JSON.stringify({ text: 'Web task' }));
-    const textResult = (await handleUpdateText(makeWebCtx(textForm))) as {
-      success: boolean;
-      todo: { text: string; version: number };
-    };
-    expect(textResult.success).toBe(true);
-    expect(textResult.todo.text).toBe('Web task edited');
-    expect(textResult.todo.version).toBe(3);
+    const textResult = await handleUpdateText(makeWebCtx(textForm));
+    expect(textResult).toMatchObject({
+      success: true,
+      todo: { text: 'Web task edited', version: 3 },
+    });
 
     // Start, cancelStart, setCompleted, and undoRepeat propagate field-level 409 cleanly
     const staleStartForm = new FormData();
     staleStartForm.set('id', todo.id);
     staleStartForm.set('baseFields', JSON.stringify({ startedAt: 12345 }));
-    expect(((await handleStartTask(makeWebCtx(staleStartForm))) as Response).status).toBe(409);
+    expect(expectResponse(await handleStartTask(makeWebCtx(staleStartForm))).status).toBe(409);
 
     // Invalid baseStartedAt -> 400; cancel on started task with stale baseStartedAt -> 409
     await manager.startTodo(todo.id, ownerId); // v3 -> v4
     const badCancelForm = new FormData();
     badCancelForm.set('id', todo.id);
     badCancelForm.set('baseStartedAt', 'not-a-number');
-    expect(((await handleCancelStartTask(makeWebCtx(badCancelForm))) as Response).status).toBe(400);
+    expect(expectResponse(await handleCancelStartTask(makeWebCtx(badCancelForm))).status).toBe(400);
 
     const staleCancelForm = new FormData();
     staleCancelForm.set('id', todo.id);
     staleCancelForm.set('baseStartedAt', '12345');
-    expect(((await handleCancelStartTask(makeWebCtx(staleCancelForm))) as Response).status).toBe(
+    expect(expectResponse(await handleCancelStartTask(makeWebCtx(staleCancelForm))).status).toBe(
       409,
     );
 
@@ -837,7 +840,7 @@ describe('Stage 1a: versions, revisions, field-level merge, and device_id', () =
     staleCompleteForm.set('id', todo.id);
     staleCompleteForm.set('completed', 'true');
     staleCompleteForm.set('baseFields', JSON.stringify({ completed: true }));
-    expect(((await handleSetCompleted(makeWebCtx(staleCompleteForm))) as Response).status).toBe(
+    expect(expectResponse(await handleSetCompleted(makeWebCtx(staleCompleteForm))).status).toBe(
       409,
     );
 
@@ -847,7 +850,7 @@ describe('Stage 1a: versions, revisions, field-level merge, and device_id', () =
     const staleUndoForm = new FormData();
     staleUndoForm.set('id', todo.id);
     staleUndoForm.set('baseFields', JSON.stringify({ completed: true }));
-    expect(((await handleUndoRepeatTask(makeWebCtx(staleUndoForm))) as Response).status).toBe(409);
+    expect(expectResponse(await handleUndoRepeatTask(makeWebCtx(staleUndoForm))).status).toBe(409);
 
     // Web list rename / category / share mode bump revision only when changed
     const revBeforeListUpdates = await getListRevision();
@@ -1044,7 +1047,8 @@ describe('Stage 1a: versions, revisions, field-level merge, and device_id', () =
       partialErr = err;
     }
     expect(partialErr).toBeInstanceOf(VersionConflictError);
-    const vc = partialErr as VersionConflictError;
+    if (!(partialErr instanceof VersionConflictError)) return;
+    const vc = partialErr;
     expect(vc.conflictingFields).toEqual(['priority']);
     expect(vc.currentTodo.text).toBe('Updated via normalized baseFields');
     expect(vc.currentTodo.priority).toBe('high');
@@ -1090,9 +1094,9 @@ describe('Stage 1a: versions, revisions, field-level merge, and device_id', () =
       context: collabCtx,
     });
     expect(whitespacePutRes.status).toBe(200);
-    const whitespacePutBody = (await whitespacePutRes.json()) as {
+    const whitespacePutBody = await whitespacePutRes.json<{
       todo: { text: string; priority: string };
-    };
+    }>();
     expect(whitespacePutBody.todo.text).toBe('Reminder owned');
     expect(whitespacePutBody.todo.priority).toBe('medium');
 
@@ -1136,11 +1140,11 @@ describe('Stage 1a: versions, revisions, field-level merge, and device_id', () =
       context: collabCtx,
     });
     expect(putConflictRes.status).toBe(409);
-    const putConflictBody = (await putConflictRes.json()) as {
+    const putConflictBody = await putConflictRes.json<{
       code: string;
       conflictingFields?: string[];
       todo: { priority: string; version: number };
-    };
+    }>();
     expect(putConflictBody.code).toBe('version_conflict');
     expect(putConflictBody.conflictingFields).toEqual(['priority']);
     expect(putConflictBody.todo.priority).toBe('medium');
@@ -1184,7 +1188,7 @@ describe('Stage 1a: versions, revisions, field-level merge, and device_id', () =
       context: ctx,
     });
     expect(putPartialConflict.status).toBe(409);
-    const putPartialBody = (await putPartialConflict.json()) as { conflictingFields: string[] };
+    const putPartialBody = await putPartialConflict.json<{ conflictingFields: string[] }>();
     expect(putPartialBody.conflictingFields).toEqual(['text']);
 
     // One-time task POST /completed with stale baseFields returns non-empty conflictingFields
@@ -1200,7 +1204,7 @@ describe('Stage 1a: versions, revisions, field-level merge, and device_id', () =
       context: ctx,
     });
     expect(compStale.status).toBe(409);
-    const compStaleBody = (await compStale.json()) as { conflictingFields: string[] };
+    const compStaleBody = await compStale.json<{ conflictingFields: string[] }>();
     expect(compStaleBody.conflictingFields).toEqual(['completed']);
 
     // VersionConflictError defaults empty arrays to all editable fields
@@ -1244,7 +1248,7 @@ describe('Stage 1a: versions, revisions, field-level merge, and device_id', () =
       context: ctx,
     });
     expect(conflictRes.status).toBe(409);
-    const conflictBody = (await conflictRes.json()) as { conflictingFields: string[] };
+    const conflictBody = await conflictRes.json<{ conflictingFields: string[] }>();
     expect(conflictBody.conflictingFields).toEqual(['reminderAt']);
     expect(await getListRevision()).toBe(revBeforeConflict);
 
@@ -1263,9 +1267,9 @@ describe('Stage 1a: versions, revisions, field-level merge, and device_id', () =
       context: ctx,
     });
     expect(recurrenceConflictRes.status).toBe(409);
-    const recurrenceConflictBody = (await recurrenceConflictRes.json()) as {
+    const recurrenceConflictBody = await recurrenceConflictRes.json<{
       conflictingFields: string[];
-    };
+    }>();
     expect(recurrenceConflictBody.conflictingFields).toEqual(['recurrence']);
     expect(await getListRevision()).toBe(revBeforeConflict);
 
@@ -1294,7 +1298,7 @@ describe('Stage 1a: versions, revisions, field-level merge, and device_id', () =
       context: ctx,
     });
     expect(okRes.status).toBe(200);
-    const okBody = (await okRes.json()) as { rescheduled: boolean; todo: { version: number } };
+    const okBody = await okRes.json<{ rescheduled: boolean; todo: { version: number } }>();
     expect(okBody.rescheduled).toBe(true);
     expect(okBody.todo.version).toBe(5);
   });
@@ -1391,7 +1395,7 @@ describe('Stage 1a: versions, revisions, field-level merge, and device_id', () =
       context: ctx,
     });
     expect(markOk.status).toBe(200);
-    const markOkBody = (await markOk.json()) as { todo: { reminderSent?: boolean } };
+    const markOkBody = await markOk.json<{ todo: { reminderSent?: boolean } }>();
     expect(markOkBody.todo.reminderSent).toBe(true);
     expect(await getListRevision()).toBe(revBeforeMarkSent);
 
@@ -1419,7 +1423,7 @@ describe('Stage 1a: versions, revisions, field-level merge, and device_id', () =
       context: ctx,
     });
     expect(reopenSubErrRes.status).toBe(409);
-    const reopenSubBody = (await reopenSubErrRes.json()) as { code?: string };
+    const reopenSubBody = await reopenSubErrRes.json<{ code?: string }>();
     expect(reopenSubBody.code).toBe('parent_completed');
   });
 
@@ -1437,7 +1441,7 @@ describe('Stage 1a: versions, revisions, field-level merge, and device_id', () =
       context: ctx,
     });
     expect(listCatRes.status).toBe(200);
-    expect(((await listCatRes.json()) as { list: { revision: number } }).list.revision).toBe(
+    expect((await listCatRes.json<{ list: { revision: number } }>()).list.revision).toBe(
       revBeforeListCat + 1,
     );
 

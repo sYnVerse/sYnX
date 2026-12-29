@@ -1,7 +1,15 @@
 export type El = { type: unknown; props: Record<string, unknown>; key?: unknown };
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+export function invokeProp(el: El | null | undefined, prop: string, ...args: unknown[]): unknown {
+  const fn = el?.props[prop];
+  if (typeof fn !== 'function') {
+    throw new Error(`Expected prop "${prop}" to be a function`);
+  }
+  return Reflect.apply(fn, undefined, args);
 }
 
 function isEl(node: unknown): node is El {

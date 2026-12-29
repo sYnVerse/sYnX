@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { env as workerEnv } from 'cloudflare:test';
+import { createExecutionContext, env as workerEnv } from 'cloudflare:test';
 import { RouterContextProvider } from 'react-router';
 import {
   SYNC_HEARTBEAT_INTERVAL_MS,
@@ -45,20 +45,25 @@ function createProvider(options?: {
   const waitUntil = vi.fn((promise: Promise<unknown>) => {
     options?.waitUntilCalls?.push(promise);
   });
-  const baseEnv = workerEnv as unknown as Env;
-  const mockEnv: Record<string, unknown> = {
-    DB: options?.db ?? baseEnv.DB,
-    LIST_SYNC_DO: baseEnv.LIST_SYNC_DO,
-    GUEST_WRITE_LIMITER:
-      options?.guestLimiterAllow === undefined
-        ? baseEnv.GUEST_WRITE_LIMITER
-        : {
-            limit: vi.fn(async () => ({ success: options.guestLimiterAllow })),
-          },
-  };
+  const baseEnv = workerEnv;
+  const baseCtx = createExecutionContext();
+  const ctx: ExecutionContext = Object.assign(baseCtx, {
+    waitUntil,
+  });
   provider.set(cloudflareContext, {
-    env: mockEnv as unknown as Env,
-    ctx: { waitUntil, passThroughOnException: vi.fn() } as unknown as ExecutionContext,
+    env: {
+      ...baseEnv,
+      DB: options?.db ?? baseEnv.DB,
+      LIST_SYNC_DO: baseEnv.LIST_SYNC_DO,
+      ...(options?.guestLimiterAllow === undefined
+        ? {}
+        : {
+            GUEST_WRITE_LIMITER: {
+              limit: vi.fn(async () => ({ success: Boolean(options.guestLimiterAllow) })),
+            },
+          }),
+    },
+    ctx,
   });
   return provider;
 }
@@ -109,7 +114,7 @@ describe('Stage 2: ListSyncDO, WS routes, 101 passthrough, and shared sync event
 
   beforeEach(async () => {
     vi.restoreAllMocks();
-    db = (workerEnv as unknown as { DB: D1Database }).DB;
+    db = workerEnv.DB;
     const now = Date.now();
     await db.batch([
       db
@@ -243,14 +248,14 @@ describe('Stage 2: ListSyncDO, WS routes, 101 passthrough, and shared sync event
       const wsResponse = new Response(null, {
         status: 101,
         webSocket: client,
-      } as ResponseInit);
+      });
       const req = new Request('https://synx.christran.io/api/v1/sync/ws', {
         headers: { Upgrade: 'websocket' },
       });
 
       const finalized = finalizeWorkerResponse(req, wsResponse, {});
       expect(finalized.status).toBe(101);
-      expect((finalized as Response & { webSocket?: WebSocket }).webSocket).toBe(client);
+      expect(Reflect.get(finalized, 'webSocket')).toBe(client);
       expect(finalized.headers.get('X-Content-Type-Options')).toBe('nosniff');
     });
   });
@@ -393,20 +398,25 @@ describe('Stage 2: ListSyncDO, WS routes, 101 passthrough, and shared sync event
       expect(expiredSync?.status).toBe(401);
 
       // Transient D1 error during checkAccessTokenSession fails closed with 503
-      const failingDb = {
-        prepare: vi.fn((sql: string) => {
-          if (sql.includes('auth_session_tokens')) {
-            return {
-              bind: () => ({
-                first: async () => {
-                  throw new Error('D1 transient outage');
-                },
-              }),
-            };
+      const failingDb = new Proxy(db, {
+        get(target, prop, receiver) {
+          if (prop === 'prepare') {
+            return vi.fn((sql: string) => {
+              if (sql.includes('auth_session_tokens')) {
+                return {
+                  bind: () => ({
+                    first: async () => {
+                      throw new Error('D1 transient outage');
+                    },
+                  }),
+                };
+              }
+              return target.prepare(sql);
+            });
           }
-          return db.prepare(sql);
-        }),
-      } as unknown as D1Database;
+          return Reflect.get(target, prop, receiver);
+        },
+      });
 
       vi.spyOn(authServer, 'verifyBearerToken').mockResolvedValue({
         userId: ownerId,
@@ -898,27 +908,31 @@ describe('Stage 2: ListSyncDO, WS routes, 101 passthrough, and shared sync event
 
         // Spy on LIST_SYNC_DO idFromName via a wrapped namespace
         const calledNames: string[] = [];
-        const baseEnv = workerEnv as unknown as Env;
+        const baseEnv = workerEnv;
         const wrappedProvider = new RouterContextProvider();
         const waitUntilCalls: Promise<unknown>[] = [];
-        const spyNamespace = {
-          idFromName(name: string) {
-            calledNames.push(name);
-            return baseEnv.LIST_SYNC_DO.idFromName(name);
+        const spyNamespace = new Proxy(baseEnv.LIST_SYNC_DO, {
+          get(target, prop, receiver) {
+            if (prop === 'idFromName') {
+              return (name: string) => {
+                calledNames.push(name);
+                return target.idFromName(name);
+              };
+            }
+            return Reflect.get(target, prop, receiver);
           },
-          get(id: DurableObjectId) {
-            return baseEnv.LIST_SYNC_DO.get(id);
+        });
+        const wrappedCtx = Object.assign(createExecutionContext(), {
+          waitUntil: (p: Promise<unknown>) => {
+            waitUntilCalls.push(p);
           },
-        };
+        });
         wrappedProvider.set(cloudflareContext, {
           env: {
-            DB: baseEnv.DB,
-            LIST_SYNC_DO: spyNamespace as unknown as Env['LIST_SYNC_DO'],
-          } as Env,
-          ctx: {
-            waitUntil: (p: Promise<unknown>) => waitUntilCalls.push(p),
-            passThroughOnException: vi.fn(),
-          } as unknown as ExecutionContext,
+            ...baseEnv,
+            LIST_SYNC_DO: spyNamespace,
+          },
+          ctx: wrappedCtx,
         });
 
         vi.spyOn(authServer, 'verifyBearerToken').mockResolvedValue({
@@ -1076,7 +1090,7 @@ describe('Stage 2: ListSyncDO, WS routes, 101 passthrough, and shared sync event
           createProvider({ waitUntilCalls }),
         );
         expect(createListRes?.status).toBe(201);
-        createdNewListId = ((await createListRes!.json()) as { list: { id: string } }).list.id;
+        createdNewListId = (await createListRes!.json<{ list: { id: string } }>()).list.id;
         await Promise.all(waitUntilCalls.splice(0));
         expect(
           JSON.parse(await ownerUserEv.waitForMessage((m) => m.includes('"list_created"'))),
@@ -1268,7 +1282,7 @@ describe('Stage 2: ListSyncDO, WS routes, 101 passthrough, and shared sync event
           new Request(`https://synx.christran.io/api/v1/todos/${plain.id}`, { method: 'DELETE' }),
           createProvider({ waitUntilCalls }),
         );
-        const reqDel1Body = (await reqDel1!.json()) as { requestId: string };
+        const reqDel1Body = await reqDel1!.json<{ requestId: string }>();
         await Promise.all(waitUntilCalls.splice(0));
         await ownerUserEv.waitForMessage((m) => m.includes('"delete_requests_changed"'));
 
@@ -1291,7 +1305,7 @@ describe('Stage 2: ListSyncDO, WS routes, 101 passthrough, and shared sync event
           new Request(`https://synx.christran.io/api/v1/todos/${plain.id}`, { method: 'DELETE' }),
           createProvider({ waitUntilCalls }),
         );
-        const reqDel2Body = (await reqDel2!.json()) as { requestId: string };
+        const reqDel2Body = await reqDel2!.json<{ requestId: string }>();
         await Promise.all(waitUntilCalls.splice(0));
 
         const approveTaskRes = await handleApiRequest(
@@ -1313,7 +1327,7 @@ describe('Stage 2: ListSyncDO, WS routes, 101 passthrough, and shared sync event
           new Request(`https://synx.christran.io/api/v1/lists/${listId}`, { method: 'DELETE' }),
           createProvider({ waitUntilCalls }),
         );
-        const reqListDelBody = (await reqListDel!.json()) as { requestId: string };
+        const reqListDelBody = await reqListDel!.json<{ requestId: string }>();
         await Promise.all(waitUntilCalls.splice(0));
 
         const approveListRes = await handleApiRequest(
@@ -1420,7 +1434,8 @@ describe('Stage 2: ListSyncDO, WS routes, 101 passthrough, and shared sync event
           }),
           params: {},
           context: createProvider({ waitUntilCalls: logoutWait1 }),
-        } as unknown as Parameters<typeof logoutAction>[0]);
+          unstable_pattern: '/logout',
+        });
         await Promise.all(logoutWait1);
 
         expect((await postUserEv.closedPromise).code).toBe(SYNC_WS_CLOSE_UNAUTHORIZED);
@@ -1441,7 +1456,8 @@ describe('Stage 2: ListSyncDO, WS routes, 101 passthrough, and shared sync event
           }),
           params: {},
           context: createProvider({ waitUntilCalls: logoutWait2 }),
-        } as unknown as Parameters<typeof logoutLoader>[0]);
+          unstable_pattern: '/logout',
+        });
         await Promise.all(logoutWait2);
         expect((await getUserEv.closedPromise).code).toBe(SYNC_WS_CLOSE_UNAUTHORIZED);
       } finally {
@@ -1515,7 +1531,7 @@ describe('Stage 2: ListSyncDO, WS routes, 101 passthrough, and shared sync event
 
   describe('ListSyncDO silent sync push throttle', () => {
     it('allows pushes when now moves backwards (non-monotonic clock) without indefinite suppression', async () => {
-      const baseEnv = workerEnv as unknown as Env;
+      const baseEnv = workerEnv;
       const stub = baseEnv.LIST_SYNC_DO.get(
         baseEnv.LIST_SYNC_DO.idFromName('sync-push-throttle:non-monotonic-test'),
       );

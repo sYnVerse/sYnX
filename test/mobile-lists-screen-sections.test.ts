@@ -1,9 +1,20 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { collectText, findAll, findFirst, flattenStyle } from './helpers/jsxTree';
+import { collectText, findAll, findFirst, flattenStyle, invokeProp } from './helpers/jsxTree';
 import type { TodoList } from '../shared';
 
 const mocks = vi.hoisted(() => {
-  (globalThis as Record<string, unknown>).__DEV__ = false;
+  Object.defineProperty(globalThis, '__DEV__', {
+    value: false,
+    configurable: true,
+    writable: true,
+  });
+  const isZeroArgFn = (value: unknown): value is () => unknown => typeof value === 'function';
+  const isUnaryFn = (value: unknown): value is (prev: unknown) => unknown =>
+    typeof value === 'function';
+  const isRenderFn = (value: unknown): value is (p: Record<string, unknown>) => unknown =>
+    typeof value === 'function';
+  const isListRowMock = (value: unknown): value is (p: Record<string, unknown>) => unknown =>
+    typeof value === 'function' && Boolean(Reflect.get(value, 'isListRowMock'));
 
   let hookStates: unknown[] = [];
   let hookIndex = 0;
@@ -41,7 +52,9 @@ const mocks = vi.hoisted(() => {
     const queue = effectQueue.splice(0);
     for (const cb of queue) cb();
   };
-  const loadRecoveredDraftCountsByList = vi.fn(async () => ({}) as Record<string, number>);
+  const loadRecoveredDraftCountsByList = vi.fn<() => Promise<Record<string, number>>>(
+    async () => ({}),
+  );
 
   const ListRowMock = function ListRowMock() {
     return null;
@@ -49,10 +62,28 @@ const mocks = vi.hoisted(() => {
 
   const jsx = (type: unknown, props: Record<string, unknown> | null, key?: unknown) => {
     if (type === SectionList) {
-      return SectionList((props ?? {}) as Parameters<typeof SectionList>[0]);
+      const safeProps = props ?? {};
+      const sections = Array.isArray(safeProps.sections) ? safeProps.sections : [];
+      return SectionList({
+        sections,
+        ListHeaderComponent: safeProps.ListHeaderComponent,
+        renderSectionHeader: isRenderFn(safeProps.renderSectionHeader)
+          ? (info) =>
+              safeProps.renderSectionHeader && isRenderFn(safeProps.renderSectionHeader)
+                ? safeProps.renderSectionHeader(info)
+                : null
+          : undefined,
+        renderItem: isRenderFn(safeProps.renderItem)
+          ? (info) =>
+              safeProps.renderItem && isRenderFn(safeProps.renderItem)
+                ? safeProps.renderItem(info)
+                : null
+          : undefined,
+        refreshControl: safeProps.refreshControl,
+      });
     }
-    if (typeof type === 'function' && (type as { __isListRowMock?: boolean }).__isListRowMock) {
-      return (type as (p: Record<string, unknown>) => unknown)(props ?? {});
+    if (isListRowMock(type)) {
+      return type(props ?? {});
     }
     return {
       type,
@@ -63,25 +94,24 @@ const mocks = vi.hoisted(() => {
   const jsxRuntime = { jsx, jsxs: jsx, jsxDEV: jsx, Fragment: Symbol.for('react.fragment') };
   const react: Record<string, unknown> = {
     ...jsxRuntime,
-    useState: <T>(initial: T | (() => T)) => {
+    useState: (initial: unknown) => {
       const idx = hookIndex++;
       if (!(idx in hookStates)) {
-        hookStates[idx] = typeof initial === 'function' ? (initial as () => T)() : initial;
+        hookStates[idx] = isZeroArgFn(initial) ? initial() : initial;
       }
-      const setState = (next: T | ((prev: T) => T)) => {
-        hookStates[idx] =
-          typeof next === 'function' ? (next as (prev: T) => T)(hookStates[idx] as T) : next;
+      const setState = (next: unknown) => {
+        hookStates[idx] = isUnaryFn(next) ? next(hookStates[idx]) : next;
       };
-      return [hookStates[idx] as T, setState] as const;
+      return [hookStates[idx], setState] as const;
     },
     useMemo: <T>(factory: () => T) => factory(),
     useCallback: <T extends (...args: never[]) => unknown>(fn: T) => fn,
-    useRef: <T>(initial: T) => {
+    useRef: (initial: unknown) => {
       const idx = refIndex++;
       if (!(idx in refs)) {
         refs[idx] = { current: initial };
       }
-      return refs[idx] as { current: T };
+      return refs[idx];
     },
     useEffect: (fn: () => void | (() => void), deps?: readonly unknown[]) => {
       const idx = effectIndex++;
@@ -602,7 +632,7 @@ describe('ListsScreen decluttered menu rows & collapsible sections (#462)', () =
   it('expands Smart Views inline on tap, shows all 4 views with counts, hides summary badges, and persists state', async () => {
     const initialTree = renderListsScreen();
     const svToggle = findFirst(initialTree, (n) => n.props.testID === 'lists-smart-views-toggle')!;
-    (svToggle.props.onPress as () => void)();
+    invokeProp(svToggle, 'onPress');
 
     const expandedTree = renderListsScreen();
     expect(
@@ -658,17 +688,17 @@ describe('ListsScreen decluttered menu rows & collapsible sections (#462)', () =
     expect(findFirst(tree, (n) => n.props.testID === 'list-row-arch-1')).toBeNull();
 
     // Collapse My lists, expand Shared with me and Archived
-    (mineHeader!.props.onPress as () => void)();
+    invokeProp(mineHeader, 'onPress');
     let nextTree = renderListsScreen();
-    (
-      findFirst(nextTree, (n) => n.props.testID === 'lists-section-toggle-shared')!.props
-        .onPress as () => void
-    )();
+    invokeProp(
+      findFirst(nextTree, (n) => n.props.testID === 'lists-section-toggle-shared'),
+      'onPress',
+    );
     nextTree = renderListsScreen();
-    (
-      findFirst(nextTree, (n) => n.props.testID === 'lists-section-toggle-archived')!.props
-        .onPress as () => void
-    )();
+    invokeProp(
+      findFirst(nextTree, (n) => n.props.testID === 'lists-section-toggle-archived'),
+      'onPress',
+    );
     nextTree = renderListsScreen();
 
     expect(findFirst(nextTree, (n) => n.props.testID === 'list-row-own-1')).toBeNull();
@@ -699,12 +729,12 @@ describe('ListsScreen decluttered menu rows & collapsible sections (#462)', () =
     });
     const insightsRow = findFirst(twoPaneTree, (n) => n.props.testID === 'lists-insights-row')!;
     expect(insightsRow.props.accessibilityState).toEqual({ selected: true });
-    (insightsRow.props.onPress as () => void)();
+    invokeProp(insightsRow, 'onPress');
     expect(onSelectTimeInsights).toHaveBeenCalledWith(false);
 
     // Picking pinned list mode hides Archived section (render twice to flush render-phase prop sync)
     mocks.resetHooks();
-    renderListsScreen({ pickPinnedListRequestId: 1 });
+    void renderListsScreen({ pickPinnedListRequestId: 1 });
     const pickerTree = renderListsScreen({ pickPinnedListRequestId: 1 });
     expect(
       findFirst(pickerTree, (n) => n.props.testID === 'lists-section-toggle-archived'),
@@ -723,7 +753,7 @@ describe('ListsScreen decluttered menu rows & collapsible sections (#462)', () =
       freshTree,
       (n) => n.props.testID === 'lists-global-search-input',
     )!;
-    (searchInput.props.onChangeText as (q: string) => void)('Personal');
+    invokeProp(searchInput, 'onChangeText', 'Personal');
     const searchTree = renderListsScreen({
       isTwoPane: true,
       activeTimeInsights: false,
@@ -733,22 +763,25 @@ describe('ListsScreen decluttered menu rows & collapsible sections (#462)', () =
     expect(
       findAll(
         searchTree,
-        (n) =>
-          typeof n.type === 'function' &&
-          (n.type as { name?: string }).name === 'GlobalSearchResults',
+        (n) => typeof n.type === 'function' && n.type.name === 'GlobalSearchResults',
       ),
     ).toHaveLength(1);
     expect(findFirst(searchTree, (n) => n.props.testID === 'lists-menu-card')).toBeNull();
   });
 
   it('drives RefreshControl strictly from manual pull-to-refresh state, not background isRefetching', async () => {
+    const getRefreshControlProps = (tree: ReturnType<typeof renderListsScreen>) => {
+      const control = findFirst(tree, (n) => n.props.testID === 'section-list')?.props
+        .refreshControl;
+      if (!hasRefreshProps(control)) {
+        throw new Error('Expected RefreshControl element');
+      }
+      return control.props;
+    };
     mocks.queryControls.isRefetching = true;
     const backgroundTree = renderListsScreen();
-    const bgList = findFirst(backgroundTree, (n) => n.props.testID === 'section-list')!;
-    const bgControl = bgList.props.refreshControl as {
-      props: { refreshing: boolean; onRefresh: () => void };
-    };
-    expect(bgControl.props.refreshing).toBe(false);
+    const bgProps = getRefreshControlProps(backgroundTree);
+    expect(bgProps.refreshing).toBe(false);
 
     mocks.queryControls.isRefetching = false;
     let resolveLists!: () => void;
@@ -780,35 +813,25 @@ describe('ListsScreen decluttered menu rows & collapsible sections (#462)', () =
         }),
     );
 
-    bgControl.props.onRefresh();
+    bgProps.onRefresh();
     expect(mocks.queryControls.refetchLists).toHaveBeenCalledTimes(1);
     expect(mocks.queryControls.refetchArchived).toHaveBeenCalledTimes(1);
     expect(mocks.queryControls.refetchAllTodos).toHaveBeenCalledTimes(1);
     expect(mocks.queryControls.refetchPreview).toHaveBeenCalledTimes(1);
 
-    const refreshingControl = findFirst(
-      renderListsScreen(),
-      (n) => n.props.testID === 'section-list',
-    )!.props.refreshControl as { props: { refreshing: boolean } };
-    expect(refreshingControl.props.refreshing).toBe(true);
+    expect(getRefreshControlProps(renderListsScreen()).refreshing).toBe(true);
 
     // Still refreshing until ALL refetch promises settle
     resolveLists();
     resolveArchived();
     resolveAllTodos();
     await Promise.resolve();
-    const stillRefreshingControl = findFirst(
-      renderListsScreen(),
-      (n) => n.props.testID === 'section-list',
-    )!.props.refreshControl as { props: { refreshing: boolean } };
-    expect(stillRefreshingControl.props.refreshing).toBe(true);
+    expect(getRefreshControlProps(renderListsScreen()).refreshing).toBe(true);
 
     resolvePreview();
     await Promise.resolve();
     await Promise.resolve();
-    const settledControl = findFirst(renderListsScreen(), (n) => n.props.testID === 'section-list')!
-      .props.refreshControl as { props: { refreshing: boolean } };
-    expect(settledControl.props.refreshing).toBe(false);
+    expect(getRefreshControlProps(renderListsScreen()).refreshing).toBe(false);
 
     // Resets to false in finally even if a refetch rejects
     let rejectLists!: () => void;
@@ -818,13 +841,8 @@ describe('ListsScreen decluttered menu rows & collapsible sections (#462)', () =
           rejectLists = () => reject(new Error('network failed'));
         }),
     );
-    bgControl.props.onRefresh();
-    expect(
-      (
-        findFirst(renderListsScreen(), (n) => n.props.testID === 'section-list')!.props
-          .refreshControl as { props: { refreshing: boolean } }
-      ).props.refreshing,
-    ).toBe(true);
+    bgProps.onRefresh();
+    expect(getRefreshControlProps(renderListsScreen()).refreshing).toBe(true);
 
     const onUnhandled = () => {};
     process.once('unhandledRejection', onUnhandled);
@@ -832,12 +850,7 @@ describe('ListsScreen decluttered menu rows & collapsible sections (#462)', () =
     await new Promise((r) => setTimeout(r, 0));
     process.removeListener('unhandledRejection', onUnhandled);
 
-    expect(
-      (
-        findFirst(renderListsScreen(), (n) => n.props.testID === 'section-list')!.props
-          .refreshControl as { props: { refreshing: boolean } }
-      ).props.refreshing,
-    ).toBe(false);
+    expect(getRefreshControlProps(renderListsScreen()).refreshing).toBe(false);
   });
 
   it('reloads recovered draft counts when lists or archived lists change and filters to loaded ids', async () => {
@@ -847,7 +860,7 @@ describe('ListsScreen decluttered menu rows & collapsible sections (#462)', () =
       .mockResolvedValueOnce({ 'own-1': 1, 'own-3': 4, 'stale-9': 9 })
       .mockResolvedValueOnce({ 'own-1': 1, 'own-3': 4, 'arch-2': 3 });
 
-    renderListsScreen();
+    void renderListsScreen();
     mocks.flushEffects();
     await Promise.resolve();
     await Promise.resolve();
@@ -875,7 +888,7 @@ describe('ListsScreen decluttered menu rows & collapsible sections (#462)', () =
       },
       ...mocks.sharedLists,
     ];
-    renderListsScreen();
+    void renderListsScreen();
     mocks.flushEffects();
     await Promise.resolve();
     await Promise.resolve();
@@ -902,7 +915,7 @@ describe('ListsScreen decluttered menu rows & collapsible sections (#462)', () =
         isArchived: true,
       },
     ];
-    renderListsScreen();
+    void renderListsScreen();
     mocks.flushEffects();
     await Promise.resolve();
     await Promise.resolve();

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { type El, findFirst } from './helpers/jsxTree';
+import type { GestureResponderEvent, PanResponderGestureState } from 'react-native';
+import { type El, findFirst, invokeProp, isRecord } from './helpers/jsxTree';
 
 const mocks = vi.hoisted(() => {
   let hookStates: unknown[] = [];
@@ -22,30 +23,31 @@ const mocks = vi.hoisted(() => {
 
   const react: Record<string, unknown> = {
     ...jsxRuntime,
-    useState: <T>(initial: T | (() => T)) => {
+    useState: (initial: unknown) => {
       const idx = hookIndex++;
       if (!(idx in hookStates)) {
-        hookStates[idx] = typeof initial === 'function' ? (initial as () => T)() : initial;
-      }
-      const setState = (next: T | ((prev: T) => T)) => {
         hookStates[idx] =
-          typeof next === 'function' ? (next as (prev: T) => T)(hookStates[idx] as T) : next;
+          typeof initial === 'function' ? Reflect.apply(initial, undefined, []) : initial;
+      }
+      const setState = (next: unknown) => {
+        hookStates[idx] =
+          typeof next === 'function' ? Reflect.apply(next, undefined, [hookStates[idx]]) : next;
       };
-      return [hookStates[idx] as T, setState] as const;
+      return [hookStates[idx], setState] as const;
     },
-    useRef: <T>(initial: T) => {
+    useRef: (initial: unknown) => {
       const idx = hookIndex++;
       if (!(idx in hookStates)) {
         hookStates[idx] = { current: initial };
       }
-      return hookStates[idx] as { current: T };
+      return hookStates[idx];
     },
     useId: () => {
       const idx = hookIndex++;
       if (!(idx in hookStates)) {
         hookStates[idx] = `modal-id-${idx}`;
       }
-      return hookStates[idx] as string;
+      return typeof hookStates[idx] === 'string' ? hookStates[idx] : `modal-id-${idx}`;
     },
     useSyncExternalStore: <T>(
       _subscribe: (onStoreChange: () => void) => () => void,
@@ -250,12 +252,13 @@ import type { TodoItem } from '../shared';
 function expandTree(node: unknown): unknown {
   if (node == null || typeof node !== 'object') return node;
   if (Array.isArray(node)) return node.map(expandTree);
-  const el = node as El;
+  if (!isRecord(node) || !('type' in node) || !isRecord(node.props)) return node;
+  const el: El = { type: node.type, props: node.props, key: node.key };
   if (typeof el.type === 'function' && !mocks.primitives.has(el.type)) {
-    const rendered = (el.type as (props: Record<string, unknown>) => unknown)(el.props);
+    const rendered: unknown = Reflect.apply(el.type, undefined, [el.props]);
     return expandTree(rendered);
   }
-  if (el.props?.children !== undefined) {
+  if (el.props.children !== undefined) {
     return {
       ...el,
       props: {
@@ -271,8 +274,46 @@ function makeHandlers(): DragHandleHandlers {
   return { onStart: vi.fn(), onMove: vi.fn(), onEnd: vi.fn(), onCancel: vi.fn() };
 }
 
-const event = {} as never;
-const gesture = (dy: number) => ({ dy }) as never;
+const event: GestureResponderEvent = {
+  nativeEvent: {
+    changedTouches: [],
+    identifier: '0',
+    locationX: 0,
+    locationY: 0,
+    pageX: 0,
+    pageY: 0,
+    target: '0',
+    timestamp: 0,
+    touches: [],
+  },
+  currentTarget: 0,
+  target: 0,
+  bubbles: false,
+  cancelable: false,
+  defaultPrevented: false,
+  eventPhase: 0,
+  isDefaultPrevented: () => false,
+  isPropagationStopped: () => false,
+  isTrusted: true,
+  persist: () => {},
+  preventDefault: () => {},
+  stopPropagation: () => {},
+  timeStamp: 0,
+  type: 'touch',
+};
+const gesture = (dy: number): PanResponderGestureState => ({
+  stateID: 0,
+  moveX: 0,
+  moveY: dy,
+  x0: 0,
+  y0: 0,
+  dx: 0,
+  dy,
+  vx: 0,
+  vy: 0,
+  numberActiveTouches: 1,
+  _accountsForMovesUpTo: 0,
+});
 
 function setup(handlers: DragHandleHandlers | null = makeHandlers()) {
   const { config, setHandlers } = createDragHandleGesture();
@@ -401,7 +442,7 @@ describe('task row drag handle gesture', () => {
     const firstTree = TaskRow(props);
     // Re-render to verify PanResponder.create is only called once
     mocks.beginRender();
-    TaskRow(props);
+    void TaskRow(props);
     expect(mocks.panResponderCreate).toHaveBeenCalledTimes(1);
 
     const handle = findFirst(
@@ -413,19 +454,11 @@ describe('task row drag handle gesture', () => {
     expect(handle).not.toBeNull();
     expect(handle!.props.onMoveShouldSetPanResponderCapture).toBeUndefined();
     expect(typeof handle!.props.onStartShouldSetPanResponder).toBe('function');
-    expect(
-      (handle!.props.onStartShouldSetPanResponder as (e: unknown, g: unknown) => boolean)(
-        event,
-        gesture(0),
-      ),
-    ).toBe(true);
+    expect(invokeProp(handle, 'onStartShouldSetPanResponder', event, gesture(0))).toBe(true);
 
-    (handle!.props.onPanResponderGrant as (e: unknown, g: unknown) => void)(event, gesture(0));
-    (handle!.props.onPanResponderMove as (e: unknown, g: unknown) => void)(
-      event,
-      gesture(DRAG_START_THRESHOLD_PX + 10),
-    );
-    (handle!.props.onPanResponderRelease as (e: unknown, g: unknown) => void)(event, gesture(40));
+    invokeProp(handle, 'onPanResponderGrant', event, gesture(0));
+    invokeProp(handle, 'onPanResponderMove', event, gesture(DRAG_START_THRESHOLD_PX + 10));
+    invokeProp(handle, 'onPanResponderRelease', event, gesture(40));
 
     expect(onReorderDragStart).toHaveBeenCalledWith(baseTask);
     expect(onReorderDragMove).toHaveBeenCalledWith(baseTask, DRAG_START_THRESHOLD_PX + 10);
@@ -470,12 +503,7 @@ describe('task row drag handle gesture', () => {
         el.props.accessibilityLabel === 'Drag to reorder subtask Step 1',
     );
     expect(handle).not.toBeNull();
-    expect(
-      (handle!.props.onStartShouldSetPanResponder as (e: unknown, g: unknown) => boolean)(
-        event,
-        gesture(0),
-      ),
-    ).toBe(true);
+    expect(invokeProp(handle, 'onStartShouldSetPanResponder', event, gesture(0))).toBe(true);
 
     // When canDragReorder is false (e.g. read-only or solo sibling), subtask drag handle is omitted even if canDragPriority is true
     mocks.resetHookState();
