@@ -72,7 +72,7 @@ test.describe('Web Selection Mode & Floating Bulk Action Bar (#397, #447)', () =
     await page.getByTestId('bulk-reschedule-tomorrow').click();
     await expect(page.getByTestId('bulk-action-bar')).not.toBeVisible();
     await expect(
-      page.locator('[role="status"]', { hasText: /Rescheduled 3 tasks/i }),
+      page.getByRole('status').filter({ hasText: /Rescheduled 3 tasks/i }),
     ).toBeVisible();
 
     // 4. Bulk Move "Alpha task" to "Destination List"
@@ -82,7 +82,7 @@ test.describe('Web Selection Mode & Floating Bulk Action Bar (#397, #447)', () =
     await page.getByTestId('bulk-action-move').click();
     await page.locator('[data-testid^="bulk-move-list-"]', { hasText: 'Destination List' }).click();
     await expect(page.locator('li', { hasText: 'Alpha task' })).not.toBeVisible();
-    await expect(page.locator('[role="status"]', { hasText: /Moved 1 task/i })).toBeVisible();
+    await expect(page.getByRole('status').filter({ hasText: /Moved 1 task/i })).toBeVisible();
 
     // 5. Bulk Complete "Parent task" + "Beta task" -> triggers SubtaskCompletionModal
     await parentRow.click({ modifiers: [modKey] });
@@ -93,7 +93,7 @@ test.describe('Web Selection Mode & Floating Bulk Action Bar (#397, #447)', () =
     await expect(page.getByRole('dialog')).toBeVisible();
     await page.getByRole('button', { name: 'Yes, complete all' }).click();
     await expect(page.getByRole('dialog')).not.toBeVisible();
-    await expect(page.locator('[role="status"]', { hasText: /Completed 2 tasks/i })).toBeVisible();
+    await expect(page.getByRole('status').filter({ hasText: /Completed 2 tasks/i })).toBeVisible();
 
     // 6. Bulk Delete with Undo -> tasks restored and still present after reload
     await gammaRow.click({ modifiers: [modKey] });
@@ -140,7 +140,7 @@ test.describe('Web Selection Mode & Floating Bulk Action Bar (#397, #447)', () =
     await page.locator('li', { hasText: 'Smart item one' }).first().click();
     await page.getByTestId('bulk-action-reschedule').click();
     await page.getByTestId('bulk-reschedule-today').click();
-    await expect(page.locator('[role="status"]', { hasText: /Rescheduled 1 task/i })).toBeVisible();
+    await expect(page.getByRole('status').filter({ hasText: /Rescheduled 1 task/i })).toBeVisible();
 
     await page.getByRole('button', { name: 'Create New List' }).click();
     await page.locator('#create-list-name').fill('Second List');
@@ -153,7 +153,7 @@ test.describe('Web Selection Mode & Floating Bulk Action Bar (#397, #447)', () =
     await page.locator('li', { hasText: 'Smart item two' }).first().click();
     await page.getByTestId('bulk-action-reschedule').click();
     await page.getByTestId('bulk-reschedule-today').click();
-    await expect(page.locator('[role="status"]', { hasText: /Rescheduled 1 task/i })).toBeVisible();
+    await expect(page.getByRole('status').filter({ hasText: /Rescheduled 1 task/i })).toBeVisible();
 
     // Open Today Smart View
     await page.getByTestId('sidebar-smart-view-today').click();
@@ -190,7 +190,7 @@ test.describe('Web Selection Mode & Floating Bulk Action Bar (#397, #447)', () =
     await page.getByTestId('list-select-mode-toggle').click();
     await page.locator('li', { hasText: 'Guest one' }).first().click();
     await page.getByTestId('bulk-action-complete').click();
-    await expect(page.locator('[role="status"]', { hasText: /Completed 1 task/i })).toBeVisible();
+    await expect(page.getByRole('status').filter({ hasText: /Completed 1 task/i })).toBeVisible();
 
     // Bulk move Guest two to Guest Target
     await page.getByTestId('list-select-mode-toggle').click();
@@ -258,7 +258,7 @@ test.describe('Web Selection Mode & Floating Bulk Action Bar (#397, #447)', () =
     await taskRow.click();
     await page.getByTestId('bulk-action-reschedule').click();
     await page.getByTestId('bulk-reschedule-tomorrow').click();
-    await expect(page.locator('[role="status"]', { hasText: /Rescheduled 1 task/i })).toBeVisible();
+    await expect(page.getByRole('status').filter({ hasText: /Rescheduled 1 task/i })).toBeVisible();
     await expect(reminderBtn).not.toHaveAttribute('title', anchorTitle!);
 
     // Verify reminder updated to Tomorrow at 9:00 AM
@@ -274,7 +274,7 @@ test.describe('Web Selection Mode & Floating Bulk Action Bar (#397, #447)', () =
     await taskRow.click();
     await page.getByTestId('bulk-action-complete').click();
     await expect(
-      page.locator('[role="status"]', { hasText: /rescheduled 1 recurring/i }),
+      page.getByRole('status').filter({ hasText: /rescheduled 1 recurring/i }),
     ).toBeVisible();
     await expect(reminderBtn).not.toHaveAttribute('title', tomorrowTitle!);
 
@@ -370,9 +370,9 @@ test.describe('Web Selection Mode & Floating Bulk Action Bar (#397, #447)', () =
     await expect(collabPage.locator('li', { hasText: 'Owner item' })).not.toBeVisible();
     await expect(collabPage.locator('li', { hasText: 'Collab item' })).not.toBeVisible();
     await expect(
-      collabPage.locator('[role="status"]', {
-        hasText: /Deleting 1 task and sending 1 delete request/i,
-      }),
+      collabPage
+        .getByRole('status')
+        .filter({ hasText: /Deleting 1 task and sending 1 delete request/i }),
     ).toBeVisible();
 
     await collabPage.getByTestId('toast-undo-bulk-delete').click();
