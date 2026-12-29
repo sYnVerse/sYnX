@@ -159,6 +159,7 @@ const mocks = vi.hoisted(() => {
 
   const lucideIcons = {
     Calendar: IconStub,
+    ChevronDown: IconStub,
     Copy: IconStub,
     Bell: IconStub,
     X: IconStub,

@@ -451,6 +451,7 @@ vi.mock('@expo/ui/community/datetime-picker', () => ({
 }));
 vi.mock('lucide-react-native', () => ({
   CalendarClock: 'CalendarClock',
+  ChevronDown: 'ChevronDown',
   Copy: 'Copy',
   Mic: 'Mic',
   MicOff: 'MicOff',

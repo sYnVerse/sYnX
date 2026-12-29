@@ -16,6 +16,7 @@ import { DateTimePicker } from '@expo/ui/community/datetime-picker';
 import {
   CalendarClock,
   Check,
+  ChevronDown,
   Copy,
   Mic,
   MicOff,
@@ -1597,7 +1598,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
               >
                 {selectedMoveListName}
               </Text>
-              <Text style={[styles.selectorChevron, { color: theme.textMuted }]}>▾</Text>
+              <ChevronDown size={18} color={theme.textMuted} />
             </TouchableOpacity>
           </View>
         ) : null}
@@ -1886,7 +1887,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
                     {deadlineButtonLabel}
                   </Text>
                 </View>
-                <Text style={[styles.selectorChevron, { color: theme.textMuted }]}>▾</Text>
+                <ChevronDown size={18} color={theme.textMuted} />
               </TouchableOpacity>
               {/* Android opens these as native dialogs; each one shows when mounted. */}
               {renderConflictControls('reminderAt')}
@@ -2395,10 +2396,6 @@ const styles = StyleSheet.create({
     minWidth: 0,
     fontSize: typography.md,
     fontWeight: '500',
-  },
-  selectorChevron: {
-    fontSize: typography.sm,
-    fontWeight: '700',
   },
   subModalBackdrop: {
     position: 'absolute',
