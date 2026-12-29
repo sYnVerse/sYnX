@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createElement, isValidElement } from 'react';
+import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { findFirst } from './helpers/jsxTree';
 import { RouteErrorBoundary, describeRouteError } from '../web/app/components/RouteErrorBoundary';
 import * as idRoute from '../web/app/routes/$id';
 import * as listIdRoute from '../web/app/routes/list.$id';
@@ -23,32 +24,6 @@ function makeRouteErrorResponse(
     data,
     internal,
   };
-}
-
-function findPrimaryButtonOnClick(node: unknown): (() => void) | null {
-  if (Array.isArray(node)) {
-    for (const child of node) {
-      const found = findPrimaryButtonOnClick(child);
-      if (found) return found;
-    }
-    return null;
-  }
-  if (!isValidElement(node)) {
-    return null;
-  }
-  const props = node.props;
-  if (node.type === 'button' && props && typeof props === 'object') {
-    const onClick: unknown = Reflect.get(props, 'onClick');
-    if (typeof onClick === 'function') {
-      return () => {
-        onClick();
-      };
-    }
-  }
-  if (props && typeof props === 'object' && 'children' in props) {
-    return findPrimaryButtonOnClick(props.children);
-  }
-  return null;
 }
 
 describe('route ErrorBoundary components (#169)', () => {
@@ -187,9 +162,10 @@ describe('route ErrorBoundary components (#169)', () => {
       'Failed to fetch dynamically imported module: https://synx.christran.io/assets/WhatsNewModal-0srROwfH.js',
     );
     const chunkTree = RouteErrorBoundary({ error: chunkError, routeId: 'list', preset: 'list' });
-    const chunkOnClick = findPrimaryButtonOnClick(chunkTree);
-    expect(chunkOnClick).not.toBeNull();
-    chunkOnClick?.();
+    const chunkButton = findFirst(chunkTree, (el) => el.type === 'button');
+    const chunkOnClick = chunkButton?.props.onClick;
+    expect(typeof chunkOnClick).toBe('function');
+    if (typeof chunkOnClick === 'function') chunkOnClick();
     expect(reload).toHaveBeenCalledTimes(1);
     expect(assign).not.toHaveBeenCalled();
 
@@ -202,9 +178,10 @@ describe('route ErrorBoundary components (#169)', () => {
       routeId: 'list',
       preset: 'list',
     });
-    const ordinaryOnClick = findPrimaryButtonOnClick(ordinaryTree);
-    expect(ordinaryOnClick).not.toBeNull();
-    ordinaryOnClick?.();
+    const ordinaryButton = findFirst(ordinaryTree, (el) => el.type === 'button');
+    const ordinaryOnClick = ordinaryButton?.props.onClick;
+    expect(typeof ordinaryOnClick).toBe('function');
+    if (typeof ordinaryOnClick === 'function') ordinaryOnClick();
     expect(assign).toHaveBeenCalledTimes(1);
     expect(assign).toHaveBeenCalledWith('/list/123?view=active');
     expect(reload).not.toHaveBeenCalled();
