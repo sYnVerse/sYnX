@@ -4,6 +4,7 @@ import {
   MCP_CLAUDE_CODE_COMMAND,
   MCP_ENDPOINT_URL,
   MCP_SETUP_GUIDES_URL,
+  MCP_VSCODE_CONFIG,
   MCP_VSCODE_INSTALL_URL,
 } from '../shared';
 
@@ -34,7 +35,8 @@ const mocks = vi.hoisted(() => {
   };
 
   const openURL = vi.fn().mockResolvedValue(undefined);
-  const copyToClipboard = vi.fn().mockResolvedValue(true);
+  const canOpenURL = vi.fn().mockResolvedValue(false);
+  const setStringAsync = vi.fn().mockResolvedValue(true);
   const showSuccess = vi.fn();
   const showError = vi.fn();
 
@@ -47,7 +49,8 @@ const mocks = vi.hoisted(() => {
     Switch,
     Icon,
     openURL,
-    copyToClipboard,
+    canOpenURL,
+    setStringAsync,
     showSuccess,
     showError,
     theme: {
@@ -79,7 +82,7 @@ vi.mock('react-native', () => ({
   TouchableOpacity: mocks.TouchableOpacity,
   Switch: mocks.Switch,
   Platform: { OS: 'android' },
-  Linking: { openURL: mocks.openURL, openSettings: vi.fn() },
+  Linking: { openURL: mocks.openURL, canOpenURL: mocks.canOpenURL, openSettings: vi.fn() },
   StyleSheet: {
     create: <T>(styles: T) => styles,
   },
@@ -93,6 +96,14 @@ vi.mock('lucide-react-native', () => ({
   ExternalLink: mocks.Icon,
   Info: mocks.Icon,
 }));
+vi.mock('expo-clipboard', () => ({
+  setStringAsync: mocks.setStringAsync,
+}));
+vi.mock('expo-device', () => ({}));
+vi.mock('../mobile/src/utils/feedback', () => ({
+  triggerErrorHaptic: vi.fn(),
+  triggerImpactHaptic: vi.fn(),
+}));
 vi.mock('../mobile/src/context/ThemeContext', () => ({
   useTheme: () => ({ theme: mocks.theme }),
 }));
@@ -101,9 +112,6 @@ vi.mock('../mobile/src/context/ToastContext', () => ({
     showSuccess: mocks.showSuccess,
     showError: mocks.showError,
   }),
-}));
-vi.mock('../mobile/src/utils/clipboard', () => ({
-  copyToClipboard: mocks.copyToClipboard,
 }));
 vi.mock('../mobile/src/services/calendar', () => ({
   openCalendarApp: vi.fn(),
@@ -163,10 +171,27 @@ function renderSubcomponents(node: unknown): unknown {
   return node;
 }
 
+function pressByTestId(tree: unknown, testId: string): void {
+  const el = findFirst(tree, (node) => node.props.testID === testId);
+  expect(el).not.toBeNull();
+  const onPress = el?.props.onPress;
+  expect(typeof onPress).toBe('function');
+  if (typeof onPress === 'function') {
+    onPress();
+  }
+}
+
+async function flushPromises(): Promise<void> {
+  await Promise.resolve();
+  await Promise.resolve();
+  await Promise.resolve();
+}
+
 describe('Mobile MCP settings card (#576)', () => {
   beforeEach(() => {
     mocks.openURL.mockReset().mockResolvedValue(undefined);
-    mocks.copyToClipboard.mockReset().mockResolvedValue(true);
+    mocks.canOpenURL.mockReset().mockResolvedValue(false);
+    mocks.setStringAsync.mockReset().mockResolvedValue(true);
     mocks.showSuccess.mockReset();
     mocks.showError.mockReset();
   });
@@ -179,50 +204,128 @@ describe('Mobile MCP settings card (#576)', () => {
     expect(collectText(tree)).toContain(MCP_ENDPOINT_URL);
     expect(collectText(tree)).toContain('sYnID OAuth 2.1');
 
-    const copyUrlBtn = findFirst(tree, (el) => el.props.testID === 'mobile-mcp-copy-url-btn');
-    expect(copyUrlBtn).not.toBeNull();
-    expect(flattenStyle(copyUrlBtn!.props.style).minHeight).toBeGreaterThanOrEqual(44);
-    (copyUrlBtn!.props.onPress as () => void)();
+    pressByTestId(tree, 'mobile-mcp-copy-url-btn');
+    await flushPromises();
     expect(triggerImpact).toHaveBeenCalledTimes(1);
-    expect(mocks.copyToClipboard).toHaveBeenCalledWith(MCP_ENDPOINT_URL, {
-      label: 'MCP endpoint URL',
-      hapticsEnabled: false,
-      showSuccess: mocks.showSuccess,
-      showError: mocks.showError,
-    });
+    expect(mocks.setStringAsync).toHaveBeenCalledWith(MCP_ENDPOINT_URL);
+    expect(mocks.showSuccess).toHaveBeenCalledWith('MCP endpoint URL copied');
+    expect(mocks.showError).not.toHaveBeenCalled();
 
-    const copyClaudeBtn = findFirst(tree, (el) => el.props.testID === 'mobile-mcp-copy-claude-btn');
-    expect(copyClaudeBtn).not.toBeNull();
-    (copyClaudeBtn!.props.onPress as () => void)();
+    pressByTestId(tree, 'mobile-mcp-copy-claude-btn');
+    await flushPromises();
     expect(triggerImpact).toHaveBeenCalledTimes(2);
-    expect(mocks.copyToClipboard).toHaveBeenCalledWith(MCP_CLAUDE_CODE_COMMAND, {
-      label: 'Claude Code command',
-      hapticsEnabled: false,
-      showSuccess: mocks.showSuccess,
-      showError: mocks.showError,
-    });
+    expect(mocks.setStringAsync).toHaveBeenCalledWith(MCP_CLAUDE_CODE_COMMAND);
+    expect(mocks.showSuccess).toHaveBeenCalledWith('Claude Code command copied');
+    expect(mocks.showError).not.toHaveBeenCalled();
 
-    const vscodeBtn = findFirst(tree, (el) => el.props.testID === 'mobile-mcp-vscode-btn');
-    expect(vscodeBtn).not.toBeNull();
-    (vscodeBtn!.props.onPress as () => void)();
+    mocks.setStringAsync.mockClear();
+    mocks.showSuccess.mockClear();
+
+    pressByTestId(tree, 'mobile-mcp-vscode-btn');
+    await flushPromises();
+    expect(mocks.canOpenURL).not.toHaveBeenCalled();
     expect(mocks.openURL).toHaveBeenCalledWith(MCP_VSCODE_INSTALL_URL);
+    expect(mocks.setStringAsync).not.toHaveBeenCalled();
+    expect(mocks.showSuccess).not.toHaveBeenCalled();
+    expect(mocks.showError).not.toHaveBeenCalled();
 
-    const guidesBtn = findFirst(tree, (el) => el.props.testID === 'mobile-mcp-guides-btn');
-    expect(guidesBtn).not.toBeNull();
-    (guidesBtn!.props.onPress as () => void)();
+    pressByTestId(tree, 'mobile-mcp-guides-btn');
+    await flushPromises();
     expect(mocks.openURL).toHaveBeenCalledWith(MCP_SETUP_GUIDES_URL);
   });
 
-  it('shows a toast error when opening an external MCP link fails', async () => {
+  it('copies VS Code MCP config and informs user when vscode link cannot be opened', async () => {
     mocks.openURL.mockRejectedValueOnce(new Error('No handler'));
     const tree = renderSubcomponents(McpSettingsCard({ triggerImpact: vi.fn() }));
 
-    const vscodeBtn = findFirst(tree, (el) => el.props.testID === 'mobile-mcp-vscode-btn');
-    (vscodeBtn!.props.onPress as () => void)();
-    await Promise.resolve();
-    await Promise.resolve();
+    pressByTestId(tree, 'mobile-mcp-vscode-btn');
+    await flushPromises();
 
-    expect(mocks.showError).toHaveBeenCalledWith("Couldn't open VS Code install link");
+    expect(mocks.canOpenURL).not.toHaveBeenCalled();
+    expect(mocks.openURL).toHaveBeenCalledWith(MCP_VSCODE_INSTALL_URL);
+    expect(mocks.setStringAsync).toHaveBeenCalledWith(MCP_VSCODE_CONFIG);
+    expect(mocks.showSuccess).toHaveBeenCalledWith(
+      'VS Code MCP config copied — paste it on your computer',
+    );
+    expect(mocks.showError).not.toHaveBeenCalled();
+  });
+
+  it('shows clipboard error and no success message when VS Code fallback copy fails', async () => {
+    mocks.openURL.mockRejectedValueOnce(new Error('No handler'));
+    mocks.setStringAsync.mockRejectedValueOnce(new Error('Clipboard unavailable'));
+    const tree = renderSubcomponents(McpSettingsCard({ triggerImpact: vi.fn() }));
+
+    pressByTestId(tree, 'mobile-mcp-vscode-btn');
+    await flushPromises();
+
+    expect(mocks.showError).toHaveBeenCalledWith("Couldn't copy to clipboard");
+    expect(mocks.showSuccess).not.toHaveBeenCalled();
+  });
+
+  it('shows copy error and no success toast when URL or Claude command copy fails', async () => {
+    mocks.setStringAsync.mockResolvedValueOnce(false);
+    const tree = renderSubcomponents(McpSettingsCard({ triggerImpact: vi.fn() }));
+
+    pressByTestId(tree, 'mobile-mcp-copy-url-btn');
+    await flushPromises();
+    expect(mocks.showError).toHaveBeenCalledWith("Couldn't copy to clipboard");
+    expect(mocks.showSuccess).not.toHaveBeenCalled();
+
+    mocks.showError.mockClear();
+    mocks.setStringAsync.mockRejectedValueOnce(new Error('Clipboard unavailable'));
+
+    pressByTestId(tree, 'mobile-mcp-copy-claude-btn');
+    await flushPromises();
+    expect(mocks.showError).toHaveBeenCalledWith("Couldn't copy to clipboard");
+    expect(mocks.showSuccess).not.toHaveBeenCalled();
+  });
+
+  it('shows a toast error when opening setup guides fails', async () => {
+    mocks.openURL.mockRejectedValueOnce(new Error('No handler'));
+    const tree = renderSubcomponents(McpSettingsCard({ triggerImpact: vi.fn() }));
+
+    pressByTestId(tree, 'mobile-mcp-guides-btn');
+    await flushPromises();
+
+    expect(mocks.showError).toHaveBeenCalledWith("Couldn't open MCP setup guides");
+    expect(mocks.showSuccess).not.toHaveBeenCalled();
+  });
+
+  it('keeps single-line middle ellipsis, wrapping actions row, and 44pt touch targets', () => {
+    const tree = renderSubcomponents(McpSettingsCard({ triggerImpact: vi.fn() }));
+
+    const endpoint = findFirst(tree, (el) => el.props.testID === 'mobile-mcp-endpoint-url');
+    expect(endpoint).not.toBeNull();
+    expect(endpoint!.props.numberOfLines).toBe(1);
+    expect(endpoint!.props.ellipsizeMode).toBe('middle');
+    expect(endpoint!.props.selectable).toBe(true);
+    expect(flattenStyle(endpoint!.props.style).flex).toBe(1);
+    expect(flattenStyle(endpoint!.props.style).minWidth).toBe(0);
+
+    const copyUrlBtn = findFirst(tree, (el) => el.props.testID === 'mobile-mcp-copy-url-btn');
+    expect(copyUrlBtn).not.toBeNull();
+    expect(flattenStyle(copyUrlBtn!.props.style).minHeight).toBeGreaterThanOrEqual(44);
+    expect(flattenStyle(copyUrlBtn!.props.style).flexShrink).toBe(0);
+    const copyUrlText = findFirst(copyUrlBtn, (el) => el.type === mocks.Text);
+    expect(copyUrlText?.props.numberOfLines).toBe(1);
+
+    const actionsRow = findFirst(tree, (el) => el.props.testID === 'mobile-mcp-actions-row');
+    expect(actionsRow).not.toBeNull();
+    expect(flattenStyle(actionsRow!.props.style).flexDirection).toBe('row');
+    expect(flattenStyle(actionsRow!.props.style).flexWrap).toBe('wrap');
+
+    for (const testId of [
+      'mobile-mcp-vscode-btn',
+      'mobile-mcp-copy-claude-btn',
+      'mobile-mcp-guides-btn',
+    ]) {
+      const btn = findFirst(tree, (el) => el.props.testID === testId);
+      expect(btn).not.toBeNull();
+      expect(flattenStyle(btn!.props.style).minHeight).toBeGreaterThanOrEqual(44);
+      expect(flattenStyle(btn!.props.style).maxWidth).toBe('100%');
+      const label = findFirst(btn, (el) => el.type === mocks.Text);
+      expect(flattenStyle(label?.props.style).flexShrink).toBe(1);
+    }
   });
 
   it('renders MCP section inside IntegrationsSettingsSection alongside Calendar and Google Tasks', () => {
