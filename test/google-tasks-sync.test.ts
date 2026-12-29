@@ -15,7 +15,10 @@ import {
   pushListToGoogleWithOptions,
   scheduleGoogleTasksPushForList,
 } from '../backend/services/google-tasks-sync.server';
-import { openSyncSession } from '../backend/services/google-tasks-core.server';
+import {
+  MAX_ACCESS_TOKEN_CACHE_ENTRIES,
+  openSyncSession,
+} from '../backend/services/google-tasks-core.server';
 import {
   parseSafeMobileReturnUri,
   resolveGoogleTasksReturnTo,
@@ -810,6 +813,36 @@ describe('Google Tasks sync engine and API', () => {
     );
     expect(afterReconnect?.accessToken).toBe('acc-2');
     expect(tokenFetchCount).toBe(2);
+  });
+
+  it('prunes expired entries and evicts the oldest entry when the token cache hits its bound', async () => {
+    const enc = await encryptGoogleToken({ value: 'refresh-tok-cap', secret: TOKEN_KEY });
+    const fakeConn = {
+      encrypted_refresh_token: enc,
+      sync_enabled: 1,
+      needs_reconnect: 0,
+      daily_request_date: null,
+      daily_request_count: 0,
+      time_zone: 'UTC',
+    };
+    const fakeDb = {
+      prepare: () => ({ bind: () => ({ first: async () => fakeConn }) }),
+    } as unknown as D1Database;
+    let calls = 0;
+    globalThis.fetch = vi.fn(async () =>
+      Response.json({ access_token: `cap-${++calls}`, expires_in: calls === 1 ? 300 : 3600 }),
+    ) as typeof fetch;
+    const baseNow = Date.UTC(2026, 11, 29, 20, 0, 0);
+    const later = baseNow + 6 * 60 * 1000;
+    const open = (userId: string, now: number) =>
+      openSyncSession({ db: fakeDb, env: makeGoogleEnv(), now }, userId);
+    for (let i = 0; i < MAX_ACCESS_TOKEN_CACHE_ENTRIES; i++) await open(`cap-u-${i}`, baseNow);
+    await open('cap-new-1', later);
+    expect((await open('cap-u-1', later))?.accessToken).toBe('cap-2');
+    await open('cap-new-2', later);
+    expect((await open('cap-u-1', later))?.accessToken).toBe(
+      `cap-${MAX_ACCESS_TOKEN_CACHE_ENTRIES + 3}`,
+    );
   });
 
   it('redirects mobile OAuth callback to validated synx:// URI and rejects untrusted schemes', async () => {

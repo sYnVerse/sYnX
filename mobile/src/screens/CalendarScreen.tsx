@@ -99,6 +99,9 @@ export const CalendarScreen: React.FC<{
   }, [handledDateRequestId, onInitialDateRequestHandled]);
   const [modalVisible, setModalVisible] = useState(false);
   const [showCompleted, setShowCompleted] = useState(false);
+  useEffect(() => {
+    setShowCompleted(false);
+  }, [selectedDate, listId]);
 
   const { data: listMeta } = useQuery({
     queryKey: ['list_meta', listId],

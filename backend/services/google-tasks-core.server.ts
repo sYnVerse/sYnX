@@ -141,7 +141,18 @@ export interface SyncRuntime {
 
 const ACCESS_TOKEN_BUFFER_MS = 60 * 1000;
 const DEFAULT_ACCESS_TOKEN_TTL_SECONDS = 3600;
+export const MAX_ACCESS_TOKEN_CACHE_ENTRIES = 500;
 const accessTokenCache = new Map<string, { accessToken: string; expiresAt: number }>();
+
+function evictForCacheInsert(input: { now: number }): void {
+  if (accessTokenCache.size < MAX_ACCESS_TOKEN_CACHE_ENTRIES) return;
+  for (const [key, entry] of accessTokenCache) {
+    if (entry.expiresAt <= input.now) accessTokenCache.delete(key);
+  }
+  if (accessTokenCache.size < MAX_ACCESS_TOKEN_CACHE_ENTRIES) return;
+  const oldestKey = accessTokenCache.keys().next().value;
+  if (oldestKey !== undefined) accessTokenCache.delete(oldestKey);
+}
 
 export function clearGoogleAccessTokenCache(userId?: string): void {
   if (userId) {
@@ -172,10 +183,10 @@ function cacheAccessToken(input: {
       ? rawTtlSec * 1000
       : DEFAULT_ACCESS_TOKEN_TTL_SECONDS * 1000;
   const expiresAt = input.now + ttlMs - ACCESS_TOKEN_BUFFER_MS;
+  accessTokenCache.delete(input.userId);
   if (expiresAt > input.now) {
+    evictForCacheInsert({ now: input.now });
     accessTokenCache.set(input.userId, { accessToken: input.tokenRes.access_token, expiresAt });
-  } else {
-    accessTokenCache.delete(input.userId);
   }
   return input.tokenRes.access_token;
 }

@@ -7,17 +7,28 @@ const mocks = vi.hoisted(() => {
   let hookStates: unknown[] = [];
   let hookIndex = 0;
   let refIndex = 0;
+  let effectIndex = 0;
+  let effectDeps: (unknown[] | undefined)[] = [];
   const refs: { current: unknown }[] = [];
+
+  const isSameDeps = (a?: unknown[], b?: unknown[]) => {
+    if (!a || !b) return false;
+    if (a.length !== b.length) return false;
+    return a.every((v, i) => Object.is(v, b[i]));
+  };
 
   const resetHooks = () => {
     hookStates = [];
     hookIndex = 0;
     refIndex = 0;
+    effectIndex = 0;
+    effectDeps = [];
     refs.length = 0;
   };
   const resetCursor = () => {
     hookIndex = 0;
     refIndex = 0;
+    effectIndex = 0;
   };
 
   const jsx = (type: unknown, props: Record<string, unknown> | null, key?: unknown) => ({
@@ -48,7 +59,14 @@ const mocks = vi.hoisted(() => {
       }
       return refs[idx] as { current: T };
     },
-    useEffect: () => {},
+    useEffect: (fn: () => void | (() => void), deps?: unknown[]) => {
+      const idx = effectIndex++;
+      const prev = effectDeps[idx];
+      if (!(idx in effectDeps) || !isSameDeps(prev, deps)) {
+        effectDeps[idx] = deps;
+        fn();
+      }
+    },
   };
   react.default = react;
 
@@ -191,9 +209,9 @@ vi.mock('../mobile/src/hooks/useResponsiveLayout', () => ({
 
 import { CalendarScreen } from '../mobile/src/screens/CalendarScreen';
 
-function renderCalendarScreen() {
+function renderCalendarScreen(listId: string = 'list-1') {
   mocks.resetCursor();
-  return CalendarScreen({ listId: 'list-1' }) as {
+  return CalendarScreen({ listId }) as {
     type: unknown;
     props: Record<string, unknown>;
     key: unknown;
@@ -224,6 +242,7 @@ describe('CalendarScreen RefreshControl (#562)', () => {
     mocks.queryState.isRefetching = true;
     const bgControl = getRefreshControlProps(renderCalendarScreen());
     expect(bgControl.refreshing).toBe(false);
+    mocks.queryState.refetch.mockClear();
 
     mocks.queryState.isRefetching = false;
     let resolveRefetch!: () => void;
@@ -350,5 +369,37 @@ describe('CalendarScreen completed task filtering (#602)', () => {
     expect(findFirst(expanded.footer, (n) => n.props?.children === 'Done dated')).toBeTruthy();
     expect(findFirst(expanded.footer, (n) => n.props?.children === 'Done undated')).toBeNull();
     expect(findFirst(expanded.footer, (n) => n.props?.children === 'Done tomorrow')).toBeNull();
+  });
+
+  it('collapses Completed (N) when switching selectedDate or listId', () => {
+    const { tomorrowKey } = seedCompletedFilterTodos();
+    const initial = getFooterToggle(renderCalendarScreen('list-1'));
+    (initial.toggle.props.onPress as () => void)();
+    expect(getFooterToggle(renderCalendarScreen('list-1')).toggle.props.accessibilityState).toEqual(
+      { expanded: true },
+    );
+
+    // Switching selectedDate collapses Completed (N)
+    const calendar = findFirst(
+      renderCalendarScreen('list-1'),
+      (n) => typeof n.props?.onDayPress === 'function',
+    )!;
+    (calendar.props.onDayPress as (day: { dateString: string }) => void)({
+      dateString: tomorrowKey,
+    });
+    renderCalendarScreen('list-1');
+    expect(getFooterToggle(renderCalendarScreen('list-1')).toggle.props.accessibilityState).toEqual(
+      { expanded: false },
+    );
+
+    // Re-expand, then switching listId collapses Completed (N)
+    (getFooterToggle(renderCalendarScreen('list-1')).toggle.props.onPress as () => void)();
+    expect(getFooterToggle(renderCalendarScreen('list-1')).toggle.props.accessibilityState).toEqual(
+      { expanded: true },
+    );
+    renderCalendarScreen('list-2');
+    expect(getFooterToggle(renderCalendarScreen('list-2')).toggle.props.accessibilityState).toEqual(
+      { expanded: false },
+    );
   });
 });
