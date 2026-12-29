@@ -144,12 +144,13 @@ appId: io.christran.synx
     notVisible: 'Maestro Edited Task'
     timeout: 15000
 
-# Verify Bi-weekly recurrence option in TaskModal (#301).
+# Verify Custom recurrence option produces Bi-weekly (every 2 weeks).
 - tapOn: 'Add task'
 - tapOn: 'What needs to be done.*'
 - inputText: 'Maestro Repeat Task'
 - hideKeyboard
-- tapOn: 'Recurrence Bi-weekly'
+- tapOn: 'Custom recurrence interval'
+- assertVisible: 'Repeats every 2 weeks'
 - tapOn: 'Create task'
 - extendedWaitUntil:
     visible: 'Maestro Repeat Task'
