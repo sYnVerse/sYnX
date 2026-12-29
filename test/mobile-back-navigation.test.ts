@@ -19,7 +19,11 @@ import {
 import { parseDeepLinkUrl } from '../shared/deep-link';
 
 const mocks = vi.hoisted(() => {
-  (globalThis as Record<string, unknown>).__DEV__ = false;
+  Object.defineProperty(globalThis, '__DEV__', {
+    value: false,
+    configurable: true,
+    writable: true,
+  });
 
   const jsx = (type: unknown, props: Record<string, unknown> | null, key?: unknown) => ({
     type,
@@ -64,13 +68,11 @@ const mocks = vi.hoisted(() => {
     useState: (init: unknown) => {
       const idx = stateIndex++;
       if (!(idx in stateValues)) {
-        stateValues[idx] = typeof init === 'function' ? (init as () => unknown)() : init;
+        stateValues[idx] = typeof init === 'function' ? Reflect.apply(init, undefined, []) : init;
       }
       const setState = (next: unknown) => {
         stateValues[idx] =
-          typeof next === 'function'
-            ? (next as (prev: unknown) => unknown)(stateValues[idx])
-            : next;
+          typeof next === 'function' ? Reflect.apply(next, undefined, [stateValues[idx]]) : next;
       };
       return [stateValues[idx], setState];
     },
@@ -78,8 +80,8 @@ const mocks = vi.hoisted(() => {
       effectCallbacks.push({ fn });
     },
     useMemo: <T>(factory: () => T) => factory(),
-    useCallback: <T>(fn: T) => fn,
-    useRef: <T>(init: T) => {
+    useCallback: (fn: unknown) => fn,
+    useRef: (init: unknown) => {
       const idx = refIndex++;
       if (!(idx in refs)) {
         refs[idx] = { current: init };
@@ -390,7 +392,7 @@ describe('TimeInsightsPane hardware back button', () => {
 
   it('registers hardwareBackPress when onBack is provided, calls onBack, and removes on cleanup', () => {
     const onBack = vi.fn();
-    TimeInsightsPane({ onBack });
+    void TimeInsightsPane({ onBack });
     mocks.runEffects();
 
     expect(mocks.BackHandler.addEventListener).toHaveBeenCalledTimes(1);
@@ -405,7 +407,7 @@ describe('TimeInsightsPane hardware back button', () => {
   });
 
   it('does not register hardwareBackPress when onBack is omitted', () => {
-    TimeInsightsPane({});
+    void TimeInsightsPane({});
     mocks.runEffects();
 
     expect(mocks.BackHandler.addEventListener).not.toHaveBeenCalled();
@@ -427,7 +429,7 @@ describe('ListsScreen search hardware back button', () => {
     });
 
   it('does not register hardwareBackPress when searchQuery is empty', () => {
-    renderLists();
+    void renderLists();
     mocks.runEffects();
 
     expect(mocks.BackHandler.addEventListener).not.toHaveBeenCalled();
@@ -455,14 +457,15 @@ describe('ListsScreen search hardware back button', () => {
 
     const inputProps = findSearchInput(tree);
     expect(inputProps).not.toBeNull();
-    const onChangeText = inputProps?.onChangeText as (q: string) => void;
-    onChangeText('groceries');
+    const onChangeText = inputProps?.onChangeText;
+    expect(typeof onChangeText).toBe('function');
+    if (typeof onChangeText === 'function') Reflect.apply(onChangeText, undefined, ['groceries']);
 
     // Re-render with non-empty searchQuery.
     mocks.resetRenderCursor();
     mocks.backListeners.length = 0;
     mocks.BackHandler.addEventListener.mockClear();
-    renderLists();
+    void renderLists();
     mocks.runEffects();
 
     expect(mocks.BackHandler.addEventListener).toHaveBeenCalledTimes(1);
@@ -500,12 +503,15 @@ describe('ListsScreen search hardware back button', () => {
 
     const tree = renderLists();
     const inputProps = findSearchInput(tree);
-    (inputProps!.onChangeText as (q: string) => void)('milk');
+    expect(typeof inputProps?.onChangeText).toBe('function');
+    if (typeof inputProps?.onChangeText === 'function') {
+      Reflect.apply(inputProps.onChangeText, undefined, ['milk']);
+    }
 
     mocks.resetRenderCursor();
     mocks.backListeners.length = 0;
     mocks.BackHandler.addEventListener.mockClear();
-    renderLists({
+    void renderLists({
       activeSmartView: 'today',
       onSelectSmartView: vi.fn(),
     });

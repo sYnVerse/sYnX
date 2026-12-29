@@ -945,11 +945,11 @@ describe('Web Stage 1c: EditTaskModal batch save, Reopen draft recovery, and inl
     rerender();
     expect(modalOpen).toBe(true);
 
-    // Accessibility: conflict banner has role="status" and Keep mine / Use latest have field-specific aria-labels
+    // Accessibility: conflict banner is a semantic <output> (status role) and Keep mine / Use latest have field-specific aria-labels
     const banner = harness.findAll(
       (n) => n.kind === 'host' && n.props?.['data-testid'] === 'edit-modal-conflict-banner',
     )[0];
-    expect(banner.props.role).toBe('status');
+    expect(banner.type).toBe('output');
     const keepTextBtn = harness.findAll(
       (n) => n.kind === 'host' && n.props?.['data-testid'] === 'conflict-keep-mine-text',
     )[0];

@@ -61,10 +61,13 @@ function createCountingD1(rawDb: D1Database): { db: D1Database; stats: RoundTrip
           return (...values: unknown[]) => wrapStatement(target.bind(...values));
         }
         if (countedMethods.has(prop)) {
-          const method = prop as 'all' | 'first' | 'run';
           return async (...args: unknown[]) => {
             stats.singleCalls++;
-            return (target[method] as (...a: unknown[]) => Promise<unknown>)(...args);
+            const fn = Reflect.get(target, prop, target);
+            if (typeof fn !== 'function') {
+              throw new Error(`Expected D1PreparedStatement.${String(prop)} to be a function`);
+            }
+            return Reflect.apply(fn, target, args);
           };
         }
         const value = Reflect.get(target, prop, target);
@@ -98,27 +101,27 @@ function createCountingD1(rawDb: D1Database): { db: D1Database; stats: RoundTrip
   return { db, stats };
 }
 
-function makeLoaderArgs<P extends Record<string, string> = Record<string, string>>(
+function makeLoaderArgs(
   url: string,
   db: D1Database,
-  params: P = {} as P,
-): ApiRouteArgs<P> {
+  params: Record<string, string | undefined> = {},
+): ApiRouteArgs {
   return {
     request: new Request(url, {
       headers: mockUser ? { Authorization: 'Bearer test-token' } : {},
     }),
     params,
     context: { cloudflare: { env: { ...env, DB: db } } },
-  } as unknown as ApiRouteArgs<P>;
+  };
 }
 
-function makeActionArgs<P extends Record<string, string> = Record<string, string>>(opts: {
+function makeActionArgs(opts: {
   url: string;
   method: string;
   db: D1Database;
   body?: Record<string, unknown>;
-  params?: P;
-}): ApiRouteArgs<P> {
+  params?: Record<string, string>;
+}): ApiRouteArgs<Record<string, string>> {
   return {
     request: new Request(opts.url, {
       method: opts.method,
@@ -128,9 +131,9 @@ function makeActionArgs<P extends Record<string, string> = Record<string, string
       },
       ...(opts.body ? { body: JSON.stringify(opts.body) } : {}),
     }),
-    params: (opts.params ?? {}) as P,
+    params: opts.params ?? {},
     context: { cloudflare: { env: { ...env, DB: opts.db } } },
-  } as unknown as ApiRouteArgs<P>;
+  };
 }
 
 const OWNER = 'batch-owner';
@@ -250,12 +253,12 @@ describe('batched D1 hot-path queries', () => {
       expect(stats.totalRoundTrips()).toBe(1);
       expect(stats.batchSizes).toEqual([3]);
 
-      const data = (await res.json()) as {
+      const data = await res.json<{
         success: boolean;
         todos: Array<{ id: string; pendingDelete: boolean; canDeleteDirectly: boolean }>;
         pendingDeleteRequests: Array<{ id: string; targetId: string; targetLabel: string }>;
         listRevision: number;
-      };
+      }>();
       expect(data.success).toBe(true);
       expect(data.listRevision).toBe(3);
       expect(data.todos[0]).toMatchObject({
@@ -323,7 +326,7 @@ describe('batched D1 hot-path queries', () => {
       expect(stats.totalRoundTrips()).toBe(1);
       expect(stats.batchSizes).toEqual([3]);
 
-      const data = (await res.json()) as {
+      const data = await res.json<{
         todos: Array<{
           id: string;
           pendingDelete: boolean;
@@ -331,7 +334,7 @@ describe('batched D1 hot-path queries', () => {
           claimedByName: string | null;
         }>;
         pendingDeleteRequests: unknown[];
-      };
+      }>();
       expect(data.pendingDeleteRequests).toEqual([]);
       expect(data.todos[0]).toMatchObject({
         id: 't-wish-1',
@@ -349,9 +352,9 @@ describe('batched D1 hot-path queries', () => {
       expect(stats.totalRoundTrips()).toBe(2);
       expect(stats.singleCalls).toBe(0);
 
-      const data = (await res.json()) as {
+      const data = await res.json<{
         todos: Array<{ id: string; pendingDelete: boolean; isOwner: boolean }>;
-      };
+      }>();
       expect(data.todos.map((t) => t.id).sort()).toEqual(['t-priv-1', 't-shared-1', 't-wish-1']);
       expect(data.todos.find((t) => t.id === 't-priv-1')?.pendingDelete).toBe(true);
       expect(data.todos.find((t) => t.id === 't-shared-1')?.isOwner).toBe(false);
@@ -373,9 +376,9 @@ describe('batched D1 hot-path queries', () => {
       expect(stats.totalRoundTrips()).toBe(2);
       expect(stats.singleCalls).toBe(0);
 
-      const data = (await res.json()) as {
+      const data = await res.json<{
         lists: Array<{ id: string; openTaskCount: number; owner: { displayName: string } }>;
-      };
+      }>();
       expect(data.lists.map((l) => l.id).sort()).toEqual([
         'list-empty',
         'list-priv',
@@ -406,7 +409,7 @@ describe('batched D1 hot-path queries', () => {
       expect(res.status).toBe(201);
       expect(stats.totalRoundTrips()).toBe(1);
       expect(stats.batchSizes).toEqual([2]);
-      const data = (await res.json()) as { list: { name: string; owner: { displayName: string } } };
+      const data = await res.json<{ list: { name: string; owner: { displayName: string } } }>();
       expect(data.list).toMatchObject({
         name: 'New Batched List',
         owner: { displayName: 'Owner Display' },
@@ -474,9 +477,7 @@ describe('batched D1 hot-path queries', () => {
       const res = await listActivityForOwner(db, 'list-priv', OWNER);
       expect(res.kind).toBe('ok');
       expect(stats.totalRoundTrips()).toBe(1);
-      if (res.kind === 'ok') {
-        expect(res.entries[0].summary).toBe('Guest note');
-      }
+      expect(res.kind === 'ok' ? res.entries[0]?.summary : undefined).toBe('Guest note');
 
       stats.reset();
       const denied = await listActivityForOwner(db, 'list-priv', OTHER);

@@ -21,9 +21,15 @@ const mocks = vi.hoisted(() => {
       runtimeVersion: 'fingerprint-123456789',
       updateId: '98765432-abcd-ef01-2345-6789abcdef01',
       channel: 'preview',
-      latestContext: null as any,
+      latestContext: null as Record<string, unknown> | null,
       checkForUpdateAsync: vi.fn(async () => ({ isAvailable: false, isRollBackToEmbedded: false })),
-      fetchUpdateAsync: vi.fn(async () => ({ isNew: false, isRollBackToEmbedded: false })),
+      fetchUpdateAsync: vi.fn<
+        () => Promise<{
+          isNew: boolean;
+          isRollBackToEmbedded: boolean;
+          manifest?: { id: string };
+        }>
+      >(async () => ({ isNew: false, isRollBackToEmbedded: false })),
       reloadAsync: vi.fn(async () => {}),
       useUpdates: vi.fn(() => ({
         isUpdatePending: false,
@@ -42,8 +48,8 @@ const mocks = vi.hoisted(() => {
       }),
     },
     application: {
-      nativeApplicationVersion: '4.0.0' as string | null,
-      nativeBuildVersion: '42' as string | null,
+      nativeApplicationVersion: '4.0.0',
+      nativeBuildVersion: '42',
     },
     constants: {
       nativeAppVersion: '4.0.0',
@@ -160,8 +166,8 @@ describe('mobile updates service', () => {
     it('falls back to expoConfig version when Application version is unavailable', () => {
       mocks.application.nativeApplicationVersion = null;
       mocks.application.nativeBuildVersion = null;
-      mocks.constants.nativeAppVersion = undefined as any;
-      mocks.constants.nativeBuildVersion = undefined as any;
+      mocks.constants.nativeAppVersion = undefined;
+      mocks.constants.nativeBuildVersion = undefined;
       mocks.constants.expoConfig = { version: '4.0.0', android: { versionCode: 42 } };
 
       resetUpdateStateForTesting();
@@ -758,7 +764,7 @@ describe('mobile updates service', () => {
         isNew: true,
         isRollBackToEmbedded: false,
         manifest: { id: 'ota-manifest-1' },
-      } as any);
+      });
 
       await checkForUpdate({ manual: true });
       expect(getUpdateState().pendingUpdateId).toBe('ota-manifest-1');

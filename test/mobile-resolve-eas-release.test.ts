@@ -13,6 +13,14 @@ function graphqlResponse(data: unknown) {
   });
 }
 
+function parseJsonBody(init?: RequestInit): { query?: string; variables?: unknown } {
+  return JSON.parse(typeof init?.body === 'string' ? init.body : '{}');
+}
+
+function mockFetch(fn: (...args: Parameters<typeof fetch>) => Promise<Response>): typeof fetch {
+  return Object.assign(fn, { preconnect: () => {} });
+}
+
 describe('resolve-eas-release script', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
@@ -70,8 +78,8 @@ describe('resolve-eas-release script', () => {
       const outputFile = `/tmp/eas-release-ota-${Date.now()}.txt`;
       const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
 
-      const fetchMock = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
-        const body = JSON.parse(String(init?.body || '{}'));
+      const fetchMock = mockFetch(async (_url, init) => {
+        const body = parseJsonBody(init);
         if (String(body.query).includes('ResolveBranchUpdates')) {
           return graphqlResponse({
             app: {
@@ -119,7 +127,7 @@ describe('resolve-eas-release script', () => {
           });
         }
         throw new Error(`Unexpected query: ${body.query}`);
-      }) as unknown as typeof fetch;
+      });
 
       try {
         const result = await main(
@@ -163,8 +171,8 @@ describe('resolve-eas-release script', () => {
 
     it('resolves an APK build by commit SHA', async () => {
       vi.spyOn(console, 'log').mockImplementation(() => {});
-      const fetchMock = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
-        const body = JSON.parse(String(init?.body || '{}'));
+      const fetchMock = mockFetch(async (_url, init) => {
+        const body = parseJsonBody(init);
         expect(String(body.query)).toContain('ResolveProjectBuilds');
         return graphqlResponse({
           app: {
@@ -184,7 +192,7 @@ describe('resolve-eas-release script', () => {
             },
           },
         });
-      }) as unknown as typeof fetch;
+      });
 
       const result = await main(
         {
@@ -208,8 +216,8 @@ describe('resolve-eas-release script', () => {
     it('supports explicit UPDATE_ID and BUILD_ID overrides', async () => {
       vi.spyOn(console, 'log').mockImplementation(() => {});
 
-      const otaFetch = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
-        const body = JSON.parse(String(init?.body || '{}'));
+      const otaFetch = mockFetch(async (_url, init) => {
+        const body = parseJsonBody(init);
         if (String(body.query).includes('ResolveBranchUpdates')) {
           return graphqlResponse({
             app: {
@@ -230,7 +238,7 @@ describe('resolve-eas-release script', () => {
           });
         }
         return graphqlResponse({ app: { byId: { builds: [] } } });
-      }) as unknown as typeof fetch;
+      });
 
       const otaResult = await main(
         {
@@ -243,8 +251,8 @@ describe('resolve-eas-release script', () => {
       expect(otaResult.update_id).toBe('grp-override');
       expect(otaResult.commit_sha).toBe('9999999abcdef');
 
-      const apkFetch = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
-        const body = JSON.parse(String(init?.body || '{}'));
+      const apkFetch = mockFetch(async (_url, init) => {
+        const body = parseJsonBody(init);
         expect(String(body.query)).toContain('ResolveBuildById');
         expect(body.variables).toEqual({ buildId: 'bld-explicit-1' });
         return graphqlResponse({
@@ -260,7 +268,7 @@ describe('resolve-eas-release script', () => {
             },
           },
         });
-      }) as unknown as typeof fetch;
+      });
 
       const apkResult = await main(
         {
@@ -276,8 +284,8 @@ describe('resolve-eas-release script', () => {
 
     it('falls back from OTA to APK in auto mode', async () => {
       vi.spyOn(console, 'log').mockImplementation(() => {});
-      const fetchMock = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
-        const body = JSON.parse(String(init?.body || '{}'));
+      const fetchMock = mockFetch(async (_url, init) => {
+        const body = parseJsonBody(init);
         if (String(body.query).includes('ResolveBranchUpdates')) {
           return graphqlResponse({ app: { byId: { updateBranchByName: { updates: [] } } } });
         }
@@ -298,7 +306,7 @@ describe('resolve-eas-release script', () => {
             },
           },
         });
-      }) as unknown as typeof fetch;
+      });
 
       const result = await main(
         {
@@ -317,13 +325,13 @@ describe('resolve-eas-release script', () => {
       await expect(main({ COMMIT_SHA: 'f2778bd' })).rejects.toThrow(/EXPO_TOKEN/);
       await expect(main({ EXPO_TOKEN: 'tok' })).rejects.toThrow(/COMMIT_SHA/);
 
-      const emptyFetch = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
-        const body = JSON.parse(String(init?.body || '{}'));
+      const emptyFetch = mockFetch(async (_url, init) => {
+        const body = parseJsonBody(init);
         if (String(body.query).includes('ResolveBranchUpdates')) {
           return graphqlResponse({ app: { byId: { updateBranchByName: { updates: [] } } } });
         }
         return graphqlResponse({ app: { byId: { builds: [] } } });
-      }) as unknown as typeof fetch;
+      });
 
       await expect(
         main({ EXPO_TOKEN: 'tok', COMMIT_SHA: '0000000', RELEASE_MODE: 'ota' }, emptyFetch),
@@ -339,7 +347,7 @@ describe('resolve-eas-release script', () => {
     });
 
     it('rejects non-FINISHED explicit builds', async () => {
-      const fetchMock = vi.fn(async () =>
+      const fetchMock = async () =>
         graphqlResponse({
           builds: {
             byId: {
@@ -347,8 +355,7 @@ describe('resolve-eas-release script', () => {
               status: 'IN_PROGRESS',
             },
           },
-        }),
-      ) as unknown as typeof fetch;
+        });
 
       await expect(main({ EXPO_TOKEN: 'tok', BUILD_ID: 'bld-running' }, fetchMock)).rejects.toThrow(
         /IN_PROGRESS/,

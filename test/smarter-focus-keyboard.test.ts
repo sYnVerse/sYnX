@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { findFirst } from './helpers/jsxTree';
 
 const mocks = vi.hoisted(() => {
-  let hookStates: unknown[] = [];
+  let hookStates: any[] = [];
   let hookIndex = 0;
 
   const resetHooks = () => {
@@ -12,6 +12,10 @@ const mocks = vi.hoisted(() => {
   const beginRender = () => {
     hookIndex = 0;
   };
+
+  const isInitializer = <T>(value: T | (() => T)): value is () => T => typeof value === 'function';
+  const isUpdater = <T>(value: T | ((prev: T) => T)): value is (prev: T) => T =>
+    typeof value === 'function';
 
   const jsx = (type: unknown, props: Record<string, unknown> | null, key?: unknown) => ({
     type,
@@ -24,20 +28,20 @@ const mocks = vi.hoisted(() => {
     useState: <T>(initial: T | (() => T)) => {
       const idx = hookIndex++;
       if (!(idx in hookStates)) {
-        hookStates[idx] = typeof initial === 'function' ? (initial as () => T)() : initial;
+        hookStates[idx] = isInitializer(initial) ? initial() : initial;
       }
       const setState = (next: T | ((prev: T) => T)) => {
-        hookStates[idx] =
-          typeof next === 'function' ? (next as (prev: T) => T)(hookStates[idx] as T) : next;
+        const prev: T = hookStates[idx];
+        hookStates[idx] = isUpdater(next) ? next(prev) : next;
       };
-      return [hookStates[idx] as T, setState] as const;
+      return [hookStates[idx], setState] as const;
     },
-    useRef: <T>(initial: T) => {
+    useRef: <T>(initial: T): { current: T } => {
       const idx = hookIndex++;
       if (!(idx in hookStates)) {
         hookStates[idx] = { current: initial };
       }
-      return hookStates[idx] as { current: T };
+      return hookStates[idx];
     },
     useMemo: <T>(factory: () => T) => factory(),
     useCallback: <T extends (...args: never[]) => unknown>(fn: T) => fn,
@@ -45,16 +49,22 @@ const mocks = vi.hoisted(() => {
       fn();
     },
     useEffectEvent: <T extends (...args: never[]) => unknown>(fn: T) => fn,
-    useContext: (ctx: { _currentValue?: unknown }) => ctx?._currentValue,
-    createContext: <T>(defaultValue: T) => ({
-      _currentValue: defaultValue,
-      Provider: ({ children }: { children?: unknown }) => children,
-    }),
+    useContext: (ctx: unknown) =>
+      typeof ctx === 'object' && ctx !== null ? Reflect.get(ctx, '_currentValue') : undefined,
+    createContext: (defaultValue: unknown) => {
+      const ctx = { Provider: ({ children }: { children?: unknown }) => children };
+      Object.defineProperty(ctx, '_currentValue', {
+        value: defaultValue,
+        writable: true,
+        configurable: true,
+      });
+      return ctx;
+    },
     useOptimistic: <T>(passthrough: T) => [passthrough, () => {}] as const,
   };
   react.default = react;
 
-  const makeFetcher = () => ({
+  const makeFetcher = (): any => ({
     state: 'idle',
     data: undefined,
     Form: 'form',
@@ -120,16 +130,15 @@ describe('Issue #308 smarter field focus & keyboard dismissal (web)', () => {
     const tree = EditTaskModal({
       todo: {
         id: 't-1',
-        list_id: 'list-1',
+        listId: 'list-1',
         text: 'Review PR',
-        completed: 0,
-        created_at: 1_700_000_000_000,
+        completed: false,
+        createdAt: 1_700_000_000_000,
         priority: 'none',
-        reminder_at: null,
-        reminder_sent: 0,
+        reminderSent: false,
         recurrence: 'none',
-        is_owner: 1,
-      } as never,
+        isOwner: true,
+      },
       onClose: vi.fn(),
     });
 
@@ -148,8 +157,14 @@ describe('Issue #308 smarter field focus & keyboard dismissal (web)', () => {
       canEdit: true,
       isLoggedIn: true,
       isSharedServerList: false,
-      activeListMeta: { id: 'list-1', name: 'Work' } as never,
-      createFetcher: mocks.makeFetcher() as never,
+      activeListMeta: {
+        id: 'list-1',
+        name: 'Work',
+        owner_id: 'user-1',
+        created_at: 1_700_000_000_000,
+        todos: [],
+      },
+      createFetcher: mocks.makeFetcher(),
       inputRef: { current: null },
       keepFocusAfterCreateRef,
       isCreating: false,
@@ -177,8 +192,13 @@ describe('Issue #308 smarter field focus & keyboard dismissal (web)', () => {
       (el) => el.type === 'input' && typeof el.props.onKeyDown === 'function',
     );
     expect(input).not.toBeNull();
-    const onKeyDown = input!.props.onKeyDown as (e: Record<string, unknown>) => void;
-    expect(typeof onKeyDown).toBe('function');
+    const rawOnKeyDown = input?.props.onKeyDown;
+    expect(typeof rawOnKeyDown).toBe('function');
+    const onKeyDown = (event: Record<string, unknown>) => {
+      if (typeof rawOnKeyDown === 'function') {
+        Reflect.apply(rawOnKeyDown, undefined, [event]);
+      }
+    };
 
     // Plain Enter: does not set keepFocusAfterCreateRef or call requestSubmit
     const plainSubmit = vi.fn();

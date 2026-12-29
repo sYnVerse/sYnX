@@ -3,7 +3,6 @@ import {
   CHANGELOG_CATEGORY_ORDER,
   changelogCategoryRank,
   sortChangelogItems,
-  type ChangelogCategory,
   type ChangelogItem,
   type ReleaseNote,
 } from '../shared/changelog';
@@ -18,7 +17,7 @@ describe('changelog category order helpers', () => {
 
   it('ranks categories by position and puts unknown types last', () => {
     expect(CHANGELOG_CATEGORY_ORDER.map(changelogCategoryRank)).toEqual([0, 1, 2]);
-    expect(changelogCategoryRank('OTHER' as ChangelogCategory)).toBe(
+    expect(Reflect.apply(changelogCategoryRank, undefined, ['OTHER'])).toBe(
       CHANGELOG_CATEGORY_ORDER.length,
     );
   });

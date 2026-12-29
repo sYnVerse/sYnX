@@ -6,12 +6,13 @@ import { findAll, findFirst } from './helpers/jsxTree';
 
 const mocks = vi.hoisted(() => {
   const store = new Map<string, string>();
-  const callWebApi = vi.fn<
-    (
-      endpoint: { path: string; method: string },
-      init: { body: Record<string, unknown> },
-    ) => Promise<Response>
-  >();
+  const callWebApi =
+    vi.fn<
+      (
+        endpoint: { path: string; method: string },
+        init: { body: Record<string, unknown> },
+      ) => Promise<Response>
+    >();
   const jsx = (type: unknown, props: Record<string, unknown> | null, key?: unknown) => ({
     type,
     props: props ?? {},
@@ -20,8 +21,7 @@ const mocks = vi.hoisted(() => {
   const jsxRuntime = { jsx, jsxs: jsx, jsxDEV: jsx, Fragment: Symbol.for('react.fragment') };
   const stateValues = new Map<number, any>();
   let stateIndex = 0;
-  const isInitializer = <T>(value: T | (() => T)): value is () => T =>
-    typeof value === 'function';
+  const isInitializer = <T>(value: T | (() => T)): value is () => T => typeof value === 'function';
   const isUpdater = <T>(value: T | ((prev: T) => T)): value is (prev: T) => T =>
     typeof value === 'function';
   const react = {
@@ -300,20 +300,24 @@ describe('useGuestLists recurrence anchor', () => {
       recoveredDraft: parsed!,
       onClose: vi.fn(),
     });
-    const radios = findAll(tree, (n) => n.props.role === 'radio');
+    const radios = findAll(tree, (n) => n.type === 'input' && n.props.type === 'radio');
     expect(radios).toHaveLength(2);
-    const updateScheduleRadio = findFirst(
-      tree,
-      (n) => n.props.role === 'radio' && n.props.tabIndex === -1,
+    const labels = findAll(tree, (n) => n.type === 'label');
+    const updateScheduleLabel = labels.find((n) =>
+      JSON.stringify(n).includes('Update recurring schedule'),
     );
-    const thisOccurrenceRadio = findFirst(
-      tree,
-      (n) => n.props.role === 'radio' && n.props['aria-checked'] === true,
+    const thisOccurrenceLabel = labels.find((n) =>
+      JSON.stringify(n).includes('This occurrence only'),
     );
+    const updateScheduleRadio = updateScheduleLabel
+      ? findFirst(updateScheduleLabel, (n) => n.type === 'input' && n.props.type === 'radio')
+      : null;
+    const thisOccurrenceRadio = thisOccurrenceLabel
+      ? findFirst(thisOccurrenceLabel, (n) => n.type === 'input' && n.props.type === 'radio')
+      : null;
     expect(updateScheduleRadio).toBeTruthy();
-    expect(updateScheduleRadio!.props['aria-checked']).toBe(false);
+    expect(updateScheduleRadio!.props.checked).toBe(false);
     expect(thisOccurrenceRadio).toBeTruthy();
-    expect(thisOccurrenceRadio!.props.tabIndex).toBe(0);
-    expect(JSON.stringify(thisOccurrenceRadio)).toContain('This occurrence only');
+    expect(thisOccurrenceRadio!.props.checked).toBe(true);
   });
 });
