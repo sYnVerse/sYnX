@@ -98,10 +98,9 @@ export const CalendarScreen: React.FC<{
     }
   }, [handledDateRequestId, onInitialDateRequestHandled]);
   const [modalVisible, setModalVisible] = useState(false);
-  const [showCompleted, setShowCompleted] = useState(false);
-  useEffect(() => {
-    setShowCompleted(false);
-  }, [selectedDate, listId]);
+  const completedScopeKey = `${listId ?? ''}:${selectedDate}`;
+  const [expandedCompletedScope, setExpandedCompletedScope] = useState<string | null>(null);
+  const showCompleted = expandedCompletedScope === completedScopeKey;
 
   const { data: listMeta } = useQuery({
     queryKey: ['list_meta', listId],
@@ -296,7 +295,9 @@ export const CalendarScreen: React.FC<{
           ]}
           onPress={() => {
             triggerImpactHaptic(hapticsEnabled);
-            setShowCompleted((prev) => !prev);
+            setExpandedCompletedScope((prev) =>
+              prev === completedScopeKey ? null : completedScopeKey,
+            );
           }}
           accessibilityRole="button"
           accessibilityState={{ expanded: showCompleted }}

@@ -379,7 +379,7 @@ describe('CalendarScreen completed task filtering (#602)', () => {
       { expanded: true },
     );
 
-    // Switching selectedDate collapses Completed (N)
+    // Switching selectedDate collapses Completed (N) on the same render
     const calendar = findFirst(
       renderCalendarScreen('list-1'),
       (n) => typeof n.props?.onDayPress === 'function',
@@ -387,17 +387,15 @@ describe('CalendarScreen completed task filtering (#602)', () => {
     (calendar.props.onDayPress as (day: { dateString: string }) => void)({
       dateString: tomorrowKey,
     });
-    renderCalendarScreen('list-1');
     expect(getFooterToggle(renderCalendarScreen('list-1')).toggle.props.accessibilityState).toEqual(
       { expanded: false },
     );
 
-    // Re-expand, then switching listId collapses Completed (N)
+    // Re-expand, then switching listId collapses Completed (N) on the same render
     (getFooterToggle(renderCalendarScreen('list-1')).toggle.props.onPress as () => void)();
     expect(getFooterToggle(renderCalendarScreen('list-1')).toggle.props.accessibilityState).toEqual(
       { expanded: true },
     );
-    renderCalendarScreen('list-2');
     expect(getFooterToggle(renderCalendarScreen('list-2')).toggle.props.accessibilityState).toEqual(
       { expanded: false },
     );
