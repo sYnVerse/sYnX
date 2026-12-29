@@ -457,7 +457,21 @@ export interface AccountSettingsSectionProps {
   timeZoneOptions: string[];
   browserTimeZone: string;
   stats: { totalLists: number; totalTasks: number; completedTasks: number };
+  handleSaveSettings: () => boolean;
   handleSignOutSubmit: (e: FormEvent<HTMLFormElement>, options?: { all?: boolean }) => void;
+}
+
+function AccountSaveButton({ onSave }: { onSave: () => boolean }) {
+  return (
+    <button
+      type="button"
+      data-testid="account-save-btn"
+      onClick={onSave}
+      className="w-full mb-6 text-center text-xs font-semibold text-white bg-themeAccentFrom hover:bg-themeAccentTo rounded-xl py-2.5 transition-all cursor-pointer shadow-md active:scale-[0.98]"
+    >
+      Save Account Changes
+    </button>
+  );
 }
 
 export function AccountSettingsSection(props: AccountSettingsSectionProps) {
@@ -488,12 +502,15 @@ export function AccountSettingsSection(props: AccountSettingsSectionProps) {
         dismissNameSuggestion={props.dismissNameSuggestion}
       />
       {props.isLoggedIn && (
-        <HomeTimeZoneField
-          homeTimeZoneInput={props.homeTimeZoneInput}
-          setHomeTimeZoneInput={props.setHomeTimeZoneInput}
-          timeZoneOptions={props.timeZoneOptions}
-          browserTimeZone={props.browserTimeZone}
-        />
+        <>
+          <HomeTimeZoneField
+            homeTimeZoneInput={props.homeTimeZoneInput}
+            setHomeTimeZoneInput={props.setHomeTimeZoneInput}
+            timeZoneOptions={props.timeZoneOptions}
+            browserTimeZone={props.browserTimeZone}
+          />
+          <AccountSaveButton onSave={props.handleSaveSettings} />
+        </>
       )}
       <UsageMetricsCard stats={props.stats} />
       {props.isLoggedIn && (

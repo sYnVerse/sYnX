@@ -209,4 +209,48 @@ describe('Web Settings categorized hub (#569)', () => {
       findFirst(tree, (el) => el.props['data-testid'] === 'settings-mobile-back'),
     ).not.toBeNull();
   });
+
+  it('saves from Account when signed in without breaking Notifications save', () => {
+    const handleSaveSettings = vi.fn(() => true);
+    const props = { ...makeBaseProps(), handleSaveSettings };
+    const render = (overrides: Record<string, unknown> = {}) => {
+      mocks.beginRender();
+      return expandJsxTree(ProfileModal({ ...props, ...overrides }));
+    };
+
+    // Signed-in Account section exposes a save button wired to handleSaveSettings
+    let tree = render();
+    const accountSaveBtn = findFirst(
+      tree,
+      (el) => el.type === 'button' && el.props['data-testid'] === 'account-save-btn',
+    );
+    expect(accountSaveBtn).not.toBeNull();
+    (accountSaveBtn!.props.onClick as () => boolean)();
+    expect(handleSaveSettings).toHaveBeenCalledTimes(1);
+
+    // Notifications section keeps its Save Preferences button wired to handleSaveSettings
+    const notifNavBtn = findFirst(
+      tree,
+      (el) => el.props['data-testid'] === 'settings-nav-notifications',
+    )!;
+    (notifNavBtn.props.onClick as () => void)();
+    tree = render();
+    const notifSaveBtn = findFirst(
+      tree,
+      (el) => el.type === 'button' && collectText(el).includes('Save Preferences'),
+    );
+    expect(notifSaveBtn).not.toBeNull();
+    (notifSaveBtn!.props.onClick as () => boolean)();
+    expect(handleSaveSettings).toHaveBeenCalledTimes(2);
+
+    // Guest Account section hides the save button
+    mocks.resetHooks();
+    const guestTree = render({ isLoggedIn: false });
+    expect(
+      findFirst(
+        guestTree,
+        (el) => el.type === 'button' && el.props['data-testid'] === 'account-save-btn',
+      ),
+    ).toBeNull();
+  });
 });

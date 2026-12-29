@@ -103,6 +103,7 @@ function renderSettingsSection(
           timeZoneOptions={props.timeZoneOptions}
           browserTimeZone={props.browserTimeZone}
           stats={props.stats}
+          handleSaveSettings={props.handleSaveSettings}
           handleSignOutSubmit={handleSignOutSubmit}
         />
       );

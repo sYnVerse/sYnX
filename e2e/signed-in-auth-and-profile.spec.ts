@@ -196,6 +196,29 @@ test.describe('Signed-in Auth & Profile Suite', () => {
     await expect(discordInput).toHaveValue('https://discord.com/api/webhooks/123/abc');
   });
 
+  test('saves display name and home time zone directly from Account settings', async ({ page }) => {
+    const user = createTestUser('account_save');
+    await signInAs(page, user);
+
+    await page.getByTitle('Profile, Statistics & Themes').click();
+    await expect(page.getByTestId('settings-section-account')).toBeVisible();
+    await expect(page.getByLabel('Home time zone')).not.toHaveValue('');
+
+    const newName = `Account Saved ${user.displayName}`;
+    await page.locator("input[placeholder='sYnX user']").fill(newName);
+    await page.getByLabel('Home time zone').fill('America/New_York');
+    await page.getByTestId('account-save-btn').click();
+    await expect(page.locator('aside').getByText(newName)).toBeVisible();
+
+    await page.reload();
+    await waitForHydration(page);
+    await expect(page.locator('aside').getByText(newName)).toBeVisible();
+
+    await page.getByTitle('Profile, Statistics & Themes').click();
+    await expect(page.locator("input[placeholder='sYnX user']")).toHaveValue(newName);
+    await expect(page.getByLabel('Home time zone')).toHaveValue('America/New_York');
+  });
+
   test('unsaved notification settings prompt warns on close and allows cancel or discard', async ({
     page,
   }) => {
