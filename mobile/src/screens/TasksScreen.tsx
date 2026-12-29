@@ -17,7 +17,16 @@ import {
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
-import { ArrowUpDown, Search, Plus, FolderKanban, Pencil, X, Archive } from 'lucide-react-native';
+import {
+  ArrowUpDown,
+  CheckSquare,
+  Search,
+  Plus,
+  FolderKanban,
+  Pencil,
+  X,
+  Archive,
+} from 'lucide-react-native';
 import { callMobileApi } from '../api/callMobileApi';
 import { getMobileOnlineStatus, rescheduleOverdue } from '../api/client';
 import { OfflineQueueBanner } from '../components/OfflineQueueBanner';
@@ -39,18 +48,23 @@ import {
   hasNonExpiredRecoveredDraftForTodo,
   isListCompleted,
   isTaskOrderFixedBySort,
-  resolveListReorderDragOutcome,
-  resolvePriorityModeDragOutcome,
   resolveTaskSortMode,
   shouldSuggestArchivingList,
   sortTasks,
   type InlineTaskListRow,
-  type ListAccessDenialCode,
   type ListActivityEntry,
   type OverdueRescheduleTarget,
   type PendingDeleteRequest,
   type PriorityLevel,
 } from '../shared';
+import {
+  DEFAULT_SUBTASK_ROW_HEIGHT,
+  DEFAULT_TASK_ROW_HEIGHT,
+  TASK_ROW_MARGIN_BOTTOM,
+  buildExpandedSubtaskSpanMap,
+  resolveListReorderDragWithHeights,
+  resolvePriorityModeDragWithHeights,
+} from '../utils/dragRowHeights';
 import {
   clearDismissedArchivePromptForList,
   dismissArchivePromptForList,
@@ -141,22 +155,42 @@ export interface TasksScreenProps {
 /** A row in the task list: a parent task, an indented subtask, or a collapsible section header. */
 type TaskListRow = InlineTaskListRow<TodoItem>;
 
+function extractApiErrorInfo(error: unknown): {
+  hasResponse: boolean;
+  status?: number;
+  code?: string;
+  requiresAuth?: boolean;
+  errorMessage?: string;
+} {
+  if (!error || typeof error !== 'object' || !('response' in error)) {
+    return { hasResponse: false };
+  }
+  const response = (error as { response?: unknown }).response;
+  if (!response || typeof response !== 'object') {
+    return { hasResponse: false };
+  }
+  const respObj = response as { status?: unknown; data?: unknown };
+  const status = typeof respObj.status === 'number' ? respObj.status : undefined;
+  const data =
+    respObj.data && typeof respObj.data === 'object'
+      ? (respObj.data as { code?: unknown; requiresAuth?: unknown; error?: unknown })
+      : undefined;
+  return {
+    hasResponse: true,
+    status,
+    code: typeof data?.code === 'string' ? data.code : undefined,
+    requiresAuth: Boolean(data?.requiresAuth),
+    errorMessage: typeof data?.error === 'string' ? data.error : undefined,
+  };
+}
+
 function classifyListMetaError(error: unknown): {
   kind: ListAccessErrorKind;
   requiresAuth?: boolean;
 } {
-  const err = error as {
-    response?: {
-      status?: number;
-      data?: { code?: string; requiresAuth?: boolean; error?: string };
-    };
-    message?: string;
-    code?: string;
-  };
-  const status = err?.response?.status;
-  const code = err?.response?.data?.code as ListAccessDenialCode | undefined;
+  const { hasResponse, status, code, requiresAuth } = extractApiErrorInfo(error);
 
-  if (!err?.response) {
+  if (!hasResponse) {
     return { kind: 'NETWORK' };
   }
   if (status === 404 || code === 'NOT_FOUND') {
@@ -165,7 +199,7 @@ function classifyListMetaError(error: unknown): {
   if (status === 403 || code === 'PRIVATE_LIST' || code === 'ACCESS_DENIED') {
     return {
       kind: code === 'ACCESS_DENIED' ? 'ACCESS_DENIED' : 'PRIVATE_LIST',
-      requiresAuth: Boolean(err.response?.data?.requiresAuth),
+      requiresAuth,
     };
   }
   return { kind: 'UNKNOWN' };
@@ -217,9 +251,27 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
   const [draggingTask, setDraggingTask] = useState<TodoItem | null>(null);
   const [dragPreviewPriority, setDragPreviewPriority] = useState<PriorityLevel | null>(null);
   const [dragPreviewLabel, setDragPreviewLabel] = useState<string | null>(null);
-  const [reorderListId, setReorderListId] = useState<string | null>(null);
+  const [reorderModeActive, setReorderModeActive] = useState(false);
+  const [prevListIdForReorder, setPrevListIdForReorder] = useState(listId);
+  if (prevListIdForReorder !== listId) {
+    setPrevListIdForReorder(listId);
+    if (reorderModeActive) {
+      setReorderModeActive(false);
+    }
+    if (draggingTask) {
+      setDraggingTask(null);
+      setDragPreviewPriority(null);
+      setDragPreviewLabel(null);
+    }
+  }
   const lastPreviewPriorityRef = React.useRef<PriorityLevel | null>(null);
   const lastReorderTargetRef = React.useRef<number | null>(null);
+  const rowHeightsRef = React.useRef<Record<string, number>>({});
+  const handleRowLayout = React.useCallback((taskId: string, height: number) => {
+    if (Number.isFinite(height) && height > 0) {
+      rowHeightsRef.current[taskId] = height + TASK_ROW_MARGIN_BOTTOM;
+    }
+  }, []);
   const clearDragState = React.useCallback(() => {
     lastPreviewPriorityRef.current = null;
     lastReorderTargetRef.current = null;
@@ -229,14 +281,14 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
   }, []);
   const exitReorderMode = React.useCallback(() => {
     clearDragState();
-    setReorderListId(null);
+    setReorderModeActive(false);
   }, [clearDragState]);
 
   React.useEffect(() => {
     getPinnedWidgetConfig(user?.userId)
       .then(setPinnedConfig)
       .catch(() => {});
-  }, [listId, user?.userId]);
+  }, [user?.userId]);
   // The Completed section starts collapsed and isn't remembered; opening another list collapses it.
   const [completedOpenListId, setCompletedOpenListId] = useState<string | null>(null);
   const completedOpen = completedOpenListId === listId;
@@ -255,14 +307,14 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
   } = useQuery({
     queryKey: ['list_meta', listId],
     queryFn: async () => {
-      const res = await callMobileApi<{ list: TodoList }>(API_ENDPOINTS.lists.get(listId!));
-      return res.data.list as TodoList;
+      const res = await callMobileApi<{ list: TodoList }>(API_ENDPOINTS.lists.get(listId));
+      return res.data.list;
     },
     placeholderData: () =>
       queryClient.getQueryData<TodoList[]>(['lists', 'all'])?.find((l) => l.id === listId),
     enabled: !!listId,
     retry: (failureCount, error) => {
-      const status = (error as { response?: { status?: number } })?.response?.status;
+      const { status } = extractApiErrorInfo(error);
       if (status === 403 || status === 404) return false;
       return failureCount < 2;
     },
@@ -272,7 +324,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
     queryKey: ['lists', 'all'],
     queryFn: async () => {
       const res = await callMobileApi<{ lists: TodoList[] }>(API_ENDPOINTS.lists.listAll());
-      return res.data.lists as TodoList[];
+      return res.data.lists;
     },
     enabled: Boolean(user?.userId),
   });
@@ -282,7 +334,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
   const shareMode = listMeta?.shareMode ?? 'private';
   const isWishlist = Boolean(listMeta?.isWishlist);
   const hideClaimsFromOwner =
-    listMeta?.hideClaimsFromOwner === undefined ? true : Boolean(listMeta.hideClaimsFromOwner);
+    listMeta?.hideClaimsFromOwner === undefined ? true : listMeta.hideClaimsFromOwner;
   const [wishlistModalVisible, setWishlistModalVisible] = useState(false);
   const [editingWishlistItem, setEditingWishlistItem] = useState<TodoItem | null>(null);
 
@@ -338,12 +390,11 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
       await queryClient.invalidateQueries({ queryKey: ['todos', listId] });
       return { ok: true };
     } catch (e: unknown) {
-      const status = (e as { response?: { status?: number } })?.response?.status;
+      const { status, errorMessage } = extractApiErrorInfo(e);
       if (status === 409) {
         await queryClient.invalidateQueries({ queryKey: ['todos', listId] });
       }
-      const msg = (e as { response?: { data?: { error?: string } } })?.response?.data?.error;
-      return { ok: false, error: msg || 'Could not claim this gift.' };
+      return { ok: false, error: errorMessage || 'Could not claim this gift.' };
     }
   };
 
@@ -356,8 +407,8 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
       await queryClient.invalidateQueries({ queryKey: ['todos', listId] });
       return { ok: true };
     } catch (e: unknown) {
-      const msg = (e as { response?: { data?: { error?: string } } })?.response?.data?.error;
-      return { ok: false, error: msg || 'Could not unclaim this gift.' };
+      const { errorMessage } = extractApiErrorInfo(e);
+      return { ok: false, error: errorMessage || 'Could not unclaim this gift.' };
     }
   };
 
@@ -400,17 +451,14 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
       const res = await callMobileApi<{
         todos: TodoItem[];
         pendingDeleteRequests?: PendingDeleteRequest[];
-      }>(API_ENDPOINTS.todos.list(listId!));
+      }>(API_ENDPOINTS.todos.list(listId));
       // Keep pending requests in a sibling cache key (same response).
-      queryClient.setQueryData(
-        ['delete-requests', listId],
-        (res.data.pendingDeleteRequests || []) as PendingDeleteRequest[],
-      );
-      return res.data.todos as TodoItem[];
+      queryClient.setQueryData(['delete-requests', listId], res.data.pendingDeleteRequests || []);
+      return res.data.todos;
     },
     enabled: !!listId && (!!listMeta || !listMetaIsError),
     retry: (failureCount, error) => {
-      const status = (error as { response?: { status?: number } })?.response?.status;
+      const { status } = extractApiErrorInfo(error);
       if (status === 403 || status === 404) return false;
       return failureCount < 2;
     },
@@ -432,9 +480,9 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
     queryKey: ['delete-requests', listId],
     queryFn: async () => {
       const res = await callMobileApi<{ requests?: PendingDeleteRequest[] }>(
-        API_ENDPOINTS.deleteRequests.list(listId!),
+        API_ENDPOINTS.deleteRequests.list(listId),
       );
-      return (res.data.requests || []) as PendingDeleteRequest[];
+      return res.data.requests || [];
     },
     enabled: !!listId && (!!listMeta || !listMetaIsError),
   });
@@ -643,7 +691,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
   const hasListMeta = Boolean(listMeta);
   React.useEffect(() => {
     if (listId && hasListMeta) {
-      refetch();
+      void refetch();
     }
   }, [listId, hasListMeta, refetch]);
 
@@ -705,14 +753,16 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
     };
   }, []);
   React.useEffect(() => {
-    if (!hasRunningTimer) return;
+    if (!hasRunningTimer) return undefined;
     let timer: ReturnType<typeof setTimeout>;
     const tick = () => {
       setTimerNow(Date.now());
       timer = setTimeout(tick, 60_000 - (Date.now() % 60_000) + 50);
     };
     tick();
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+    };
   }, [hasRunningTimer]);
   const editableOverdueCount = useMemo(
     () =>
@@ -867,7 +917,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
   const commitPriorityChange = React.useCallback(
     (task: TodoItem, nextPriority: PriorityLevel) => {
       if (isTempTodoId(task.id)) return;
-      const currentPriority = (task.priority || 'none') as PriorityLevel;
+      const currentPriority: PriorityLevel = task.priority || 'none';
       if (currentPriority === nextPriority) return;
       const previous = queryClient.getQueryData<TodoItem[]>(['todos', listId]);
       updateMutation.mutate(
@@ -892,9 +942,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
     (task: TodoItem) => {
       triggerImpactHaptic();
       const allowPriorityChange = !task.parentId && taskSortMode === 'priority';
-      lastPreviewPriorityRef.current = allowPriorityChange
-        ? ((task.priority || 'none') as PriorityLevel)
-        : null;
+      lastPreviewPriorityRef.current = allowPriorityChange ? task.priority || 'none' : null;
       lastReorderTargetRef.current = null;
       setDraggingTask(task);
       setDragPreviewPriority(null);
@@ -906,8 +954,20 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
   const handleReorderDragMove = React.useCallback(
     (task: TodoItem, dy: number) => {
       const siblings = getReorderSiblings(task);
+      const heights = rowHeightsRef.current;
+      const expandedSpan = task.parentId
+        ? undefined
+        : buildExpandedSubtaskSpanMap(taskRowsRef.current, heights);
       if (taskSortMode === 'priority' && !task.parentId) {
-        const outcome = resolvePriorityModeDragOutcome(siblings, task.id, dy);
+        const outcome = resolvePriorityModeDragWithHeights(
+          siblings,
+          task.id,
+          dy,
+          heights,
+          DEFAULT_TASK_ROW_HEIGHT,
+          undefined,
+          expandedSpan,
+        );
         if (outcome.kind === 'priority') {
           if (lastPreviewPriorityRef.current !== outcome.nextPriority) {
             lastPreviewPriorityRef.current = outcome.nextPriority;
@@ -917,7 +977,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
           setDragPreviewPriority(outcome.nextPriority);
           setDragPreviewLabel(null);
         } else if (outcome.kind === 'reorder') {
-          lastPreviewPriorityRef.current = (task.priority || 'none') as PriorityLevel;
+          lastPreviewPriorityRef.current = task.priority || 'none';
           if (lastReorderTargetRef.current !== outcome.targetIndex) {
             lastReorderTargetRef.current = outcome.targetIndex;
             triggerImpactHaptic();
@@ -925,7 +985,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
           setDragPreviewPriority(null);
           setDragPreviewLabel(`Position ${outcome.positionInGroup} of ${outcome.groupSize}`);
         } else {
-          lastPreviewPriorityRef.current = (task.priority || 'none') as PriorityLevel;
+          lastPreviewPriorityRef.current = task.priority || 'none';
           lastReorderTargetRef.current = null;
           setDragPreviewPriority(null);
           setDragPreviewLabel(null);
@@ -933,12 +993,14 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
         return;
       }
 
-      const outcome = resolveListReorderDragOutcome(
+      const outcome = resolveListReorderDragWithHeights(
         siblings,
         task.id,
         dy,
         taskSortMode,
-        task.parentId ? 46 : 52,
+        heights,
+        task.parentId ? DEFAULT_SUBTASK_ROW_HEIGHT : DEFAULT_TASK_ROW_HEIGHT,
+        expandedSpan,
       );
       if (outcome.kind === 'reorder') {
         if (lastReorderTargetRef.current !== outcome.targetIndex) {
@@ -965,9 +1027,21 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
 
       const siblings = getReorderSiblings(task);
       const targetParentId = task.parentId ?? null;
+      const heights = rowHeightsRef.current;
+      const expandedSpan = task.parentId
+        ? undefined
+        : buildExpandedSubtaskSpanMap(taskRowsRef.current, heights);
 
       if (taskSortMode === 'priority' && !task.parentId) {
-        const outcome = resolvePriorityModeDragOutcome(siblings, task.id, dy);
+        const outcome = resolvePriorityModeDragWithHeights(
+          siblings,
+          task.id,
+          dy,
+          heights,
+          DEFAULT_TASK_ROW_HEIGHT,
+          undefined,
+          expandedSpan,
+        );
         if (outcome.kind === 'priority') {
           commitPriorityChange(task, outcome.nextPriority);
         } else if (outcome.kind === 'reorder') {
@@ -976,12 +1050,14 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
         return;
       }
 
-      const outcome = resolveListReorderDragOutcome(
+      const outcome = resolveListReorderDragWithHeights(
         siblings,
         task.id,
         dy,
         taskSortMode,
-        task.parentId ? 46 : 52,
+        heights,
+        task.parentId ? DEFAULT_SUBTASK_ROW_HEIGHT : DEFAULT_TASK_ROW_HEIGHT,
+        expandedSpan,
       );
       if (outcome.kind === 'reorder') {
         reorderMutation.mutate({ orderedIds: outcome.orderedIds, parentId: targetParentId });
@@ -1038,9 +1114,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
       const res = await callMobileApi<{ entries?: ListActivityEntry[] }>(
         API_ENDPOINTS.lists.activity(listId, params),
       );
-      let rawEntries = res.data.entries;
-      if (!rawEntries) rawEntries = [];
-      const entries = rawEntries as ListActivityEntry[];
+      const entries = res.data.entries ?? [];
       setActivityEntries((prev) => {
         if (replace) return entries;
         const seen = new Set(prev.map((e) => e.id));
@@ -1127,6 +1201,11 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
     deselectAll,
   } = selection;
 
+  const taskRowsRef = React.useRef<TaskListRow[]>([]);
+  React.useEffect(() => {
+    taskRowsRef.current = taskRows;
+  }, [taskRows]);
+
   // Exit selection mode if list becomes non-editable or archived.
   React.useEffect(() => {
     if (!canSelectInList && isSelectionMode) {
@@ -1134,12 +1213,17 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
     }
   }, [canSelectInList, exitSelectionMode, isSelectionMode]);
 
-  // Exit selection mode and flush any pending bulk delete when switching lists.
+  // Exit selection mode, reorder mode, and flush pending bulk deletes when switching lists.
+  const prevListIdRef = React.useRef(listId);
   React.useEffect(() => {
+    if (prevListIdRef.current === listId) return;
+    prevListIdRef.current = listId;
+    rowHeightsRef.current = {};
     exitSelectionMode();
+    exitReorderMode();
     void pendingDeleteController.flush();
     dismissToast('bulk-delete-undo');
-  }, [dismissToast, exitSelectionMode, listId, pendingDeleteController]);
+  }, [dismissToast, exitReorderMode, exitSelectionMode, listId, pendingDeleteController]);
 
   // Flush any pending bulk delete on unmount or when app moves to background/inactive.
   React.useEffect(() => {
@@ -1184,17 +1268,23 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
       return false;
     });
   }, [activeTopLevelTasks, canEdit, isListArchived, isWishlist, taskRows, taskSortMode]);
-  const isReorderMode = reorderListId === listId && !isSelectionMode && canReorderAny;
+  React.useEffect(() => {
+    if (!canReorderAny && reorderModeActive) {
+      exitReorderMode();
+    }
+  }, [canReorderAny, exitReorderMode, reorderModeActive]);
+
+  const isReorderMode = reorderModeActive && !isSelectionMode && canReorderAny;
   const enterReorderMode = React.useCallback(() => {
     if (!canReorderAny) return;
     exitSelectionMode();
     clearDragState();
-    setReorderListId(listId);
-  }, [canReorderAny, clearDragState, exitSelectionMode, listId]);
+    setReorderModeActive(true);
+  }, [canReorderAny, clearDragState, exitSelectionMode]);
 
   // Android hardware back exits selection or reorder mode instead of leaving the screen.
   React.useEffect(() => {
-    if (!isSelectionMode && !isReorderMode) return;
+    if (!isSelectionMode && !isReorderMode) return undefined;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       if (isSelectionMode) {
         exitSelectionMode();
@@ -1667,7 +1757,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
           kind={accessError.kind}
           requiresAuth={accessError.requiresAuth}
           onRetry={() => {
-            refetchListMeta();
+            void refetchListMeta();
           }}
           onGoToMyLists={onGoToMyLists}
         />
@@ -1681,7 +1771,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
       <View style={[styles.container, { backgroundColor: theme.bg }]}>
         <ListAccessErrorState
           kind={classified.kind}
-          onRetry={() => refetch()}
+          onRetry={() => void refetch()}
           onGoToMyLists={onGoToMyLists}
         />
       </View>
@@ -1843,7 +1933,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
               <TouchableOpacity
                 testID="tasks-select-mode-btn"
                 style={[
-                  styles.headerTextBtn,
+                  styles.headerIconBtn,
                   { backgroundColor: theme.inputBg, borderColor: theme.inputBorder },
                 ]}
                 onPress={() => {
@@ -1855,9 +1945,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
                 accessibilityLabel="Select tasks"
                 hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
               >
-                <Text style={[styles.headerTextBtnLabel, { color: theme.textPrimary }]}>
-                  Select
-                </Text>
+                <CheckSquare size={17} color={theme.textSecondary} />
               </TouchableOpacity>
             ) : null}
 
@@ -2375,6 +2463,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
                   }
                   canDragPriority={false}
                   reorderMode={isReorderMode}
+                  onRowLayout={handleRowLayout}
                   canDragReorder={canDragTaskToReorder({
                     canEdit,
                     sortMode: taskSortMode,
@@ -2445,6 +2534,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
                   task: row.task,
                 })}
                 reorderMode={isReorderMode}
+                onRowLayout={handleRowLayout}
                 isDraggingPriority={
                   draggingTask?.id === row.task.id && dragPreviewPriority !== null
                 }
@@ -2531,7 +2621,12 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
       <TaskModal
         visible={modalVisible}
         isSubtask={Boolean(creatingSubtaskForParent)}
-        parentTaskTitle={creatingSubtaskForParent?.text}
+        parentTaskTitle={
+          creatingSubtaskForParent
+            ? (rawTodos?.find((t) => t.id === creatingSubtaskForParent.id)?.text ??
+              creatingSubtaskForParent.text)
+            : undefined
+        }
         currentListId={listId}
         availableLists={allLists
           .filter(
