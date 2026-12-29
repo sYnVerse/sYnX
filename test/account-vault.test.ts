@@ -240,9 +240,7 @@ describe('Web multi-account vault & cookies (#270)', () => {
       badSlot,
     );
     expect(badRes.ok).toBe(false);
-    if (!badRes.ok) {
-      expect(badRes.remaining.map((r) => r.userId)).toEqual(['user-a']);
-    }
+    expect(badRes.ok ? [] : badRes.remaining.map((r) => r.userId)).toEqual(['user-a']);
 
     const goodSlot = (await getVaultAccount(db, vaultId, 'user-a'))!;
     const goodRes = await activateWebAccountSlot(
@@ -252,12 +250,10 @@ describe('Web multi-account vault & cookies (#270)', () => {
       goodSlot,
     );
     expect(goodRes.ok).toBe(true);
-    if (goodRes.ok) {
-      const setCookies = goodRes.headers.getSetCookie?.() ?? [];
-      expect(
-        setCookies.some((c) => c.includes(`synx_auth_session=${encodeURIComponent(tokenA)}`)),
-      ).toBe(true);
-      expect(setCookies.some((c) => c.includes(`${ACCOUNT_VAULT_COOKIE}=${vaultId}`))).toBe(true);
-    }
+    const setCookies = goodRes.ok ? (goodRes.headers.getSetCookie?.() ?? []) : [];
+    expect(
+      setCookies.some((c) => c.includes(`synx_auth_session=${encodeURIComponent(tokenA)}`)),
+    ).toBe(true);
+    expect(setCookies.some((c) => c.includes(`${ACCOUNT_VAULT_COOKIE}=${vaultId}`))).toBe(true);
   });
 });

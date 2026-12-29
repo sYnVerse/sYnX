@@ -26,7 +26,10 @@ const mocks = vi.hoisted(() => {
         Consumer: () => null,
         _currentValue: defaultValue,
       }),
-      useContext: (ctx: any) => ctx?._currentValue,
+      useContext: (ctx: unknown) =>
+        ctx && typeof ctx === 'object'
+          ? Object.getOwnPropertyDescriptor(ctx, '_currentValue')?.value
+          : undefined,
       useState: (initial: any) => {
         const idx = stateIndex++;
         if (!(idx in states)) {
@@ -47,7 +50,7 @@ const mocks = vi.hoisted(() => {
       useEffect: () => {},
       useCallback: (fn: any) => fn,
     },
-    queryClient: null as unknown as QueryClient,
+    queryClient: new QueryClient(),
     lastMutationPromise: Promise.resolve(),
     alertCalls: [] as { title: string; message?: string; buttons?: any[]; options?: any }[],
     apiPost: vi.fn<(...args: any[]) => Promise<{ data: any }>>(),
@@ -522,16 +525,16 @@ describe('check-off requests from widgets and reminders (#225)', () => {
 
   it('blocks reopening a subtask when its cached parent is completed (#283)', () => {
     const doneParent = makeTodo({ id: 'p-done', text: 'Done Parent', completed: true });
-    const doneSub = makeTodo({
+    const completedSub = makeTodo({
       id: 's-done',
       parentId: 'p-done',
       text: 'Done Sub',
       completed: true,
     });
-    mocks.queryClient.setQueryData(['todos', 'list-1'], [doneParent, doneSub]);
+    mocks.queryClient.setQueryData(['todos', 'list-1'], [doneParent, completedSub]);
 
     const { setCompleted } = useSetTodoCompleted('list-1');
-    setCompleted(doneSub, false);
+    setCompleted(completedSub, false);
 
     expect(mocks.apiPost).not.toHaveBeenCalled();
     expect(mocks.showError).toHaveBeenCalledWith('Reopen the parent task first.');

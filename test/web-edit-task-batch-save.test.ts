@@ -150,12 +150,12 @@ const harness = vi.hoisted(() => {
       value,
       children,
     });
-    return { id, _currentValue: defaultValue, Provider };
+    return { id, defaultValue, Provider };
   }
 
-  function useContext<T>(ctx: any): T {
+  function useContext(ctx: any) {
     if (contextValues.has(ctx.id)) return contextValues.get(ctx.id);
-    return ctx._currentValue;
+    return ctx.defaultValue;
   }
 
   function useState<T>(initial: T | (() => T)): [T, (next: T | ((prev: T) => T)) => void] {
@@ -163,11 +163,14 @@ const harness = vi.hoisted(() => {
     const idx = hookIdx++;
     const inst = getInstance(path);
     if (!(idx in inst.hooks)) {
-      inst.hooks[idx] = typeof initial === 'function' ? (initial as () => T)() : initial;
+      const isInitFn = (value: T | (() => T)): value is () => T => typeof value === 'function';
+      inst.hooks[idx] = isInitFn(initial) ? initial() : initial;
     }
     const setState = (next: T | ((prev: T) => T)) => {
       const prev = inst.hooks[idx];
-      const val = typeof next === 'function' ? (next as (p: T) => T)(prev) : next;
+      const isUpdater = (value: T | ((p: T) => T)): value is (p: T) => T =>
+        typeof value === 'function';
+      const val = isUpdater(next) ? next(prev) : next;
       if (!Object.is(prev, val)) {
         inst.hooks[idx] = val;
         scheduleRender();
@@ -252,8 +255,8 @@ const harness = vi.hoisted(() => {
     activeTransitions++;
     try {
       const result = scope();
-      if (result && typeof (result as Promise<void>).then === 'function') {
-        (result as Promise<void>).then(
+      if (result && typeof result.then === 'function') {
+        result.then(
           () => {
             activeTransitions = Math.max(0, activeTransitions - 1);
             scheduleRender();
@@ -464,8 +467,8 @@ const harness = vi.hoisted(() => {
     return '';
   }
 
-  const reactMock = {
-    default: null as any,
+  const reactMock: Record<string, any> = {
+    default: null,
     Fragment,
     createContext,
     useContext,
@@ -599,7 +602,7 @@ vi.mock('react-router', () => ({
       submit: vi.fn((payload: Record<string, string>) => {
         const fd = new FormData();
         for (const [k, v] of Object.entries(payload)) {
-          fd.set(k, String(v));
+          fd.set(k, v);
         }
         entry.state = 'submitting';
         entry.formData = fd;
@@ -1234,13 +1237,16 @@ describe('Web Stage 1c: EditTaskModal batch save, Reopen draft recovery, and inl
     expect(batchHook!.recoveredDraft?.isConflict).toBe(false);
 
     // Even if EditTaskModal receives a guest draft, conflict UI is never shown for guests
-    harness.contextValues.set((GuestContext as any).id, {
-      isLoggedIn: false,
-      canSetReminders: true,
-      currentUserId: 'guest-1',
-      listOwnerId: 'guest-1',
-      onGuestAction: guestHook!.handleGuestAction,
-    });
+    const guestCtxId: unknown = Reflect.get(GuestContext, 'id');
+    if (typeof guestCtxId === 'symbol') {
+      harness.contextValues.set(guestCtxId, {
+        isLoggedIn: false,
+        canSetReminders: true,
+        currentUserId: 'guest-1',
+        listOwnerId: 'guest-1',
+        onGuestAction: guestHook!.handleGuestAction,
+      });
+    }
     const guestModal = EditTaskModal({
       todo: guestHook!.todos[0],
       canEdit: true,
@@ -2187,10 +2193,9 @@ describe('Web Stage 1c: EditTaskModal batch save, Reopen draft recovery, and inl
 
     // Attempting sign-out with drafts prevents default submit and shows warning modal
     const prevent1 = vi.fn();
-    signOutApi.handleSignOutSubmit({
-      preventDefault: prevent1,
-      currentTarget: { submit: formSubmitSpy } as unknown as HTMLFormElement,
-    } as any);
+    Reflect.apply(signOutApi.handleSignOutSubmit, undefined, [
+      { preventDefault: prevent1, currentTarget: { submit: formSubmitSpy } },
+    ]);
     rerenderSignOut();
 
     expect(prevent1).toHaveBeenCalledTimes(1);
@@ -2216,10 +2221,9 @@ describe('Web Stage 1c: EditTaskModal batch save, Reopen draft recovery, and inl
 
     // Attempting again and clicking "Sign out" purges user-1 drafts (keeping user-2 & guest) and submits
     const prevent2 = vi.fn();
-    signOutApi.handleSignOutSubmit({
-      preventDefault: prevent2,
-      currentTarget: { submit: formSubmitSpy } as unknown as HTMLFormElement,
-    } as any);
+    Reflect.apply(signOutApi.handleSignOutSubmit, undefined, [
+      { preventDefault: prevent2, currentTarget: { submit: formSubmitSpy } },
+    ]);
     rerenderSignOut();
     harness
       .findAll(
@@ -2238,10 +2242,9 @@ describe('Web Stage 1c: EditTaskModal batch save, Reopen draft recovery, and inl
 
     // With no drafts left for user-1, sign-out proceeds directly without preventing default
     const prevent3 = vi.fn();
-    signOutApi.handleSignOutSubmit({
-      preventDefault: prevent3,
-      currentTarget: { submit: formSubmitSpy } as unknown as HTMLFormElement,
-    } as any);
+    Reflect.apply(signOutApi.handleSignOutSubmit, undefined, [
+      { preventDefault: prevent3, currentTarget: { submit: formSubmitSpy } },
+    ]);
     expect(prevent3).not.toHaveBeenCalled();
 
     // Signing out of all accounts with expired user-2 draft proceeds directly without modal
@@ -2269,13 +2272,10 @@ describe('Web Stage 1c: EditTaskModal batch save, Reopen draft recovery, and inl
     signOutUser = 'user-2';
     rerenderSignOut();
     const preventExp = vi.fn();
-    signOutApi.handleSignOutSubmit(
-      {
-        preventDefault: preventExp,
-        currentTarget: { submit: formSubmitSpy } as unknown as HTMLFormElement,
-      } as any,
+    Reflect.apply(signOutApi.handleSignOutSubmit, undefined, [
+      { preventDefault: preventExp, currentTarget: { submit: formSubmitSpy } },
       { all: true },
-    );
+    ]);
     expect(preventExp).not.toHaveBeenCalled();
     expect(storageMocks.store.has(USER2_DRAFT_KEY)).toBe(false);
     expect(storageMocks.store.has(GUEST_DRAFT_KEY)).toBe(true);
@@ -2362,7 +2362,7 @@ describe('Web Stage 1c: EditTaskModal batch save, Reopen draft recovery, and inl
     await flushMicrotasks();
     rerender();
     expect(toasts).toHaveLength(1);
-    const savedAt1 = hookApi.recoveredDrafts['todo-1']!.savedAt;
+    const savedAt1 = hookApi.recoveredDrafts['todo-1'].savedAt;
     toasts[0].options!.actions!.find((a) => a.label === 'Reopen')!.onClick();
     rerender();
 

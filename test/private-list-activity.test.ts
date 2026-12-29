@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { env } from 'cloudflare:test';
+import { RouterContextProvider } from 'react-router';
+import { createExecutionContext, env } from 'cloudflare:test';
+import { cloudflareContext } from '../backend/services/context.server';
 
 let currentWebUser = {
   userId: 'user-owner',
@@ -77,30 +79,38 @@ describe('Private list activity log & access control (#231)', () => {
 
     const ownerResult = await listActivityForOwner(env.DB, listId, 'user-owner');
     expect(ownerResult.kind).toBe('ok');
-    if (ownerResult.kind === 'ok') {
-      expect(ownerResult.entries).toHaveLength(1);
-      expect(ownerResult.entries[0]).toMatchObject({
-        action: 'task_created',
-        summary: 'Draft roadmap',
-        clientIp: null,
-        userAgent: null,
-      });
-    }
+    if (ownerResult.kind !== 'ok') throw new Error('Expected ok result');
+    expect(ownerResult.entries).toHaveLength(1);
+    expect(ownerResult.entries[0]).toMatchObject({
+      action: 'task_created',
+      summary: 'Draft roadmap',
+      clientIp: null,
+      userAgent: null,
+    });
 
     const otherResult = await listActivityForOwner(env.DB, listId, 'user-stranger');
     expect(otherResult.kind).toBe('forbidden');
+
+    const makeCtx = (overrides: Partial<Env> = {}) => {
+      const ctx = new RouterContextProvider();
+      ctx.set(cloudflareContext, {
+        env: { ...env, ...overrides },
+        ctx: createExecutionContext(),
+      });
+      return ctx;
+    };
 
     const ownerReq = new Request(`https://example.com/api/v1/lists/${listId}/activity`);
     const ownerRes = await activityApiLoader({
       request: ownerReq,
       params: { id: listId },
-      context: { cloudflare: { env: { DB: env.DB } } },
-    } as never);
+      context: makeCtx(),
+    });
     expect(ownerRes.status).toBe(200);
-    const ownerBody = (await ownerRes.json()) as {
+    const ownerBody = await ownerRes.json<{
       success: boolean;
       entries: Array<{ summary: string | null; clientIp: string | null; userAgent: string | null }>;
-    };
+    }>();
     expect(ownerBody.success).toBe(true);
     expect(ownerBody.entries).toHaveLength(1);
     expect(ownerBody.entries[0]).toMatchObject({
@@ -117,8 +127,8 @@ describe('Private list activity log & access control (#231)', () => {
     const strangerRes = await activityApiLoader({
       request: new Request(`https://example.com/api/v1/lists/${listId}/activity`),
       params: { id: listId },
-      context: { cloudflare: { env: { DB: env.DB } } },
-    } as never);
+      context: makeCtx(),
+    });
     expect(strangerRes.status).toBe(403);
   });
 
@@ -135,18 +145,32 @@ describe('Private list activity log & access control (#231)', () => {
       summary: 'Submit tax form',
     });
 
+    const makeCtx = () => {
+      const ctx = new RouterContextProvider();
+      ctx.set(cloudflareContext, {
+        env: { ...env, JWT_SECRET: 'test-secret' },
+        ctx: createExecutionContext(),
+      });
+      return ctx;
+    };
+
     const ownerRes = await listLoader({
       request: new Request(`https://synx.christran.io/${listId}`),
       params: { id: listId },
-      context: { cloudflare: { env: { DB: env.DB, JWT_SECRET: 'test-secret' } } },
-    } as never);
+      context: makeCtx(),
+      unstable_pattern: '',
+    });
     expect(ownerRes).not.toBeInstanceOf(Response);
-    const ownerPayload =
-      ownerRes && typeof ownerRes === 'object' && 'data' in ownerRes
-        ? (ownerRes as { data: { listActivity: Promise<unknown[]> } }).data
-        : (ownerRes as { listActivity: Promise<unknown[]> });
+    const extractListActivity = async (res: unknown): Promise<unknown[]> => {
+      if (!res || typeof res !== 'object') throw new Error('Expected loader payload object');
+      const inner = 'data' in res && res.data && typeof res.data === 'object' ? res.data : res;
+      if (!('listActivity' in inner)) throw new Error('Expected listActivity in payload');
+      const val = await inner.listActivity;
+      if (!Array.isArray(val)) throw new Error('Expected listActivity array');
+      return val;
+    };
 
-    const ownerEntries = await ownerPayload.listActivity;
+    const ownerEntries = await extractListActivity(ownerRes);
     expect(ownerEntries).toHaveLength(1);
     expect(ownerEntries[0]).toMatchObject({
       action: 'task_completed',
@@ -166,13 +190,10 @@ describe('Private list activity log & access control (#231)', () => {
     const guestRes = await listLoader({
       request: new Request(`https://synx.christran.io/guest-only-list`),
       params: { id: 'guest-only-list' },
-      context: { cloudflare: { env: { DB: env.DB, JWT_SECRET: 'test-secret' } } },
-    } as never);
+      context: makeCtx(),
+      unstable_pattern: '',
+    });
     expect(guestRes).not.toBeInstanceOf(Response);
-    const guestPayload =
-      guestRes && typeof guestRes === 'object' && 'data' in guestRes
-        ? (guestRes as { data: { listActivity: Promise<unknown[]> } }).data
-        : (guestRes as { listActivity: Promise<unknown[]> });
-    expect(await guestPayload.listActivity).toEqual([]);
+    expect(await extractListActivity(guestRes)).toEqual([]);
   });
 });

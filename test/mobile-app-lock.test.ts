@@ -41,18 +41,20 @@ const mocks = vi.hoisted(() => {
   });
   const jsxRuntime = { jsx, jsxs: jsx, jsxDEV: jsx, Fragment: Symbol.for('react.fragment') };
 
+  const isZeroArgFn = (value: unknown): value is () => unknown => typeof value === 'function';
+  const isUnaryFn = (value: unknown): value is (arg: unknown) => unknown =>
+    typeof value === 'function';
   const react: Record<string, unknown> = {
     ...jsxRuntime,
-    useState: <T>(initial: T | (() => T)) => {
+    useState: (initial: unknown) => {
       const idx = hookIndex++;
       if (!(idx in hookStates)) {
-        hookStates[idx] = typeof initial === 'function' ? (initial as () => T)() : initial;
+        hookStates[idx] = isZeroArgFn(initial) ? initial() : initial;
       }
-      const setState = (next: T | ((prev: T) => T)) => {
-        hookStates[idx] =
-          typeof next === 'function' ? (next as (prev: T) => T)(hookStates[idx] as T) : next;
+      const setState = (next: unknown) => {
+        hookStates[idx] = isUnaryFn(next) ? next(hookStates[idx]) : next;
       };
-      return [hookStates[idx] as T, setState] as const;
+      return [hookStates[idx], setState] as const;
     },
     useEffect: () => {},
     useCallback: <T>(fn: T) => fn,
@@ -532,7 +534,11 @@ describe('AppLockGate', () => {
       (el: El) => el.type === mocks.TouchableOpacity && el.props.testID === 'app-lock-unlock-btn',
     );
     expect(unlockBtn).not.toBeNull();
-    (unlockBtn!.props.onPress as () => void)();
+    const onUnlockPress = unlockBtn?.props.onPress;
+    expect(typeof onUnlockPress).toBe('function');
+    if (typeof onUnlockPress === 'function') {
+      Reflect.apply(onUnlockPress, undefined, []);
+    }
     expect(onUnlock).toHaveBeenCalledTimes(1);
   });
 });
@@ -569,7 +575,11 @@ describe('AccountSettingsSection App Lock UI', () => {
     expect(appLockSwitch?.props.value).toBe(false);
     expect(appLockSwitch?.props.disabled).toBe(false);
 
-    (appLockSwitch!.props.onValueChange as (val: boolean) => void)(true);
+    const onValueChange = appLockSwitch?.props.onValueChange;
+    expect(typeof onValueChange).toBe('function');
+    if (typeof onValueChange === 'function') {
+      Reflect.apply(onValueChange, undefined, [true]);
+    }
     expect(mocks.handleToggleAppLock).toHaveBeenCalledWith(true);
   });
 

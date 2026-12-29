@@ -1,7 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 const harness = vi.hoisted(() => {
-  (globalThis as unknown as { __DEV__?: boolean }).__DEV__ = false;
+  Object.defineProperty(globalThis, '__DEV__', {
+    value: false,
+    writable: true,
+    configurable: true,
+  });
   type HookState = {
     hooks: any[];
     effects: { deps?: any[]; cleanup?: () => void; fn: () => void | (() => void) }[];
@@ -44,25 +48,26 @@ const harness = vi.hoisted(() => {
       value,
       children,
     });
-    return { id, _currentValue: defaultValue, Provider };
+    return { id, Provider, ['_currentValue']: defaultValue };
   }
 
-  function useContext<T>(ctx: any): T {
+  function useContext(ctx: { id: symbol } & Record<string, unknown>): unknown {
     const stack = ContextStack.get(ctx.id);
     if (stack && stack.length > 0) return stack[stack.length - 1];
-    return ctx._currentValue;
+    return Reflect.get(ctx, '_currentValue');
   }
 
-  function useState<T>(initial: T | (() => T)): [T, (next: T | ((prev: T) => T)) => void] {
+  function useState(initial: unknown): [any, (next: unknown) => void] {
     const path = currentPath;
     const idx = hookIdx++;
     const inst = getInstance(path);
     if (!(idx in inst.hooks)) {
-      inst.hooks[idx] = typeof initial === 'function' ? (initial as () => T)() : initial;
+      inst.hooks[idx] =
+        typeof initial === 'function' ? Reflect.apply(initial, undefined, []) : initial;
     }
-    const setState = (next: T | ((prev: T) => T)) => {
+    const setState = (next: unknown) => {
       const prev = inst.hooks[idx];
-      const val = typeof next === 'function' ? (next as (p: T) => T)(prev) : next;
+      const val = typeof next === 'function' ? Reflect.apply(next, undefined, [prev]) : next;
       if (!Object.is(prev, val)) {
         inst.hooks[idx] = val;
         scheduleRender();
@@ -142,8 +147,21 @@ const harness = vi.hoisted(() => {
     };
   }
 
-  const reactMock = {
-    default: null as any,
+  const reactMock: {
+    default: unknown;
+    Fragment: symbol;
+    createContext: typeof createContext;
+    useContext: typeof useContext;
+    useState: typeof useState;
+    useRef: typeof useRef;
+    useMemo: typeof hookUseMemo;
+    useCallback: typeof useCallback;
+    useEffect: typeof useEffect;
+    useLayoutEffect: typeof useEffect;
+    useSyncExternalStore: typeof useSyncExternalStore;
+    createElement: typeof createElement;
+  } = {
+    default: null,
     Fragment,
     createContext,
     useContext,

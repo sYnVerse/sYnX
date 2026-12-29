@@ -6,6 +6,16 @@ import {
   type ShortcutKeyEventLike,
 } from '../web/app/features/list/hooks/useKeyboardShortcuts';
 
+function makeTarget(props: {
+  tagName: string;
+  isContentEditable?: boolean;
+  getAttribute?: (name: string) => string | null;
+  closest?: (selector: string) => object | null;
+}): EventTarget {
+  const el = Object.create(EventTarget.prototype);
+  return Object.assign(el, props);
+}
+
 function makeKeyEvent(
   key: string,
   overrides: Partial<ShortcutKeyEventLike> = {},
@@ -15,7 +25,7 @@ function makeKeyEvent(
     ctrlKey: false,
     metaKey: false,
     altKey: false,
-    target: { tagName: 'BODY' } as unknown as EventTarget,
+    target: makeTarget({ tagName: 'BODY' }),
     ...overrides,
   };
 }
@@ -42,26 +52,26 @@ describe('Web global keyboard shortcuts (#398)', () => {
 
   it('strictly suppresses shortcuts inside input, textarea, select, and contenteditable targets', () => {
     for (const tagName of ['INPUT', 'TEXTAREA', 'SELECT', 'input', 'textarea']) {
-      const target = { tagName } as unknown as EventTarget;
+      const target = makeTarget({ tagName });
       expect(isEditableTarget(target)).toBe(true);
       expect(resolveShortcutAction(makeKeyEvent('/', { target }))).toBeNull();
       expect(resolveShortcutAction(makeKeyEvent('n', { target }))).toBeNull();
       expect(resolveShortcutAction(makeKeyEvent('?', { target }))).toBeNull();
     }
 
-    const contentEditableEl = {
+    const contentEditableEl = makeTarget({
       tagName: 'DIV',
       isContentEditable: true,
-    } as unknown as EventTarget;
+    });
     expect(isEditableTarget(contentEditableEl)).toBe(true);
     expect(resolveShortcutAction(makeKeyEvent('j', { target: contentEditableEl }))).toBeNull();
 
-    const nestedInContentEditable = {
+    const nestedInContentEditable = makeTarget({
       tagName: 'SPAN',
       isContentEditable: false,
       getAttribute: () => null,
       closest: (sel: string) => (sel.includes('contenteditable') ? {} : null),
-    } as unknown as EventTarget;
+    });
     expect(isEditableTarget(nestedInContentEditable)).toBe(true);
     expect(
       resolveShortcutAction(makeKeyEvent('k', { target: nestedInContentEditable })),
@@ -93,7 +103,11 @@ describe('Web global keyboard shortcuts (#398)', () => {
 
   it('detects open modal dialogs in the DOM', () => {
     expect(hasOpenModalInDom(undefined)).toBe(false);
-    expect(hasOpenModalInDom({ querySelector: () => null } as unknown as Document)).toBe(false);
-    expect(hasOpenModalInDom({ querySelector: () => ({}) } as unknown as Document)).toBe(true);
+    expect(
+      hasOpenModalInDom(Object.assign(Object.create(Document.prototype), { querySelector: () => null })),
+    ).toBe(false);
+    expect(
+      hasOpenModalInDom(Object.assign(Object.create(Document.prototype), { querySelector: () => ({}) })),
+    ).toBe(true);
   });
 });

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { env } from 'cloudflare:test';
+import { createExecutionContext, env } from 'cloudflare:test';
+import { TodoManager } from '../backend/services/to-do-manager';
 import { RouterContextProvider } from 'react-router';
 import {
   USER_SETTINGS_SYNC_SCOPES,
@@ -22,46 +23,52 @@ import type { ListActionContext } from '../web/app/features/list/actions/context
 
 function makeFakeListSyncDo() {
   const userEvents: Array<{ channel: string; event: unknown }> = [];
-  const ns = {
-    idFromName: (name: string) => name,
-    get: (name: string) => ({
-      broadcastUser: async (event: unknown) => {
-        userEvents.push({ channel: name, event });
-      },
-      broadcastList: async () => {},
-      closeListDeleted: async () => {},
-      enforceListAccess: async () => {},
-      revokeSession: async () => {},
-    }),
-  };
-  return { ns: ns as unknown as DurableObjectNamespace, userEvents };
+  const originalIdFromName = env.LIST_SYNC_DO.idFromName.bind(env.LIST_SYNC_DO);
+  const originalGet = env.LIST_SYNC_DO.get.bind(env.LIST_SYNC_DO);
+  const idToName = new Map<string, string>();
+  vi.spyOn(env.LIST_SYNC_DO, 'idFromName').mockImplementation((name: string) => {
+    const id = originalIdFromName(name);
+    idToName.set(id.toString(), name);
+    return id;
+  });
+  vi.spyOn(env.LIST_SYNC_DO, 'get').mockImplementation((id: DurableObjectId) => {
+    const stub = originalGet(id);
+    const channel = idToName.get(id.toString()) ?? id.toString();
+    vi.spyOn(stub, 'broadcastUser').mockImplementation(async (event: unknown) => {
+      userEvents.push({ channel, event });
+    });
+    vi.spyOn(stub, 'broadcastList').mockResolvedValue(undefined);
+    vi.spyOn(stub, 'closeListDeleted').mockResolvedValue(undefined);
+    vi.spyOn(stub, 'enforceListAccess').mockResolvedValue(undefined);
+    vi.spyOn(stub, 'revokeSession').mockResolvedValue(undefined);
+    return stub;
+  });
+  return { ns: env.LIST_SYNC_DO, userEvents };
 }
 
 function makeCtx() {
   const pending: Promise<unknown>[] = [];
-  const ctx = {
-    waitUntil: (p: Promise<unknown>) => {
-      pending.push(p);
-    },
-    passThroughOnException: () => {},
-  } as unknown as ExecutionContext;
+  const ctx = createExecutionContext();
+  const waitUntil = (p: Promise<unknown>) => {
+    pending.push(p);
+  };
+  vi.spyOn(ctx, 'waitUntil').mockImplementation(waitUntil);
   const flush = async () => {
     await Promise.allSettled(pending);
     pending.length = 0;
   };
-  return { ctx, flush, waitUntil: ctx.waitUntil.bind(ctx) };
+  return { ctx, flush, waitUntil };
 }
 
 function makeApiHarness(testUser: string, testEmail: string) {
-  const { ns, userEvents } = makeFakeListSyncDo();
+  const { userEvents } = makeFakeListSyncDo();
   const { ctx, flush } = makeCtx();
-  const testEnv = {
+  const testEnv: Env = {
     ...env,
     ALLOW_DEV_TEST_AUTH: 'true',
-    LIST_SYNC_DO: ns,
   };
   const routerCtx = new RouterContextProvider();
-  routerCtx.set(cloudflareContext, { env: testEnv as unknown as Env, ctx } as never);
+  routerCtx.set(cloudflareContext, { env: testEnv, ctx });
   const authHeader = `Bearer e2e_test_session:${encodeURIComponent(testUser)}:${encodeURIComponent(testEmail)}`;
 
   const send = async (
@@ -234,20 +241,25 @@ describe('backend and web user settings broadcast emission (#572)', () => {
       const formData = new FormData();
       for (const [k, v] of Object.entries(form)) formData.set(k, v);
       return {
+        request: new Request('https://synx.test/list-1', { method: 'POST', body: formData }),
         isLoggedIn: true,
         db: env.DB,
         userId: TEST_USER,
         email: TEST_EMAIL,
         formData,
-        env: { ...env, LIST_SYNC_DO: ns } as unknown as Env,
+        env: { ...env, LIST_SYNC_DO: ns },
+        intent: '',
+        hasOwnership: false,
+        isCollaborative: false,
+        activeShareMode: null,
+        listOwnerId: null,
+        todoManager: new TodoManager(env.DB, 'list-1'),
         waitUntil,
         actorClientId: clientId,
         actorDeviceId: null,
         activeListId: 'list-1',
-        listRow: null,
-        isOwner: false,
         scheduleActivityLog: vi.fn(),
-      } as unknown as ListActionContext;
+      };
     };
 
     await handleSetTimeZone(makeActionCtx({ timeZone: 'America/New_York' }, 'web-1'));
@@ -291,20 +303,25 @@ describe('backend and web user settings broadcast emission (#572)', () => {
       const formData = new FormData();
       for (const [k, v] of Object.entries(form)) formData.set(k, v);
       return {
+        request: new Request('https://synx.test/list-1', { method: 'POST', body: formData }),
         isLoggedIn: true,
         db: env.DB,
         userId: TEST_USER,
         email: TEST_EMAIL,
         formData,
-        env: { ...env, LIST_SYNC_DO: ns } as unknown as Env,
+        env: { ...env, LIST_SYNC_DO: ns },
+        intent: '',
+        hasOwnership: false,
+        isCollaborative: false,
+        activeShareMode: null,
+        listOwnerId: null,
+        todoManager: new TodoManager(env.DB, 'list-1'),
         waitUntil,
         actorClientId: clientId,
         actorDeviceId: null,
         activeListId: 'list-1',
-        listRow: null,
-        isOwner: false,
         scheduleActivityLog: vi.fn(),
-      } as unknown as ListActionContext;
+      };
     };
 
     const first = await handleInitTimeZone(

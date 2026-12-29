@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import type { ActionFunctionArgs } from 'react-router';
-import { env } from 'cloudflare:test';
+import { RouterContextProvider } from 'react-router';
+import { cloudflareContext } from '../backend/services/context.server';
+import { createExecutionContext, env } from 'cloudflare:test';
 import {
   prepareGuestMigrationTodos,
   remapGuestTodoIds,
@@ -223,6 +224,11 @@ describe('guest import prompt, duplicate disambiguation & selective confirmation
         ]),
       );
 
+      const context = new RouterContextProvider();
+      context.set(cloudflareContext, {
+        env: { ...env, ALLOW_DEV_TEST_AUTH: 'true' },
+        ctx: createExecutionContext(),
+      });
       const res = await listAction({
         request: new Request('http://localhost/existing-work', {
           method: 'POST',
@@ -232,15 +238,22 @@ describe('guest import prompt, duplicate disambiguation & selective confirmation
           body,
         }),
         params: { id: 'existing-work' },
-        context: { cloudflare: { env: { ...env, ALLOW_DEV_TEST_AUTH: 'true' } } },
-      } as unknown as ActionFunctionArgs);
+        context,
+        unstable_pattern: '/:id',
+      });
 
-      const payload = (res instanceof Response ? await res.json() : res) as {
-        success: boolean;
-        importedIds: string[];
-      };
-      expect(payload.success).toBe(true);
-      expect(payload.importedIds).toEqual(['guest-work-1', 'guest-fresh-2']);
+      const rawPayload: unknown = res instanceof Response ? await res.json() : res;
+      if (
+        !rawPayload ||
+        typeof rawPayload !== 'object' ||
+        !('success' in rawPayload) ||
+        !('importedIds' in rawPayload) ||
+        !Array.isArray(rawPayload.importedIds)
+      ) {
+        throw new Error('Unexpected guest migration response payload');
+      }
+      expect(rawPayload.success).toBe(true);
+      expect(rawPayload.importedIds).toEqual(['guest-work-1', 'guest-fresh-2']);
 
       const { results: lists } = await db
         .prepare('SELECT id, name FROM lists WHERE owner_id = ? ORDER BY created_at ASC')

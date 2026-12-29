@@ -3,7 +3,11 @@ import { findFirst } from './helpers/jsxTree';
 import type { TaskEditMeta } from '../mobile/src/components/TaskModal';
 
 const mocks = vi.hoisted(() => {
-  (globalThis as Record<string, unknown>).__DEV__ = false;
+  Object.defineProperty(globalThis, '__DEV__', {
+    value: false,
+    writable: true,
+    configurable: true,
+  });
   const jsx = (type: unknown, props: Record<string, unknown> | null, key?: unknown) => ({
     type,
     props: props ?? {},
@@ -11,7 +15,7 @@ const mocks = vi.hoisted(() => {
   });
   const jsxRuntime = { jsx, jsxs: jsx, jsxDEV: jsx, Fragment: Symbol.for('react.fragment') };
 
-  const stateValues = new Map<number, unknown>();
+  const stateValues = new Map<number, any>();
   let stateIndex = 0;
   const resetState = () => {
     stateIndex = 0;
@@ -26,13 +30,16 @@ const mocks = vi.hoisted(() => {
     useState: <T>(initial: T | (() => T)) => {
       const idx = stateIndex++;
       if (!stateValues.has(idx)) {
-        stateValues.set(idx, typeof initial === 'function' ? (initial as () => T)() : initial);
+        const isInitFn = (value: T | (() => T)): value is () => T => typeof value === 'function';
+        stateValues.set(idx, isInitFn(initial) ? initial() : initial);
       }
       const setter = (next: T | ((prev: T) => T)) => {
-        const prev = stateValues.get(idx) as T;
-        stateValues.set(idx, typeof next === 'function' ? (next as (p: T) => T)(prev) : next);
+        const prev = stateValues.get(idx);
+        const isUpdater = (value: T | ((p: T) => T)): value is (p: T) => T =>
+          typeof value === 'function';
+        stateValues.set(idx, isUpdater(next) ? next(prev) : next);
       };
-      return [stateValues.get(idx) as T, setter];
+      return [stateValues.get(idx), setter];
     },
     useEffect: () => {},
     useSyncExternalStore: <T>(
@@ -191,13 +198,21 @@ import {
 } from '../shared';
 
 describe('mobile TaskModal recurrence anchor scope toggle (#435)', () => {
+  const pressEl = (el: { props: Record<string, unknown> } | null) => {
+    const onPress = el?.props.onPress;
+    expect(typeof onPress).toBe('function');
+    if (typeof onPress === 'function') {
+      onPress();
+    }
+  };
+
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.clearStates();
   });
 
   it('hides scope toggle initially, shows when reminder changes on recurring task, and passes updateRecurrenceAnchor: false', () => {
-    const onSave = vi.fn();
+    const onSave = vi.fn<(text: string, meta?: TaskEditMeta) => void>();
     const initialReminder = Date.parse('2026-12-01T09:00:00Z');
     const renderModal = () => {
       mocks.resetState();
@@ -224,7 +239,7 @@ describe('mobile TaskModal recurrence anchor scope toggle (#435)', () => {
       (n) => n.props.accessibilityLabel === 'Push reminder back 15 minutes',
     );
     expect(preset15).toBeTruthy();
-    (preset15!.props.onPress as () => void)();
+    pressEl(preset15);
 
     // Scope toggle is now visible with "Update recurring schedule" and "This occurrence only"
     const tree2 = renderModal();
@@ -246,21 +261,21 @@ describe('mobile TaskModal recurrence anchor scope toggle (#435)', () => {
     expect(oneOffBtn).toBeTruthy();
     expect(oneOffBtn!.props.accessibilityRole).toBe('radio');
     expect(oneOffBtn!.props.accessibilityState).toEqual({ checked: false });
-    (oneOffBtn!.props.onPress as () => void)();
+    pressEl(oneOffBtn);
 
     const tree3 = renderModal();
     const saveBtn = findFirst(tree3, (n) => n.props.accessibilityLabel === 'Save task');
     expect(saveBtn).toBeTruthy();
-    (saveBtn!.props.onPress as () => void)();
+    pressEl(saveBtn);
 
     expect(onSave).toHaveBeenCalledTimes(1);
-    const editMeta = onSave.mock.calls[0]?.[1] as TaskEditMeta | undefined;
+    const editMeta = onSave.mock.calls[0]?.[1];
     expect(editMeta?.payload.updateRecurrenceAnchor).toBe(false);
     expect(editMeta?.draftValues.updateRecurrenceAnchor).toBe(false);
   });
 
   it("omits updateRecurrenceAnchor: false when saving with default 'Update recurring schedule'", () => {
-    const onSave = vi.fn();
+    const onSave = vi.fn<(text: string, meta?: TaskEditMeta) => void>();
     const initialReminder = Date.parse('2026-12-01T09:00:00Z');
     const renderModal = () => {
       mocks.resetState();
@@ -282,14 +297,14 @@ describe('mobile TaskModal recurrence anchor scope toggle (#435)', () => {
       tree1,
       (n) => n.props.accessibilityLabel === 'Push reminder back 15 minutes',
     );
-    (preset15!.props.onPress as () => void)();
+    pressEl(preset15);
 
     const tree2 = renderModal();
     const saveBtn = findFirst(tree2, (n) => n.props.accessibilityLabel === 'Save task');
-    (saveBtn!.props.onPress as () => void)();
+    pressEl(saveBtn);
 
     expect(onSave).toHaveBeenCalledTimes(1);
-    const editMeta = onSave.mock.calls[0]?.[1] as TaskEditMeta | undefined;
+    const editMeta = onSave.mock.calls[0]?.[1];
     expect(editMeta?.payload.updateRecurrenceAnchor).toBeUndefined();
     expect(editMeta?.draftValues.updateRecurrenceAnchor).toBe(true);
   });
@@ -318,7 +333,7 @@ describe('mobile TaskModal recurrence anchor scope toggle (#435)', () => {
   });
 
   it('restores updateRecurrenceAnchor: false when reopening a recovered draft', () => {
-    const onSave = vi.fn();
+    const onSave = vi.fn<(text: string, meta?: TaskEditMeta) => void>();
     const initialReminder = Date.parse('2026-12-01T09:00:00Z');
     const draftReminder = Date.parse('2026-12-16T09:00:00Z');
     const recoveredDraft: RecoveredTaskDraft = {
@@ -356,10 +371,10 @@ describe('mobile TaskModal recurrence anchor scope toggle (#435)', () => {
     expect(oneOffBtn!.props.accessibilityState).toEqual({ checked: true });
 
     const saveBtn = findFirst(tree, (n) => n.props.accessibilityLabel === 'Save task');
-    (saveBtn!.props.onPress as () => void)();
+    pressEl(saveBtn);
 
     expect(onSave).toHaveBeenCalledTimes(1);
-    const editMeta = onSave.mock.calls[0]?.[1] as TaskEditMeta | undefined;
+    const editMeta = onSave.mock.calls[0]?.[1];
     expect(editMeta?.payload.updateRecurrenceAnchor).toBe(false);
   });
 

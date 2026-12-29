@@ -9,12 +9,10 @@ const mocks = vi.hoisted(() => {
     key: key ?? null,
   });
   const jsxRuntime = { jsx, jsxs: jsx, jsxDEV: jsx, Fragment: Symbol.for('react.fragment') };
+  const isInitializer = (value: unknown): value is () => unknown => typeof value === 'function';
   const react: Record<string, unknown> = {
     ...jsxRuntime,
-    useState: (initial: unknown) => [
-      typeof initial === 'function' ? (initial as () => unknown)() : initial,
-      () => {},
-    ],
+    useState: (initial: unknown) => [isInitializer(initial) ? initial() : initial, () => {}],
     useLayoutEffect: () => {},
   };
   react.default = react;
@@ -136,6 +134,18 @@ function makeTask(overrides: Partial<TodoItem> = {}): TodoItem {
   };
 }
 
+function invokeProp(
+  node: { props: Record<string, unknown> },
+  propName: string,
+  ...args: unknown[]
+): unknown {
+  const fn = node.props[propName];
+  if (typeof fn !== 'function') {
+    throw new Error(`Expected prop ${propName} to be a function`);
+  }
+  return Reflect.apply(fn, undefined, args);
+}
+
 describe('TaskRow single-line title truncation (#579)', () => {
   it('truncates long task titles to one line with trailing ellipsis without shrinking font size', () => {
     const onEdit = vi.fn();
@@ -174,7 +184,7 @@ describe('TaskRow single-line title truncation (#579)', () => {
     expect(rowBtn).not.toBeNull();
     expect(rowBtn!.props.accessibilityLabel).toBe(`Edit task ${LONG_TITLE}`);
     expect(flattenStyle(rowBtn!.props.style).paddingVertical).toBe(8);
-    (rowBtn!.props.onPress as () => void)();
+    invokeProp(rowBtn!, 'onPress');
     expect(onEdit).toHaveBeenCalledWith(item);
 
     // Compact checkbox layout keeps a 44pt tap target via hitSlop.
@@ -230,7 +240,7 @@ describe('TaskRow single-line title truncation (#579)', () => {
     // Outer Animated.View reports measured layout height for height-based drag math.
     const layoutNode = findFirst(reorderTree, (el) => typeof el.props.onLayout === 'function');
     expect(layoutNode).not.toBeNull();
-    (layoutNode!.props.onLayout as (e: { nativeEvent: { layout: { height: number } } }) => void)({
+    invokeProp(layoutNode!, 'onLayout', {
       nativeEvent: { layout: { height: 74 } },
     });
     expect(onRowLayout).toHaveBeenCalledWith(item.id, 74);
@@ -291,7 +301,7 @@ describe('TaskRow single-line title truncation (#579)', () => {
 
     const rowBtn = findFirst(subtaskTree, (el) => el.props.testID === `task-row-${subtask.id}`);
     expect(flattenStyle(rowBtn!.props.style).paddingVertical).toBe(6);
-    (rowBtn!.props.onPress as () => void)();
+    invokeProp(rowBtn!, 'onPress');
     expect(onToggleSelect).toHaveBeenCalledWith(subtask);
   });
 
@@ -366,7 +376,7 @@ describe('TaskRow single-line title truncation (#579)', () => {
       expanded: false,
       disabled: true,
     });
-    (reorderSubtaskToggle!.props.onPress as () => void)();
+    invokeProp(reorderSubtaskToggle!, 'onPress');
     expect(onToggleSubtasksExpanded).not.toHaveBeenCalled();
   });
 });

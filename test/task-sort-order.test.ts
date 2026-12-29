@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RouterContextProvider } from 'react-router';
-import { env as workerEnv } from 'cloudflare:test';
+import { createExecutionContext, env as workerEnv } from 'cloudflare:test';
 import { buildListWidgetSnapshot, type TodoItem, type TodoList } from '../shared';
 import { handleApiRequest } from '../backend/api/router';
 import { cloudflareContext } from '../backend/services/context.server';
@@ -28,11 +28,11 @@ let currentApiUser: { userId: string; email: string; token: string } | null = {
   token: 'token-owner',
 };
 
-function makeContext(envOverrides: Record<string, unknown> = {}): RouterContextProvider {
+function makeContext(envOverrides: Partial<Env> = {}): RouterContextProvider {
   const provider = new RouterContextProvider();
   provider.set(cloudflareContext, {
-    env: { DB: workerEnv.DB, ...envOverrides } as unknown as Env,
-    ctx: { waitUntil: vi.fn(), passThroughOnException: vi.fn() } as unknown as ExecutionContext,
+    env: { ...workerEnv, ...envOverrides },
+    ctx: createExecutionContext(),
   });
   return provider;
 }
@@ -314,7 +314,8 @@ describe('Issue #212 task sort_order D1 migration semantics, API, web actions & 
       makeContext(),
     );
     expect(editOk?.status).toBe(200);
-    const editJson = (await editOk?.json()) as { success: boolean; todos: TodoItem[] };
+    if (!editOk) throw new Error('Expected Response');
+    const editJson = await editOk.json<{ success: boolean; todos: TodoItem[] }>();
     expect(editJson.success).toBe(true);
     expect(editJson.todos.map((t) => [t.id, t.sortOrder])).toEqual([
       [e1.id, 0],
@@ -344,7 +345,8 @@ describe('Issue #212 task sort_order D1 migration semantics, API, web actions & 
       makeContext(),
     );
     expect(subsetRes?.status).toBe(200);
-    const subsetJson = (await subsetRes?.json()) as { success: boolean; todos: TodoItem[] };
+    if (!subsetRes) throw new Error('Expected Response');
+    const subsetJson = await subsetRes.json<{ success: boolean; todos: TodoItem[] }>();
     expect(subsetJson.todos.filter((t) => !t.parentId).map((t) => [t.id, t.sortOrder])).toEqual([
       [t4.id, 0],
       [t2.id, 1],
@@ -362,7 +364,8 @@ describe('Issue #212 task sort_order D1 migration semantics, API, web actions & 
       makeContext(),
     );
     expect(subRes?.status).toBe(200);
-    const subJson = (await subRes?.json()) as { success: boolean; todos: TodoItem[] };
+    if (!subRes) throw new Error('Expected Response');
+    const subJson = await subRes.json<{ success: boolean; todos: TodoItem[] }>();
     expect(
       subJson.todos.filter((t) => t.parentId === t1.id).map((t) => [t.id, t.sortOrder]),
     ).toEqual([
@@ -462,37 +465,41 @@ describe('Issue #212 task sort_order D1 migration semantics, API, web actions & 
     const reorderTopForm = new FormData();
     reorderTopForm.set('intent', 'reorderTasks');
     reorderTopForm.set('orderedIds', JSON.stringify([a.id, b.id, c.id]));
-    const actionRes = (await listAction({
+    const actionRes = await listAction({
       request: new Request('https://synx.test/web-sort-1', {
         method: 'POST',
         body: reorderTopForm,
       }),
       params: { id: 'web-sort-1' },
       context: makeContext(),
-    } as unknown as Parameters<typeof listAction>[0])) as { success: boolean; todos: TodoItem[] };
-    expect(actionRes.success).toBe(true);
+      unstable_pattern: '',
+    });
+    expect(actionRes).toMatchObject({ success: true });
 
     const reorderSubForm = new FormData();
     reorderSubForm.set('intent', 'reorderTasks');
     reorderSubForm.set('parentId', a.id);
     reorderSubForm.set('orderedIds', JSON.stringify([subA.id, subB.id]));
-    const subActionRes = (await listAction({
+    const subActionRes = await listAction({
       request: new Request('https://synx.test/web-sort-1', {
         method: 'POST',
         body: reorderSubForm,
       }),
       params: { id: 'web-sort-1' },
       context: makeContext(),
-    } as unknown as Parameters<typeof listAction>[0])) as { success: boolean };
-    expect(subActionRes.success).toBe(true);
+      unstable_pattern: '',
+    });
+    expect(subActionRes).toMatchObject({ success: true });
 
-    const loaded = (await listLoader({
+    const loaded = await listLoader({
       request: new Request('https://synx.test/web-sort-1'),
       params: { id: 'web-sort-1' },
       context: makeContext(),
-    } as unknown as Parameters<typeof listLoader>[0])) as {
-      todos: Array<{ id: string; parentId?: string; sortOrder?: number }>;
-    };
+      unstable_pattern: '',
+    });
+    if (loaded instanceof Response || !('todos' in loaded) || !Array.isArray(loaded.todos)) {
+      throw new Error('Expected loader payload with todos');
+    }
 
     expect(loaded.todos.filter((t) => !t.parentId).map((t) => [t.id, t.sortOrder])).toEqual([
       [a.id, 0],

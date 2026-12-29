@@ -22,17 +22,17 @@ const mocks = vi.hoisted(() => {
     stateCursor = 0;
   };
 
+  const isZeroArgFn = (value: unknown): value is () => unknown => typeof value === 'function';
+  const isUnaryFn = (value: unknown): value is (prev: unknown) => unknown =>
+    typeof value === 'function';
   const react: Record<string, unknown> = {
     ...jsxRuntime,
-    useState: <T>(initial: T | (() => T)) => {
+    useState: (initial: unknown) => {
       const idx = stateCursor++;
       if (!(idx in stateStore)) {
-        stateStore[idx] = typeof initial === 'function' ? (initial as () => T)() : initial;
+        stateStore[idx] = isZeroArgFn(initial) ? initial() : initial;
         const setter = vi.fn((next: unknown) => {
-          stateStore[idx] =
-            typeof next === 'function'
-              ? (next as (prev: unknown) => unknown)(stateStore[idx])
-              : next;
+          stateStore[idx] = isUnaryFn(next) ? next(stateStore[idx]) : next;
         });
         stateSetters[idx] = setter;
       }
@@ -178,13 +178,13 @@ describe('mobile wishlistClientUnfurl', () => {
         </body>
       </html>
     `;
-    const mockFetch = vi.fn(
+    const mockFetch = vi.fn<typeof fetch>(
       async () =>
         new Response(html, {
           status: 200,
           headers: { 'Content-Type': 'text/html' },
         }),
-    ) as unknown as typeof fetch;
+    );
 
     const result = await unfurlWishlistUrlClient(
       'https://www.amazon.com/dp/B09XS7JWHH?tag=abc-20',
@@ -200,20 +200,20 @@ describe('mobile wishlistClientUnfurl', () => {
   });
 
   it('returns blocked: true on challenge pages and HTTP 403/503 responses', async () => {
-    const challengeFetch = vi.fn(
+    const challengeFetch = vi.fn<typeof fetch>(
       async () =>
         new Response('<html><title>Robot Check</title></html>', {
           status: 200,
           headers: { 'Content-Type': 'text/html' },
         }),
-    ) as unknown as typeof fetch;
+    );
     expect(
       await unfurlWishlistUrlClient('https://www.amazon.com/dp/B09XS7JWHH', challengeFetch),
     ).toMatchObject({ ok: false, blocked: true });
 
-    const forbiddenFetch = vi.fn(
+    const forbiddenFetch = vi.fn<typeof fetch>(
       async () => new Response('Forbidden', { status: 403 }),
-    ) as unknown as typeof fetch;
+    );
     expect(
       await unfurlWishlistUrlClient('https://www.bestbuy.com/site/item/123.p', forbiddenFetch),
     ).toMatchObject({ ok: false, blocked: true });
@@ -225,9 +225,9 @@ describe('mobile wishlistClientUnfurl', () => {
       blocked: false,
     });
 
-    const failingFetch = vi.fn(async () => {
+    const failingFetch = vi.fn<typeof fetch>(async () => {
       throw new Error('Network down');
-    }) as unknown as typeof fetch;
+    });
     expect(await unfurlWishlistUrlClient('https://example.com/product', failingFetch)).toEqual({
       ok: false,
       blocked: false,
@@ -235,11 +235,20 @@ describe('mobile wishlistClientUnfurl', () => {
   });
 });
 
+function isElementLike(
+  node: unknown,
+): node is { type: unknown; props?: Record<string, unknown> } {
+  return typeof node === 'object' && node !== null && 'type' in node;
+}
+
+function isComponentFn(value: unknown): value is (props: Record<string, unknown>) => unknown {
+  return typeof value === 'function';
+}
+
 function renderFunctionTree(node: unknown): unknown {
-  if (!node || typeof node !== 'object') return node;
-  const el = node as { type: unknown; props?: Record<string, unknown> };
-  if (typeof el.type === 'function') {
-    return (el.type as (props: Record<string, unknown>) => unknown)(el.props ?? {});
+  if (!isElementLike(node)) return node;
+  if (isComponentFn(node.type)) {
+    return node.type(node.props ?? {});
   }
   return node;
 }
@@ -286,13 +295,13 @@ describe('WishlistItemModal Paste button & mobile fallback', () => {
         </body>
       </html>
     `;
-    globalThis.fetch = vi.fn(
+    globalThis.fetch = vi.fn<typeof fetch>(
       async () =>
         new Response(clientHtml, {
           status: 200,
           headers: { 'Content-Type': 'text/html' },
         }),
-    ) as unknown as typeof fetch;
+    );
 
     mocks.beginRender();
     const wrapper = MobileWishlistItemModal({
@@ -311,7 +320,11 @@ describe('WishlistItemModal Paste button & mobile fallback', () => {
     expect(pasteBtn!.props.disabled).toBe(false);
     expect(collectText(pasteBtn)).toContain('Paste');
 
-    await (pasteBtn!.props.onPress as () => Promise<void>)();
+    const onPress = pasteBtn?.props.onPress;
+    expect(typeof onPress).toBe('function');
+    if (typeof onPress === 'function') {
+      await Reflect.apply(onPress, undefined, []);
+    }
     // Flush async unfurl promises
     await new Promise((r) => setTimeout(r, 10));
 
@@ -342,7 +355,11 @@ describe('WishlistItemModal Paste button & mobile fallback', () => {
     );
     expect(pasteBtn).not.toBeNull();
 
-    await (pasteBtn!.props.onPress as () => Promise<void>)();
+    const onPress = pasteBtn?.props.onPress;
+    expect(typeof onPress).toBe('function');
+    if (typeof onPress === 'function') {
+      await Reflect.apply(onPress, undefined, []);
+    }
     await new Promise((r) => setTimeout(r, 10));
     expect(mocks.stateStore[6]).toBe("Clipboard doesn't contain a valid http:// or https:// link.");
   });
@@ -359,7 +376,7 @@ describe('WishlistItemModal Paste button & mobile fallback', () => {
       configurable: true,
       writable: true,
     });
-    globalThis.fetch = vi.fn(
+    globalThis.fetch = vi.fn<typeof fetch>(
       async () =>
         new Response(
           JSON.stringify({
@@ -373,7 +390,7 @@ describe('WishlistItemModal Paste button & mobile fallback', () => {
           }),
           { status: 200, headers: { 'Content-Type': 'application/json' } },
         ),
-    ) as unknown as typeof fetch;
+    );
 
     mocks.beginRender();
     const wrapper = WebWishlistItemModal({
@@ -392,8 +409,11 @@ describe('WishlistItemModal Paste button & mobile fallback', () => {
     expect(pasteBtn!.props.disabled).toBe(false);
     expect(collectText(pasteBtn)).toContain('Paste');
 
+    const onClick = pasteBtn?.props.onClick;
+    expect(typeof onClick).toBe('function');
+
     // 1. Valid clipboard URL triggers unfurl
-    await (pasteBtn!.props.onClick as () => Promise<void>)();
+    if (typeof onClick === 'function') await Reflect.apply(onClick, undefined, []);
     await new Promise((r) => setTimeout(r, 10));
     expect(readText).toHaveBeenCalledTimes(1);
     expect(globalThis.fetch).toHaveBeenCalledWith(
@@ -404,13 +424,13 @@ describe('WishlistItemModal Paste button & mobile fallback', () => {
     expect(mocks.stateStore[2]).toBe('$199.00');
 
     // 2. Invalid clipboard text shows hint
-    await (pasteBtn!.props.onClick as () => Promise<void>)();
+    if (typeof onClick === 'function') await Reflect.apply(onClick, undefined, []);
     expect(mocks.stateStore[6]).toBe(
       "Clipboard doesn't contain a valid http:// or https:// product link.",
     );
 
     // 3. Denied clipboard access shows permission hint
-    await (pasteBtn!.props.onClick as () => Promise<void>)();
+    if (typeof onClick === 'function') await Reflect.apply(onClick, undefined, []);
     expect(mocks.stateStore[6]).toBe(
       'Clipboard access was denied — paste the link directly into the field.',
     );

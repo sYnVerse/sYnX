@@ -5,7 +5,11 @@ import CalendarScreenSource from '../mobile/src/screens/CalendarScreen.tsx?raw';
 import { findFirst, collectText } from './helpers/jsxTree';
 
 const harness = vi.hoisted(() => {
-  (globalThis as unknown as { __DEV__?: boolean }).__DEV__ = false;
+  Object.defineProperty(globalThis, '__DEV__', {
+    value: false,
+    writable: true,
+    configurable: true,
+  });
   type HookState = {
     hooks: any[];
     effects: { deps?: any[]; cleanup?: () => void; fn: () => void | (() => void) }[];
@@ -49,13 +53,13 @@ const harness = vi.hoisted(() => {
       value,
       children,
     });
-    return { id, _currentValue: defaultValue, Provider };
+    return { id, defaultValue, Provider };
   }
 
-  function useContext<T>(ctx: any): T {
+  function useContext(ctx: any) {
     const stack = ContextStack.get(ctx.id);
     if (stack && stack.length > 0) return stack[stack.length - 1];
-    return ctx._currentValue;
+    return ctx.defaultValue;
   }
 
   function useState<T>(initial: T | (() => T)): [T, (next: T | ((prev: T) => T)) => void] {
@@ -63,11 +67,14 @@ const harness = vi.hoisted(() => {
     const idx = hookIdx++;
     const inst = getInstance(path);
     if (!(idx in inst.hooks)) {
-      inst.hooks[idx] = typeof initial === 'function' ? (initial as () => T)() : initial;
+      const isInitFn = (value: T | (() => T)): value is () => T => typeof value === 'function';
+      inst.hooks[idx] = isInitFn(initial) ? initial() : initial;
     }
     const setState = (next: T | ((prev: T) => T)) => {
       const prev = inst.hooks[idx];
-      const val = typeof next === 'function' ? (next as (p: T) => T)(prev) : next;
+      const isUpdater = (value: T | ((p: T) => T)): value is (p: T) => T =>
+        typeof value === 'function';
+      const val = isUpdater(next) ? next(prev) : next;
       if (!Object.is(prev, val)) {
         inst.hooks[idx] = val;
         scheduleRender();
@@ -147,8 +154,8 @@ const harness = vi.hoisted(() => {
     };
   }
 
-  const reactMock = {
-    default: null as any,
+  const reactMock: Record<string, any> = {
+    default: null,
     Fragment,
     createContext,
     useContext,
@@ -512,6 +519,14 @@ async function flushAsync(turns = 8) {
   for (let i = 0; i < turns; i++) {
     await Promise.resolve();
     await new Promise((r) => setTimeout(r, 0));
+  }
+}
+
+function pressEl(el: { props: Record<string, unknown> } | null) {
+  const onPress = el?.props.onPress;
+  expect(typeof onPress).toBe('function');
+  if (typeof onPress === 'function') {
+    onPress();
   }
 }
 
@@ -1335,7 +1350,7 @@ describe('mobile instant optimistic UI & tap-time haptics (#303)', () => {
         (el) => el.type === 'TouchableOpacity' && collectText(el).includes('Save Task'),
       );
       expect(saveTaskBtn).not.toBeNull();
-      (saveTaskBtn!.props.onPress as () => void)();
+      pressEl(saveTaskBtn);
       expect(syncSave).toHaveBeenCalledTimes(1);
       expect(onCloseTask).toHaveBeenCalledTimes(1);
 
@@ -1361,7 +1376,7 @@ describe('mobile instant optimistic UI & tap-time haptics (#303)', () => {
         (el) => el.type === 'TouchableOpacity' && collectText(el).includes('Save Task'),
       );
       expect(saveTaskAsyncBtn).not.toBeNull();
-      (saveTaskAsyncBtn!.props.onPress as () => void)();
+      pressEl(saveTaskAsyncBtn);
       expect(asyncTaskSave).toHaveBeenCalledTimes(1);
       expect(onCloseTaskAsync).not.toHaveBeenCalled();
       asyncTaskDeferred.resolve();
@@ -1391,7 +1406,7 @@ describe('mobile instant optimistic UI & tap-time haptics (#303)', () => {
         (el) => el.type === 'TouchableOpacity' && collectText(el).includes('Save Subtask'),
       );
       expect(saveSubtaskBtn).not.toBeNull();
-      (saveSubtaskBtn!.props.onPress as () => void)();
+      pressEl(saveSubtaskBtn);
       expect(syncSubtaskSave).toHaveBeenCalledTimes(1);
       expect(onCloseSubtask).toHaveBeenCalledTimes(1);
 
@@ -1420,7 +1435,7 @@ describe('mobile instant optimistic UI & tap-time haptics (#303)', () => {
         (el) => el.type === 'TouchableOpacity' && collectText(el).includes('Save Subtask'),
       );
       expect(saveSubtaskAsyncBtn).not.toBeNull();
-      (saveSubtaskAsyncBtn!.props.onPress as () => void)();
+      pressEl(saveSubtaskAsyncBtn);
       expect(asyncSubtaskSave).toHaveBeenCalledTimes(1);
       expect(onCloseSubtaskAsync).not.toHaveBeenCalled();
       asyncSubtaskDeferred.resolve();
@@ -1451,7 +1466,7 @@ describe('mobile instant optimistic UI & tap-time haptics (#303)', () => {
       );
       expect(saveListBtn).not.toBeNull();
       expect(saveListBtn!.props.disabled).toBeFalsy();
-      (saveListBtn!.props.onPress as () => void)();
+      pressEl(saveListBtn);
       expect(onCloseEdit).toHaveBeenCalledTimes(1);
       await flushAsync();
       const saveListBtnWhilePending = findFirst(
@@ -1489,7 +1504,7 @@ describe('mobile instant optimistic UI & tap-time haptics (#303)', () => {
       );
       expect(viewOnlyRadio).not.toBeNull();
       expect(viewOnlyRadio!.props.disabled).toBeFalsy();
-      (viewOnlyRadio!.props.onPress as () => void)();
+      pressEl(viewOnlyRadio);
       await flushAsync();
       const viewOnlyRadioWhilePending = findFirst(
         harness.getTree(),

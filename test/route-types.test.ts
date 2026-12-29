@@ -13,17 +13,19 @@ describe('generated route types conformance', () => {
     expectTypeOf<IdRoute.ActionArgs['params']>().toEqualTypeOf<{ id: string }>();
 
     // loader and action functions must accept Route.LoaderArgs and Route.ActionArgs
-    expectTypeOf(idLoader).toBeCallableWith({} as IdRoute.LoaderArgs);
-    expectTypeOf(idAction).toBeCallableWith({} as IdRoute.ActionArgs);
+    expectTypeOf<IdRoute.LoaderArgs>().toMatchTypeOf<Parameters<typeof idLoader>[0]>();
+    expectTypeOf<IdRoute.ActionArgs>().toMatchTypeOf<Parameters<typeof idAction>[0]>();
   });
 
   it('enforces empty params on root index route', () => {
     expectTypeOf<keyof IndexRoute.LoaderArgs['params']>().toBeNever();
-    expectTypeOf(indexLoader).toBeCallableWith({} as IndexRoute.LoaderArgs);
+    expectTypeOf<IndexRoute.LoaderArgs>().toMatchTypeOf<Parameters<typeof indexLoader>[0]>();
   });
 
   it('enforces ApiRouteArgs for backend API routes', () => {
     expectTypeOf<ApiRouteArgs<{ id: string }>['params']>().toEqualTypeOf<{ id: string }>();
-    expectTypeOf(todosIdAction).toBeCallableWith({} as ApiRouteArgs<{ id: string }>);
+    expectTypeOf<ApiRouteArgs<{ id: string }>>().toMatchTypeOf<
+      Parameters<typeof todosIdAction>[0]
+    >();
   });
 });

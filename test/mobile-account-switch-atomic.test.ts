@@ -5,7 +5,11 @@ import authGatesSource from '../mobile/src/navigation/AuthGates.tsx?raw';
 import { findFirst, collectText } from './helpers/jsxTree';
 
 const harness = vi.hoisted(() => {
-  (globalThis as unknown as { __DEV__?: boolean }).__DEV__ = false;
+  Object.defineProperty(globalThis, '__DEV__', {
+    value: false,
+    configurable: true,
+    writable: true,
+  });
   type HookState = {
     hooks: any[];
     effects: { deps?: any[]; cleanup?: () => void; fn: () => void | (() => void) }[];
@@ -40,6 +44,13 @@ const harness = vi.hoisted(() => {
 
   const ContextStack = new Map<symbol, any[]>();
 
+  function isInitializer<T>(value: T | (() => T)): value is () => T {
+    return typeof value === 'function';
+  }
+  function isUpdater<T>(value: T | ((prev: T) => T)): value is (prev: T) => T {
+    return typeof value === 'function';
+  }
+
   function createContext<T>(defaultValue: T) {
     const id = Symbol('Context');
     const Provider = ({ value, children }: { value: T; children?: any }) => ({
@@ -48,13 +59,13 @@ const harness = vi.hoisted(() => {
       value,
       children,
     });
-    return { id, _currentValue: defaultValue, Provider };
+    return { id, currentValue: defaultValue, Provider };
   }
 
-  function hookUseContext<T>(ctx: any): T {
+  function hookUseContext(ctx: any) {
     const stack = ContextStack.get(ctx.id);
     if (stack && stack.length > 0) return stack[stack.length - 1];
-    return ctx._currentValue;
+    return ctx.currentValue;
   }
 
   function hookUseState<T>(initial: T | (() => T)): [T, (next: T | ((prev: T) => T)) => void] {
@@ -62,11 +73,11 @@ const harness = vi.hoisted(() => {
     const idx = hookIdx++;
     const inst = getInstance(path);
     if (!(idx in inst.hooks)) {
-      inst.hooks[idx] = typeof initial === 'function' ? (initial as () => T)() : initial;
+      inst.hooks[idx] = isInitializer(initial) ? initial() : initial;
     }
     const setState = (next: T | ((prev: T) => T)) => {
       const prev = inst.hooks[idx];
-      const val = typeof next === 'function' ? (next as (p: T) => T)(prev) : next;
+      const val = isUpdater(next) ? next(prev) : next;
       if (!Object.is(prev, val)) {
         inst.hooks[idx] = val;
         scheduleRender();
@@ -134,8 +145,8 @@ const harness = vi.hoisted(() => {
     };
   }
 
-  const reactMock = {
-    default: null as any,
+  const reactMock: Record<string, any> = {
+    default: null,
     Fragment,
     createContext,
     useContext: hookUseContext,
@@ -345,7 +356,7 @@ const mocks = vi.hoisted(() => {
   const clearWidgetPreferences = vi.fn(async () => {});
   const resetWidgetsLoggedOut = vi.fn();
   const syncAllWidgets = vi.fn(async () => {});
-  const promptAuthAsync = vi.fn(async () => ({ type: 'cancel' }) as any);
+  const promptAuthAsync = vi.fn<() => Promise<any>>(async () => ({ type: 'cancel' }));
   const resetTimeZoneSync = vi.fn();
   const resetDisplayNameSuggestion = vi.fn();
   const showToast = vi.fn();
@@ -669,7 +680,7 @@ describe('mobile atomic account switch & stale refresh protection (#341)', () =>
     const fetchSpy = vi
       .spyOn(globalThis, 'fetch')
       .mockImplementation(async (_input: RequestInfo | URL, init?: RequestInit) => {
-        const body = String(init?.body ?? '');
+        const body = typeof init?.body === 'string' ? init.body : '';
         if (body.includes('refresh_token=rt-a')) {
           return jsonResponse({ access_token: tokAFresh, refresh_token: 'rt-a-2' });
         }
@@ -686,11 +697,10 @@ describe('mobile atomic account switch & stale refresh protection (#341)', () =>
 
     const switchResult = await getAuth().switchAccount('user-b');
     expect(switchResult.ok).toBe(false);
-    if (!switchResult.ok) {
-      expect(switchResult.error).toBe('session_expired');
-      expect(switchResult.reason).toBe('invalid_grant');
-      expect(switchResult.message).toContain('expired');
-    }
+    if (switchResult.ok) throw new Error('expected failed switchAccount result');
+    expect(switchResult.error).toBe('session_expired');
+    expect(switchResult.reason).toBe('invalid_grant');
+    expect(switchResult.message).toContain('expired');
 
     // Current account A and its fresh tokens remain untouched.
     expect(getAuth().user?.userId).toBe('user-a');
@@ -706,9 +716,8 @@ describe('mobile atomic account switch & stale refresh protection (#341)', () =>
     fetchSpy.mockRejectedValueOnce(new TypeError('Network request failed'));
     const networkResult = await getAuth().switchAccount('user-b');
     expect(networkResult.ok).toBe(false);
-    if (!networkResult.ok) {
-      expect(networkResult.error).toBe('network');
-    }
+    if (networkResult.ok) throw new Error('expected network failure result');
+    expect(networkResult.error).toBe('network');
     expect(getAuth().user?.userId).toBe('user-a');
     expect(tokA).not.toBe(tokB);
   });
@@ -728,7 +737,7 @@ describe('mobile atomic account switch & stale refresh protection (#341)', () =>
 
     vi.spyOn(globalThis, 'fetch').mockImplementation(
       async (_input: RequestInfo | URL, init?: RequestInit) => {
-        const body = String(init?.body ?? '');
+        const body = typeof init?.body === 'string' ? init.body : '';
         if (body.includes('refresh_token=rt-a')) {
           rtACalls += 1;
           if (rtACalls === 1) {
@@ -869,7 +878,7 @@ describe('mobile atomic account switch & stale refresh protection (#341)', () =>
 
     vi.spyOn(globalThis, 'fetch').mockImplementation(
       async (_input: RequestInfo | URL, init?: RequestInit) => {
-        const body = String(init?.body ?? '');
+        const body = typeof init?.body === 'string' ? init.body : '';
         if (body.includes('refresh_token=rt-a')) {
           rtACalls += 1;
           if (rtACalls === 1) {
@@ -1014,7 +1023,7 @@ describe('mobile atomic account switch & stale refresh protection (#341)', () =>
 
     let rtACalls = 0;
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
-      const body = String(init?.body ?? '');
+      const body = typeof init?.body === 'string' ? init.body : '';
       if (body.includes('refresh_token=rt-a')) {
         rtACalls += 1;
         if (rtACalls === 1) {
@@ -1094,8 +1103,8 @@ describe('mobile atomic account switch & stale refresh protection (#341)', () =>
         committed.push(`${accountId}:${tokens.accessToken}`);
         return true;
       },
-      fetchImpl: (async (_url: RequestInfo | URL, init?: RequestInit) => {
-        const body = String(init?.body ?? '');
+      fetchImpl: async (_url, init) => {
+        const body = typeof init?.body === 'string' ? init.body : '';
         if (body.includes('refresh_token=rt-a')) {
           return new Promise<Response>((resolve) => {
             releaseA = resolve;
@@ -1103,7 +1112,7 @@ describe('mobile atomic account switch & stale refresh protection (#341)', () =>
           });
         }
         return jsonResponse({ access_token: 'b-fresh', refresh_token: 'rt-b-fresh' });
-      }) as unknown as typeof fetch,
+      },
     });
 
     const pA = controller.refresh('user-a');
@@ -1152,7 +1161,7 @@ describe('mobile atomic account switch & stale refresh protection (#341)', () =>
     );
 
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
-      const body = String(init?.body ?? '');
+      const body = typeof init?.body === 'string' ? init.body : '';
       if (body.includes('grant_type=refresh_token')) {
         return jsonResponse({ access_token: tokA, refresh_token: 'rt-a' });
       }
@@ -1215,7 +1224,10 @@ describe('mobile atomic account switch & stale refresh protection (#341)', () =>
       (el) => el.type === mocks.TextInput && el.props.value === 'Alice',
     );
     expect(displayNameInput).not.toBeNull();
-    (displayNameInput!.props.onChangeText as (v: string) => void)('Alice Updated');
+    expect(typeof displayNameInput!.props.onChangeText).toBe('function');
+    if (typeof displayNameInput!.props.onChangeText === 'function') {
+      Reflect.apply(displayNameInput!.props.onChangeText, undefined, ['Alice Updated']);
+    }
     expect(mocks.handleChangeDisplayName).toHaveBeenCalledWith('Alice Updated');
 
     const activeRow = findFirst(
@@ -1232,7 +1244,10 @@ describe('mobile atomic account switch & stale refresh protection (#341)', () =>
         el.type === mocks.TouchableOpacity && el.props.testID === 'settings-switch-account-user-2',
     );
     expect(switchRow).not.toBeNull();
-    (switchRow!.props.onPress as () => void)();
+    expect(typeof switchRow!.props.onPress).toBe('function');
+    if (typeof switchRow!.props.onPress === 'function') {
+      Reflect.apply(switchRow!.props.onPress, undefined, []);
+    }
     expect(mocks.handleSwitchAccount).toHaveBeenCalledWith('user-2');
   });
 });

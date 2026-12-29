@@ -1,7 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import type { ActionFunctionArgs } from 'react-router';
-import { env } from 'cloudflare:test';
+import { RouterContextProvider, type ActionFunctionArgs } from 'react-router';
+import { createExecutionContext, env } from 'cloudflare:test';
 import { action as settingsAction } from '../backend/api/v1/settings';
+import { cloudflareContext } from '../backend/services/context.server';
 import {
   MAX_PHONE_CARRIER_LENGTH,
   MAX_PHONE_NUMBER_LENGTH,
@@ -22,15 +23,17 @@ vi.mock('../backend/services/auth.server', async (importOriginal) => {
 });
 
 function putSettings(body: Record<string, unknown>): Promise<Response> {
-  const args = {
+  const context = new RouterContextProvider();
+  context.set(cloudflareContext, { env, ctx: createExecutionContext() });
+  const args: ActionFunctionArgs = {
     request: new Request('https://synx.test/api/v1/settings', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json', Authorization: 'Bearer test-token' },
       body: JSON.stringify(body),
     }),
     params: {},
-    context: { cloudflare: { env } },
-  } as unknown as ActionFunctionArgs;
+    context,
+  };
   return settingsAction(args);
 }
 

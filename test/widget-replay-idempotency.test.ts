@@ -38,7 +38,7 @@ async function replayCompleted(
         ctx: { waitUntil: (p: Promise<unknown>) => pending.push(p) },
       },
     },
-  } as unknown as Parameters<typeof completedApiAction>[0]);
+  });
   await Promise.all(pending);
   return res;
 }
@@ -90,7 +90,7 @@ describe('widget replay idempotency (#254)', () => {
     expect(res1.status).toBe(200);
     expect(res2.status).toBe(200);
 
-    const json2 = (await res2.json()) as { todo: { completed: boolean } };
+    const json2 = await res2.json<{ todo: { completed: boolean } }>();
     expect(json2.todo.completed).toBe(true);
 
     const stats = await getTodoCompletions(db, created.id, listId, OWNER_ID);
@@ -130,10 +130,10 @@ describe('widget replay idempotency (#254)', () => {
 
     const res1 = await replayCompleted(created.id, payload);
     expect(res1.status).toBe(200);
-    const json1 = (await res1.json()) as {
+    const json1 = await res1.json<{
       rescheduled: boolean;
       todo: { completed: boolean; reminderAt?: number };
-    };
+    }>();
     expect(json1.rescheduled).toBe(true);
     expect(json1.todo.completed).toBe(false);
     const advancedOnceReminder = json1.todo.reminderAt;
@@ -143,10 +143,10 @@ describe('widget replay idempotency (#254)', () => {
     // completion history and the next occurrence reminderAt.
     const res2 = await replayCompleted(created.id, payload);
     expect(res2.status).toBe(200);
-    const json2 = (await res2.json()) as {
+    const json2 = await res2.json<{
       rescheduled: boolean;
       todo: { completed: boolean; reminderAt?: number };
-    };
+    }>();
     expect(json2.rescheduled).toBe(false);
     expect(json2.todo.completed).toBe(false);
     expect(json2.todo.reminderAt).toBe(advancedOnceReminder);

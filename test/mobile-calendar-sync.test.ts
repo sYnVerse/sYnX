@@ -6,29 +6,29 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const { storage, platform, linking, asyncStorageModule, reactNativeModule } = vi.hoisted(() => {
   // In-memory AsyncStorage
-  const storage = new Map<string, string>();
-  const platform = { OS: 'android' as string };
-  const linking = {
+  const storageMap = new Map<string, string>();
+  const platformObj = { OS: 'android' as string };
+  const linkingMock = {
     openURL: vi.fn(async () => true),
     canOpenURL: vi.fn(async () => true),
     openSettings: vi.fn(async () => true),
   };
   return {
-    storage,
-    platform,
-    linking,
+    storage: storageMap,
+    platform: platformObj,
+    linking: linkingMock,
     asyncStorageModule: {
       default: {
-        getItem: async (k: string) => (storage.has(k) ? storage.get(k)! : null),
+        getItem: async (k: string) => (storageMap.has(k) ? storageMap.get(k)! : null),
         setItem: async (k: string, v: string) => {
-          storage.set(k, v);
+          storageMap.set(k, v);
         },
         removeItem: async (k: string) => {
-          storage.delete(k);
+          storageMap.delete(k);
         },
       },
     },
-    reactNativeModule: { Platform: platform, Linking: linking, processColor: (c: any) => c },
+    reactNativeModule: { Platform: platformObj, Linking: linkingMock, processColor: (c: any) => c },
   };
 });
 vi.mock('@react-native-async-storage/async-storage', () => asyncStorageModule);
@@ -37,16 +37,44 @@ vi.mock('react-native', () => reactNativeModule);
 vi.mock('../node_modules/react-native', () => reactNativeModule);
 
 const cal = vi.hoisted(() => {
-  const state = {
+  type PermissionInfo = {
+    status: string;
+    granted: boolean;
+    canAskAgain: boolean;
+    expires: string;
+  };
+  type MockCalendar = {
+    id: string;
+    title: string;
+    name: string;
+    allowsModifications: boolean;
+    isPrimary: boolean;
+    source: { id?: string; name: string; type: string; isLocalAccount?: boolean };
+    createEvent: ReturnType<typeof vi.fn>;
+    [key: string]: unknown;
+  };
+  type MockEvent = {
+    id: string;
+    update: ReturnType<typeof vi.fn>;
+    delete: ReturnType<typeof vi.fn>;
+    [key: string]: any;
+  };
+  const state: {
+    permission: PermissionInfo;
+    requestResult: PermissionInfo;
+    calendars: MockCalendar[];
+    events: Map<string, MockEvent>;
+    nextId: number;
+  } = {
     permission: {
       status: 'undetermined',
       granted: false,
       canAskAgain: true,
       expires: 'never',
-    } as any,
-    requestResult: { status: 'granted', granted: true, canAskAgain: true, expires: 'never' } as any,
-    calendars: [] as any[],
-    events: new Map<string, any>(),
+    },
+    requestResult: { status: 'granted', granted: true, canAskAgain: true, expires: 'never' },
+    calendars: [],
+    events: new Map(),
     nextId: 1,
   };
   const getCalendarPermissions = vi.fn(async () => state.permission);

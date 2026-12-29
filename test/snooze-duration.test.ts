@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RouterContextProvider } from 'react-router';
-import { env as workerEnv } from 'cloudflare:test';
+import { createExecutionContext, env as workerEnv } from 'cloudflare:test';
 import {
   DEFAULT_REMINDER_SNOOZE_MINUTES,
   MAX_REMINDER_SNOOZE_MINUTES,
@@ -28,8 +28,8 @@ let currentApiUser: { userId: string; email: string; token: string } | null = {
 function makeContext(): RouterContextProvider {
   const provider = new RouterContextProvider();
   provider.set(cloudflareContext, {
-    env: { DB: workerEnv.DB } as unknown as Env,
-    ctx: { waitUntil: vi.fn(), passThroughOnException: vi.fn() } as unknown as ExecutionContext,
+    env: workerEnv,
+    ctx: createExecutionContext(),
   });
   return provider;
 }
@@ -122,7 +122,7 @@ describe('Issue #211 /api/v1/settings snoozeMinutes D1 persistence', () => {
       makeContext(),
     );
     expect(getRes?.status).toBe(200);
-    const json = (await getRes?.json()) as { settings: { snoozeMinutes: number } };
+    const json = await getRes!.json<{ settings: { snoozeMinutes: number } }>();
     expect(json.settings.snoozeMinutes).toBe(10);
   });
 
@@ -156,14 +156,14 @@ describe('Issue #211 /api/v1/settings snoozeMinutes D1 persistence', () => {
       makeContext(),
     );
     expect(partialSnooze?.status).toBe(200);
-    const partialJson = (await partialSnooze?.json()) as {
+    const partialJson = await partialSnooze!.json<{
       settings: {
         snoozeMinutes: number;
         emailEnabled: boolean;
         displayName: string;
         archiveSuggestionsEnabled: boolean;
       };
-    };
+    }>();
     expect(partialJson.settings.snoozeMinutes).toBe(1440);
     expect(partialJson.settings.emailEnabled).toBe(true);
     expect(partialJson.settings.displayName).toBe('Chris');
@@ -185,9 +185,9 @@ describe('Issue #211 /api/v1/settings snoozeMinutes D1 persistence', () => {
       makeContext(),
     );
     expect(notifPut?.status).toBe(200);
-    const notifJson = (await notifPut?.json()) as {
+    const notifJson = await notifPut!.json<{
       settings: { snoozeMinutes: number; emailEnabled: boolean };
-    };
+    }>();
     expect(notifJson.settings.emailEnabled).toBe(false);
     expect(notifJson.settings.snoozeMinutes).toBe(1440);
 
@@ -202,7 +202,7 @@ describe('Issue #211 /api/v1/settings snoozeMinutes D1 persistence', () => {
     );
     expect(minPut?.status).toBe(200);
     expect(
-      ((await minPut!.json()) as { settings: { snoozeMinutes: number } }).settings.snoozeMinutes,
+      (await minPut!.json<{ settings: { snoozeMinutes: number } }>()).settings.snoozeMinutes,
     ).toBe(1);
 
     // 5. Reset via null -> restores default 10
@@ -216,7 +216,7 @@ describe('Issue #211 /api/v1/settings snoozeMinutes D1 persistence', () => {
     );
     expect(resetPut?.status).toBe(200);
     expect(
-      ((await resetPut!.json()) as { settings: { snoozeMinutes: number } }).settings.snoozeMinutes,
+      (await resetPut!.json<{ settings: { snoozeMinutes: number } }>()).settings.snoozeMinutes,
     ).toBe(10);
   });
 

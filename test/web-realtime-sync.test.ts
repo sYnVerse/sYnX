@@ -84,14 +84,22 @@ const mocks = vi.hoisted(() => {
     return true;
   };
 
+  function isInitializer<T>(value: T | (() => T)): value is () => T {
+    return typeof value === 'function';
+  }
+
+  function isUpdater<T>(value: T | ((prev: T) => T)): value is (prev: T) => T {
+    return typeof value === 'function';
+  }
+
   function useState<T>(initial: T | (() => T)): [T, (next: T | ((prev: T) => T)) => void] {
     const idx = hookIdx++;
     if (!(idx in hookInst.hooks)) {
-      hookInst.hooks[idx] = typeof initial === 'function' ? (initial as () => T)() : initial;
+      hookInst.hooks[idx] = isInitializer(initial) ? initial() : initial;
     }
     const setState = (next: T | ((prev: T) => T)) => {
       const prev = hookInst.hooks[idx];
-      const val = typeof next === 'function' ? (next as (p: T) => T)(prev) : next;
+      const val = isUpdater(next) ? next(prev) : next;
       if (!Object.is(prev, val)) {
         hookInst.hooks[idx] = val;
         renderFn?.();

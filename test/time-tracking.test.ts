@@ -231,6 +231,11 @@ describe('widget offline completion replay API idempotency (#102)', () => {
     await manager.startTodo(created.id, OWNER_ID, startAt);
 
     const pending: Promise<unknown>[] = [];
+    const ctx: ExecutionContext = {
+      waitUntil: (p: Promise<unknown>) => pending.push(p),
+      passThroughOnException: () => {},
+      props: {},
+    };
     const replayOnce = () =>
       completedApiAction({
         request: new Request(`http://localhost/api/v1/todos/${created.id}/completed`, {
@@ -250,10 +255,10 @@ describe('widget offline completion replay API idempotency (#102)', () => {
         context: {
           cloudflare: {
             env,
-            ctx: { waitUntil: (p: Promise<unknown>) => pending.push(p) },
+            ctx,
           },
         },
-      } as unknown as Parameters<typeof completedApiAction>[0]);
+      });
 
     const res1 = await replayOnce();
     const res2 = await replayOnce();
@@ -261,7 +266,7 @@ describe('widget offline completion replay API idempotency (#102)', () => {
     expect(res2.status).toBe(200);
     await Promise.all(pending);
 
-    const payload2 = (await res2.json()) as { todo: { completed: boolean; startedAt?: number } };
+    const payload2 = await res2.json<{ todo: { completed: boolean; startedAt?: number } }>();
     expect(payload2.todo.completed).toBe(true);
     expect(payload2.todo.startedAt).toBeUndefined();
 

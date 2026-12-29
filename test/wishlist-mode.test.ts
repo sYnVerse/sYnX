@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { RouterContextProvider } from 'react-router';
-import { env } from 'cloudflare:test';
+import { createExecutionContext, env } from 'cloudflare:test';
 
 let currentApiUser: { userId: string; email: string; token: string } | null = null;
 vi.mock('../backend/services/auth-context.server', async (importOriginal) => {
@@ -31,12 +31,16 @@ import {
   stripWishlistTrackingParams,
 } from '@synx/shared';
 
+function mockFetch(fn: (...args: Parameters<typeof fetch>) => Promise<Response>): typeof fetch {
+  return Object.assign(fn, { preconnect: () => {} });
+}
+
 function makeContext(user: { userId: string; email: string; token: string } | null) {
   currentApiUser = user;
   const ctx = new RouterContextProvider();
   ctx.set(cloudflareContext, {
-    env: { ...env } as unknown as Env,
-    ctx: { waitUntil: () => {}, passThroughOnException: () => {} } as unknown as ExecutionContext,
+    env,
+    ctx: createExecutionContext(),
   });
   return ctx;
 }
@@ -141,7 +145,7 @@ describe('Wishlist Mode (#489)', () => {
       const claimToken = extractCookie(claimRes, 'synx_wishlist_claimer');
       expect(claimToken).toBeTruthy();
 
-      const claimBody = (await claimRes.json()) as Record<string, unknown>;
+      const claimBody = await claimRes.json<Record<string, unknown>>();
       expect(claimBody.isClaimed).toBe(true);
       expect(claimBody.claimedByName).toBe('Aunt May');
       expect(claimBody.claimedByMe).toBe(true);
@@ -325,14 +329,14 @@ describe('Wishlist Mode (#489)', () => {
         url: new URL(ownerReadReq.url),
         pattern: '/api/v1/todos',
       });
-      const ownerData = (await ownerReadRes.json()) as {
+      const ownerData = await ownerReadRes.json<{
         todos: Array<{
           isClaimed: boolean;
           claimedByName: string | null;
           claimedAt: number | null;
           claimedByMe: boolean;
         }>;
-      };
+      }>();
       expect(ownerData.todos[0].isClaimed).toBe(false);
       expect(ownerData.todos[0].claimedByName).toBeNull();
       expect(ownerData.todos[0].claimedAt).toBeNull();
@@ -347,9 +351,9 @@ describe('Wishlist Mode (#489)', () => {
         url: new URL(guestReadReq.url),
         pattern: '/api/v1/todos',
       });
-      const guestData = (await guestReadRes.json()) as {
+      const guestData = await guestReadRes.json<{
         todos: Array<{ isClaimed: boolean; claimedByName: string | null; claimedByMe: boolean }>;
-      };
+      }>();
       expect(guestData.todos[0].isClaimed).toBe(true);
       expect(guestData.todos[0].claimedByName).toBe('Secret Santa');
       expect(guestData.todos[0].claimedByMe).toBe(false);
@@ -366,9 +370,9 @@ describe('Wishlist Mode (#489)', () => {
         url: new URL(ownerReadReq.url),
         pattern: '/api/v1/todos',
       });
-      const ownerRevealData = (await ownerRevealRes.json()) as {
+      const ownerRevealData = await ownerRevealRes.json<{
         todos: Array<{ isClaimed: boolean; claimedByName: string | null }>;
-      };
+      }>();
       expect(ownerRevealData.todos[0].isClaimed).toBe(true);
       expect(ownerRevealData.todos[0].claimedByName).toBe('Secret Santa');
     });
@@ -393,7 +397,7 @@ describe('Wishlist Mode (#489)', () => {
         pattern: '/api/v1/todos',
       });
       expect(guestReadRes.status).toBe(200);
-      const guestData = (await guestReadRes.json()) as { pendingDeleteRequests: unknown[] };
+      const guestData = await guestReadRes.json<{ pendingDeleteRequests: unknown[] }>();
       expect(guestData.pendingDeleteRequests).toEqual([]);
     });
 
@@ -414,7 +418,7 @@ describe('Wishlist Mode (#489)', () => {
         pattern: '/api/v1/todos/:id/claim',
       });
       expect(res.status).toBe(200);
-      const body = (await res.json()) as { isClaimed: boolean; claimedByName: string | null };
+      const body = await res.json<{ isClaimed: boolean; claimedByName: string | null }>();
       expect(body.isClaimed).toBe(true);
       expect(body.claimedByName).toBeNull();
     });
@@ -451,9 +455,9 @@ describe('Wishlist Mode (#489)', () => {
         pattern: '/api/v1/todos/:id',
       });
       expect(collabPatchRes.status).toBe(200);
-      const collabBody = (await collabPatchRes.json()) as {
+      const collabBody = await collabPatchRes.json<{
         todo: { isClaimed: boolean; claimedByName: string | null; claimedByMe: boolean };
-      };
+      }>();
       expect(collabBody.todo.isClaimed).toBe(true);
       expect(collabBody.todo.claimedByName).toBe('Alice');
       expect(collabBody.todo.claimedByMe).toBe(true);
@@ -472,9 +476,9 @@ describe('Wishlist Mode (#489)', () => {
         pattern: '/api/v1/todos/:id',
       });
       expect(ownerHiddenRes.status).toBe(200);
-      const ownerHiddenBody = (await ownerHiddenRes.json()) as {
+      const ownerHiddenBody = await ownerHiddenRes.json<{
         todo: { isClaimed: boolean; claimedByName: string | null; claimedByMe: boolean };
-      };
+      }>();
       expect(ownerHiddenBody.todo.isClaimed).toBe(false);
       expect(ownerHiddenBody.todo.claimedByName).toBeNull();
       expect(ownerHiddenBody.todo.claimedByMe).toBe(false);
@@ -497,9 +501,9 @@ describe('Wishlist Mode (#489)', () => {
         pattern: '/api/v1/todos/:id',
       });
       expect(ownerVisibleRes.status).toBe(200);
-      const ownerVisibleBody = (await ownerVisibleRes.json()) as {
+      const ownerVisibleBody = await ownerVisibleRes.json<{
         todo: { isClaimed: boolean; claimedByName: string | null; claimedByMe: boolean };
-      };
+      }>();
       expect(ownerVisibleBody.todo.isClaimed).toBe(true);
       expect(ownerVisibleBody.todo.claimedByName).toBe('Alice');
       expect(ownerVisibleBody.todo.claimedByMe).toBe(false);
@@ -515,10 +519,10 @@ describe('Wishlist Mode (#489)', () => {
         itemNotes: 'Matte black',
       });
       expect(ok.ok).toBe(true);
-      if (ok.ok) {
-        expect(ok.values.itemUrl).toBe('https://www.amazon.com/dp/B09XS7JWHH');
-        expect(ok.values.itemImageUrl).toBe('https://images.example.com/item.jpg');
-      }
+      expect(ok.ok ? ok.values.itemUrl : undefined).toBe('https://www.amazon.com/dp/B09XS7JWHH');
+      expect(ok.ok ? ok.values.itemImageUrl : undefined).toBe(
+        'https://images.example.com/item.jpg',
+      );
 
       const badImage = validateWishlistItemFields({
         itemImageUrl: 'http://images.example.com/insecure.jpg',
@@ -572,7 +576,7 @@ describe('Wishlist Mode (#489)', () => {
 
     it('blocks redirect targets pointing to internal IPs and cancels redirect body', async () => {
       const cancelSpy = vi.fn(async () => {});
-      const mockFetch = vi.fn(async () => {
+      const fetchSpy = vi.fn(async () => {
         const res = new Response('redirecting...', {
           status: 302,
           headers: { Location: 'http://127.0.0.1/admin' },
@@ -581,11 +585,11 @@ describe('Wishlist Mode (#489)', () => {
           vi.spyOn(res.body, 'cancel').mockImplementation(cancelSpy);
         }
         return res;
-      }) as unknown as typeof fetch;
+      });
 
-      const result = await unfurlWishlistUrl('https://public.example.com/go', mockFetch);
+      const result = await unfurlWishlistUrl('https://public.example.com/go', mockFetch(fetchSpy));
       expect(result.ok).toBe(false);
-      expect(mockFetch).toHaveBeenCalledTimes(1);
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
       expect(cancelSpy).toHaveBeenCalledTimes(1);
     });
 
@@ -603,13 +607,13 @@ describe('Wishlist Mode (#489)', () => {
         expect(isChallengePageTitle(title)).toBe(true);
       }
 
-      const blockedFetch = vi.fn(
+      const blockedFetch = mockFetch(
         async () =>
           new Response('<html><title>Robot Check</title></html>', {
             status: 200,
             headers: { 'Content-Type': 'text/html' },
           }),
-      ) as unknown as typeof fetch;
+      );
       const result = await unfurlWishlistUrl(
         'https://www.amazon.com/Sony-WH-1000XM5-Headphones/dp/B09XS7JWHH?tag=foo-20&ref=sr_1_1',
         blockedFetch,
@@ -621,9 +625,7 @@ describe('Wishlist Mode (#489)', () => {
       expect(result.url).toBe('https://www.amazon.com/Sony-WH-1000XM5-Headphones/dp/B09XS7JWHH');
       expect(result.domain).toBe('amazon.com');
 
-      const status403Fetch = vi.fn(
-        async () => new Response('Denied', { status: 403 }),
-      ) as unknown as typeof fetch;
+      const status403Fetch = mockFetch(async () => new Response('Denied', { status: 403 }));
       const walmart = await unfurlWishlistUrl(
         'https://www.walmart.com/ip/Apple-AirPods-Pro-2nd-Gen/5689919121',
         status403Fetch,
@@ -741,9 +743,9 @@ describe('Wishlist Mode (#489)', () => {
           }),
       ]) {
         const seenUserAgents: string[] = [];
-        const mockFetch = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
-          const headers = init?.headers as Record<string, string> | undefined;
-          seenUserAgents.push(headers?.['User-Agent'] ?? '');
+        const fetchSpy = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+          const headers = new Headers(init?.headers);
+          seenUserAgents.push(headers.get('User-Agent') ?? '');
           if (seenUserAgents.length === 1) {
             return firstResponseFactory();
           }
@@ -751,13 +753,13 @@ describe('Wishlist Mode (#489)', () => {
             status: 200,
             headers: { 'Content-Type': 'text/html' },
           });
-        }) as unknown as typeof fetch;
+        });
 
         const result = await unfurlWishlistUrl(
           'https://www.example.com/products/q1-pro',
-          mockFetch,
+          mockFetch(fetchSpy),
         );
-        expect(mockFetch).toHaveBeenCalledTimes(2);
+        expect(fetchSpy).toHaveBeenCalledTimes(2);
         expect(seenUserAgents[0]).toContain('sYnXWishlistBot/1.0');
         expect(seenUserAgents[1]).toBe('WhatsApp/2.24.0 A');
         expect(result.ok).toBe(true);
@@ -771,7 +773,7 @@ describe('Wishlist Mode (#489)', () => {
 
     it('follows up to 5 redirects before parsing the destination page', async () => {
       let calls = 0;
-      const mockFetch = vi.fn(async () => {
+      const fetchSpy = vi.fn(async () => {
         calls++;
         if (calls <= 5) {
           return new Response('redirect', {
@@ -783,10 +785,10 @@ describe('Wishlist Mode (#489)', () => {
           `<html><head><meta property="og:title" content="Final Product" /><meta property="product:price:amount" content="49.99" /></head></html>`,
           { status: 200, headers: { 'Content-Type': 'text/html' } },
         );
-      }) as unknown as typeof fetch;
+      });
 
-      const result = await unfurlWishlistUrl('https://a.co/d/abc123', mockFetch);
-      expect(mockFetch).toHaveBeenCalledTimes(6);
+      const result = await unfurlWishlistUrl('https://a.co/d/abc123', mockFetch(fetchSpy));
+      expect(fetchSpy).toHaveBeenCalledTimes(6);
       expect(result.ok).toBe(true);
       expect(result.title).toBe('Final Product');
       expect(result.price).toBe('$49.99');

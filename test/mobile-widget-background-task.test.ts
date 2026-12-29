@@ -1,7 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const mocks = vi.hoisted(() => ({
-  platform: { OS: 'android' as 'android' | 'ios' | 'web' },
+const mocks = vi.hoisted(() => {
+  const platform: { OS: 'android' | 'ios' | 'web' } = { OS: 'android' };
+  return {
+    platform,
   defineTask: vi.fn(),
   isTaskRegisteredAsync: vi.fn(),
   registerTaskAsync: vi.fn(),
@@ -11,7 +13,8 @@ const mocks = vi.hoisted(() => ({
   syncAllWidgets: vi.fn(),
   drainPendingWatchCompletions: vi.fn(),
   syncWearTodayTasks: vi.fn(),
-}));
+  };
+});
 
 vi.mock('react-native', () => ({
   Platform: mocks.platform,

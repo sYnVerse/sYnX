@@ -1,8 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import type { ActionFunctionArgs } from 'react-router';
-import { env } from 'cloudflare:test';
+import { RouterContextProvider, type ActionFunctionArgs } from 'react-router';
+import { createExecutionContext, env } from 'cloudflare:test';
 import { action as listAction } from '../web/app/features/list/action.server';
 import { action as toggleApiAction } from '../backend/api/v1/todos.$id.toggle';
+import { cloudflareContext } from '../backend/services/context.server';
 import { listActivityForOwner } from '../backend/services/list-activity.server';
 import { TodoManager } from '../backend/services/to-do-manager';
 import {
@@ -265,15 +266,21 @@ describe('repeating-task toggle activity log (#101)', () => {
     );
 
     const pending: Promise<unknown>[] = [];
-    const waitUntil = (p: Promise<unknown>) => {
+    const ctx = createExecutionContext();
+    vi.spyOn(ctx, 'waitUntil').mockImplementation((p: Promise<unknown>) => {
       pending.push(p);
-    };
+    });
+    const routerContext = new RouterContextProvider();
+    routerContext.set(cloudflareContext, {
+      env: { ...env, ALLOW_DEV_TEST_AUTH: 'true' },
+      ctx,
+    });
 
     // 1. Web list action toggle intent
     const formData = new FormData();
     formData.set('intent', 'toggle');
     formData.set('id', created.id);
-    const webRes = await listAction({
+    const webArgs: ActionFunctionArgs = {
       request: new Request(`http://localhost/${listId}`, {
         method: 'POST',
         headers: {
@@ -282,14 +289,14 @@ describe('repeating-task toggle activity log (#101)', () => {
         body: formData,
       }),
       params: { id: listId },
-      context: { cloudflare: { env: { ...env, ALLOW_DEV_TEST_AUTH: 'true' }, ctx: { waitUntil } } },
-    } as unknown as ActionFunctionArgs);
-    const webPayload = (webRes instanceof Response ? await webRes.json() : webRes) as {
-      success: boolean;
-      todo: { completed: boolean; rescheduled?: boolean };
+      context: routerContext,
     };
-    expect(webPayload.success).toBe(true);
-    expect(webPayload.todo.rescheduled).toBe(true);
+    const webRes = await listAction(webArgs);
+    const webPayload: unknown = webRes instanceof Response ? await webRes.json() : webRes;
+    expect(webPayload).toMatchObject({
+      success: true,
+      todo: { rescheduled: true },
+    });
 
     // 2. REST API /api/v1/todos/:id/toggle
     const apiRes = await toggleApiAction({
@@ -298,12 +305,12 @@ describe('repeating-task toggle activity log (#101)', () => {
         headers: { Authorization: 'Bearer test-token' },
       }),
       params: { id: created.id },
-      context: { cloudflare: { env: { ...env, ALLOW_DEV_TEST_AUTH: 'true' }, ctx: { waitUntil } } },
-    } as unknown as Parameters<typeof toggleApiAction>[0]);
+      context: routerContext,
+    });
     expect(apiRes.status).toBe(200);
-    const apiPayload = (await apiRes.json()) as {
+    const apiPayload = await apiRes.json<{
       todo: { completed: boolean; rescheduled?: boolean };
-    };
+    }>();
     expect(apiPayload.todo.rescheduled).toBe(true);
 
     await Promise.all(pending);

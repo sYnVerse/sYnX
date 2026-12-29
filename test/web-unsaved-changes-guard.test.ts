@@ -14,7 +14,7 @@ type BlockerArgs = {
 type BlockerPredicate = (args: BlockerArgs) => boolean;
 
 const mocks = vi.hoisted(() => {
-  let hookStates: unknown[] = [];
+  let hookStates: any[] = [];
   let hookIndex = 0;
   let effects: EffectEntry[] = [];
   let contexts = new Map<symbol, unknown>();
@@ -27,11 +27,11 @@ const mocks = vi.hoisted(() => {
     if (
       type &&
       typeof type === 'object' &&
-      '_isProvider' in type &&
-      '_id' in type &&
-      typeof type._id === 'symbol'
+      'isProvider' in type &&
+      'id' in type &&
+      typeof type.id === 'symbol'
     ) {
-      contexts.set(type._id, props?.value);
+      contexts.set(type.id, props?.value);
     }
   };
 
@@ -84,25 +84,27 @@ const mocks = vi.hoisted(() => {
 
   const createContext = (defaultValue: unknown) => {
     const id = Symbol('ctx');
-    return { _id: id, _default: defaultValue, Provider: { _id: id, _isProvider: true } };
+    return { id, defaultValue, Provider: { id, isProvider: true } };
   };
 
   const useState = <T>(initial: T | (() => T)) => {
     const idx = hookIndex++;
     if (!(idx in hookStates)) {
-      hookStates[idx] = typeof initial === 'function' ? (initial as () => T)() : initial;
+      const isInitFn = (value: T | (() => T)): value is () => T => typeof value === 'function';
+      hookStates[idx] = isInitFn(initial) ? initial() : initial;
     }
     const setState = (next: T | ((prev: T) => T)) => {
-      hookStates[idx] =
-        typeof next === 'function' ? (next as (prev: T) => T)(hookStates[idx] as T) : next;
+      const isUpdater = (value: T | ((prev: T) => T)): value is (prev: T) => T =>
+        typeof value === 'function';
+      hookStates[idx] = isUpdater(next) ? next(hookStates[idx]) : next;
     };
-    return [hookStates[idx] as T, setState] as const;
+    return [hookStates[idx], setState] as const;
   };
 
-  const useRef = <T>(initial: T) => {
+  const useRef = <T>(initial: T): { current: T } => {
     const idx = hookIndex++;
     if (!(idx in hookStates)) hookStates[idx] = { current: initial };
-    return hookStates[idx] as { current: T };
+    return hookStates[idx];
   };
 
   const useEffect = (create: () => void | (() => void), deps?: unknown[]) => {
@@ -121,8 +123,8 @@ const mocks = vi.hoisted(() => {
     Fragment: Symbol.for('react.fragment'),
     createElement,
     createContext,
-    useContext: (ctx: { _id: symbol; _default: unknown }) =>
-      contexts.has(ctx._id) ? contexts.get(ctx._id) : ctx._default,
+    useContext: (ctx: { id: symbol; defaultValue: unknown }) =>
+      contexts.has(ctx.id) ? contexts.get(ctx.id) : ctx.defaultValue,
     useState,
     useCallback: <T extends (...args: unknown[]) => unknown>(fn: T) => fn,
     useMemo: <T>(fn: () => T) => fn(),
@@ -204,7 +206,7 @@ describe('useUnsavedChangesGuard', () => {
       preventDefault: vi.fn(),
       returnValue: undefined as unknown,
     };
-    handler(event as unknown as Event);
+    Reflect.apply(handler, undefined, [event]);
     expect(event.preventDefault).toHaveBeenCalledTimes(1);
     expect(event.returnValue).toBe('');
 
@@ -283,10 +285,18 @@ describe('useUnsavedChangesGuard', () => {
     expect(cancelBtn).not.toBeNull();
     expect(discardBtn).not.toBeNull();
 
-    (cancelBtn!.props.onClick as () => void)();
+    const cancelClick = cancelBtn?.props.onClick;
+    expect(typeof cancelClick).toBe('function');
+    if (typeof cancelClick === 'function') {
+      cancelClick();
+    }
     expect(resetMock).toHaveBeenCalledTimes(1);
 
-    (discardBtn!.props.onClick as () => void)();
+    const discardClick = discardBtn?.props.onClick;
+    expect(typeof discardClick).toBe('function');
+    if (typeof discardClick === 'function') {
+      discardClick();
+    }
     expect(proceedMock).toHaveBeenCalledTimes(1);
   });
 
@@ -330,10 +340,15 @@ describe('useUnsavedChangesGuard', () => {
       return providerEl;
     }
 
+    const readHasUnsaved = (value: unknown) =>
+      value && typeof value === 'object' && 'hasUnsavedChanges' in value
+        ? value.hasUnsavedChanges
+        : undefined;
+
     mocks.beginRender();
     const initial = Harness({ firstDirty: false, secondDirty: false });
     mocks.flushEffects();
-    expect((initial.props.value as { hasUnsavedChanges: boolean }).hasUnsavedChanges).toBe(false);
+    expect(readHasUnsaved(initial.props.value)).toBe(false);
 
     mocks.beginRender();
     Harness({ firstDirty: true, secondDirty: false });
@@ -341,7 +356,7 @@ describe('useUnsavedChangesGuard', () => {
 
     mocks.beginRender();
     const afterAdd = Harness({ firstDirty: true, secondDirty: false });
-    expect((afterAdd.props.value as { hasUnsavedChanges: boolean }).hasUnsavedChanges).toBe(true);
+    expect(readHasUnsaved(afterAdd.props.value)).toBe(true);
 
     // Registering a second source keeps it dirty when the first clears
     mocks.beginRender();
@@ -356,8 +371,6 @@ describe('useUnsavedChangesGuard', () => {
     mocks.unmountAll();
     mocks.beginRender();
     const afterUnmount = Harness({ firstDirty: false, secondDirty: false });
-    expect((afterUnmount.props.value as { hasUnsavedChanges: boolean }).hasUnsavedChanges).toBe(
-      false,
-    );
+    expect(readHasUnsaved(afterUnmount.props.value)).toBe(false);
   });
 });

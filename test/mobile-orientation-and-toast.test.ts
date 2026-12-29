@@ -6,8 +6,15 @@ const mocks = vi.hoisted(() => {
   const insets = { left: 0, right: 0, bottom: 0, top: 0 };
   const platform = { OS: 'ios' as 'ios' | 'android' | 'web' };
 
-  let hookStates: unknown[] = [];
+  let hookStates: any[] = [];
   let hookIndex = 0;
+
+  function isInitializer<T>(value: T | (() => T)): value is () => T {
+    return typeof value === 'function';
+  }
+  function isUpdater<T>(value: T | ((prev: T) => T)): value is (prev: T) => T {
+    return typeof value === 'function';
+  }
 
   const resetHookState = () => {
     hookStates = [];
@@ -27,9 +34,9 @@ const mocks = vi.hoisted(() => {
 
   const createContext = <T>(defaultValue: T) => {
     const ctx = {
-      _currentValue: defaultValue,
+      currentValue: defaultValue,
       Provider: (props: { value: T; children?: unknown }) => {
-        ctx._currentValue = props.value;
+        ctx.currentValue = props.value;
         return jsx('ContextProvider', { value: props.value, children: props.children });
       },
     };
@@ -40,37 +47,42 @@ const mocks = vi.hoisted(() => {
     default: {},
     ...jsxRuntime,
     createContext,
-    useContext: <T>(ctx: { _currentValue: T }) => ctx._currentValue,
+    useContext: <T>(ctx: { currentValue: T }) => ctx.currentValue,
     useState: <T>(initial: T | (() => T)) => {
       const idx = hookIndex++;
       if (!(idx in hookStates)) {
-        hookStates[idx] = typeof initial === 'function' ? (initial as () => T)() : initial;
+        hookStates[idx] = isInitializer(initial) ? initial() : initial;
       }
       const setState = (next: T | ((prev: T) => T)) => {
-        hookStates[idx] =
-          typeof next === 'function' ? (next as (prev: T) => T)(hookStates[idx] as T) : next;
+        hookStates[idx] = isUpdater(next) ? next(hookStates[idx]) : next;
       };
-      return [hookStates[idx] as T, setState] as const;
+      const val: T = hookStates[idx];
+      return [val, setState] as const;
     },
     useRef: <T>(initial: T) => {
       const idx = hookIndex++;
       if (!(idx in hookStates)) {
         hookStates[idx] = { current: initial };
       }
-      return hookStates[idx] as { current: T };
+      const ref: { current: T } = hookStates[idx];
+      return ref;
     },
     useCallback: <T extends (...args: never[]) => unknown>(fn: T) => fn,
     useMemo: <T>(factory: () => T) => factory(),
     useEffect: () => {},
   };
 
-  function flattenStyle(style: unknown): Record<string, unknown> {
+  function flattenMockStyle(style: unknown): Record<string, unknown> {
     if (!style) return {};
     if (Array.isArray(style)) {
-      return Object.assign({}, ...style.map(flattenStyle));
+      const merged: Record<string, unknown> = {};
+      for (const entry of style) Object.assign(merged, flattenMockStyle(entry));
+      return merged;
     }
     if (typeof style === 'object') {
-      return style as Record<string, unknown>;
+      const merged: Record<string, unknown> = {};
+      Object.assign(merged, style);
+      return merged;
     }
     return {};
   }
@@ -118,7 +130,7 @@ const mocks = vi.hoisted(() => {
     },
     StyleSheet: {
       create: <T>(styles: T) => styles,
-      flatten: flattenStyle,
+      flatten: flattenMockStyle,
       hairlineWidth: 0.5,
     },
   };
@@ -169,7 +181,7 @@ const mocks = vi.hoisted(() => {
     platform,
     resetHookState,
     beginRender,
-    flattenStyle,
+    flattenStyle: flattenMockStyle,
     jsxRuntime,
     react,
     reactNative,
@@ -382,23 +394,36 @@ describe('ToastContext and tablet layout regressions', () => {
     vi.useRealTimers();
   });
 
+  function asEl(node: unknown): El {
+    const el = findFirst(node, () => true);
+    if (!el) throw new Error('expected element');
+    return el;
+  }
+
+  function getToastApi(el: El) {
+    const value = el.props.value;
+    if (
+      value === null ||
+      typeof value !== 'object' ||
+      !('showToast' in value) ||
+      typeof value.showToast !== 'function'
+    ) {
+      throw new Error('expected toast context value');
+    }
+    return value;
+  }
+
   it("renders standard toast in centered full-width container with landscape safe-area insets and pointerEvents='none'", () => {
     vi.useFakeTimers();
 
     mocks.beginRender();
-    const initialTree = ToastProvider({ children: null }) as unknown as El;
-    const toastApi = initialTree.props.value as {
-      showToast: (
-        msg: string,
-        tone?: 'error' | 'success' | 'info',
-        opts?: { actions?: Array<{ label: string; onPress: () => void }> },
-      ) => void;
-    };
+    const initialTree = asEl(ToastProvider({ children: null }));
+    const toastApi = getToastApi(initialTree);
 
     toastApi.showToast('Saved changes', 'success');
 
     mocks.beginRender();
-    const renderedTree = ToastProvider({ children: null }) as unknown as El;
+    const renderedTree = asEl(ToastProvider({ children: null }));
 
     const outerContainer = findFirst(renderedTree, (el) => el.type === mocks.View);
     expect(outerContainer).not.toBeNull();
@@ -429,21 +454,15 @@ describe('ToastContext and tablet layout regressions', () => {
     vi.useFakeTimers();
 
     mocks.beginRender();
-    const initialTree = ToastProvider({ children: null }) as unknown as El;
-    const toastApi = initialTree.props.value as {
-      showToast: (
-        msg: string,
-        tone?: 'error' | 'success' | 'info',
-        opts?: { actions?: Array<{ label: string; onPress: () => void }> },
-      ) => void;
-    };
+    const initialTree = asEl(ToastProvider({ children: null }));
+    const toastApi = getToastApi(initialTree);
 
     toastApi.showToast('Task deleted', 'info', {
       actions: [{ label: 'Undo', onPress: vi.fn() }],
     });
 
     mocks.beginRender();
-    const renderedTree = ToastProvider({ children: null }) as unknown as El;
+    const renderedTree = asEl(ToastProvider({ children: null }));
 
     const outerContainer = findFirst(renderedTree, (el) => el.type === mocks.View);
     expect(outerContainer).not.toBeNull();
@@ -471,10 +490,12 @@ describe('ToastContext and tablet layout regressions', () => {
 
   it('respects landscape horizontal and bottom safe-area insets in FloatingTabBar', () => {
     mocks.beginRender();
-    const tree = FloatingTabBar({
-      activeTab: 'tasks',
-      onTabChange: vi.fn(),
-    }) as unknown as El;
+    const tree = asEl(
+      FloatingTabBar({
+        activeTab: 'tasks',
+        onTabChange: vi.fn(),
+      }),
+    );
 
     expect(tree.type).toBe(mocks.View);
     const outerStyle = flattenStyle(tree.props.style);

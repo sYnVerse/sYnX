@@ -6,6 +6,7 @@ import {
 } from '../web/app/features/list/actions/lists.server';
 import { handleMigrateGuestLists } from '../web/app/features/list/actions/account.server';
 import { serializeListRow, type ListRow } from '../backend/services/api-helpers.server';
+import { TodoManager } from '../backend/services/to-do-manager';
 import type { ListActionContext } from '../web/app/features/list/actions/context';
 
 const testUserId = 'user-category-tester';
@@ -14,7 +15,7 @@ describe('List category support and optionality (#139)', () => {
   let db: D1Database;
   const loggedActivity: Array<{ summary: string; action: string }> = [];
 
-  const mockScheduleActivityLog = (entry: any) => {
+  const mockScheduleActivityLog = (entry: Parameters<ListActionContext['scheduleActivityLog']>[0]) => {
     loggedActivity.push({ summary: entry.summary, action: entry.action });
   };
 
@@ -33,8 +34,8 @@ describe('List category support and optionality (#139)', () => {
     isCollaborative: false,
     activeShareMode: 'private',
     listOwnerId: testUserId,
-    todoManager: null as any,
-    env: {} as any,
+    todoManager: new TodoManager(db, ''),
+    env,
     scheduleActivityLog: mockScheduleActivityLog,
     request: new Request('http://localhost/'),
     waitUntil: () => {},

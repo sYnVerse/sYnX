@@ -2,8 +2,15 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { findFirst } from './helpers/jsxTree';
 
 const mocks = vi.hoisted(() => {
-  let hookStates: unknown[] = [];
+  let hookStates: any[] = [];
   let hookIndex = 0;
+
+  function isInitializer<T>(value: T | (() => T)): value is () => T {
+    return typeof value === 'function';
+  }
+  function isUpdater<T>(value: T | ((prev: T) => T)): value is (prev: T) => T {
+    return typeof value === 'function';
+  }
 
   const resetHooks = () => {
     hookStates = [];
@@ -24,20 +31,21 @@ const mocks = vi.hoisted(() => {
     useState: <T>(initial: T | (() => T)) => {
       const idx = hookIndex++;
       if (!(idx in hookStates)) {
-        hookStates[idx] = typeof initial === 'function' ? (initial as () => T)() : initial;
+        hookStates[idx] = isInitializer(initial) ? initial() : initial;
       }
       const setState = (next: T | ((prev: T) => T)) => {
-        hookStates[idx] =
-          typeof next === 'function' ? (next as (prev: T) => T)(hookStates[idx] as T) : next;
+        hookStates[idx] = isUpdater(next) ? next(hookStates[idx]) : next;
       };
-      return [hookStates[idx] as T, setState] as const;
+      const val: T = hookStates[idx];
+      return [val, setState] as const;
     },
     useRef: <T>(initial: T) => {
       const idx = hookIndex++;
       if (!(idx in hookStates)) {
         hookStates[idx] = { current: initial };
       }
-      return hookStates[idx] as { current: T };
+      const ref: { current: T } = hookStates[idx];
+      return ref;
     },
     useMemo: <T>(factory: () => T) => factory(),
     useCallback: <T extends (...args: never[]) => unknown>(fn: T) => fn,
@@ -248,7 +256,8 @@ describe('Issue #308 smarter field focus & keyboard dismissal (mobile TaskModal)
     );
     expect(initialTitleInput).toBeNull();
 
-    (titleDisplay!.props.onPress as () => void)();
+    expect(typeof titleDisplay!.props.onPress).toBe('function');
+    if (typeof titleDisplay!.props.onPress === 'function') titleDisplay!.props.onPress();
     mocks.beginRender();
     const editingTree = TaskModal({
       visible: true,

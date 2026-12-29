@@ -5,7 +5,10 @@ import pushPromptSource from '../mobile/src/context/PushPromptContext.tsx?raw';
 import apiClientSource from '../mobile/src/api/client.ts?raw';
 
 const harness = vi.hoisted(() => {
-  (globalThis as unknown as { __DEV__?: boolean }).__DEV__ = false;
+  Object.defineProperty(globalThis, '__DEV__', { value: false, configurable: true, writable: true });
+  const isZeroArgFn = (value: unknown): value is () => unknown => typeof value === 'function';
+  const isUnaryFn = (value: unknown): value is (prev: unknown) => unknown =>
+    typeof value === 'function';
   type HookState = {
     hooks: any[];
     effects: { deps?: any[]; cleanup?: () => void; fn: () => void | (() => void) }[];
@@ -56,25 +59,25 @@ const harness = vi.hoisted(() => {
       value,
       children,
     });
-    return { id, _currentValue: defaultValue, Provider };
+    return { id, currentValue: defaultValue, Provider };
   }
 
-  function useContext<T>(ctx: any): T {
+  function useContext<T>(ctx: { id: symbol; currentValue: T }): T {
     const stack = ContextStack.get(ctx.id);
     if (stack && stack.length > 0) return stack[stack.length - 1];
-    return ctx._currentValue;
+    return ctx.currentValue;
   }
 
-  function useState<T>(initial: T | (() => T)): [T, (next: T | ((prev: T) => T)) => void] {
+  function useState(initial: unknown): [unknown, (next: unknown) => void] {
     const path = currentPath;
     const idx = hookIdx++;
     const inst = getInstance(path);
     if (!(idx in inst.hooks)) {
-      inst.hooks[idx] = typeof initial === 'function' ? (initial as () => T)() : initial;
+      inst.hooks[idx] = isZeroArgFn(initial) ? initial() : initial;
     }
-    const setState = (next: T | ((prev: T) => T)) => {
+    const setState = (next: unknown) => {
       const prev = inst.hooks[idx];
-      const val = typeof next === 'function' ? (next as (p: T) => T)(prev) : next;
+      const val = isUnaryFn(next) ? next(prev) : next;
       if (!Object.is(prev, val)) {
         inst.hooks[idx] = val;
         scheduleRender();
@@ -307,7 +310,7 @@ const mocks = vi.hoisted(() => {
   return {
     storage,
     appStateListeners,
-    authState: { token: 'tok-1' as string | null },
+    authState: { token: 'tok-1' },
     settingsBridge: {
       setDirty: null as ((dirty: boolean) => void) | null,
       registerActions: null as
@@ -364,7 +367,7 @@ const mocks = vi.hoisted(() => {
       runtimeVersion: 'fp-1',
       updateId: 'upd-current',
       channel: 'preview',
-      latestContext: null as any,
+      latestContext: null as Record<string, unknown> | null,
       checkForUpdateAsync: vi.fn(async () => ({ isAvailable: false, isRollBackToEmbedded: false })),
       fetchUpdateAsync: vi.fn(async () => ({ isNew: false, isRollBackToEmbedded: false })),
       reloadAsync: vi.fn(async () => {}),
@@ -408,7 +411,7 @@ vi.mock('../node_modules/react', () => harness.reactMock);
 vi.mock('../node_modules/react/index.js', () => harness.reactMock);
 vi.mock('@react-navigation/native', () => {
   const navRef = {
-    current: null as any,
+    current: null as Record<string, unknown> | null,
     isReady: () => true,
     getCurrentRoute: () => ({ name: 'tasks' }),
     navigate: () => {},
@@ -839,7 +842,7 @@ describe('OTA update toast, skip support, and Settings tab badge', () => {
     });
     await flushAsync();
     for (const call of mocks.linking.openURL.mock.calls) {
-      expect(String(call[0])).not.toMatch(/^intent:/i);
+      expect(call[0]).not.toMatch(/^intent:/i);
     }
 
     // An https downloadUrl on a host outside the central allowlist must not be opened either
@@ -850,7 +853,7 @@ describe('OTA update toast, skip support, and Settings tab badge', () => {
     });
     await flushAsync();
     for (const call of mocks.linking.openURL.mock.calls) {
-      expect(String(call[0])).not.toContain('evil.example');
+      expect(call[0]).not.toContain('evil.example');
     }
   });
 

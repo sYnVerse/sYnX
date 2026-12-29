@@ -24,7 +24,9 @@ const mocks = vi.hoisted(() => {
     mockAppState,
     effectCleanups,
     refs,
-    mockCallMobileApi: vi.fn(),
+    mockCallMobileApi: vi.fn<
+      (endpoint: { path: string }, body?: unknown) => Promise<{ data: unknown }>
+    >(),
     resetHooks() {
       while (effectCleanups.length > 0) {
         effectCleanups.pop()?.();
@@ -32,10 +34,10 @@ const mocks = vi.hoisted(() => {
       refs.length = 0;
       refCursor = 0;
     },
-    useRef<T>(initial: T) {
-      const idx = refCursor++;
-      if (!(idx in refs)) refs[idx] = { current: initial };
-      return refs[idx] as { current: T };
+    useRef<T>(initial: T): { current: T } {
+      const ref = { current: initial };
+      refs[refCursor++] = ref;
+      return ref;
     },
     useCallback<T extends (...args: never[]) => unknown>(fn: T) {
       return fn;
@@ -147,7 +149,7 @@ describe('Google Tasks mobile foreground sync integration', () => {
 
     const syncCalls = () =>
       mocks.mockCallMobileApi.mock.calls.filter(
-        ([ep]) => (ep as { path?: string }).path === API_ENDPOINTS.googleTasks.sync().path,
+        ([ep]) => ep.path === API_ENDPOINTS.googleTasks.sync().path,
       );
 
     await vi.waitFor(() => {

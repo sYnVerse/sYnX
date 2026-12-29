@@ -2,25 +2,38 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { collectText, findAll, findFirst, type El } from './helpers/jsxTree';
 import type { TodoList } from '../shared';
 
+function isEl(node: unknown): node is El {
+  return (
+    node !== null &&
+    typeof node === 'object' &&
+    !Array.isArray(node) &&
+    'type' in node &&
+    'props' in node &&
+    node.props !== null &&
+    typeof node.props === 'object' &&
+    !Array.isArray(node.props)
+  );
+}
+
 function expandJsxTree(node: unknown, hostTypes: ReadonlySet<unknown>): unknown {
   if (!node || typeof node !== 'object') return node;
   if (Array.isArray(node)) return node.map((child) => expandJsxTree(child, hostTypes));
-  const el = node as El;
-  if (typeof el.type === 'function' && !hostTypes.has(el.type)) {
-    const rendered = (el.type as (props: Record<string, unknown>) => unknown)(el.props ?? {});
+  if (!isEl(node)) return node;
+  if (typeof node.type === 'function' && !hostTypes.has(node.type)) {
+    const rendered: unknown = Reflect.apply(node.type, undefined, [node.props]);
     return expandJsxTree(rendered, hostTypes);
   }
-  if (el.props && 'children' in el.props) {
+  if ('children' in node.props) {
     return {
-      ...el,
-      props: { ...el.props, children: expandJsxTree(el.props.children, hostTypes) },
+      ...node,
+      props: { ...node.props, children: expandJsxTree(node.props.children, hostTypes) },
     };
   }
-  return el;
+  return node;
 }
 
 const mocks = vi.hoisted(() => {
-  const hookState: unknown[] = [];
+  const hookState: any[] = [];
   let hookIdx = 0;
 
   const jsx = (type: unknown, props: Record<string, unknown> | null, key?: unknown) => ({
@@ -35,11 +48,11 @@ const mocks = vi.hoisted(() => {
     useState: (initial: unknown) => {
       const idx = hookIdx++;
       if (!(idx in hookState)) {
-        hookState[idx] = typeof initial === 'function' ? (initial as () => unknown)() : initial;
+        hookState[idx] = typeof initial === 'function' ? Reflect.apply(initial, undefined, []) : initial;
       }
       const setState = (next: unknown) => {
         hookState[idx] =
-          typeof next === 'function' ? (next as (prev: unknown) => unknown)(hookState[idx]) : next;
+          typeof next === 'function' ? Reflect.apply(next, undefined, [hookState[idx]]) : next;
       };
       return [hookState[idx], setState] as const;
     },
@@ -231,25 +244,31 @@ describe('Mobile Lists & Tasks hub picker (#578)', () => {
 
     // Filter down to a nonexistent list -> empty message
     const searchInput = findFirst(tree, (el) => el.props.testID === 'list-picker-search')!;
-    (searchInput.props.onChangeText as (v: string) => void)('zzzz');
+    const onChangeText = searchInput.props.onChangeText;
+    expect(typeof onChangeText).toBe('function');
+    if (typeof onChangeText !== 'function') throw new Error('expected onChangeText');
+    Reflect.apply(onChangeText, undefined, ['zzzz']);
     tree = render();
     expect(collectText(tree)).toContain('No matching lists found.');
 
     // Clear filter and select Work Sprint -> calls onSelectList and closes
-    (searchInput.props.onChangeText as (v: string) => void)('');
+    Reflect.apply(onChangeText, undefined, ['']);
     tree = render();
     const workRow = findFirst(tree, (el) => el.props.testID === 'list-picker-item-l-2')!;
-    (workRow.props.onPress as () => void)();
+    expect(typeof workRow.props.onPress).toBe('function');
+    if (typeof workRow.props.onPress === 'function') Reflect.apply(workRow.props.onPress, undefined, []);
     expect(onSelectList).toHaveBeenCalledWith('l-2');
     expect(onClose).toHaveBeenCalledTimes(1);
 
     // Footer actions remain reachable
     const newBtn = findFirst(tree, (el) => el.props.testID === 'list-picker-new-list-btn')!;
-    (newBtn.props.onPress as () => void)();
+    expect(typeof newBtn.props.onPress).toBe('function');
+    if (typeof newBtn.props.onPress === 'function') Reflect.apply(newBtn.props.onPress, undefined, []);
     expect(onCreateList).toHaveBeenCalledTimes(1);
 
     const manageBtn = findFirst(tree, (el) => el.props.testID === 'list-picker-manage-btn')!;
-    (manageBtn.props.onPress as () => void)();
+    expect(typeof manageBtn.props.onPress).toBe('function');
+    if (typeof manageBtn.props.onPress === 'function') Reflect.apply(manageBtn.props.onPress, undefined, []);
     expect(onOpenListsManager).toHaveBeenCalledTimes(1);
   });
 
@@ -267,7 +286,8 @@ describe('Mobile Lists & Tasks hub picker (#578)', () => {
     expect(phoneTitleText).not.toBeNull();
     expect(phoneTitleText!.props.numberOfLines).toBe(2);
     expect(phoneTitleText!.props.ellipsizeMode).toBe('tail');
-    (trigger!.props.onPress as () => void)();
+    expect(typeof trigger!.props.onPress).toBe('function');
+    if (typeof trigger!.props.onPress === 'function') Reflect.apply(trigger!.props.onPress, undefined, []);
     expect(onPressPicker).toHaveBeenCalledTimes(1);
 
     const tabletTree = TasksHeaderTitle({

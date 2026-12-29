@@ -3,7 +3,10 @@ import { findFirst } from './helpers/jsxTree';
 import type { TaskEditMeta } from '../mobile/src/components/TaskModal';
 
 const mocks = vi.hoisted(() => {
-  (globalThis as Record<string, unknown>).__DEV__ = false;
+  Object.defineProperty(globalThis, '__DEV__', { value: false, configurable: true, writable: true });
+  const isZeroArgFn = (value: unknown): value is () => unknown => typeof value === 'function';
+  const isUnaryFn = (value: unknown): value is (prev: unknown) => unknown =>
+    typeof value === 'function';
   const jsx = (type: unknown, props: Record<string, unknown> | null, key?: unknown) => ({
     type,
     props: props ?? {},
@@ -23,16 +26,16 @@ const mocks = vi.hoisted(() => {
 
   const react: Record<string, unknown> = {
     ...jsxRuntime,
-    useState: <T>(initial: T | (() => T)) => {
+    useState: (initial: unknown) => {
       const idx = stateIndex++;
       if (!stateValues.has(idx)) {
-        stateValues.set(idx, typeof initial === 'function' ? (initial as () => T)() : initial);
+        stateValues.set(idx, isZeroArgFn(initial) ? initial() : initial);
       }
-      const setter = (next: T | ((prev: T) => T)) => {
-        const prev = stateValues.get(idx) as T;
-        stateValues.set(idx, typeof next === 'function' ? (next as (p: T) => T)(prev) : next);
+      const setter = (next: unknown) => {
+        const prev = stateValues.get(idx);
+        stateValues.set(idx, isUnaryFn(next) ? next(prev) : next);
       };
-      return [stateValues.get(idx) as T, setter];
+      return [stateValues.get(idx), setter];
     },
     useEffect: () => {},
     useSyncExternalStore: <T>(
@@ -211,15 +214,21 @@ describe('mobile TaskModal Move to list picker (#396)', () => {
     const tree1 = renderModal();
     const destPill = findFirst(tree1, (node) => node.props.testID === 'task-move-list-list-b');
     expect(destPill).toBeTruthy();
-    (destPill!.props.onPress as () => void)();
+    const destPress = destPill?.props.onPress;
+    expect(typeof destPress).toBe('function');
+    if (typeof destPress === 'function') Reflect.apply(destPress, undefined, []);
 
     const tree2 = renderModal();
     const saveBtn = findFirst(tree2, (node) => node.props.accessibilityLabel === 'Save task');
     expect(saveBtn).toBeTruthy();
-    (saveBtn!.props.onPress as () => void)();
+    const savePress = saveBtn?.props.onPress;
+    expect(typeof savePress).toBe('function');
+    if (typeof savePress === 'function') Reflect.apply(savePress, undefined, []);
 
     expect(onSave).toHaveBeenCalledTimes(1);
-    const editMeta = onSave.mock.calls[0]?.[1] as TaskEditMeta | undefined;
-    expect(editMeta?.payload.listId).toBe('list-b');
+    const editMetaArg: unknown = onSave.mock.calls[0]?.[1];
+    const hasEditMeta = (value: unknown): value is TaskEditMeta =>
+      typeof value === 'object' && value !== null && 'payload' in value;
+    expect(hasEditMeta(editMetaArg) ? editMetaArg.payload.listId : undefined).toBe('list-b');
   });
 });

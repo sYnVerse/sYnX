@@ -9,36 +9,36 @@ describe('callWebApi', () => {
   });
 
   it('uses endpoint.method and endpoint.path with omitted body and options', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 200 }));
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 200 }));
     vi.stubGlobal('fetch', fetchMock);
 
     await callWebApi(API_ENDPOINTS.todos.listAll());
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe('/api/v1/todos?scope=all');
     expect(init).toEqual({ method: 'GET' });
-    expect(init.body).toBeUndefined();
-    expect(init.headers).toBeUndefined();
+    expect(init?.body).toBeUndefined();
+    expect(init?.headers).toBeUndefined();
   });
 
   it('serializes JSON body and sets Content-Type: application/json by default', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 200 }));
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 200 }));
     vi.stubGlobal('fetch', fetchMock);
 
     await callWebApi(API_ENDPOINTS.todos.create(), {
       body: { text: 'Buy milk', listId: 'l1' },
     });
 
-    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe('/api/v1/todos');
-    expect(init.method).toBe('POST');
-    expect(init.body).toBe(JSON.stringify({ text: 'Buy milk', listId: 'l1' }));
-    expect(new Headers(init.headers).get('Content-Type')).toBe('application/json');
+    expect(init?.method).toBe('POST');
+    expect(init?.body).toBe(JSON.stringify({ text: 'Buy milk', listId: 'l1' }));
+    expect(new Headers(init?.headers).get('Content-Type')).toBe('application/json');
   });
 
   it('preserves custom headers and does not overwrite an explicit Content-Type', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 200 }));
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 200 }));
     vi.stubGlobal('fetch', fetchMock);
 
     await callWebApi(API_ENDPOINTS.todos.update('todo-1'), {
@@ -49,45 +49,45 @@ describe('callWebApi', () => {
       },
     });
 
-    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(init.method).toBe('PUT');
-    const headers = new Headers(init.headers);
+    const [, init] = fetchMock.mock.calls[0];
+    expect(init?.method).toBe('PUT');
+    const headers = new Headers(init?.headers);
     expect(headers.get('Content-Type')).toBe('application/merge-patch+json');
     expect(headers.get('X-Client-Trace')).toBe('trace-123');
   });
 
   it('supports headers without a body', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 200 }));
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 200 }));
     vi.stubGlobal('fetch', fetchMock);
 
     await callWebApi(API_ENDPOINTS.lists.listAll(), {
       headers: { 'X-Requested-With': 'synx-web' },
     });
 
-    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(init.method).toBe('GET');
-    expect(init.body).toBeUndefined();
-    const headers = new Headers(init.headers);
+    const [, init] = fetchMock.mock.calls[0];
+    expect(init?.method).toBe('GET');
+    expect(init?.body).toBeUndefined();
+    const headers = new Headers(init?.headers);
     expect(headers.get('X-Requested-With')).toBe('synx-web');
     expect(headers.has('Content-Type')).toBe(false);
   });
 
   it('sends JSON body on DELETE requests when provided', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 200 }));
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 200 }));
     vi.stubGlobal('fetch', fetchMock);
 
     const endpoint: ApiEndpoint = { method: 'DELETE', path: '/api/v1/todos/t1' };
     await callWebApi(endpoint, { body: { reason: 'cleanup' } });
 
-    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe('/api/v1/todos/t1');
-    expect(init.method).toBe('DELETE');
-    expect(init.body).toBe(JSON.stringify({ reason: 'cleanup' }));
-    expect(new Headers(init.headers).get('Content-Type')).toBe('application/json');
+    expect(init?.method).toBe('DELETE');
+    expect(init?.body).toBe(JSON.stringify({ reason: 'cleanup' }));
+    expect(new Headers(init?.headers).get('Content-Type')).toBe('application/json');
   });
 
   it('forwards credentials and AbortSignal', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 200 }));
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 200 }));
     vi.stubGlobal('fetch', fetchMock);
     const controller = new AbortController();
 
@@ -96,11 +96,11 @@ describe('callWebApi', () => {
       signal: controller.signal,
     });
 
-    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe('/api/v1/stats/time?range=7d');
-    expect(init.method).toBe('GET');
-    expect(init.credentials).toBe('include');
-    expect(init.signal).toBe(controller.signal);
+    expect(init?.method).toBe('GET');
+    expect(init?.credentials).toBe('include');
+    expect(init?.signal).toBe(controller.signal);
   });
 
   it('toggleSmartViewTimer picks todos.start (POST) vs todos.cancelStart (DELETE) on the shared /start path', async () => {

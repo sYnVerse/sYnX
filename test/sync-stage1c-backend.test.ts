@@ -19,7 +19,7 @@ describe('Stage 1c backend: updateTodo atomic modal action', () => {
     return {
       request: new Request('https://example.com/'),
       db,
-      env: env as Env,
+      env,
       userId: ownerId,
       email: `${ownerId}@example.com`,
       isLoggedIn: true,
@@ -38,7 +38,7 @@ describe('Stage 1c backend: updateTodo atomic modal action', () => {
   }
 
   beforeEach(async () => {
-    db = (env as unknown as { DB: D1Database }).DB;
+    db = env.DB;
     await db
       .prepare(
         "INSERT OR REPLACE INTO lists (id, name, owner_id, share_mode, created_at, revision) VALUES (?, ?, ?, 'public_edit', ?, 0)",
@@ -79,27 +79,21 @@ describe('Stage 1c backend: updateTodo atomic modal action', () => {
     form.set('durationMinutes', '30');
     form.set('baseFields', JSON.stringify({ priority: 'low', durationMinutes: 15 }));
 
-    const result = (await handleUpdateTodoFields(makeWebCtx(form, { scheduleActivityLog }))) as {
-      success: boolean;
+    const result: unknown = await handleUpdateTodoFields(
+      makeWebCtx(form, { scheduleActivityLog }),
+    );
+    expect(result).toMatchObject({
+      success: true,
       todo: {
-        text: string;
-        priority: string;
-        durationMinutes?: number;
-        reminderAt?: number;
-        reminderSent?: boolean;
-        reminderUserId?: string;
-        version?: number;
-      };
-    };
-
-    expect(result.success).toBe(true);
-    expect(result.todo.text).toBe('Original task');
-    expect(result.todo.priority).toBe('high');
-    expect(result.todo.durationMinutes).toBe(30);
-    expect(result.todo.reminderAt).toBe(initialReminder);
-    expect(result.todo.reminderSent).toBe(true);
-    expect(result.todo.reminderUserId).toBe(ownerId);
-    expect(result.todo.version).toBe(2);
+        text: 'Original task',
+        priority: 'high',
+        durationMinutes: 30,
+        reminderAt: initialReminder,
+        reminderSent: true,
+        reminderUserId: ownerId,
+        version: 2,
+      },
+    });
     expect(scheduleActivityLog).toHaveBeenCalledTimes(1);
     expect(scheduleActivityLog.mock.calls[0][0].summary).toContain('Priority → high');
     expect(scheduleActivityLog.mock.calls[0][0].summary).toContain('Duration → 30m');
@@ -113,13 +107,11 @@ describe('Stage 1c backend: updateTodo atomic modal action', () => {
     form.set('priority', 'medium');
     form.set('baseFields', JSON.stringify({ priority: 'medium' }));
 
-    const result = (await handleUpdateTodoFields(makeWebCtx(form, { scheduleActivityLog }))) as {
-      success: boolean;
-      todo: { version?: number };
-    };
+    const result: unknown = await handleUpdateTodoFields(
+      makeWebCtx(form, { scheduleActivityLog }),
+    );
 
-    expect(result.success).toBe(true);
-    expect(result.todo.version).toBe(1);
+    expect(result).toMatchObject({ success: true, todo: { version: 1 } });
     expect(scheduleActivityLog).not.toHaveBeenCalled();
   });
 
@@ -152,17 +144,18 @@ describe('Stage 1c backend: updateTodo atomic modal action', () => {
     collabUnchangedTextForm.set('reminderAt', String(reminderAt + 60_000));
     collabUnchangedTextForm.set('baseFields', JSON.stringify({ priority: 'none', reminderAt }));
 
-    const allowedRes = (await handleUpdateTodoFields(
+    const allowedRes: unknown = await handleUpdateTodoFields(
       makeWebCtx(collabUnchangedTextForm, {
         userId: collabId,
         hasOwnership: false,
         isCollaborative: true,
       }),
-    )) as { success: boolean; todo: { priority: string; reminderAt?: number } };
+    );
 
-    expect(allowedRes.success).toBe(true);
-    expect(allowedRes.todo.priority).toBe('high');
-    expect(allowedRes.todo.reminderAt).toBe(reminderAt + 60_000);
+    expect(allowedRes).toMatchObject({
+      success: true,
+      todo: { priority: 'high', reminderAt: reminderAt + 60_000 },
+    });
 
     // Collaborator attempts to change text on another user's reminder (even with reminderAt co-submitted) -> 403!
     const collabChangedTextForm = new FormData();
@@ -174,14 +167,16 @@ describe('Stage 1c backend: updateTodo atomic modal action', () => {
       JSON.stringify({ text: 'Owner reminder task B', reminderAt }),
     );
 
-    const deniedRes = (await handleUpdateTodoFields(
+    const deniedRes = await handleUpdateTodoFields(
       makeWebCtx(collabChangedTextForm, {
         userId: collabId,
         hasOwnership: false,
         isCollaborative: true,
       }),
-    )) as Response;
+    );
 
+    expect(deniedRes).toBeInstanceOf(Response);
+    if (!(deniedRes instanceof Response)) throw new Error('expected Response');
     expect(deniedRes.status).toBe(403);
   });
 
@@ -193,25 +188,19 @@ describe('Stage 1c backend: updateTodo atomic modal action', () => {
     devAForm.set('id', created.id);
     devAForm.set('text', 'Device A title');
     devAForm.set('baseFields', JSON.stringify({ text: 'Shared task' }));
-    const resA = (await handleUpdateTodoFields(makeWebCtx(devAForm))) as {
-      success: boolean;
-      todo: { text: string };
-    };
-    expect(resA.success).toBe(true);
-    expect(resA.todo.text).toBe('Device A title');
+    const resA: unknown = await handleUpdateTodoFields(makeWebCtx(devAForm));
+    expect(resA).toMatchObject({ success: true, todo: { text: 'Device A title' } });
 
     // Device B (stale base for priority, did not touch text) edits priority -> merges cleanly!
     const devBForm = new FormData();
     devBForm.set('id', created.id);
     devBForm.set('priority', 'high');
     devBForm.set('baseFields', JSON.stringify({ priority: 'none' }));
-    const resB = (await handleUpdateTodoFields(makeWebCtx(devBForm))) as {
-      success: boolean;
-      todo: { text: string; priority: string };
-    };
-    expect(resB.success).toBe(true);
-    expect(resB.todo.text).toBe('Device A title');
-    expect(resB.todo.priority).toBe('high');
+    const resB: unknown = await handleUpdateTodoFields(makeWebCtx(devBForm));
+    expect(resB).toMatchObject({
+      success: true,
+      todo: { text: 'Device A title', priority: 'high' },
+    });
 
     // Device C edits text and durationMinutes, with stale base for text only -> 409 names ["text"]!
     const devCForm = new FormData();
@@ -219,14 +208,16 @@ describe('Stage 1c backend: updateTodo atomic modal action', () => {
     devCForm.set('text', 'Device C title');
     devCForm.set('durationMinutes', '45');
     devCForm.set('baseFields', JSON.stringify({ text: 'Shared task', durationMinutes: 15 }));
-    const conflictRes = (await handleUpdateTodoFields(makeWebCtx(devCForm))) as Response;
+    const conflictRes = await handleUpdateTodoFields(makeWebCtx(devCForm));
+    expect(conflictRes).toBeInstanceOf(Response);
+    if (!(conflictRes instanceof Response)) throw new Error('expected Response');
     expect(conflictRes.status).toBe(409);
-    const conflictBody = (await conflictRes.json()) as {
+    const conflictBody = await conflictRes.json<{
       error: string;
       code: string;
       todo: { text: string; priority: string; durationMinutes?: number };
       conflictingFields: string[];
-    };
+    }>();
     expect(conflictBody.code).toBe('version_conflict');
     expect(conflictBody.conflictingFields).toEqual(['text']);
     expect(conflictBody.conflictingFields.length).toBeGreaterThan(0);
@@ -243,9 +234,11 @@ describe('Stage 1c backend: updateTodo atomic modal action', () => {
     form.set('text', 'Updated doomed');
     form.set('baseFields', JSON.stringify({ text: 'Doomed task' }));
 
-    const res = (await handleUpdateTodoFields(makeWebCtx(form))) as Response;
+    const res = await handleUpdateTodoFields(makeWebCtx(form));
+    expect(res).toBeInstanceOf(Response);
+    if (!(res instanceof Response)) throw new Error('expected Response');
     expect(res.status).toBe(404);
-    const body = (await res.json()) as { error: string; code?: string };
+    const body = await res.json<{ error: string; code?: string }>();
     expect(body.code).toBe('not_found');
     expect(body.error).toMatch(/not found/i);
   });
@@ -256,22 +249,22 @@ describe('Stage 1c backend: updateTodo atomic modal action', () => {
     const emptyTextForm = new FormData();
     emptyTextForm.set('id', created.id);
     emptyTextForm.set('text', '   ');
-    expect(((await handleUpdateTodoFields(makeWebCtx(emptyTextForm))) as Response).status).toBe(
-      400,
-    );
+    const emptyRes = await handleUpdateTodoFields(makeWebCtx(emptyTextForm));
+    expect(emptyRes).toBeInstanceOf(Response);
+    expect(emptyRes instanceof Response ? emptyRes.status : -1).toBe(400);
 
     const badRecurrenceForm = new FormData();
     badRecurrenceForm.set('id', created.id);
     badRecurrenceForm.set('recurrence', 'every:0:days');
-    expect(((await handleUpdateTodoFields(makeWebCtx(badRecurrenceForm))) as Response).status).toBe(
-      400,
-    );
+    const badRecRes = await handleUpdateTodoFields(makeWebCtx(badRecurrenceForm));
+    expect(badRecRes).toBeInstanceOf(Response);
+    expect(badRecRes instanceof Response ? badRecRes.status : -1).toBe(400);
 
     const badDurationForm = new FormData();
     badDurationForm.set('id', created.id);
     badDurationForm.set('durationMinutes', '-5');
-    expect(((await handleUpdateTodoFields(makeWebCtx(badDurationForm))) as Response).status).toBe(
-      400,
-    );
+    const badDurRes = await handleUpdateTodoFields(makeWebCtx(badDurationForm));
+    expect(badDurRes).toBeInstanceOf(Response);
+    expect(badDurRes instanceof Response ? badDurRes.status : -1).toBe(400);
   });
 });

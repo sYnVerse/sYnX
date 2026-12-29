@@ -12,10 +12,12 @@ const mocks = vi.hoisted(() => {
     key: key ?? null,
   });
   const jsxRuntime = { jsx, jsxs: jsx, jsxDEV: jsx, Fragment: Symbol.for('react.fragment') };
+  const isInitializer = <T>(value: T | (() => T)): value is () => T =>
+    typeof value === 'function';
   const react: Record<string, unknown> = {
     ...jsxRuntime,
     useState: <T>(initial: T | (() => T)) => [
-      typeof initial === 'function' ? (initial as () => T)() : initial,
+      isInitializer(initial) ? initial() : initial,
       vi.fn(),
     ],
     useRef: <T>(initial: T) => ({ current: initial }),
@@ -301,11 +303,23 @@ describe('mobile snoozePreferences service & wiring (#211)', () => {
       expect(chip, `preset ${mins}m chip renders`).not.toBeNull();
     }
 
+    const callProp = (
+      el: { props: Record<string, unknown> } | null,
+      propName: string,
+      ...args: unknown[]
+    ) => {
+      const fn = el?.props[propName];
+      expect(typeof fn, propName).toBe('function');
+      if (typeof fn === 'function') {
+        Reflect.apply(fn, undefined, args);
+      }
+    };
+
     const thirtyMinChip = findFirst(
       tree,
       (el) => el.type === mocks.TouchableOpacity && el.props.testID === 'settings-snooze-preset-30',
     );
-    (thirtyMinChip!.props.onPress as () => void)();
+    callProp(thirtyMinChip, 'onPress');
     expect(mocks.handleSelectSnoozePreset).toHaveBeenCalledWith(30);
 
     const customInput = findFirst(
@@ -313,7 +327,7 @@ describe('mobile snoozePreferences service & wiring (#211)', () => {
       (el) => el.type === mocks.TextInput && el.props.testID === 'settings-snooze-custom-input',
     );
     expect(customInput).not.toBeNull();
-    (customInput!.props.onChangeText as (val: string) => void)('45');
+    callProp(customInput, 'onChangeText', '45');
     expect(mocks.handleChangeCustomSnoozeInput).toHaveBeenCalledWith('45');
 
     const applyBtn = findFirst(
@@ -322,7 +336,7 @@ describe('mobile snoozePreferences service & wiring (#211)', () => {
         el.type === mocks.TouchableOpacity && el.props.testID === 'settings-snooze-custom-apply',
     );
     expect(applyBtn).not.toBeNull();
-    (applyBtn!.props.onPress as () => void)();
+    callProp(applyBtn, 'onPress');
     expect(mocks.handleApplyCustomSnooze).toHaveBeenCalledTimes(1);
 
     const errorEl = findFirst(

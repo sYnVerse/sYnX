@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { env } from 'cloudflare:test';
-import type { ActionFunctionArgs } from 'react-router';
+import { createExecutionContext, env } from 'cloudflare:test';
+import { RouterContextProvider, type ActionFunctionArgs } from 'react-router';
+import { cloudflareContext } from '../backend/services/context.server';
 import { action } from '../web/app/features/list/action.server';
 import { ACCOUNT_INTENTS, LIST_INTENTS } from '../web/app/features/list/actions/index.server';
 import {
@@ -66,6 +67,12 @@ describe('list action dispatch maps', () => {
   });
 });
 
+function makeRouterContext(envOverride: Env = env): RouterContextProvider {
+  const provider = new RouterContextProvider();
+  provider.set(cloudflareContext, { env: envOverride, ctx: createExecutionContext() });
+  return provider;
+}
+
 describe('guest access gate', () => {
   const sharedListAccess: ListAccessInfo = {
     hasOwnership: false,
@@ -86,12 +93,10 @@ describe('guest access gate', () => {
       const res = checkListAccessGate(intent, false, sharedListAccess);
       expect(res).not.toBeNull();
       expect(res?.status).toBe(403);
-      const data = (await res?.json()) as { error: string };
-      if (intent === 'createList') {
-        expect(data.error).toMatch(/save lists to your account/i);
-      } else {
-        expect(data.error).toBe('Sign in to edit this list.');
-      }
+      const data = await res?.json<{ error: string }>();
+      expect(data?.error).toMatch(
+        intent === 'createList' ? /save lists to your account/i : /^Sign in to edit this list\.$/,
+      );
     }
   });
 
@@ -104,7 +109,7 @@ describe('guest access gate', () => {
       const res = checkListAccessGate(intent, false, browserListAccess);
       expect(res).not.toBeNull();
       expect(res?.status).toBe(200);
-      const data = (await res?.json()) as { success: boolean; guestLocalStorage: boolean };
+      const data = await res?.json<{ success: boolean; guestLocalStorage: boolean }>();
       expect(data).toEqual({ success: true, guestLocalStorage: true });
     }
   });
@@ -138,8 +143,8 @@ describe('signed-in access gate', () => {
       const res = checkListAccessGate(intent, true, unauthorizedAccess);
       expect(res).not.toBeNull();
       expect(res?.status).toBe(403);
-      const data = (await res?.json()) as { error: string };
-      expect(data.error).toBe('Unauthorized access to list');
+      const data = await res?.json<{ error: string }>();
+      expect(data?.error).toBe('Unauthorized access to list');
     }
   });
 
@@ -170,16 +175,17 @@ describe('account intents run before the list access gate', () => {
     const body = new FormData();
     body.set('intent', 'listActivity');
     const request = new Request('https://synx.test/nonexistent-list', { method: 'POST', body });
-    const res = await action({
+    const args: ActionFunctionArgs = {
       request,
       params: { id: 'nonexistent-list' },
-      context: { cloudflare: { env } },
-    } as unknown as ActionFunctionArgs);
+      context: makeRouterContext(),
+    };
+    const res = await action(args);
 
     expect(res).toBeInstanceOf(Response);
-    const response = res as Response;
-    expect(response.status).toBe(401);
-    const data = (await response.json()) as { error: string };
+    if (!(res instanceof Response)) return;
+    expect(res.status).toBe(401);
+    const data = await res.json<{ error: string }>();
     expect(data.error).toBe('Sign in required');
   });
 
@@ -187,16 +193,17 @@ describe('account intents run before the list access gate', () => {
     const body = new FormData();
     body.set('intent', 'migrateGuestLists');
     const request = new Request('https://synx.test/nonexistent-list', { method: 'POST', body });
-    const res = await action({
+    const args: ActionFunctionArgs = {
       request,
       params: { id: 'nonexistent-list' },
-      context: { cloudflare: { env } },
-    } as unknown as ActionFunctionArgs);
+      context: makeRouterContext(),
+    };
+    const res = await action(args);
 
     expect(res).toBeInstanceOf(Response);
-    const response = res as Response;
-    expect(response.status).toBe(200);
-    const data = (await response.json()) as { success: boolean };
+    if (!(res instanceof Response)) return;
+    expect(res.status).toBe(200);
+    const data = await res.json<{ success: boolean }>();
     expect(data.success).toBe(true);
   });
 });
@@ -224,11 +231,14 @@ describe('intent lookup ignores Object.prototype names', () => {
     const body = new FormData();
     body.set('intent', intent);
     const request = new Request('https://synx.test/list-1', { method: 'POST', body });
-    return action({
+    const envWithSecret: Env = { ...env };
+    Object.defineProperty(envWithSecret, 'TEST_SECRET', { value: SECRET, enumerable: true });
+    const args: ActionFunctionArgs = {
       request,
       params: { id: 'list-1' },
-      context: { cloudflare: { env: { ...env, TEST_SECRET: SECRET } } },
-    } as unknown as ActionFunctionArgs);
+      context: makeRouterContext(envWithSecret),
+    };
+    return action(args);
   }
 
   it('neither dispatch map has them as its own keys', () => {
@@ -242,9 +252,9 @@ describe('intent lookup ignores Object.prototype names', () => {
     for (const name of PROTOTYPE_NAMES) {
       const res = await postIntent(name);
       expect(res, name).toBeInstanceOf(Response);
-      const response = res as Response;
-      expect(response.status, name).toBe(400);
-      const text = await response.text();
+      if (!(res instanceof Response)) continue;
+      expect(res.status, name).toBe(400);
+      const text = await res.text();
       expect(JSON.parse(text), name).toEqual({ error: 'Invalid intent' });
       expect(text).not.toContain(SECRET);
     }
@@ -269,42 +279,38 @@ describe('time-tracking start/cancelStart web intents (#99)', () => {
     const startForm = new FormData();
     startForm.set('intent', 'start');
     startForm.set('id', todoId);
-    const startRes = (await action({
+    const startArgs: ActionFunctionArgs = {
       request: new Request(`http://localhost/${listId}`, {
         method: 'POST',
         headers: { Cookie: 'synx_auth_session=e2e_test_session:user-intent:intent@example.com' },
         body: startForm,
       }),
       params: { id: listId },
-      context: { cloudflare: { env: { ...env, ALLOW_DEV_TEST_AUTH: 'true' } } },
-    } as unknown as ActionFunctionArgs)) as {
-      success: boolean;
-      todo: { startedAt?: number; startedBy?: string };
+      context: makeRouterContext({ ...env, ALLOW_DEV_TEST_AUTH: 'true' }),
     };
-
-    expect(startRes.success).toBe(true);
-    expect(startRes.todo.startedAt).toEqual(expect.any(Number));
-    expect(startRes.todo.startedBy).toBe('user-intent');
+    const startRes: unknown = await action(startArgs);
+    expect(startRes).toMatchObject({
+      success: true,
+      todo: { startedAt: expect.any(Number), startedBy: 'user-intent' },
+    });
 
     const cancelForm = new FormData();
     cancelForm.set('intent', 'cancelStart');
     cancelForm.set('id', todoId);
-    const cancelRes = (await action({
+    const cancelArgs: ActionFunctionArgs = {
       request: new Request(`http://localhost/${listId}`, {
         method: 'POST',
         headers: { Cookie: 'synx_auth_session=e2e_test_session:user-intent:intent@example.com' },
         body: cancelForm,
       }),
       params: { id: listId },
-      context: { cloudflare: { env: { ...env, ALLOW_DEV_TEST_AUTH: 'true' } } },
-    } as unknown as ActionFunctionArgs)) as {
-      success: boolean;
-      todo: { startedAt?: number; startedBy?: string };
+      context: makeRouterContext({ ...env, ALLOW_DEV_TEST_AUTH: 'true' }),
     };
-
-    expect(cancelRes.success).toBe(true);
-    expect(cancelRes.todo.startedAt).toBeUndefined();
-    expect(cancelRes.todo.startedBy).toBeUndefined();
+    const cancelRes: unknown = await action(cancelArgs);
+    expect(cancelRes).toMatchObject({
+      success: true,
+      todo: { startedAt: undefined, startedBy: undefined },
+    });
 
     await env.DB.prepare('DELETE FROM todos WHERE list_id = ?').bind(listId).run();
     await env.DB.prepare('DELETE FROM lists WHERE id = ?').bind(listId).run();

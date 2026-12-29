@@ -2,7 +2,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { findFirst, collectText } from './helpers/jsxTree';
 
 const mocks = vi.hoisted(() => {
-  (globalThis as Record<string, unknown>).__DEV__ = false;
+  Object.defineProperty(globalThis, '__DEV__', {
+    value: false,
+    writable: true,
+    configurable: true,
+  });
   const jsx = (type: unknown, props: Record<string, unknown> | null, key?: unknown) => ({
     type,
     props: props ?? {},
@@ -10,12 +14,11 @@ const mocks = vi.hoisted(() => {
   });
   const jsxRuntime = { jsx, jsxs: jsx, jsxDEV: jsx, Fragment: Symbol.for('react.fragment') };
 
+  const isInitializer = <T>(value: T | (() => T)): value is () => T =>
+    typeof value === 'function';
   const react: Record<string, unknown> = {
     ...jsxRuntime,
-    useState: <T>(initial: T | (() => T)) => [
-      typeof initial === 'function' ? (initial as () => T)() : initial,
-      vi.fn(),
-    ],
+    useState: <T>(initial: T | (() => T)) => [isInitializer(initial) ? initial() : initial, vi.fn()],
     useEffect: () => {},
     useCallback: <T extends (...args: unknown[]) => unknown>(fn: T) => fn,
     useMemo: <T>(fn: () => T) => fn(),
@@ -325,7 +328,11 @@ describe('mobile offline queue status indicator & manual retry (#399)', () => {
 
     const btn = findFirst(tree, (node) => node.props.testID === 'offline-queue-banner');
     expect(btn).toBeTruthy();
-    (btn!.props.onPress as () => void)();
+    const onPress = btn?.props.onPress;
+    expect(typeof onPress).toBe('function');
+    if (typeof onPress === 'function') {
+      onPress();
+    }
     expect(mocks.retrySync).toHaveBeenCalledTimes(1);
   });
 });

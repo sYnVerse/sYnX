@@ -2,12 +2,16 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { findFirst } from './helpers/jsxTree';
 
 const mocks = vi.hoisted(() => {
-  (globalThis as Record<string, unknown>).__DEV__ = false;
+  Object.defineProperty(globalThis, '__DEV__', {
+    value: false,
+    writable: true,
+    configurable: true,
+  });
 
-  let hookStates: unknown[] = [];
+  let hookStates: any[] = [];
   let hookIndex = 0;
   let refIndex = 0;
-  const refs: { current: unknown }[] = [];
+  const refs: any[] = [];
 
   const resetHooks = () => {
     hookStates = [];
@@ -20,6 +24,11 @@ const mocks = vi.hoisted(() => {
     refIndex = 0;
   };
 
+  const isInitializer = <T>(value: T | (() => T)): value is () => T =>
+    typeof value === 'function';
+  const isUpdater = <T>(value: T | ((prev: T) => T)): value is (prev: T) => T =>
+    typeof value === 'function';
+
   const jsx = (type: unknown, props: Record<string, unknown> | null, key?: unknown) => ({
     type,
     props: props ?? {},
@@ -31,22 +40,22 @@ const mocks = vi.hoisted(() => {
     useState: <T>(init: T | (() => T)) => {
       const idx = hookIndex++;
       if (!(idx in hookStates)) {
-        hookStates[idx] = typeof init === 'function' ? (init as () => T)() : init;
+        hookStates[idx] = isInitializer(init) ? init() : init;
       }
       const setState = (next: T | ((prev: T) => T)) => {
-        hookStates[idx] =
-          typeof next === 'function' ? (next as (prev: T) => T)(hookStates[idx] as T) : next;
+        const prev: T = hookStates[idx];
+        hookStates[idx] = isUpdater(next) ? next(prev) : next;
       };
-      return [hookStates[idx] as T, setState] as const;
+      return [hookStates[idx], setState] as const;
     },
     useMemo: <T>(factory: () => T) => factory(),
     useCallback: <T>(fn: T) => fn,
-    useRef: <T>(init: T) => {
+    useRef: <T>(init: T): { current: T } => {
       const idx = refIndex++;
       if (!(idx in refs)) {
         refs[idx] = { current: init };
       }
-      return refs[idx] as { current: T };
+      return refs[idx];
     },
     useEffect: () => {},
   };
@@ -188,25 +197,34 @@ vi.mock('../mobile/src/hooks/useResponsiveLayout', () => ({
 
 import { CalendarScreen } from '../mobile/src/screens/CalendarScreen';
 
-function renderCalendarScreen() {
+function renderCalendarScreen(): unknown {
   mocks.resetCursor();
-  return CalendarScreen({ listId: 'list-1' }) as {
-    type: unknown;
-    props: Record<string, unknown>;
-    key: unknown;
-  };
+  return CalendarScreen({ listId: 'list-1' });
 }
 
-function getRefreshControlProps(tree: {
-  type: unknown;
-  props: Record<string, unknown>;
-  key: unknown;
-}) {
-  const flatList = findFirst(tree, (n) => n.type === mocks.FlatList)!;
-  const control = flatList.props.refreshControl as {
-    props: { refreshing: boolean; onRefresh: () => void };
+function getRefreshControlProps(tree: unknown): { refreshing: boolean; onRefresh: () => void } {
+  const flatList = findFirst(tree, (n) => n.type === mocks.FlatList);
+  const control = flatList?.props.refreshControl;
+  if (
+    typeof control !== 'object' ||
+    control === null ||
+    !('props' in control) ||
+    typeof control.props !== 'object' ||
+    control.props === null ||
+    !('refreshing' in control.props) ||
+    typeof control.props.refreshing !== 'boolean' ||
+    !('onRefresh' in control.props) ||
+    typeof control.props.onRefresh !== 'function'
+  ) {
+    throw new Error('Expected FlatList refreshControl with refreshing and onRefresh props');
+  }
+  const { refreshing, onRefresh } = control.props;
+  return {
+    refreshing,
+    onRefresh: () => {
+      Reflect.apply(onRefresh, undefined, []);
+    },
   };
-  return control.props;
 }
 
 describe('CalendarScreen RefreshControl (#562)', () => {

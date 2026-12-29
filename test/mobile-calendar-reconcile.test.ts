@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { QueryClient } from '@tanstack/react-query';
 import widgetSyncSource from '../mobile/src/services/widgetSync.ts?raw';
 import offlineOutboxSource from '../mobile/src/services/offlineOutbox.ts?raw';
 import appSource from '../mobile/App.tsx?raw';
@@ -24,7 +25,9 @@ const mocks = vi.hoisted(() => {
   };
   const client = {
     apiClient: { get: vi.fn(async (url: string) => ({ data: { todos: [{ id: url }] } })) },
-    secureSessionStore: { getAccessToken: vi.fn(async () => 'token') },
+    secureSessionStore: {
+      getAccessToken: vi.fn(async (): Promise<string | null> => 'token'),
+    },
   };
   return { reactNative, calendar, client, appStateListeners };
 });
@@ -39,12 +42,17 @@ import {
   refreshListsWithSyncedEvents,
 } from '../mobile/src/services/calendarReconcile';
 
-function fakeQueryClient(data: Record<string, [unknown[], unknown][]>) {
-  return {
-    getQueriesData: vi.fn(({ queryKey }: { queryKey: string[] }) => data[queryKey[0]] ?? []),
-    getQueryData: vi.fn(() => undefined),
-    fetchQuery: vi.fn(async (opts: any) => opts.queryFn()),
-  } as any;
+function makeQueryClient(data: Record<string, [readonly unknown[], unknown][]>) {
+  const qc = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  for (const entries of Object.values(data)) {
+    for (const [key, value] of entries) {
+      qc.setQueryData(key, value);
+    }
+  }
+  const fetchSpy = vi.spyOn(qc, 'fetchQuery');
+  return { qc, fetchSpy };
 }
 
 beforeEach(() => {
@@ -53,7 +61,7 @@ beforeEach(() => {
 
 describe('calendar reconcile service', () => {
   it('collects every cached task, preferring the full list over the preview', () => {
-    const qc = fakeQueryClient({
+    const { qc } = makeQueryClient({
       todos: [[['todos', 'L1'], [{ id: 'a', completed: true }]]],
       active_list_todos_preview: [
         [
@@ -67,7 +75,7 @@ describe('calendar reconcile service', () => {
   });
 
   it('reconciles the cached tasks with the device calendar', async () => {
-    const qc = fakeQueryClient({
+    const { qc } = makeQueryClient({
       todos: [[['todos', 'L1'], [{ id: 'a', listId: 'L1', completed: true }]]],
     });
     await reconcileCalendarFromCache(qc);
@@ -78,10 +86,10 @@ describe('calendar reconcile service', () => {
   });
 
   it('refreshes each list that has synced events so outside check-offs are picked up', async () => {
-    const qc = fakeQueryClient({});
+    const { qc, fetchSpy } = makeQueryClient({});
     await refreshListsWithSyncedEvents(qc);
-    expect(qc.fetchQuery).toHaveBeenCalledTimes(2);
-    expect(qc.fetchQuery.mock.calls.map((c: any) => c[0].queryKey)).toEqual([
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(fetchSpy.mock.calls.map((c) => c[0].queryKey)).toEqual([
       ['todos', 'L1'],
       ['todos', 'L2'],
     ]);
@@ -89,12 +97,12 @@ describe('calendar reconcile service', () => {
   });
 
   it('skips the refresh when calendar sync is off or the user is signed out', async () => {
-    const qc = fakeQueryClient({});
+    const { qc, fetchSpy } = makeQueryClient({});
     mocks.calendar.isCalendarSyncEnabled.mockResolvedValueOnce(false);
     await refreshListsWithSyncedEvents(qc);
-    mocks.client.secureSessionStore.getAccessToken.mockResolvedValueOnce(null as any);
+    mocks.client.secureSessionStore.getAccessToken.mockResolvedValueOnce(null);
     await refreshListsWithSyncedEvents(qc);
-    expect(qc.fetchQuery).not.toHaveBeenCalled();
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 
   it('widget check-off replays are applied to the calendar', () => {

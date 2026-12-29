@@ -69,8 +69,20 @@ type SignOutCleanupModule = {
     allAccountsPush?: boolean;
   }) => Promise<void>;
 };
-function loadSignOutCleanup(): Promise<SignOutCleanupModule> {
-  return import(/* @vite-ignore */ SIGN_OUT_CLEANUP_MODULE) as Promise<SignOutCleanupModule>;
+function isSignOutCleanupModule(value: unknown): value is SignOutCleanupModule {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'clearSignedOutDeviceData' in value &&
+    typeof value.clearSignedOutDeviceData === 'function'
+  );
+}
+async function loadSignOutCleanup(): Promise<SignOutCleanupModule> {
+  const mod: unknown = await import(/* @vite-ignore */ SIGN_OUT_CLEANUP_MODULE);
+  if (!isSignOutCleanupModule(mod)) {
+    throw new Error('signOutCleanup module did not export clearSignedOutDeviceData');
+  }
+  return mod;
 }
 
 // The persister's default key. Changing it would orphan existing caches.

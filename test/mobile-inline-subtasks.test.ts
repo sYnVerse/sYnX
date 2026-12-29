@@ -67,11 +67,13 @@ const mocks = vi.hoisted(() => {
     useState: (initial: unknown) => {
       const idx = hookIdx++;
       if (idx >= hookState.length) {
-        hookState[idx] = typeof initial === 'function' ? (initial as () => unknown)() : initial;
+        const isInitFn = (value: unknown): value is () => unknown => typeof value === 'function';
+        hookState[idx] = isInitFn(initial) ? initial() : initial;
       }
       const setState = (next: unknown) => {
-        hookState[idx] =
-          typeof next === 'function' ? (next as (prev: unknown) => unknown)(hookState[idx]) : next;
+        const isUpdater = (value: unknown): value is (prev: unknown) => unknown =>
+          typeof value === 'function';
+        hookState[idx] = isUpdater(next) ? next(hookState[idx]) : next;
       };
       return [hookState[idx], setState] as const;
     },
@@ -342,10 +344,11 @@ describe('Issue #295: mobile inline subtasks, parent prompt, reorder guard, and 
       ).toEqual(['p-1', 's-1']);
       const subRow = rows[1];
       expect(subRow.kind).toBe('subtask');
-      if (subRow.kind === 'subtask') {
-        expect(subRow.parentTitle).toBe('Morning routine');
-        expect(subRow.activeSiblings.map((s) => s.id)).toEqual(['s-1', 's-2']);
+      if (subRow.kind !== 'subtask') {
+        throw new Error(`Expected subtask row, got ${subRow.kind}`);
       }
+      expect(subRow.parentTitle).toBe('Morning routine');
+      expect(subRow.activeSiblings.map((s) => s.id)).toEqual(['s-1', 's-2']);
 
       // Completed matching subtask also auto-expands under its parent while searching
       const doneRows = buildInlineTaskRows({

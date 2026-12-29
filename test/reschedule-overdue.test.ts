@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RouterContextProvider } from 'react-router';
-import { env as workerEnv } from 'cloudflare:test';
+import { createExecutionContext, env as workerEnv } from 'cloudflare:test';
 import { handleApiRequest } from '../backend/api/router';
 import { cloudflareContext } from '../backend/services/context.server';
 import * as authServer from '../backend/services/auth.server';
@@ -11,8 +11,8 @@ import { fromWallClock, toWallClock } from '../shared/time-zone';
 function createProvider(): RouterContextProvider {
   const provider = new RouterContextProvider();
   provider.set(cloudflareContext, {
-    env: { DB: workerEnv.DB } as unknown as Env,
-    ctx: { waitUntil: vi.fn(), passThroughOnException: vi.fn() } as unknown as ExecutionContext,
+    env: workerEnv,
+    ctx: createExecutionContext(),
   });
   return provider;
 }
@@ -378,11 +378,11 @@ describe('POST /api/v1/todos/reschedule-overdue (#397)', () => {
 
     const res = await callReschedule('POST', { target: 'tomorrow', timeZone: zone });
     expect(res.status).toBe(200);
-    const payload = (await res.json()) as {
+    const payload = await res.json<{
       updatedCount: number;
       updatedListIds: string[];
       target: string;
-    };
+    }>();
     expect(payload.updatedCount).toBe(2);
     expect(payload.updatedListIds.sort()).toEqual(['owned-active', 'shared-edit']);
     expect(payload.target).toBe('tomorrow');

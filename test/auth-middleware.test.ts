@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { RouterContextProvider } from 'react-router';
-import { env as workerEnv } from 'cloudflare:test';
+import { createExecutionContext, env as workerEnv } from 'cloudflare:test';
 import * as authServer from '../backend/services/auth.server';
 import { cloudflareContext } from '../backend/services/context.server';
 import {
@@ -18,9 +18,10 @@ import { action as deleteRequestAction } from '../backend/api/v1/delete-requests
 
 function createProvider(env: Partial<Env> = {}): RouterContextProvider {
   const provider = new RouterContextProvider();
+  const fullEnv: Env = { ...workerEnv, ...env };
   provider.set(cloudflareContext, {
-    env: env as Env,
-    ctx: { waitUntil: vi.fn(), passThroughOnException: vi.fn() } as unknown as ExecutionContext,
+    env: fullEnv,
+    ctx: createExecutionContext(),
   });
   return provider;
 }
@@ -161,15 +162,36 @@ describe('React Router auth middleware (#165)', () => {
   it('keeps DELETE /api/v1/devices resilient when token verification throws', async () => {
     vi.spyOn(authServer, 'verifyBearerToken').mockRejectedValue(new Error('network down'));
 
-    const run = vi.fn(async () => ({ success: true }));
-    const bind = vi.fn(() => ({ run }));
-    const prepare = vi.fn(() => ({ bind }));
-    const db = { prepare } as unknown as D1Database;
+    const bind = vi.fn();
+    const originalPrepare = workerEnv.DB.prepare.bind(workerEnv.DB);
+    const prepare = vi.spyOn(workerEnv.DB, 'prepare').mockImplementation((query: string) => {
+      const stmt = originalPrepare(query);
+      const originalBind = stmt.bind.bind(stmt);
+      vi.spyOn(stmt, 'bind').mockImplementation((...values: unknown[]) => {
+        bind(...values);
+        const bound = originalBind(...values);
+        vi.spyOn(bound, 'run').mockResolvedValue({
+          success: true,
+          results: [],
+          meta: {
+            duration: 0,
+            size_after: 0,
+            rows_read: 0,
+            rows_written: 0,
+            last_row_id: 0,
+            changed_db: false,
+            changes: 0,
+          },
+        });
+        return bound;
+      });
+      return stmt;
+    });
 
     const request = new Request('http://127.0.0.1:8787/api/v1/devices?token=push-abc', {
       method: 'DELETE',
     });
-    const context = createProvider({ DB: db });
+    const context = createProvider();
 
     const response = await authMiddleware(
       {

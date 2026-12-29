@@ -21,9 +21,9 @@ const mocks = vi.hoisted(() => {
       createContext: (defaultValue?: any) => ({
         Provider: () => null,
         Consumer: () => null,
-        _currentValue: defaultValue,
+        currentValue: defaultValue,
       }),
-      useContext: (ctx: any) => ctx?._currentValue,
+      useContext: (ctx: any) => ctx?.currentValue,
       useState: (initial: any) => {
         const idx = stateIndex++;
         if (!(idx in states)) {
@@ -57,7 +57,7 @@ const mocks = vi.hoisted(() => {
         storageBacking.set(k, v);
       }),
     },
-    queryClient: null as unknown as QueryClient,
+    queryClient: null as QueryClient | null,
     lastMutationPromise: Promise.resolve(),
     apiPost: vi.fn<(...args: any[]) => Promise<{ data: any }>>(),
     showError: vi.fn(),
@@ -69,7 +69,10 @@ const mocks = vi.hoisted(() => {
       Alert: { alert: vi.fn() },
     },
     rqOverrides: {
-      useQueryClient: () => mocks.queryClient,
+      useQueryClient: () => {
+        if (!mocks.queryClient) throw new Error('queryClient not initialized');
+        return mocks.queryClient;
+      },
       useMutation: (opts: any) => ({
         mutate: (vars: any) => {
           const run = async () => {
@@ -225,8 +228,9 @@ describe('Issue #104 mobile behavior', () => {
 
   it('offers duration quick picks after untimed check-off and records 30m completion duration', async () => {
     const task = makeTodo({ id: 't-untimed', text: 'Fold laundry' });
-    mocks.queryClient.setQueryData(['todos', 'list-1'], [task]);
-    const invalidateSpy = vi.spyOn(mocks.queryClient, 'invalidateQueries');
+    const qc = mocks.queryClient!;
+    qc.setQueryData(['todos', 'list-1'], [task]);
+    const invalidateSpy = vi.spyOn(qc, 'invalidateQueries');
 
     mocks.apiPost.mockResolvedValueOnce({
       data: {
@@ -273,8 +277,9 @@ describe('Issue #104 mobile behavior', () => {
       reminderAt: originalReminder,
       reminderSent: true,
     });
-    mocks.queryClient.setQueryData(['todos', 'list-1'], [recurring]);
-    const invalidateSpy = vi.spyOn(mocks.queryClient, 'invalidateQueries');
+    const qc = mocks.queryClient!;
+    qc.setQueryData(['todos', 'list-1'], [recurring]);
+    const invalidateSpy = vi.spyOn(qc, 'invalidateQueries');
 
     mocks.apiPost.mockResolvedValueOnce({
       data: {
@@ -316,7 +321,7 @@ describe('Issue #104 mobile behavior', () => {
         }),
       }),
     );
-    const updatedList = mocks.queryClient.getQueryData<TodoItem[]>(['todos', 'list-1']);
+    const updatedList = qc.getQueryData<TodoItem[]>(['todos', 'list-1']);
     const restored = updatedList?.find((t) => t.id === 't-repeat');
     expect(restored?.reminderAt).toBe(originalReminder);
     expect(restored?.reminderSent).toBe(true);

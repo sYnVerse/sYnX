@@ -114,10 +114,13 @@ describe('sentry-scrub', () => {
     for (let i = 0; i < 8; i++) {
       deep = { child: deep };
     }
-    const scrubbed = scrubValue(deep) as Record<string, unknown>;
+    const scrubbed = scrubValue(deep);
     let cursor: unknown = scrubbed;
     for (let i = 0; i < 7; i++) {
-      cursor = (cursor as Record<string, unknown>).child;
+      cursor =
+        typeof cursor === 'object' && cursor !== null && 'child' in cursor
+          ? cursor.child
+          : undefined;
     }
     expect(cursor).toBe('[Filtered]');
   });

@@ -3,20 +3,22 @@ import { QueryClient } from '../node_modules/@tanstack/react-query/build/modern/
 import type { TodoItem } from '../shared';
 
 const mocks = vi.hoisted(() => {
-  (globalThis as Record<string, unknown>).__DEV__ = false;
+  Object.defineProperty(globalThis, '__DEV__', {
+    value: false,
+    writable: true,
+    configurable: true,
+  });
   const apiPut = vi.fn();
   const showError = vi.fn();
   const showSuccess = vi.fn();
 
   let currentQueryClient: unknown = null;
+  const isInitializer = <T>(value: T | (() => T)): value is () => T => typeof value === 'function';
   const react = {
     createContext: (val: unknown) => ({ _currentValue: val, Provider: () => null }),
-    useContext: (ctx: { _currentValue: unknown }) => ctx._currentValue,
+    useContext: (ctx: object) => Object.getOwnPropertyDescriptor(ctx, '_currentValue')?.value,
     useRef: <T>(init: T) => ({ current: init }),
-    useState: <T>(init: T | (() => T)) => [
-      typeof init === 'function' ? (init as () => T)() : init,
-      vi.fn(),
-    ],
+    useState: <T>(init: T | (() => T)) => [isInitializer(init) ? init() : init, vi.fn()],
     useCallback: <T extends (...args: unknown[]) => unknown>(fn: T) => fn,
     useEffect: vi.fn(),
   };

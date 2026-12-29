@@ -2,12 +2,16 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { findFirst } from './helpers/jsxTree';
 
 const mocks = vi.hoisted(() => {
-  (globalThis as Record<string, unknown>).__DEV__ = false;
+  Object.defineProperty(globalThis, '__DEV__', {
+    value: false,
+    writable: true,
+    configurable: true,
+  });
 
-  let hookStates: unknown[] = [];
+  let hookStates: any[] = [];
   let hookIndex = 0;
   let refIndex = 0;
-  const refs: { current: unknown }[] = [];
+  const refs: { current: any }[] = [];
 
   const resetHooks = () => {
     hookStates = [];
@@ -31,22 +35,24 @@ const mocks = vi.hoisted(() => {
     useState: <T>(init: T | (() => T)) => {
       const idx = hookIndex++;
       if (!(idx in hookStates)) {
-        hookStates[idx] = typeof init === 'function' ? (init as () => T)() : init;
+        const isInitFn = (value: T | (() => T)): value is () => T => typeof value === 'function';
+        hookStates[idx] = isInitFn(init) ? init() : init;
       }
       const setState = (next: T | ((prev: T) => T)) => {
-        hookStates[idx] =
-          typeof next === 'function' ? (next as (prev: T) => T)(hookStates[idx] as T) : next;
+        const isUpdater = (value: T | ((prev: T) => T)): value is (prev: T) => T =>
+          typeof value === 'function';
+        hookStates[idx] = isUpdater(next) ? next(hookStates[idx]) : next;
       };
-      return [hookStates[idx] as T, setState] as const;
+      return [hookStates[idx], setState] as const;
     },
     useMemo: <T>(factory: () => T) => factory(),
     useCallback: <T>(fn: T) => fn,
-    useRef: <T>(init: T) => {
+    useRef: <T>(init: T): { current: T } => {
       const idx = refIndex++;
       if (!(idx in refs)) {
         refs[idx] = { current: init };
       }
-      return refs[idx] as { current: T };
+      return refs[idx];
     },
     useEffect: () => {},
   };
@@ -296,23 +302,27 @@ import { TasksScreen } from '../mobile/src/screens/TasksScreen';
 
 function renderTasksScreen() {
   mocks.resetCursor();
-  return TasksScreen({ listId: 'list-1' }) as {
-    type: unknown;
-    props: Record<string, unknown>;
-    key: unknown;
-  };
+  return TasksScreen({ listId: 'list-1' });
 }
 
-function getRefreshControlProps(tree: {
-  type: unknown;
-  props: Record<string, unknown>;
-  key: unknown;
-}) {
-  const flatList = findFirst(tree, (n) => n.type === mocks.FlatList)!;
-  const control = flatList.props.refreshControl as {
-    props: { refreshing: boolean; onRefresh: () => void };
-  };
-  return control.props;
+function getRefreshControlProps(tree: unknown): { refreshing: boolean; onRefresh: () => void } {
+  const flatList = findFirst(tree, (n) => n.type === mocks.FlatList);
+  const control = flatList?.props.refreshControl;
+  if (
+    !control ||
+    typeof control !== 'object' ||
+    !('props' in control) ||
+    !control.props ||
+    typeof control.props !== 'object' ||
+    !('refreshing' in control.props) ||
+    typeof control.props.refreshing !== 'boolean' ||
+    !('onRefresh' in control.props) ||
+    typeof control.props.onRefresh !== 'function'
+  ) {
+    throw new Error('Expected FlatList refreshControl with refreshing and onRefresh props');
+  }
+  const { refreshing, onRefresh } = control.props;
+  return { refreshing, onRefresh: () => Reflect.apply(onRefresh, control.props, []) };
 }
 
 describe('TasksScreen RefreshControl (#562)', () => {

@@ -6,15 +6,24 @@ import { findAll, findFirst } from './helpers/jsxTree';
 
 const mocks = vi.hoisted(() => {
   const store = new Map<string, string>();
-  const callWebApi = vi.fn();
+  const callWebApi = vi.fn<
+    (
+      endpoint: { path: string; method: string },
+      init: { body: Record<string, unknown> },
+    ) => Promise<Response>
+  >();
   const jsx = (type: unknown, props: Record<string, unknown> | null, key?: unknown) => ({
     type,
     props: props ?? {},
     key: key ?? null,
   });
   const jsxRuntime = { jsx, jsxs: jsx, jsxDEV: jsx, Fragment: Symbol.for('react.fragment') };
-  const stateValues = new Map<number, unknown>();
+  const stateValues = new Map<number, any>();
   let stateIndex = 0;
+  const isInitializer = <T>(value: T | (() => T)): value is () => T =>
+    typeof value === 'function';
+  const isUpdater = <T>(value: T | ((prev: T) => T)): value is (prev: T) => T =>
+    typeof value === 'function';
   const react = {
     ...jsxRuntime,
     createContext: (defaultValue: unknown) => ({ _currentValue: defaultValue }),
@@ -30,16 +39,16 @@ const mocks = vi.hoisted(() => {
     }),
     useEffect: () => {},
     useRef: <T>(initial: T) => ({ current: initial }),
-    useState: <T>(initial: T | (() => T)) => {
+    useState: <T>(initial: T | (() => T)): [T, (next: T | ((prev: T) => T)) => void] => {
       const idx = stateIndex++;
       if (!stateValues.has(idx)) {
-        stateValues.set(idx, typeof initial === 'function' ? (initial as () => T)() : initial);
+        stateValues.set(idx, isInitializer(initial) ? initial() : initial);
       }
       const setter = (next: T | ((prev: T) => T)) => {
-        const prev = stateValues.get(idx) as T;
-        stateValues.set(idx, typeof next === 'function' ? (next as (p: T) => T)(prev) : next);
+        const prev: T = stateValues.get(idx);
+        stateValues.set(idx, isUpdater(next) ? next(prev) : next);
       };
-      return [stateValues.get(idx) as T, setter];
+      return [stateValues.get(idx), setter];
     },
   };
   const resetModalState = () => {
@@ -66,7 +75,7 @@ vi.mock('~/components/UnsavedChangesModal', () => ({
   },
 }));
 vi.mock('~/lib/api-client', () => ({
-  callWebApi: (...args: unknown[]) => mocks.callWebApi(...args),
+  callWebApi: mocks.callWebApi,
 }));
 vi.mock('~/client-storage', () => ({
   readStoredValue: (key: string) => mocks.store.get(key) ?? null,
@@ -97,8 +106,10 @@ import {
 function readGuestTodos(): Todo[] {
   const raw = mocks.store.get(GUEST_STORAGE_KEY);
   if (!raw) return [];
-  const lists = JSON.parse(raw) as Array<{ todos: Todo[] }>;
-  return lists[0]?.todos ?? [];
+  const parsed: unknown = JSON.parse(raw);
+  if (!Array.isArray(parsed) || typeof parsed[0] !== 'object' || parsed[0] === null) return [];
+  const first: { todos?: unknown } = parsed[0];
+  return Array.isArray(first.todos) ? first.todos : [];
 }
 
 describe('useGuestLists recurrence anchor', () => {
@@ -211,10 +222,7 @@ describe('useGuestLists recurrence anchor', () => {
     );
 
     expect(mocks.callWebApi).toHaveBeenCalledTimes(1);
-    const [endpoint, init] = mocks.callWebApi.mock.calls[0] as [
-      { path: string; method: string },
-      { body: Record<string, unknown> },
-    ];
+    const [endpoint, init] = mocks.callWebApi.mock.calls[0];
     expect(endpoint.path).toBe('/api/v1/todos/todo-sv-1');
     expect(endpoint.method).toBe('PUT');
     expect(init.body).toEqual({

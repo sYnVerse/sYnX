@@ -1,5 +1,17 @@
 export type El = { type: unknown; props: Record<string, unknown>; key?: unknown };
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function isEl(node: unknown): node is El {
+  return isRecord(node) && 'type' in node && isRecord(node.props);
+}
+
+function hasProps(node: unknown): node is { props: Record<string, unknown> } {
+  return isRecord(node) && isRecord(node.props);
+}
+
 export function findFirst(node: unknown, predicate: (el: El) => boolean): El | null {
   if (!node || typeof node !== 'object') return null;
   if (Array.isArray(node)) {
@@ -9,9 +21,9 @@ export function findFirst(node: unknown, predicate: (el: El) => boolean): El | n
     }
     return null;
   }
-  const el = node as El;
-  if (predicate(el)) return el;
-  return findFirst(el.props?.children, predicate);
+  if (!isEl(node)) return null;
+  if (predicate(node)) return node;
+  return findFirst(node.props.children, predicate);
 }
 
 export function findAll(node: unknown, predicate: (el: El) => boolean, acc: El[] = []): El[] {
@@ -20,9 +32,9 @@ export function findAll(node: unknown, predicate: (el: El) => boolean, acc: El[]
     for (const child of node) findAll(child, predicate, acc);
     return acc;
   }
-  const el = node as El;
-  if (predicate(el)) acc.push(el);
-  findAll(el.props?.children, predicate, acc);
+  if (!isEl(node)) return acc;
+  if (predicate(node)) acc.push(node);
+  findAll(node.props.children, predicate, acc);
   return acc;
 }
 
@@ -30,8 +42,8 @@ export function collectText(node: unknown): string {
   if (node == null || typeof node === 'boolean') return '';
   if (typeof node === 'string' || typeof node === 'number') return String(node);
   if (Array.isArray(node)) return node.map(collectText).join(' ');
-  if (typeof node === 'object') {
-    return collectText((node as El).props?.children);
+  if (hasProps(node)) {
+    return collectText(node.props.children);
   }
   return '';
 }
@@ -39,10 +51,14 @@ export function collectText(node: unknown): string {
 export function flattenStyle(style: unknown): Record<string, unknown> {
   if (!style) return {};
   if (Array.isArray(style)) {
-    return Object.assign({}, ...style.map(flattenStyle));
+    const merged: Record<string, unknown> = {};
+    for (const entry of style) {
+      Object.assign(merged, flattenStyle(entry));
+    }
+    return merged;
   }
-  if (typeof style === 'object') {
-    return style as Record<string, unknown>;
+  if (isRecord(style)) {
+    return style;
   }
   return {};
 }
@@ -54,19 +70,19 @@ export function flattenStyle(style: unknown): Record<string, unknown> {
 export function expandJsxTree(node: unknown): unknown {
   if (!node || typeof node !== 'object') return node;
   if (Array.isArray(node)) return node.map(expandJsxTree);
-  const el = node as El;
-  if (typeof el.type === 'function') {
-    const rendered = (el.type as (props: Record<string, unknown>) => unknown)(el.props ?? {});
+  if (!isEl(node)) return node;
+  if (typeof node.type === 'function') {
+    const rendered: unknown = Reflect.apply(node.type, undefined, [node.props]);
     return expandJsxTree(rendered);
   }
-  if (el.props && 'children' in el.props) {
+  if ('children' in node.props) {
     return {
-      ...el,
+      ...node,
       props: {
-        ...el.props,
-        children: expandJsxTree(el.props.children),
+        ...node.props,
+        children: expandJsxTree(node.props.children),
       },
     };
   }
-  return el;
+  return node;
 }

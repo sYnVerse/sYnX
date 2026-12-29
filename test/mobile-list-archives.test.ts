@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { QueryClient } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import type { TodoList } from '../shared';
 
@@ -188,20 +189,18 @@ describe('Issue #230 mobile widgetSync & archivePreferences', () => {
       isArchived: false,
       archivedAt: null,
     };
-    const queryClient = {
-      getQueryData: vi.fn((key: unknown[]) => {
-        if (key[0] === 'lists') return [archivedList, fallbackActiveList];
-        if (key[0] === 'todos' && key[1] === 'list-active') {
-          return [
-            { id: 't1', listId: 'list-active', text: 'Keep going', completed: false, createdAt: 1 },
-          ];
-        }
-        return undefined;
-      }),
-      setQueryData: vi.fn(),
-    };
+    const queryClient = new QueryClient();
+    vi.spyOn(queryClient, 'getQueryData').mockImplementation((key) => {
+      if (key[0] === 'lists') return [archivedList, fallbackActiveList];
+      if (key[0] === 'todos' && key[1] === 'list-active') {
+        return [
+          { id: 't1', listId: 'list-active', text: 'Keep going', completed: false, createdAt: 1 },
+        ];
+      }
+      return undefined;
+    });
 
-    await syncActiveList('list-archived', archivedList, [], queryClient as any);
+    await syncActiveList('list-archived', archivedList, [], queryClient);
 
     const currentSnap = mocks.widgetSnapshots.get('CurrentListWidget');
     expect(currentSnap?.listId).toBe('list-active');

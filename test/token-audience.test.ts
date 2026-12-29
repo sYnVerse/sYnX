@@ -80,20 +80,20 @@ function routeArgs(request: Request) {
     request,
     params: {},
     context: { cloudflare: { env: { ...testEnv, ...ENV } } },
-  } as any;
+  };
 }
 
 beforeAll(async () => {
-  const pair = (await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, [
+  const pair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, [
     'sign',
     'verify',
-  ])) as CryptoKeyPair;
+  ]);
   signingKey = pair.privateKey;
-  publicJwk = (await crypto.subtle.exportKey('jwk', pair.publicKey)) as JsonWebKey;
-  const other = (await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, [
+  publicJwk = await crypto.subtle.exportKey('jwk', pair.publicKey);
+  const other = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, [
     'sign',
     'verify',
-  ])) as CryptoKeyPair;
+  ]);
   otherSigningKey = other.privateKey;
 
   const realFetch = globalThis.fetch;
@@ -119,7 +119,7 @@ beforeAll(async () => {
         expires_in: 900,
       });
     }
-    return realFetch(input as any, init);
+    return realFetch(input, init);
   });
 });
 
@@ -287,10 +287,10 @@ describe('web cookie sessions (requireUser / getOptionalUser / cookie-backed API
         thrown = e;
       }
       expect(thrown).toBeInstanceOf(Response);
-      const res = thrown as Response;
-      expect(res.status).toBe(302);
-      expect(res.headers.get('Location')).toBe('/login');
-      expect(res.headers.getSetCookie().some((c) => c.startsWith('synx_auth_session=;'))).toBe(
+      if (!(thrown instanceof Response)) throw new Error('Expected Response to be thrown');
+      expect(thrown.status).toBe(302);
+      expect(thrown.headers.get('Location')).toBe('/login');
+      expect(thrown.headers.getSetCookie().some((c) => c.startsWith('synx_auth_session=;'))).toBe(
         true,
       );
     }

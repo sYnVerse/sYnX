@@ -23,11 +23,11 @@ const mocks = vi.hoisted(() => {
     useState: (initial: unknown) => {
       const idx = hookIdx++;
       if (!(idx in hookState)) {
-        hookState[idx] = typeof initial === 'function' ? (initial as () => unknown)() : initial;
+        hookState[idx] = typeof initial === 'function' ? Reflect.apply(initial, undefined, []) : initial;
       }
       const setState = (next: unknown) => {
         hookState[idx] =
-          typeof next === 'function' ? (next as (prev: unknown) => unknown)(hookState[idx]) : next;
+          typeof next === 'function' ? Reflect.apply(next, undefined, [hookState[idx]]) : next;
       };
       return [hookState[idx], setState] as const;
     },
@@ -194,11 +194,16 @@ describe('Web Settings categorized hub (#569)', () => {
     ).toBeNull();
 
     // Switch to Integrations -> shows MCP & Google Tasks
+    const invokeClick = (node: { props: Record<string, unknown> }) => {
+      const fn = node.props.onClick;
+      if (typeof fn !== 'function') throw new Error('Expected onClick to be a function');
+      Reflect.apply(fn, undefined, []);
+    };
     const intBtn = findFirst(
       tree,
       (el) => el.props['data-testid'] === 'settings-nav-integrations',
     )!;
-    (intBtn.props.onClick as () => void)();
+    invokeClick(intBtn);
     tree = render();
     expect(findFirst(tree, (el) => el.props['data-testid'] === 'mcp-settings-card')).not.toBeNull();
     expect(
@@ -207,13 +212,13 @@ describe('Web Settings categorized hub (#569)', () => {
 
     // Clicking Back returns narrow viewport to hub list
     const backBtn = findFirst(tree, (el) => el.props['data-testid'] === 'settings-mobile-back')!;
-    (backBtn.props.onClick as () => void)();
+    invokeClick(backBtn);
     tree = render();
     expect(findFirst(tree, (el) => el.props['data-testid'] === 'settings-mobile-back')).toBeNull();
 
     // Switch to About -> shows Privacy Policy link & What's new button
     const aboutBtn = findFirst(tree, (el) => el.props['data-testid'] === 'settings-nav-about')!;
-    (aboutBtn.props.onClick as () => void)();
+    invokeClick(aboutBtn);
     tree = render();
     expect(findFirst(tree, (el) => el.type === 'a' && el.props.href === '/privacy')).not.toBeNull();
     expect(collectText(tree)).toContain("What's new?");
@@ -243,12 +248,17 @@ describe('Web Settings categorized hub (#569)', () => {
 
     // Signed-in Account section exposes a save button wired to handleSaveSettings
     let tree = render();
+    const invokeClick = (node: { props: Record<string, unknown> }) => {
+      const fn = node.props.onClick;
+      if (typeof fn !== 'function') throw new Error('Expected onClick to be a function');
+      Reflect.apply(fn, undefined, []);
+    };
     const accountSaveBtn = findFirst(
       tree,
       (el) => el.type === 'button' && el.props['data-testid'] === 'account-save-btn',
     );
     expect(accountSaveBtn).not.toBeNull();
-    (accountSaveBtn!.props.onClick as () => boolean)();
+    invokeClick(accountSaveBtn!);
     expect(handleSaveSettings).toHaveBeenCalledTimes(1);
 
     // Notifications section keeps its Save Preferences button wired to handleSaveSettings
@@ -256,14 +266,14 @@ describe('Web Settings categorized hub (#569)', () => {
       tree,
       (el) => el.props['data-testid'] === 'settings-nav-notifications',
     )!;
-    (notifNavBtn.props.onClick as () => void)();
+    invokeClick(notifNavBtn);
     tree = render();
     const notifSaveBtn = findFirst(
       tree,
       (el) => el.type === 'button' && collectText(el).includes('Save Preferences'),
     );
     expect(notifSaveBtn).not.toBeNull();
-    (notifSaveBtn!.props.onClick as () => boolean)();
+    invokeClick(notifSaveBtn!);
     expect(handleSaveSettings).toHaveBeenCalledTimes(2);
 
     // Guest Account section hides the save button

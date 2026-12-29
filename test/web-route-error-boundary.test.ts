@@ -122,33 +122,123 @@ describe('route ErrorBoundary components (#169)', () => {
 
   it('exports ErrorBoundary from $id and API-adjacent UI routes plus root', () => {
     const routes = [
-      { routeId: '$id', mod: idRoute, expectedTitle: 'Couldn&#x27;t load this list' },
-      { routeId: 'list.$id', mod: listIdRoute, expectedTitle: 'Couldn&#x27;t load this list' },
-      { routeId: '_index', mod: indexRoute, expectedTitle: 'Couldn&#x27;t open your tasks' },
-      { routeId: 'login', mod: loginRoute, expectedTitle: 'Sign-in hit a snag' },
-      { routeId: 'callback', mod: callbackRoute, expectedTitle: 'Sign-in hit a snag' },
+      {
+        routeId: '$id',
+        mod: idRoute,
+        expectedTitle: 'Couldn&#x27;t load this list',
+        render: () =>
+          renderToStaticMarkup(
+            createElement(idRoute.ErrorBoundary, {
+              params: { id: 'list-1' },
+              loaderData: undefined,
+              actionData: undefined,
+              error: new Error('Boom'),
+            }),
+          ),
+      },
+      {
+        routeId: 'list.$id',
+        mod: listIdRoute,
+        expectedTitle: 'Couldn&#x27;t load this list',
+        render: () =>
+          renderToStaticMarkup(
+            createElement(listIdRoute.ErrorBoundary, {
+              params: { id: 'list-1' },
+              loaderData: undefined,
+              actionData: undefined,
+              error: new Error('Boom'),
+            }),
+          ),
+      },
+      {
+        routeId: '_index',
+        mod: indexRoute,
+        expectedTitle: 'Couldn&#x27;t open your tasks',
+        render: () =>
+          renderToStaticMarkup(
+            createElement(indexRoute.ErrorBoundary, {
+              params: {},
+              loaderData: undefined,
+              actionData: undefined,
+              error: new Error('Boom'),
+            }),
+          ),
+      },
+      {
+        routeId: 'login',
+        mod: loginRoute,
+        expectedTitle: 'Sign-in hit a snag',
+        render: () =>
+          renderToStaticMarkup(
+            createElement(loginRoute.ErrorBoundary, {
+              params: {},
+              loaderData: undefined,
+              actionData: undefined,
+              error: new Error('Boom'),
+            }),
+          ),
+      },
+      {
+        routeId: 'callback',
+        mod: callbackRoute,
+        expectedTitle: 'Sign-in hit a snag',
+        render: () =>
+          renderToStaticMarkup(
+            createElement(callbackRoute.ErrorBoundary, {
+              params: {},
+              loaderData: undefined,
+              actionData: undefined,
+              error: new Error('Boom'),
+            }),
+          ),
+      },
       {
         routeId: 'mobile.callback',
         mod: mobileCallbackRoute,
         expectedTitle: 'Mobile sign-in handoff failed',
+        render: () =>
+          renderToStaticMarkup(
+            createElement(mobileCallbackRoute.ErrorBoundary, {
+              params: {},
+              loaderData: undefined,
+              actionData: undefined,
+              error: new Error('Boom'),
+            }),
+          ),
       },
-      { routeId: 'logout', mod: logoutRoute, expectedTitle: 'Sign-in hit a snag' },
-      { routeId: 'root', mod: rootRoute, expectedTitle: 'Something went wrong' },
+      {
+        routeId: 'logout',
+        mod: logoutRoute,
+        expectedTitle: 'Sign-in hit a snag',
+        render: () =>
+          renderToStaticMarkup(
+            createElement(logoutRoute.ErrorBoundary, {
+              params: {},
+              loaderData: undefined,
+              actionData: undefined,
+              error: new Error('Boom'),
+            }),
+          ),
+      },
+      {
+        routeId: 'root',
+        mod: rootRoute,
+        expectedTitle: 'Something went wrong',
+        render: () =>
+          renderToStaticMarkup(
+            createElement(rootRoute.ErrorBoundary, {
+              params: {},
+              loaderData: undefined,
+              actionData: undefined,
+              error: new Error('Boom'),
+            }),
+          ),
+      },
     ] as const;
 
-    for (const { routeId, mod, expectedTitle } of routes) {
+    for (const { routeId, mod, expectedTitle, render } of routes) {
       expect(typeof mod.ErrorBoundary, `${routeId} must export ErrorBoundary`).toBe('function');
-      const html = renderToStaticMarkup(
-        createElement(
-          mod.ErrorBoundary as (props: Record<string, unknown>) => ReturnType<typeof createElement>,
-          {
-            params: { id: 'list-1' },
-            loaderData: undefined,
-            actionData: undefined,
-            error: new Error('Boom'),
-          },
-        ),
-      );
+      const html = render();
       expect(html).toContain('data-testid="route-error-boundary"');
       expect(html).toContain(`data-route-id="${routeId}"`);
       expect(html).toContain(expectedTitle);

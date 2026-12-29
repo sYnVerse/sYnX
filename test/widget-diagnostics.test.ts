@@ -183,13 +183,17 @@ import {
 } from '../mobile/src/widgets/ListProgressWidget';
 
 function makeFakeQueryClient(cache: Record<string, unknown> = {}): QueryClient {
-  return {
-    getQueryData: (key: unknown[]) => cache[JSON.stringify(key)],
-    setQueryData: (key: unknown[], updater: unknown) => {
+  const qc = new QueryClient();
+  vi.spyOn(qc, 'getQueryData').mockImplementation((key: readonly unknown[]) => cache[JSON.stringify(key)]);
+  vi.spyOn(qc, 'setQueryData').mockImplementation(
+    (key: readonly unknown[], updater: unknown) => {
       const k = JSON.stringify(key);
-      cache[k] = typeof updater === 'function' ? updater(cache[k]) : updater;
+      const next = typeof updater === 'function' ? Reflect.apply(updater, undefined, [cache[k]]) : updater;
+      cache[k] = next;
+      return next;
     },
-  } as unknown as QueryClient;
+  );
+  return qc;
 }
 
 describe('refreshWidgetsWithDiagnostics', () => {
@@ -430,15 +434,14 @@ describe('refreshWidgetsWithDiagnostics', () => {
         return;
       }
       const el = node as { type?: unknown; props?: Record<string, unknown> };
-      const resolved =
+      const rawResolved: unknown =
         typeof el.type === 'function'
-          ? ((
-              el.type as (p: Record<string, unknown>) => {
-                type?: unknown;
-                props?: Record<string, unknown>;
-              }
-            )(el.props ?? {}) as { type?: unknown; props?: Record<string, unknown> })
+          ? Reflect.apply(el.type, undefined, [el.props ?? {}])
           : el;
+      const resolved =
+        rawResolved && typeof rawResolved === 'object'
+          ? (rawResolved as { type?: unknown; props?: Record<string, unknown> })
+          : undefined;
       if (resolved?.type === 'Button' && resolved.props) buttons.push({ props: resolved.props });
       if (resolved?.props?.children) visit(resolved.props.children);
     };
@@ -447,10 +450,12 @@ describe('refreshWidgetsWithDiagnostics', () => {
     const parentCheckbox = buttons.find(
       (b) =>
         Array.isArray(b.props.modifiers) &&
-        (b.props.modifiers as { $type?: string; url?: string }[]).some(
-          (m) =>
-            m.$type === 'openURL' &&
-            m.url === 'synx://list/list-1?task=parent-1&action=completeTask',
+        b.props.modifiers.some(
+          (m: unknown) =>
+            typeof m === 'object' &&
+            m !== null &&
+            Reflect.get(m, '$type') === 'openURL' &&
+            Reflect.get(m, 'url') === 'synx://list/list-1?task=parent-1&action=completeTask',
         ),
     );
     expect(parentCheckbox).toBeDefined();
@@ -476,19 +481,19 @@ describe('refreshWidgetsWithDiagnostics', () => {
           return;
         }
         const el = node as { type?: unknown; props?: Record<string, unknown> };
-        const resolved =
+        const rawResolved: unknown =
           typeof el.type === 'function'
-            ? ((
-                el.type as (p: Record<string, unknown>) => {
-                  type?: unknown;
-                  props?: Record<string, unknown>;
-                }
-              )(el.props ?? {}) as { type?: unknown; props?: Record<string, unknown> })
+            ? Reflect.apply(el.type, undefined, [el.props ?? {}])
             : el;
+        const resolved =
+          rawResolved && typeof rawResolved === 'object'
+            ? (rawResolved as { type?: unknown; props?: Record<string, unknown> })
+            : undefined;
         if (Array.isArray(resolved?.props?.modifiers)) {
-          for (const mod of resolved.props.modifiers as { $type?: string; url?: string }[]) {
-            if (mod.$type === 'openURL' && typeof mod.url === 'string') {
-              urls.push(mod.url);
+          for (const mod of resolved.props.modifiers) {
+            if (typeof mod === 'object' && mod !== null && Reflect.get(mod, '$type') === 'openURL') {
+              const url: unknown = Reflect.get(mod, 'url');
+              if (typeof url === 'string') urls.push(url);
             }
           }
         }

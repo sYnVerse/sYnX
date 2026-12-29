@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { env } from 'cloudflare:test';
-import type { ActionFunctionArgs } from 'react-router';
+import { RouterContextProvider, type ActionFunctionArgs } from 'react-router';
+import { cloudflareContext } from '../backend/services/context.server';
+import { createExecutionContext, env } from 'cloudflare:test';
 import type { GuestActionPayload } from '../web/app/guest-context';
 import type { Todo } from '../backend/services/to-do-manager';
 import {
@@ -47,11 +48,12 @@ const harness = vi.hoisted(() => {
     const idx = hookIdx++;
     const inst = getInstance(path);
     if (!(idx in inst.hooks)) {
-      inst.hooks[idx] = typeof initial === 'function' ? (initial as () => T)() : initial;
+      inst.hooks[idx] =
+        typeof initial === 'function' ? Reflect.apply(initial, undefined, []) : initial;
     }
     const setState = (next: T | ((prev: T) => T)) => {
       const prev = inst.hooks[idx];
-      const val = typeof next === 'function' ? (next as (p: T) => T)(prev) : next;
+      const val = typeof next === 'function' ? Reflect.apply(next, undefined, [prev]) : next;
       if (!Object.is(prev, val)) {
         inst.hooks[idx] = val;
         scheduleRender();
@@ -120,12 +122,21 @@ const harness = vi.hoisted(() => {
     return [baseState, addOptimistic];
   }
 
+  function isPromiseLike(value: unknown): value is PromiseLike<unknown> {
+    return (
+      typeof value === 'object' &&
+      value !== null &&
+      'then' in value &&
+      typeof value.then === 'function'
+    );
+  }
+
   function startTransition(scope: () => void | Promise<void>) {
     activeTransitions++;
     try {
       const result = scope();
-      if (result && typeof (result as Promise<void>).then === 'function') {
-        (result as Promise<void>).finally(() => {
+      if (isPromiseLike(result)) {
+        void Promise.resolve(result).finally(() => {
           activeTransitions = Math.max(0, activeTransitions - 1);
           scheduleRender();
         });
@@ -642,11 +653,18 @@ describe('web subtask completion prompt (#213)', () => {
         },
         body: formData,
       });
-      const res = await listAction({
+      const context = new RouterContextProvider();
+      context.set(cloudflareContext, {
+        env: { ...env, ALLOW_DEV_TEST_AUTH: 'true' },
+        ctx: createExecutionContext(),
+      });
+      const args: ActionFunctionArgs = {
         request: req,
         params: { id: listId },
-        context: { cloudflare: { env: { ...env, ALLOW_DEV_TEST_AUTH: 'true' } } },
-      } as unknown as ActionFunctionArgs);
+        context,
+        unstable_pattern: '',
+      };
+      const res = await listAction(args);
       return res instanceof Response
         ? { status: res.status, data: await res.json() }
         : { status: 200, data: res };

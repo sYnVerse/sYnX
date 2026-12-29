@@ -14,7 +14,7 @@ import { cloudflareContext } from '../backend/services/context.server';
 import { action as startTodoRouteAction } from '../backend/api/v1/todos.$id.start';
 import { loader as completionsRouteLoader } from '../backend/api/v1/todos.$id.completions';
 import { action as completedRouteAction } from '../backend/api/v1/todos.$id.completed';
-import { env } from 'cloudflare:test';
+import { createExecutionContext, env } from 'cloudflare:test';
 
 describe('TodoManager', () => {
   let db: D1Database;
@@ -469,8 +469,8 @@ describe('TodoManager', () => {
     const makeApiContext = () => {
       const provider = new RouterContextProvider();
       provider.set(cloudflareContext, {
-        env: { ...env, ALLOW_DEV_TEST_AUTH: 'true' } as unknown as Env,
-        ctx: { waitUntil: vi.fn(), passThroughOnException: vi.fn() } as unknown as ExecutionContext,
+        env: { ...env, ALLOW_DEV_TEST_AUTH: 'true' },
+        ctx: createExecutionContext(),
       });
       return provider;
     };
@@ -690,9 +690,9 @@ describe('TodoManager', () => {
         pattern: '/api/v1/todos/:id/completed',
       });
       expect(completedRes.status).toBe(200);
-      const completedJson = (await completedRes.json()) as {
+      const completedJson = await completedRes.json<{
         completion: { id: string; durationSeconds: number | null };
-      };
+      }>();
       expect(completedJson.completion.durationSeconds).toBeGreaterThanOrEqual(89);
 
       const statsRes = await completionsRouteLoader({
@@ -705,7 +705,7 @@ describe('TodoManager', () => {
         pattern: '/api/v1/todos/:id/completions',
       });
       expect(statsRes.status).toBe(200);
-      const statsJson = (await statsRes.json()) as { stats: { count: number; entries: unknown[] } };
+      const statsJson = await statsRes.json<{ stats: { count: number; entries: unknown[] } }>();
       expect(statsJson.stats.count).toBe(1);
       expect(statsJson.stats.entries).toHaveLength(1);
     });
@@ -812,34 +812,34 @@ describe('TodoManager', () => {
         });
         const ctx = new RouterContextProvider();
         ctx.set(cloudflareContext, {
-          env: { ...env, ALLOW_DEV_TEST_AUTH: 'true' } as unknown as typeof env,
-          ctx: {} as ExecutionContext,
+          env: { ...env, ALLOW_DEV_TEST_AUTH: 'true' },
+          ctx: createExecutionContext(),
         });
         return completedRouteAction({
           request: req,
           params: { id: task.id },
           context: ctx,
-        } as unknown as Parameters<typeof completedRouteAction>[0]);
+        });
       };
 
       const now = Date.now();
       const firstRes = await callCompleted(now - 2000, startReminder);
       expect(firstRes.status).toBe(200);
-      const firstJson = (await firstRes.json()) as {
+      const firstJson = await firstRes.json<{
         rescheduled: boolean;
         alreadyCompleted: boolean;
         todo: { reminderAt: number };
-      };
+      }>();
       expect(firstJson.rescheduled).toBe(true);
       expect(firstJson.alreadyCompleted).toBe(false);
 
       const secondRes = await callCompleted(now, startReminder);
       expect(secondRes.status).toBe(200);
-      const secondJson = (await secondRes.json()) as {
+      const secondJson = await secondRes.json<{
         rescheduled: boolean;
         alreadyCompleted: boolean;
         todo: { reminderAt: number };
-      };
+      }>();
       expect(secondJson.rescheduled).toBe(false);
       expect(secondJson.alreadyCompleted).toBe(true);
       expect(secondJson.todo.reminderAt).toBe(firstJson.todo.reminderAt);
@@ -864,14 +864,14 @@ describe('TodoManager', () => {
       });
       const ctx = new RouterContextProvider();
       ctx.set(cloudflareContext, {
-        env: { ...env, ALLOW_DEV_TEST_AUTH: 'true' } as unknown as typeof env,
-        ctx: {} as ExecutionContext,
+        env: { ...env, ALLOW_DEV_TEST_AUTH: 'true' },
+        ctx: createExecutionContext(),
       });
       const res = await completedRouteAction({
         request: req,
         params: { id: parent.id },
         context: ctx,
-      } as unknown as Parameters<typeof completedRouteAction>[0]);
+      });
       expect(res.status).toBe(409);
       expect(await res.json()).toMatchObject({
         code: 'open_subtasks',
@@ -938,26 +938,23 @@ describe('TodoManager', () => {
       await manager.setCompleted(sub.id, true, { userId: 'test-user' });
 
       // Simulate another worker advancing the parent between our SELECT and conditional UPDATE.
-      const internal = manager as unknown as {
-        runBatch: (stmts: D1PreparedStatement[]) => Promise<D1Result[]>;
-      };
-      const origRunBatch = internal.runBatch.bind(manager);
+      const origBatch = env.DB.batch.bind(env.DB);
       let injectedWinner = false;
-      internal.runBatch = async (stmts) => {
+      const batchSpy = vi.spyOn(env.DB, 'batch').mockImplementation(async (stmts) => {
         if (!injectedWinner) {
           injectedWinner = true;
           await env.DB.prepare('UPDATE todos SET reminder_at = ? WHERE id = ? AND list_id = ?')
             .bind(day2, parent.id, listId)
             .run();
         }
-        return origRunBatch(stmts);
-      };
+        return origBatch(stmts);
+      });
 
       const loserResult = await manager.setCompleted(parent.id, true, {
         userId: 'test-user',
         expectedReminderAt: day1,
       });
-      internal.runBatch = origRunBatch;
+      batchSpy.mockRestore();
 
       expect(loserResult.rescheduled).toBe(false);
       expect(loserResult.alreadyCompleted).toBe(true);
@@ -1009,7 +1006,7 @@ describe('TodoManager', () => {
         'none',
         due,
         undefined,
-        'every:2:weeks' as unknown as 'biweekly',
+        'every:2:weeks',
       );
       expect(created.recurrence).toBe('biweekly');
 
@@ -1021,7 +1018,7 @@ describe('TodoManager', () => {
       expect(updated.recurrence).toBe('every:3:days');
 
       await expect(
-        manager.updateFields(created.id, { recurrence: 'every:500:days' as unknown as 'daily' }),
+        manager.updateFields(created.id, { recurrence: 'every:500:days' }),
       ).rejects.toThrow(/Invalid recurrence pattern/);
     });
   });

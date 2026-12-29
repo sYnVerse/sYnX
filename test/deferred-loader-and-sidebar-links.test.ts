@@ -32,14 +32,12 @@ describe('deferred loader and sidebar link prefetch', () => {
           },
         },
       },
-    } as any);
+    });
 
     expect(result).not.toBeInstanceOf(Response);
 
     const payload =
-      result && typeof result === 'object' && 'data' in result
-        ? (result as any).data
-        : (result as any);
+      result && typeof result === 'object' && 'data' in result ? result.data : result;
 
     expect(payload).toHaveProperty('lists');
     expect(payload).toHaveProperty('todos');

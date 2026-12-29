@@ -7,7 +7,7 @@ import { findAll, collectText } from './helpers/jsxTree';
 const uiMocks = vi.hoisted(() => {
   const jsx = (type: unknown, props: Record<string, unknown> | null, key?: unknown) => {
     if (typeof type === 'function') {
-      return (type as (p: Record<string, unknown>) => unknown)(props ?? {});
+      return Reflect.apply(type, undefined, [props ?? {}]);
     }
     return { type, props: props ?? {}, key: key ?? null };
   };
@@ -107,7 +107,15 @@ const baseSnapshot: ListWidgetSnapshot = {
 function getOpenUrl(button: { props: Record<string, unknown> }): string | undefined {
   const mods = button.props.modifiers;
   if (!Array.isArray(mods)) return undefined;
-  const mod = (mods as { $type?: string; url?: string }[]).find((m) => m.$type === 'openURL');
+  const mod = mods.find(
+    (m): m is { $type: 'openURL'; url: string } =>
+      typeof m === 'object' &&
+      m !== null &&
+      '$type' in m &&
+      m.$type === 'openURL' &&
+      'url' in m &&
+      typeof m.url === 'string',
+  );
   return mod?.url;
 }
 
@@ -152,7 +160,9 @@ describe("switching the Pinned List widget's list (#108)", () => {
     const buttons = findAll(tree, (el) => el.type === 'Button');
     const openUrls = buttons.map((b) => getOpenUrl(b));
 
-    expect(buttons.every((b) => !String(b.props.target ?? '').startsWith('open:'))).toBe(true);
+    expect(
+      buttons.every((b) => typeof b.props.target !== 'string' || !b.props.target.startsWith('open:')),
+    ).toBe(true);
     expect(openUrls).toContain(PICK_PINNED_LIST_URL);
     expect(openUrls).toContain(`synx://list/${baseSnapshot.listId}`);
   });
@@ -184,7 +194,9 @@ describe("switching the Pinned List widget's list (#108)", () => {
     const buttons = findAll(tree, (el) => el.type === 'Button');
     const openUrls = buttons.map((b) => getOpenUrl(b));
 
-    expect(buttons.every((b) => !String(b.props.target ?? '').startsWith('open:'))).toBe(true);
+    expect(
+      buttons.every((b) => typeof b.props.target !== 'string' || !b.props.target.startsWith('open:')),
+    ).toBe(true);
     expect(openUrls).not.toContain(PICK_PINNED_LIST_URL);
     expect(openUrls).toContain(`synx://list/${baseSnapshot.listId}`);
   });

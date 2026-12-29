@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RouterContextProvider } from 'react-router';
-import { env as workerEnv } from 'cloudflare:test';
+import { createExecutionContext, env as workerEnv } from 'cloudflare:test';
 import { cloudflareContext } from '../backend/services/context.server';
 import { handleApiRequest } from '../backend/api/router';
 import {
@@ -57,12 +57,12 @@ function b64url(input: ArrayBuffer | Uint8Array | string): string {
 }
 
 async function generateEs256Pair(kid: string) {
-  const pair = (await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, [
+  const pair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, [
     'sign',
     'verify',
-  ])) as CryptoKeyPair;
+  ]);
   const publicJwk = {
-    ...((await crypto.subtle.exportKey('jwk', pair.publicKey)) as JsonWebKey),
+    ...(await crypto.subtle.exportKey('jwk', pair.publicKey)),
     kid,
     alg: 'ES256',
     use: 'sig',
@@ -125,15 +125,15 @@ async function signRs256Token(privateKey: CryptoKey, kid: string): Promise<strin
   return `${signingInput}.${b64url(sig)}`;
 }
 
-function createProvider(envOverrides: Record<string, unknown> = {}): RouterContextProvider {
+function createProvider(envOverrides: Partial<Env> = {}): RouterContextProvider {
   const provider = new RouterContextProvider();
   provider.set(cloudflareContext, {
     env: {
-      DB: workerEnv.DB,
+      ...workerEnv,
       OPENAUTH_ISSUER: ISSUER,
       ...envOverrides,
-    } as unknown as Env,
-    ctx: { waitUntil: vi.fn(), passThroughOnException: vi.fn() } as unknown as ExecutionContext,
+    },
+    ctx: createExecutionContext(),
   });
   return provider;
 }
@@ -155,7 +155,7 @@ describe('Issue #252 sYnID hardening', () => {
     key1 = await generateEs256Pair('kid-1');
     key2 = await generateEs256Pair('kid-2');
     key3 = await generateEs256Pair('kid-3');
-    const rsaPair = (await crypto.subtle.generateKey(
+    const rsaPair = await crypto.subtle.generateKey(
       {
         name: 'RSASSA-PKCS1-v1_5',
         modulusLength: 2048,
@@ -164,7 +164,7 @@ describe('Issue #252 sYnID hardening', () => {
       },
       true,
       ['sign', 'verify'],
-    )) as CryptoKeyPair;
+    );
     rsaPrivateKey = rsaPair.privateKey;
   });
 
@@ -224,7 +224,7 @@ describe('Issue #252 sYnID hardening', () => {
         }
         return Response.json({ error: 'invalid_grant' }, { status: 400 });
       }
-      return realFetch(input as Parameters<typeof fetch>[0], init);
+      return realFetch(input, init);
     });
   });
 
@@ -372,19 +372,30 @@ describe('Issue #252 sYnID hardening', () => {
       expect(httpCookie).toContain('HttpOnly');
 
       // Web root SSR loader emits Secure on HTTPS requests
-      const res = await indexLoader({
+      const indexArgs: Parameters<typeof indexLoader>[0] = {
         request: new Request('https://synx.christran.io/', {
           headers: { Accept: 'text/html' },
         }),
         params: {},
         context: createProvider(),
-      } as unknown as Parameters<typeof indexLoader>[0]);
-      const setCookies =
-        (res as { init?: ResponseInit | null })?.init?.headers instanceof Headers
-          ? (res as { init: { headers: Headers } }).init.headers.getSetCookie()
-          : res instanceof Response
-            ? res.headers.getSetCookie()
-            : [];
+        unstable_pattern: '',
+      };
+      const res: unknown = await indexLoader(indexArgs);
+      const initHeaders =
+        typeof res === 'object' &&
+        res !== null &&
+        'init' in res &&
+        typeof res.init === 'object' &&
+        res.init !== null &&
+        'headers' in res.init &&
+        res.init.headers instanceof Headers
+          ? res.init.headers
+          : null;
+      const setCookies = initHeaders
+        ? initHeaders.getSetCookie()
+        : res instanceof Response
+          ? res.headers.getSetCookie()
+          : [];
       const guestSetCookie = setCookies.find((c) => c.startsWith(`${GUEST_SESSION_COOKIE}=`));
       expect(guestSetCookie).toBeTruthy();
       expect(guestSetCookie).toContain('Secure');
@@ -407,13 +418,15 @@ describe('Issue #252 sYnID hardening', () => {
       });
       const pkceVal = pkceCookie.split(';')[0].slice(`${PKCE_COOKIE_NAME}=`.length);
 
-      const cbRes = await callbackLoader({
+      const cbArgs: Parameters<typeof callbackLoader>[0] = {
         request: new Request('https://synx.christran.io/callback?code=c1&state=state-1', {
           headers: { Cookie: `${PKCE_COOKIE_NAME}=${pkceVal}` },
         }),
         params: {},
         context: createProvider(),
-      } as unknown as Parameters<typeof callbackLoader>[0]);
+        unstable_pattern: '',
+      };
+      const cbRes = await callbackLoader(cbArgs);
 
       const setCookies = cbRes.headers.getSetCookie();
       const authCookie = setCookies.find((c) => c.startsWith(`${AUTH_SESSION_COOKIE}=`))!;
@@ -465,7 +478,7 @@ describe('Issue #252 sYnID hardening', () => {
       ).toBe(true);
 
       // Local logout revokes the session and clears all cookies
-      const logoutRes = await logoutAction({
+      const logoutArgs: Parameters<typeof logoutAction>[0] = {
         request: new Request('https://synx.christran.io/logout?local=true', {
           method: 'POST',
           headers: {
@@ -474,7 +487,9 @@ describe('Issue #252 sYnID hardening', () => {
         }),
         params: {},
         context: createProvider(),
-      } as unknown as Parameters<typeof logoutAction>[0]);
+        unstable_pattern: '',
+      };
+      const logoutRes = await logoutAction(logoutArgs);
 
       const clearedCookies = logoutRes.headers.getSetCookie();
       expect(
@@ -524,7 +539,7 @@ describe('Issue #252 sYnID hardening', () => {
       });
 
       // 1. POST /logout redirects to central sYnID logout without revoking
-      const centralRes = await logoutAction({
+      const centralArgs: Parameters<typeof logoutAction>[0] = {
         request: new Request('https://synx.christran.io/logout', {
           method: 'POST',
           headers: {
@@ -533,7 +548,9 @@ describe('Issue #252 sYnID hardening', () => {
         }),
         params: {},
         context: createProvider(),
-      } as unknown as Parameters<typeof logoutAction>[0]);
+        unstable_pattern: '',
+      };
+      const centralRes = await logoutAction(centralArgs);
       expect(centralRes.headers.get('Location')).toContain(`${ISSUER}/logout`);
 
       // User clicks "Cancel and return": cookies are still present -> still signed in
@@ -624,7 +641,7 @@ describe('Issue #252 sYnID hardening', () => {
         accessToken: access,
       });
 
-      await logoutLoader({
+      const logoutLoaderArgs: Parameters<typeof logoutLoader>[0] = {
         request: new Request('https://synx.christran.io/logout?local=true', {
           headers: {
             Cookie: `${AUTH_SESSION_COOKIE}=${access}; ${AUTH_SESSION_ID_COOKIE}=${sessionId}`,
@@ -632,7 +649,9 @@ describe('Issue #252 sYnID hardening', () => {
         }),
         params: {},
         context: createProvider(),
-      } as unknown as Parameters<typeof logoutLoader>[0]);
+        unstable_pattern: '',
+      };
+      await logoutLoader(logoutLoaderArgs);
 
       expect(
         await verifyAccessToken(
@@ -668,7 +687,7 @@ describe('Issue #252 sYnID hardening', () => {
         createProvider(),
       );
       expect(regRes1?.status).toBe(200);
-      const { sessionId } = (await regRes1!.json()) as { sessionId: string };
+      const { sessionId } = await regRes1!.json<{ sessionId: string }>();
       expect(typeof sessionId).toBe('string');
 
       // 2. Link refreshed mobile access token to same session
@@ -684,7 +703,7 @@ describe('Issue #252 sYnID hardening', () => {
         createProvider(),
       );
       expect(regRes2?.status).toBe(200);
-      expect(((await regRes2!.json()) as { sessionId: string }).sessionId).toBe(sessionId);
+      expect((await regRes2!.json<{ sessionId: string }>()).sessionId).toBe(sessionId);
 
       // Both tokens work on protected endpoints before revocation
       const listsOk = await handleApiRequest(

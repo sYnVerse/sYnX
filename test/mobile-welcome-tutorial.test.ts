@@ -19,7 +19,7 @@ const mocks = vi.hoisted(() => {
     },
   };
 
-  let hookStates: unknown[] = [];
+  let hookStates: any[] = [];
   let hookIndex = 0;
   let isRendering = false;
   let needsRerender = false;
@@ -54,30 +54,32 @@ const mocks = vi.hoisted(() => {
     useState: <T>(initial: T | (() => T)) => {
       const idx = hookIndex++;
       if (!(idx in hookStates)) {
-        hookStates[idx] = typeof initial === 'function' ? (initial as () => T)() : initial;
+        const isInitFn = (value: T | (() => T)): value is () => T => typeof value === 'function';
+        hookStates[idx] = isInitFn(initial) ? initial() : initial;
       }
       const setState = (next: T | ((prev: T) => T)) => {
-        hookStates[idx] =
-          typeof next === 'function' ? (next as (prev: T) => T)(hookStates[idx] as T) : next;
+        const isUpdater = (value: T | ((prev: T) => T)): value is (prev: T) => T =>
+          typeof value === 'function';
+        hookStates[idx] = isUpdater(next) ? next(hookStates[idx]) : next;
         if (isRendering) {
           needsRerender = true;
         }
       };
-      return [hookStates[idx] as T, setState] as const;
+      return [hookStates[idx], setState] as const;
     },
-    useRef: <T>(initial: T) => {
+    useRef: <T>(initial: T): { current: T } => {
       const idx = hookIndex++;
       if (!(idx in hookStates)) {
         hookStates[idx] = { current: initial };
       }
-      return hookStates[idx] as { current: T };
+      return hookStates[idx];
     },
-    useId: () => {
+    useId: (): string => {
       const idx = hookIndex++;
       if (!(idx in hookStates)) {
         hookStates[idx] = `modal-id-${idx}`;
       }
-      return hookStates[idx] as string;
+      return hookStates[idx];
     },
     useSyncExternalStore: <T>(
       _subscribe: (onStoreChange: () => void) => () => void,
@@ -86,13 +88,16 @@ const mocks = vi.hoisted(() => {
     useCallback: <T extends (...args: never[]) => unknown>(fn: T) => fn,
     useEffect: (effect: () => void | (() => void), deps?: unknown[]) => {
       const idx = hookIndex++;
-      const prev = hookStates[idx] as { deps?: unknown[] } | undefined;
+      const prev: unknown = hookStates[idx];
+      const prevDeps =
+        prev && typeof prev === 'object' && 'deps' in prev && Array.isArray(prev.deps)
+          ? prev.deps
+          : undefined;
       const changed =
-        !prev ||
+        !prevDeps ||
         !deps ||
-        !prev.deps ||
-        deps.length !== prev.deps.length ||
-        deps.some((d, i) => !Object.is(d, prev.deps![i]));
+        deps.length !== prevDeps.length ||
+        deps.some((d, i) => !Object.is(d, prevDeps[i]));
       if (changed) {
         hookStates[idx] = { deps };
         effect();
@@ -137,13 +142,13 @@ const mocks = vi.hoisted(() => {
     IconMock,
   ]);
 
-  function flattenStyle(style: unknown): Record<string, unknown> {
+  function flattenStyleMock(style: unknown): Record<string, unknown> {
     if (!style) return {};
     if (Array.isArray(style)) {
-      return Object.assign({}, ...style.map(flattenStyle));
+      return Object.assign({}, ...style.map(flattenStyleMock));
     }
     if (typeof style === 'object') {
-      return style as Record<string, unknown>;
+      return Object.fromEntries(Object.entries(style));
     }
     return {};
   }
@@ -158,7 +163,7 @@ const mocks = vi.hoisted(() => {
     Platform: { OS: 'ios' as 'ios' | 'android' | 'web' },
     StyleSheet: {
       create: <T>(styles: T) => styles,
-      flatten: flattenStyle,
+      flatten: flattenStyleMock,
       absoluteFill: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 },
     },
   };
@@ -221,7 +226,7 @@ const mocks = vi.hoisted(() => {
     lucideIcons,
     theme,
     primitives,
-    flattenStyle,
+    flattenStyle: flattenStyleMock,
     scrollToSpy,
     View,
     Text,
@@ -270,24 +275,42 @@ import { WelcomeTutorialModal } from '../mobile/src/components/WelcomeTutorialMo
 
 const CHANGELOG_KEY = 'last_seen_changelog_version';
 
+function isEl(node: unknown): node is El {
+  return (
+    typeof node === 'object' &&
+    node !== null &&
+    'type' in node &&
+    'props' in node &&
+    typeof node.props === 'object' &&
+    node.props !== null
+  );
+}
+
+function asEl(node: unknown, label: string): El {
+  if (!isEl(node)) {
+    throw new Error(`Expected ${label} element`);
+  }
+  return node;
+}
+
 function expandTree(node: unknown): unknown {
   if (node == null || typeof node !== 'object') return node;
   if (Array.isArray(node)) return node.map(expandTree);
-  const el = node as El;
-  if (typeof el.type === 'function' && !mocks.primitives.has(el.type)) {
-    const rendered = (el.type as (props: Record<string, unknown>) => unknown)(el.props);
+  if (!isEl(node)) return node;
+  if (typeof node.type === 'function' && !mocks.primitives.has(node.type)) {
+    const rendered = Reflect.apply(node.type, undefined, [node.props]);
     return expandTree(rendered);
   }
-  if (el.props?.children !== undefined) {
+  if (node.props.children !== undefined) {
     return {
-      ...el,
+      ...node,
       props: {
-        ...el.props,
-        children: expandTree(el.props.children),
+        ...node.props,
+        children: expandTree(node.props.children),
       },
     };
   }
-  return el;
+  return node;
 }
 
 function renderModal(props: {
@@ -299,18 +322,28 @@ function renderModal(props: {
   let pass = 0;
   do {
     mocks.beginRender();
-    raw = WelcomeTutorialModal(props) as unknown as El;
+    raw = asEl(WelcomeTutorialModal(props), 'WelcomeTutorialModal');
     pass++;
   } while (mocks.endRender() && pass < 5);
 
-  const expanded = expandTree(raw) as El;
+  const expanded = asEl(expandTree(raw), 'expanded WelcomeTutorialModal');
   const scrollView = findFirst(expanded, (el) => el.type === mocks.ScrollView);
-  if (scrollView && scrollView.props.ref && typeof scrollView.props.ref === 'object') {
-    (scrollView.props.ref as { current: unknown }).current = {
-      scrollTo: mocks.scrollToSpy,
-    };
+  if (scrollView?.props.ref && typeof scrollView.props.ref === 'object') {
+    Object.assign(scrollView.props.ref, {
+      current: {
+        scrollTo: mocks.scrollToSpy,
+      },
+    });
   }
   return expanded;
+}
+
+function callHandler(el: El | null, propName: string, ...args: unknown[]) {
+  const fn = el?.props[propName];
+  expect(typeof fn).toBe('function');
+  if (typeof fn === 'function') {
+    Reflect.apply(fn, el?.props, args);
+  }
 }
 
 describe('welcome tour storage (issue 197)', () => {
@@ -438,7 +471,7 @@ describe('WelcomeTutorialModal', () => {
     let tree = renderModal({ visible: true, onComplete });
     const card = findFirst(tree, (el) => el.props.accessibilityLabel === 'Welcome tutorial');
     expect(card).not.toBeNull();
-    (card!.props.onLayout as (e: { nativeEvent: { layout: { width: number } } }) => void)({
+    callHandler(card, 'onLayout', {
       nativeEvent: { layout: { width: 360 } },
     });
 
@@ -453,7 +486,7 @@ describe('WelcomeTutorialModal', () => {
       const nextBtn = findFirst(tree, (el) => el.props.accessibilityLabel === 'Next slide');
       expect(nextBtn).not.toBeNull();
       expect(collectText(nextBtn)).toContain('Next');
-      (nextBtn!.props.onPress as () => void)();
+      callHandler(nextBtn, 'onPress');
       expect(mocks.scrollToSpy).toHaveBeenLastCalledWith({ x: step * 360, animated: true });
 
       tree = renderModal({ visible: true, onComplete });
@@ -466,7 +499,7 @@ describe('WelcomeTutorialModal', () => {
     const getStartedBtn = findFirst(tree, (el) => el.props.accessibilityLabel === 'Get started');
     expect(getStartedBtn).not.toBeNull();
     expect(collectText(getStartedBtn)).toContain('Get started');
-    (getStartedBtn!.props.onPress as () => void)();
+    callHandler(getStartedBtn, 'onPress');
     expect(onComplete).toHaveBeenCalledTimes(1);
   });
 
@@ -479,11 +512,11 @@ describe('WelcomeTutorialModal', () => {
       (el) => el.props.accessibilityLabel === 'Skip welcome tutorial',
     );
     expect(skipBtn).not.toBeNull();
-    (skipBtn!.props.onPress as () => void)();
+    callHandler(skipBtn, 'onPress');
     expect(onComplete).toHaveBeenCalledTimes(1);
 
     const modal = findFirst(tree, (el) => el.type === mocks.Modal);
-    (modal!.props.onRequestClose as () => void)();
+    callHandler(modal, 'onRequestClose');
     expect(onComplete).toHaveBeenCalledTimes(2);
   });
 
@@ -502,13 +535,13 @@ describe('WelcomeTutorialModal', () => {
     const onComplete = vi.fn();
     let tree = renderModal({ visible: true, onComplete });
     const card = findFirst(tree, (el) => el.props.accessibilityLabel === 'Welcome tutorial');
-    (card!.props.onLayout as (e: { nativeEvent: { layout: { width: number } } }) => void)({
+    callHandler(card, 'onLayout', {
       nativeEvent: { layout: { width: 360 } },
     });
 
     tree = renderModal({ visible: true, onComplete });
     const nextBtn = findFirst(tree, (el) => el.props.accessibilityLabel === 'Next slide');
-    (nextBtn!.props.onPress as () => void)();
+    callHandler(nextBtn, 'onPress');
 
     tree = renderModal({ visible: true, onComplete });
     expect(findFirst(tree, (el) => el.type === mocks.ScrollView)!.props.accessibilityLabel).toBe(
