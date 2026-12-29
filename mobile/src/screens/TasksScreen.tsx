@@ -1183,7 +1183,13 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
     }
   }, [canSelectInList, exitSelectionMode, isSelectionMode]);
 
-  // Exit selection mode, reorder mode, and flush pending bulk deletes when switching lists.
+  const closeSearch = React.useCallback(() => {
+    setSearch('');
+    Keyboard.dismiss();
+    setSearchVisible(false);
+  }, []);
+
+  // Exit selection mode, reorder mode, close search, and flush pending bulk deletes when switching lists.
   const prevListIdRef = React.useRef(listId);
   React.useEffect(() => {
     if (prevListIdRef.current === listId) return;
@@ -1191,9 +1197,17 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
     rowHeightsRef.current = {};
     exitSelectionMode();
     exitReorderMode();
+    closeSearch();
     void pendingDeleteController.flush();
     dismissToast('bulk-delete-undo');
-  }, [dismissToast, exitReorderMode, exitSelectionMode, listId, pendingDeleteController]);
+  }, [
+    closeSearch,
+    dismissToast,
+    exitReorderMode,
+    exitSelectionMode,
+    listId,
+    pendingDeleteController,
+  ]);
 
   // Flush any pending bulk delete on unmount or when app moves to background/inactive.
   React.useEffect(() => {
@@ -1256,19 +1270,29 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
     setReorderModeActive(true);
   }, [canReorderAny, clearDragState, exitSelectionMode]);
 
-  // Android hardware back exits selection or reorder mode instead of leaving the screen.
+  // Android hardware back exits selection mode, reorder mode, or in-list search
+  // instead of leaving the screen.
   React.useEffect(() => {
-    if (!isSelectionMode && !isReorderMode) return undefined;
+    if (!isSelectionMode && !isReorderMode && !searchVisible) return undefined;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       if (isSelectionMode) {
         exitSelectionMode();
-      } else {
+      } else if (isReorderMode) {
         exitReorderMode();
+      } else {
+        closeSearch();
       }
       return true;
     });
     return () => sub.remove();
-  }, [exitReorderMode, exitSelectionMode, isReorderMode, isSelectionMode]);
+  }, [
+    closeSearch,
+    exitReorderMode,
+    exitSelectionMode,
+    isReorderMode,
+    isSelectionMode,
+    searchVisible,
+  ]);
 
   const invalidateAfterBatch = React.useCallback(
     async (updatedListIds: readonly string[]) => {
@@ -1959,9 +1983,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
             testID="tasks-search-close-btn"
             onPress={() => {
               triggerImpactHaptic();
-              setSearch('');
-              Keyboard.dismiss();
-              setSearchVisible(false);
+              closeSearch();
             }}
             accessibilityRole="button"
             accessibilityLabel="Close search"
