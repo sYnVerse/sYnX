@@ -1,4 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
+import { createExecutionContext, env as workerEnv } from 'cloudflare:test';
+import { RouterContextProvider } from 'react-router';
+import { cloudflareContext } from '../backend/services/context.server';
 import {
   parseSafeRedirectTo,
   serializePkceCookie,
@@ -9,17 +12,45 @@ import { loader as callbackLoader } from '../web/app/routes/callback';
 import { loader as indexLoader, action as indexAction } from '../web/app/routes/_index';
 import { opensApp } from './android-app-links.test';
 
-async function unwrapLoaderData(res: unknown) {
+function makeDbProxy(mockDb: { prepare: unknown; batch?: unknown }): D1Database {
+  return new Proxy(workerEnv.DB, {
+    get(target, prop, receiver) {
+      if (prop === 'prepare') return mockDb.prepare;
+      if (prop === 'batch' && mockDb.batch !== undefined) return mockDb.batch;
+      return Reflect.get(target, prop, receiver);
+    },
+  });
+}
+
+function makeRouteArgs(request: Request, envOverrides: Partial<Env> = {}, pattern = '/') {
+  const provider = new RouterContextProvider();
+  provider.set(cloudflareContext, {
+    env: { ...workerEnv, ...envOverrides },
+    ctx: createExecutionContext(),
+  });
+  return { request, context: provider, params: {}, unstable_pattern: pattern };
+}
+
+function makeAuthClientStub(
+  exchange: ReturnType<typeof vi.fn>,
+): NonNullable<
+  Awaited<ReturnType<typeof import('../backend/services/auth.server').getAuthClient>>
+> {
+  return Object.assign(Object.create(null), { exchange });
+}
+
+async function unwrapLoaderData(res: unknown): Promise<Record<string, any>> {
   if (res instanceof Response) {
     if (res.status >= 300 && res.status < 400) {
       throw new Error(`Loader returned redirect ${res.status} to ${res.headers.get('Location')}`);
     }
-    return await res.json();
+    const body: unknown = await res.json();
+    return body && typeof body === 'object' ? Object.assign({}, body) : {};
   }
-  if (res && typeof res === 'object' && 'data' in res) {
-    return (res as { data: any }).data;
+  if (res && typeof res === 'object' && 'data' in res && res.data && typeof res.data === 'object') {
+    return Object.assign({}, res.data);
   }
-  return res as Record<string, any>;
+  return res && typeof res === 'object' ? Object.assign({}, res) : {};
 }
 
 describe('parseSafeRedirectTo', () => {
@@ -96,11 +127,7 @@ describe('OAuth PKCE challenge cookie with redirectTo', () => {
 describe('app/routes/callback loader behavior (#196)', () => {
   it('rejects when state or code is missing', async () => {
     const req = new Request('https://synx.christran.io/callback');
-    const res = await callbackLoader({
-      request: req,
-      context: { cloudflare: { env: {} } },
-      params: {},
-    } as any);
+    const res = await callbackLoader(makeRouteArgs(req, {}, '/callback'));
 
     expect(res.status).toBe(302);
     expect(res.headers.get('Location')).toBe('/login');
@@ -115,11 +142,7 @@ describe('app/routes/callback loader behavior (#196)', () => {
     const req = new Request('https://synx.christran.io/callback?code=abc&state=state-tampered', {
       headers: { Cookie: `${PKCE_COOKIE_NAME}=${value}` },
     });
-    const res = await callbackLoader({
-      request: req,
-      context: { cloudflare: { env: {} } },
-      params: {},
-    } as any);
+    const res = await callbackLoader(makeRouteArgs(req, {}, '/callback'));
 
     expect(res.status).toBe(302);
     expect(res.headers.get('Location')).toBe('/login');
@@ -129,11 +152,13 @@ describe('app/routes/callback loader behavior (#196)', () => {
     const authModule = await import('../backend/services/auth.server');
     const providerModule = await import('../backend/services/provider-profile.server');
 
-    vi.spyOn(authModule, 'getAuthClient').mockReturnValue({
-      exchange: vi.fn().mockResolvedValue({
-        tokens: { access: 'access-token-123', refresh: 'refresh-token-456' },
-      }),
-    } as any);
+    vi.spyOn(authModule, 'getAuthClient').mockReturnValue(
+      makeAuthClientStub(
+        vi.fn().mockResolvedValue({
+          tokens: { access: 'access-token-123', refresh: 'refresh-token-456' },
+        }),
+      ),
+    );
     vi.spyOn(authModule, 'verifyAccessToken').mockResolvedValue({
       userId: 'user-123',
       email: 'user@example.com',
@@ -154,11 +179,7 @@ describe('app/routes/callback loader behavior (#196)', () => {
       },
     });
 
-    const res = await callbackLoader({
-      request: req,
-      context: { cloudflare: { env: { DB: null } } },
-      params: {},
-    } as any);
+    const res = await callbackLoader(makeRouteArgs(req, {}, '/callback'));
 
     // Standard HTTP 302 redirect directly to /
     expect(res.status).toBe(302);
@@ -180,11 +201,13 @@ describe('app/routes/callback loader behavior (#196)', () => {
     const authModule = await import('../backend/services/auth.server');
     const providerModule = await import('../backend/services/provider-profile.server');
 
-    vi.spyOn(authModule, 'getAuthClient').mockReturnValue({
-      exchange: vi.fn().mockResolvedValue({
-        tokens: { access: 'access-token-123', refresh: 'refresh-token-456' },
-      }),
-    } as any);
+    vi.spyOn(authModule, 'getAuthClient').mockReturnValue(
+      makeAuthClientStub(
+        vi.fn().mockResolvedValue({
+          tokens: { access: 'access-token-123', refresh: 'refresh-token-456' },
+        }),
+      ),
+    );
     vi.spyOn(authModule, 'verifyAccessToken').mockResolvedValue({
       userId: 'user-123',
       email: 'user@example.com',
@@ -206,11 +229,7 @@ describe('app/routes/callback loader behavior (#196)', () => {
       },
     });
 
-    const res = await callbackLoader({
-      request: req,
-      context: { cloudflare: { env: { DB: null } } },
-      params: {},
-    } as any);
+    const res = await callbackLoader(makeRouteArgs(req, {}, '/callback'));
 
     expect(res.status).toBe(302);
     const location = res.headers.get('Location');
@@ -277,24 +296,13 @@ describe('app/routes/_index loader behavior (#196)', () => {
       },
     });
 
-    const res = await indexLoader({
-      request: req,
-      context: {
-        cloudflare: {
-          env: {
-            DB: mockDb,
-            ALLOW_DEV_TEST_AUTH: 'true',
-          },
-        },
-      },
-      params: {},
-    } as any);
+    const res = await indexLoader(
+      makeRouteArgs(req, { DB: makeDbProxy(mockDb), ALLOW_DEV_TEST_AUTH: 'true' }),
+    );
 
     // Must NOT return an HTTP 302 redirect
-    if (res instanceof Response) {
-      expect(res.status).not.toBe(302);
-      expect(res.headers.get('Location')).toBeNull();
-    }
+    expect(res instanceof Response ? res.status : 200).not.toBe(302);
+    expect(res instanceof Response ? res.headers.get('Location') : null).toBeNull();
     const data = await unwrapLoaderData(res);
     expect(data).toBeDefined();
     expect(data.isLoggedIn).toBe(true);
@@ -358,24 +366,14 @@ describe('app/routes/_index loader behavior (#196)', () => {
       },
     });
 
-    const res = await indexLoader({
-      request: req,
-      context: {
-        cloudflare: {
-          env: {
-            DB: mockDb,
-            ALLOW_DEV_TEST_AUTH: 'true',
-          },
-        },
-      },
-      params: {},
-    } as any);
+    const res = await indexLoader(
+      makeRouteArgs(req, { DB: makeDbProxy(mockDb), ALLOW_DEV_TEST_AUTH: 'true' }),
+    );
 
-    if (res instanceof Response && res.headers.has('Location')) {
-      const loc = res.headers.get('Location')!;
-      const pathname = new URL(loc, 'http://localhost').pathname;
-      expect(opensApp(pathname)).toBe(false);
-    }
+    const redirectLoc = res instanceof Response ? res.headers.get('Location') : null;
+    expect(redirectLoc ? opensApp(new URL(redirectLoc, 'http://localhost').pathname) : false).toBe(
+      false,
+    );
     const data = await unwrapLoaderData(res);
     expect(data).toBeDefined();
     expect(data.activeListId).toBe(firstListId);
@@ -398,23 +396,11 @@ describe('app/routes/_index loader behavior (#196)', () => {
       },
     });
 
-    const res = await indexLoader({
-      request: req,
-      context: {
-        cloudflare: {
-          env: {
-            DB: mockDb,
-          },
-        },
-      },
-      params: {},
-    } as any);
+    const res = await indexLoader(makeRouteArgs(req, { DB: makeDbProxy(mockDb) }));
 
     // Guest response should not redirect to /<uuid>
-    if (res instanceof Response) {
-      expect(res.status).not.toBe(302);
-      expect(res.headers.get('Location')).toBeNull();
-    }
+    expect(res instanceof Response ? res.status : 200).not.toBe(302);
+    expect(res instanceof Response ? res.headers.get('Location') : null).toBeNull();
     const data = await unwrapLoaderData(res);
     expect(data).toBeDefined();
     expect(data.isLoggedIn).toBe(false);
@@ -422,10 +408,16 @@ describe('app/routes/_index loader behavior (#196)', () => {
     expect(data.activeListId).toBe(data.userId);
     expect(Array.isArray(data.lists)).toBe(true);
 
+    const rawInit =
+      res && typeof res === 'object' && 'init' in res && res.init && typeof res.init === 'object'
+        ? res.init
+        : null;
     const responseHeaders =
       res instanceof Response
         ? res.headers
-        : new Headers((res as { init?: ResponseInit } | null)?.init?.headers);
+        : new Headers(
+            rawInit && 'headers' in rawInit ? Object.assign({}, rawInit).headers : undefined,
+          );
     expect(responseHeaders.get('Set-Cookie')).toContain(`guest_session=${data.userId}`);
   });
 
@@ -492,23 +484,12 @@ describe('app/routes/_index loader behavior (#196)', () => {
       },
     });
 
-    const res = await indexLoader({
-      request: req,
-      context: {
-        cloudflare: {
-          env: {
-            DB: mockDb,
-            ALLOW_DEV_TEST_AUTH: 'true',
-          },
-        },
-      },
-      params: {},
-    } as any);
+    const res = await indexLoader(
+      makeRouteArgs(req, { DB: makeDbProxy(mockDb), ALLOW_DEV_TEST_AUTH: 'true' }),
+    );
 
-    if (res instanceof Response) {
-      expect(res.status).not.toBe(302);
-      expect(res.headers.get('Location')).toBeNull();
-    }
+    expect(res instanceof Response ? res.status : 200).not.toBe(302);
+    expect(res instanceof Response ? res.headers.get('Location') : null).toBeNull();
     const data = await unwrapLoaderData(res);
     expect(data).toBeDefined();
     expect(data.isLoggedIn).toBe(true);
@@ -570,18 +551,9 @@ describe('app/routes/_index loader behavior (#196)', () => {
       body: formData,
     });
 
-    const res = await indexAction({
-      request: req,
-      context: {
-        cloudflare: {
-          env: {
-            DB: mockDb,
-            ALLOW_DEV_TEST_AUTH: 'true',
-          },
-        },
-      },
-      params: {},
-    } as any);
+    const res = await indexAction(
+      makeRouteArgs(req, { DB: makeDbProxy(mockDb), ALLOW_DEV_TEST_AUTH: 'true' }),
+    );
 
     expect(res).toBeDefined();
     expect(insertedTodo).not.toBeNull();
@@ -659,18 +631,9 @@ describe('app/routes/_index loader behavior (#196)', () => {
       body: formData,
     });
 
-    const res = await indexAction({
-      request: req,
-      context: {
-        cloudflare: {
-          env: {
-            DB: mockDb,
-            ALLOW_DEV_TEST_AUTH: 'true',
-          },
-        },
-      },
-      params: {},
-    } as any);
+    const res = await indexAction(
+      makeRouteArgs(req, { DB: makeDbProxy(mockDb), ALLOW_DEV_TEST_AUTH: 'true' }),
+    );
 
     expect(res).toBeDefined();
     expect(insertedTodo).not.toBeNull();
@@ -735,37 +698,35 @@ describe('app/routes/_index loader behavior (#196)', () => {
     const ownedForm = new FormData();
     ownedForm.append('intent', 'create');
     ownedForm.append('text', 'Secondary Owned Task');
-    await indexAction({
-      request: new Request(`http://localhost/?redirectTo=/${secondaryOwnedId}`, {
-        method: 'POST',
-        headers: {
-          Cookie: 'synx_auth_session=e2e_test_session:user-1:user@example.com',
-        },
-        body: ownedForm,
-      }),
-      context: {
-        cloudflare: { env: { DB: createMockDb(), ALLOW_DEV_TEST_AUTH: 'true' } },
-      },
-      params: {},
-    } as any);
+    await indexAction(
+      makeRouteArgs(
+        new Request(`http://localhost/?redirectTo=/${secondaryOwnedId}`, {
+          method: 'POST',
+          headers: {
+            Cookie: 'synx_auth_session=e2e_test_session:user-1:user@example.com',
+          },
+          body: ownedForm,
+        }),
+        { DB: makeDbProxy(createMockDb()), ALLOW_DEV_TEST_AUTH: 'true' },
+      ),
+    );
 
     // Collaborative shared list
     const sharedForm = new FormData();
     sharedForm.append('intent', 'create');
     sharedForm.append('text', 'Shared Collab Task');
-    await indexAction({
-      request: new Request(`http://localhost/?redirectTo=/list/${sharedEditId}`, {
-        method: 'POST',
-        headers: {
-          Cookie: 'synx_auth_session=e2e_test_session:user-1:user@example.com',
-        },
-        body: sharedForm,
-      }),
-      context: {
-        cloudflare: { env: { DB: createMockDb(), ALLOW_DEV_TEST_AUTH: 'true' } },
-      },
-      params: {},
-    } as any);
+    await indexAction(
+      makeRouteArgs(
+        new Request(`http://localhost/?redirectTo=/list/${sharedEditId}`, {
+          method: 'POST',
+          headers: {
+            Cookie: 'synx_auth_session=e2e_test_session:user-1:user@example.com',
+          },
+          body: sharedForm,
+        }),
+        { DB: makeDbProxy(createMockDb()), ALLOW_DEV_TEST_AUTH: 'true' },
+      ),
+    );
 
     expect(insertedTodos).toEqual([
       { list_id: secondaryOwnedId, text: 'Secondary Owned Task' },
@@ -799,22 +760,21 @@ describe('app/routes/_index loader behavior (#196)', () => {
     formData.append('intent', 'create');
     formData.append('text', 'Should Not Create List');
 
-    const res = await indexAction({
-      request: new Request(`http://localhost/?redirectTo=/${missingListId}`, {
-        method: 'POST',
-        headers: {
-          Cookie: 'synx_auth_session=e2e_test_session:user-1:user@example.com',
-        },
-        body: formData,
-      }),
-      context: {
-        cloudflare: { env: { DB: mockDb, ALLOW_DEV_TEST_AUTH: 'true' } },
-      },
-      params: {},
-    } as any);
+    const res = await indexAction(
+      makeRouteArgs(
+        new Request(`http://localhost/?redirectTo=/${missingListId}`, {
+          method: 'POST',
+          headers: {
+            Cookie: 'synx_auth_session=e2e_test_session:user-1:user@example.com',
+          },
+          body: formData,
+        }),
+        { DB: makeDbProxy(mockDb), ALLOW_DEV_TEST_AUTH: 'true' },
+      ),
+    );
 
     expect(res).toBeInstanceOf(Response);
-    expect((res as Response).status).toBe(403);
+    expect(res instanceof Response ? res.status : 0).toBe(403);
     expect(insertedLists).toHaveLength(0);
   });
 });
