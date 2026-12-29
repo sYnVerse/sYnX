@@ -1,5 +1,5 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { env as workerEnv } from 'cloudflare:test';
+import { createExecutionContext, env as workerEnv } from 'cloudflare:test';
 import { RouterContextProvider } from 'react-router';
 import {
   SILENT_SYNC_HIGH_THROTTLE_MS,
@@ -30,7 +30,7 @@ import { TodoManager } from '../backend/services/to-do-manager';
 import { action as webListAction } from '../web/app/features/list/action.server';
 
 async function makeTempServiceAccountJson(): Promise<string> {
-  const keyPair = (await crypto.subtle.generateKey(
+  const keyPair = await crypto.subtle.generateKey(
     {
       name: 'RSASSA-PKCS1-v1_5',
       modulusLength: 2048,
@@ -39,7 +39,7 @@ async function makeTempServiceAccountJson(): Promise<string> {
     },
     true,
     ['sign', 'verify'],
-  )) as CryptoKeyPair;
+  );
   const pkcs8 = new Uint8Array(await crypto.subtle.exportKey('pkcs8', keyPair.privateKey));
   let binary = '';
   for (let i = 0; i < pkcs8.byteLength; i++) {
@@ -64,15 +64,33 @@ interface SentFcmMessage {
   };
 }
 
+function toUrlStr(url: RequestInfo | URL): string {
+  return typeof url === 'string' ? url : url instanceof URL ? url.href : url.url;
+}
+
+function parseBodyRecord(body: BodyInit | null | undefined): Record<string, unknown> {
+  const parsed: unknown = JSON.parse(typeof body === 'string' ? body : '{}');
+  return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+    ? Object.assign({}, parsed)
+    : {};
+}
+
+function extractFcmMessage(body: BodyInit | null | undefined): SentFcmMessage {
+  const parsed = parseBodyRecord(body);
+  if (parsed.message && typeof parsed.message === 'object' && !Array.isArray(parsed.message)) {
+    return Object.assign({}, parsed.message);
+  }
+  throw new Error('Expected FCM message object');
+}
+
 function mockFcmFetch(sentMessages: SentFcmMessage[]) {
   return vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
-    const target = new URL(typeof url === 'string' ? url : url.toString());
+    const target = new URL(toUrlStr(url));
     if (target.hostname === 'oauth2.googleapis.com') {
       return new Response(JSON.stringify({ access_token: 'ya29.stage3-test' }), { status: 200 });
     }
     if (target.hostname === 'fcm.googleapis.com') {
-      const body = JSON.parse(String(init?.body)) as { message: SentFcmMessage };
-      sentMessages.push(body.message);
+      sentMessages.push(extractFcmMessage(init?.body));
       return new Response(JSON.stringify({ name: 'projects/synx-test/messages/1' }), {
         status: 200,
       });
@@ -84,7 +102,7 @@ function mockFcmFetch(sentMessages: SentFcmMessage[]) {
 describe('Stage 3: Two-tier silent FCM push, ListSyncDO throttling, and policy helpers', () => {
   let db: D1Database;
   let saJson: string;
-  const baseEnv = workerEnv as unknown as Env;
+  const baseEnv = workerEnv;
   const ownerId = 'user-stage3-owner';
   const collabId = 'user-stage3-collab';
   const listA = 'list-stage3-a';
@@ -453,16 +471,16 @@ describe('Stage 3: Two-tier silent FCM push, ListSyncDO throttling, and policy h
       const provider = new RouterContextProvider();
       provider.set(cloudflareContext, {
         env: {
+          ...baseEnv,
           DB: db,
           LIST_SYNC_DO: baseEnv.LIST_SYNC_DO,
           FIREBASE_SERVICE_ACCOUNT_JSON: saJson,
-        } as unknown as Env,
-        ctx: {
+        },
+        ctx: Object.assign(createExecutionContext(), {
           waitUntil: (p: Promise<unknown>) => {
             waitUntilCalls.push(p);
           },
-          passThroughOnException: vi.fn(),
-        } as unknown as ExecutionContext,
+        }),
       });
 
       // Reorder (non-reminder mutation) on listB -> Android normal priority
@@ -526,15 +544,15 @@ describe('Stage 3: Two-tier silent FCM push, ListSyncDO throttling, and policy h
       ]);
 
       vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
-        const target = new URL(typeof url === 'string' ? url : url.toString());
+        const target = new URL(toUrlStr(url));
         if (target.hostname === 'oauth2.googleapis.com') {
           return new Response(JSON.stringify({ access_token: 'ya29.stage3-test' }), {
             status: 200,
           });
         }
         if (target.hostname === 'fcm.googleapis.com') {
-          const parsed = JSON.parse(String(init?.body)) as { message: SentFcmMessage };
-          if (parsed.message.token === 'tok-dead') {
+          const msg = extractFcmMessage(init?.body);
+          if (msg.token === 'tok-dead') {
             return new Response(
               JSON.stringify({
                 error: {
@@ -601,12 +619,12 @@ describe('Stage 3: Two-tier silent FCM push, ListSyncDO throttling, and policy h
 
       const sentPayloads: any[] = [];
       vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
-        const target = new URL(typeof url === 'string' ? url : url.toString());
+        const target = new URL(toUrlStr(url));
         if (target.hostname === 'oauth2.googleapis.com') {
           return new Response(JSON.stringify({ access_token: 'ya29.cron' }), { status: 200 });
         }
         if (target.hostname === 'fcm.googleapis.com') {
-          sentPayloads.push(JSON.parse(String(init?.body)));
+          sentPayloads.push(parseBodyRecord(init?.body));
           return new Response(JSON.stringify({ name: 'msg/cron' }), { status: 200 });
         }
         throw new Error(`Unexpected fetch URL: ${target.toString()}`);
@@ -658,16 +676,16 @@ describe('Stage 3: Two-tier silent FCM push, ListSyncDO throttling, and policy h
         const provider = new RouterContextProvider();
         provider.set(cloudflareContext, {
           env: {
+            ...baseEnv,
             DB: db,
             LIST_SYNC_DO: baseEnv.LIST_SYNC_DO,
             FIREBASE_SERVICE_ACCOUNT_JSON: saJson,
-          } as unknown as Env,
-          ctx: {
+          },
+          ctx: Object.assign(createExecutionContext(), {
             waitUntil: (p: Promise<unknown>) => {
               waitUntilCalls.push(p);
             },
-            passThroughOnException: vi.fn(),
-          } as unknown as ExecutionContext,
+          }),
         });
         return provider;
       };
@@ -999,7 +1017,7 @@ describe('Stage 3: Two-tier silent FCM push, ListSyncDO throttling, and policy h
           }),
           makeCtx(),
         );
-        const reqTaskBody = (await resRequestTaskDel?.json()) as { requestId: string };
+        const reqTaskBody = await resRequestTaskDel!.json<{ requestId: string }>();
         await Promise.all(waitUntilCalls.splice(0));
 
         const sentBeforeDecline = sent.length;
@@ -1034,7 +1052,7 @@ describe('Stage 3: Two-tier silent FCM push, ListSyncDO throttling, and policy h
           }),
           makeCtx(),
         );
-        const reqListBody = (await resReqList?.json()) as { requestId: string };
+        const reqListBody = await resReqList!.json<{ requestId: string }>();
         await Promise.all(waitUntilCalls.splice(0));
 
         const sentBeforeApprove = sent.length;
@@ -1085,8 +1103,9 @@ describe('Stage 3: Two-tier silent FCM push, ListSyncDO throttling, and policy h
         await webListAction({
           request: new Request(`https://synx.test/${lWeb}`, { method: 'POST', body: prioForm }),
           params: { id: lWeb },
-          context: makeCtx() as any,
-        } as unknown as Parameters<typeof webListAction>[0]);
+          context: makeCtx(),
+          unstable_pattern: '/:id',
+        });
         await Promise.all(waitUntilCalls.splice(0));
         expect(sent.slice(sentBeforeWebPrio).every((m) => m.android?.priority === 'normal')).toBe(
           true,
@@ -1100,8 +1119,9 @@ describe('Stage 3: Two-tier silent FCM push, ListSyncDO throttling, and policy h
         await webListAction({
           request: new Request(`https://synx.test/${lWeb}`, { method: 'POST', body: remForm }),
           params: { id: lWeb },
-          context: makeCtx() as any,
-        } as unknown as Parameters<typeof webListAction>[0]);
+          context: makeCtx(),
+          unstable_pattern: '/:id',
+        });
         await Promise.all(waitUntilCalls.splice(0));
         expect(sent.slice(sentBeforeWebRem).some((m) => m.android?.priority === 'high')).toBe(true);
 
@@ -1161,8 +1181,9 @@ describe('Stage 3: Two-tier silent FCM push, ListSyncDO throttling, and policy h
             body: unarchForm,
           }),
           params: { id: lArchApi },
-          context: makeCtx() as any,
-        } as unknown as Parameters<typeof webListAction>[0]);
+          context: makeCtx(),
+          unstable_pattern: '/:id',
+        });
         await Promise.all(waitUntilCalls.splice(0));
         const unarchBatch = sent.slice(sentBeforeUnarchWeb);
         // Within 60s normal throttle for same (owner, list), or if different list would send normal
@@ -1176,8 +1197,9 @@ describe('Stage 3: Two-tier silent FCM push, ListSyncDO throttling, and policy h
         await webListAction({
           request: new Request(`https://synx.test/${lArchWeb}`, { method: 'POST', body: archForm }),
           params: { id: lArchWeb },
-          context: makeCtx() as any,
-        } as unknown as Parameters<typeof webListAction>[0]);
+          context: makeCtx(),
+          unstable_pattern: '/:id',
+        });
         await Promise.all(waitUntilCalls.splice(0));
         const archWebBatch = sent.slice(sentBeforeArchWeb);
         expect(archWebBatch.every((m) => m.data?.accountUserId === ownerId)).toBe(true);
@@ -1227,16 +1249,16 @@ describe('Stage 3: Two-tier silent FCM push, ListSyncDO throttling, and policy h
         const provider = new RouterContextProvider();
         provider.set(cloudflareContext, {
           env: {
+            ...baseEnv,
             DB: db,
             LIST_SYNC_DO: baseEnv.LIST_SYNC_DO,
             FIREBASE_SERVICE_ACCOUNT_JSON: saJson,
-          } as unknown as Env,
-          ctx: {
+          },
+          ctx: Object.assign(createExecutionContext(), {
             waitUntil: (p: Promise<unknown>) => {
               waitUntilCalls.push(p);
             },
-            passThroughOnException: vi.fn(),
-          } as unknown as ExecutionContext,
+          }),
         });
         return provider;
       };
@@ -1268,7 +1290,7 @@ describe('Stage 3: Two-tier silent FCM push, ListSyncDO throttling, and policy h
           .prepare('SELECT revision FROM lists WHERE id = ?')
           .bind(id)
           .first<{ revision: number }>();
-        return Number(row?.revision ?? 0);
+        return row?.revision ?? 0;
       };
 
       const postWebIntent = async (
@@ -1286,8 +1308,9 @@ describe('Stage 3: Two-tier silent FCM push, ListSyncDO throttling, and policy h
             body: form,
           }),
           params: { id: targetListId },
-          context: makeCtx() as any,
-        } as unknown as Parameters<typeof webListAction>[0]);
+          context: makeCtx(),
+          unstable_pattern: '/:id',
+        });
         await Promise.all(waitUntilCalls.splice(0));
         return { result, batch: sent.slice(beforeCount) };
       };
@@ -1570,7 +1593,7 @@ describe('Stage 3: Two-tier silent FCM push, ListSyncDO throttling, and policy h
           { intent: 'delete', id: tDel.id },
           'dev-w-collab',
         );
-        expect((rDelCollab.result as { pendingApproval?: boolean })?.pendingApproval).toBe(true);
+        expect(rDelCollab.result).toMatchObject({ pendingApproval: true });
 
         vi.spyOn(authContextServer, 'getRequestWebAuth').mockResolvedValue(ownerWebAuth);
         const lWebDelOwner = await createIsolatedList('l-w-del-owner');
@@ -1710,9 +1733,7 @@ describe('Stage 3: Two-tier silent FCM push, ListSyncDO throttling, and policy h
           { intent: 'deleteList', listId: lListDelCollab },
           'dev-w-collab',
         );
-        expect((rDelListCollab.result as { pendingApproval?: boolean })?.pendingApproval).toBe(
-          true,
-        );
+        expect(rDelListCollab.result).toMatchObject({ pendingApproval: true });
         expect(rDelListCollab.batch.some((m) => m.android?.priority === 'normal')).toBe(true);
 
         vi.spyOn(authContextServer, 'getRequestWebAuth').mockResolvedValue(ownerWebAuth);
@@ -1731,10 +1752,11 @@ describe('Stage 3: Two-tier silent FCM push, ListSyncDO throttling, and policy h
           ]),
         });
         expect(rMigrate.result).toBeInstanceOf(Response);
-        const migrateJson = (await (rMigrate.result as Response).json()) as {
+        if (!(rMigrate.result instanceof Response)) throw new Error('Expected Response');
+        const migrateJson = await rMigrate.result.json<{
           success: boolean;
           importedIds: string[];
-        };
+        }>();
         expect(migrateJson.importedIds).toContain('g-web-1');
 
         const lRemoveShared = await createIsolatedList('l-w-rm-shared', 'public_edit');
