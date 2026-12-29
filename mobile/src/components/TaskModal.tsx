@@ -262,6 +262,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
     initialSetup.fromDraftSavedAt,
   );
   const [text, setText] = useState(initialSetup.nextText);
+  const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [dismissedTokens, setDismissedTokens] = useState<string[]>([]);
   const [manualPriority, setManualPriority] = useState<PriorityLevel | null>(
     initialSetup.nextManualPriority,
@@ -336,6 +337,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
       setOpenSaveBaseValues(next.saveBase);
       setOpenDraftSavedAt(next.fromDraftSavedAt);
       setText(next.nextText);
+      setIsEditingTitle(false);
       setDismissedTokens([]);
       setManualPriority(next.nextManualPriority);
       setManualRecurrence(next.nextManualRecurrence);
@@ -883,31 +885,73 @@ export const TaskModal: React.FC<TaskModalProps> = ({
         >
           <Text style={[styles.label, { color: theme.textMuted }]}>Task Description</Text>
           <View style={styles.inputRow}>
-            <TextInput
-              style={[
-                styles.input,
-                styles.inputRowField,
-                {
-                  color: theme.textPrimary,
-                  backgroundColor: theme.inputBg,
-                  borderColor: conflictFields.includes('text') ? '#F59E0B' : theme.inputBorder,
-                },
-              ]}
-              placeholder={getTaskInputPlaceholder(!isEditing && effectiveSmartEnabled)}
-              placeholderTextColor={theme.inputPlaceholder}
-              value={text}
-              onChangeText={(next) => {
-                setNow(Date.now());
-                setText(next);
-                if (voiceError) clearVoiceError();
-                if (conflictChoices.text === 'latest') {
-                  setConflictChoices((prev) => ({ ...prev, text: 'mine' }));
-                }
-              }}
-              autoFocus={!isEditing}
-              editable={!saving}
-              accessibilityLabel="Task description"
-            />
+            {isEditing && !isEditingTitle && text.length > 0 ? (
+              <TouchableOpacity
+                testID="task-modal-title-display"
+                style={[
+                  styles.input,
+                  styles.inputRowField,
+                  styles.titleDisplayBox,
+                  {
+                    backgroundColor: theme.inputBg,
+                    borderColor: conflictFields.includes('text') ? '#F59E0B' : theme.inputBorder,
+                  },
+                ]}
+                onPress={() => {
+                  if (saving) return;
+                  triggerHaptic();
+                  setIsEditingTitle(true);
+                }}
+                disabled={saving}
+                activeOpacity={0.75}
+                accessibilityRole="button"
+                accessibilityLabel={`Task description: ${text}. Tap to edit`}
+              >
+                <Text
+                  testID="task-modal-title-text"
+                  style={[styles.titleDisplayText, { color: theme.textPrimary }]}
+                  numberOfLines={2}
+                  ellipsizeMode="tail"
+                  maxFontSizeMultiplier={1.35}
+                >
+                  {text}
+                </Text>
+              </TouchableOpacity>
+            ) : (
+              <TextInput
+                style={[
+                  styles.input,
+                  styles.inputRowField,
+                  styles.titleInputMultiline,
+                  {
+                    color: theme.textPrimary,
+                    backgroundColor: theme.inputBg,
+                    borderColor: conflictFields.includes('text') ? '#F59E0B' : theme.inputBorder,
+                  },
+                ]}
+                placeholder={getTaskInputPlaceholder(!isEditing && effectiveSmartEnabled)}
+                placeholderTextColor={theme.inputPlaceholder}
+                value={text}
+                onChangeText={(next) => {
+                  setNow(Date.now());
+                  setText(next);
+                  if (voiceError) clearVoiceError();
+                  if (conflictChoices.text === 'latest') {
+                    setConflictChoices((prev) => ({ ...prev, text: 'mine' }));
+                  }
+                }}
+                onBlur={() => {
+                  if (isEditing && text.trim().length > 0) {
+                    setIsEditingTitle(false);
+                  }
+                }}
+                multiline
+                scrollEnabled
+                autoFocus={!isEditing || isEditingTitle}
+                editable={!saving}
+                accessibilityLabel="Task description"
+              />
+            )}
             {voiceEnabled && (
               <TouchableOpacity
                 testID="quick-add-voice-btn"
@@ -1730,11 +1774,22 @@ const styles = StyleSheet.create({
   },
   inputRow: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-start',
     gap: 8,
   },
   inputRowField: {
     flex: 1,
+  },
+  titleDisplayBox: {
+    justifyContent: 'center',
+  },
+  titleDisplayText: {
+    fontSize: typography.md,
+    lineHeight: 22,
+  },
+  titleInputMultiline: {
+    maxHeight: 120,
+    textAlignVertical: 'top',
   },
   voiceButton: {
     width: MIN_TOUCH_TARGET,
