@@ -35,4 +35,5 @@ appId: io.christran.synx
 - assertVisible:
     id: 'settings-menu-account'
 - back
-- assertVisible: 'Switch lists'
+- assertVisible:
+    id: 'tasks-list-picker-trigger'

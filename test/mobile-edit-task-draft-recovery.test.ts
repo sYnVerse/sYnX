@@ -451,9 +451,12 @@ vi.mock('@expo/ui/community/datetime-picker', () => ({
 }));
 vi.mock('lucide-react-native', () => ({
   CalendarClock: 'CalendarClock',
+  ChevronDown: 'ChevronDown',
   Copy: 'Copy',
   Mic: 'Mic',
   MicOff: 'MicOff',
+  Play: 'Play',
+  Plus: 'Plus',
   Trash2: 'Trash2',
   X: 'X',
 }));
@@ -626,6 +629,13 @@ describe('Mobile Stage 1c: TaskModal / SubtaskEditModal dirty save, AsyncStorage
       ),
     );
 
+    const titleDisplay = harness.findAll(
+      (n) => n.kind === 'host' && n.props?.testID === 'task-modal-title-display',
+    )[0];
+    expect(titleDisplay).toBeDefined();
+    titleDisplay.props.onPress();
+    rerenderTaskModal();
+
     const textInput = harness.findAll(
       (n) => n.kind === 'host' && n.props?.accessibilityLabel === 'Task description',
     )[0];
@@ -765,6 +775,10 @@ describe('Mobile Stage 1c: TaskModal / SubtaskEditModal dirty save, AsyncStorage
     );
 
     // Edit text and priority
+    harness
+      .findAll((n) => n.kind === 'host' && n.props?.testID === 'task-modal-title-display')[0]
+      .props.onPress();
+    rerender();
     harness
       .findAll((n) => n.kind === 'host' && n.props?.accessibilityLabel === 'Task description')[0]
       .props.onChangeText('Mobile draft title');

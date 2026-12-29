@@ -27,6 +27,9 @@ name: E2E
 #     when a cached native APK was restored (skipped on cache miss).
 # - `maestro-shard` runs 4 parallel shards with fixed flow membership, isolated
 #   runners, fresh local D1 state, and 1 automatic retry for emulator boot errors.
+# - On workflow_dispatch with capture_screenshots=true, `maestro-shard` is
+#   skipped and `maestro-screenshots` captures UI PNGs into the
+#   `maestro-ui-screenshots` artifact (7-day retention).
 # - `Mobile (Maestro)` gate job reports the required status check on every
 #   PR (passes immediately when mobile == 'false'; fails if any build or shard
 #   fails, cancels, or is skipped when mobile changes were detected).
@@ -38,6 +41,10 @@ on:
     inputs:
       verify_repack:
         description: 'Build both ways (full Gradle + cached APK repack) and verify byte parity'
+        type: boolean
+        default: false
+      capture_screenshots:
+        description: 'Capture UI screenshots with Maestro and upload PNG artifacts instead of running full E2E shards'
         type: boolean
         default: false
   pull_request:
@@ -68,51 +75,15 @@ env:
 jobs:
   changes:
     name: Detect changes
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
+    uses: ./.github/workflows/detect-changes.yml
     permissions:
       contents: read
       pull-requests: read # dorny/paths-filter lists PR files through the API
-    outputs:
-      mobile: ${{ github.event_name == 'workflow_dispatch' && 'true' || steps.filter.outputs.mobile }}
-    steps:
-      - uses: actions/checkout@v7
-        if: github.event_name == 'pull_request'
-
-      # On pull requests this compares against the base branch.
-      - uses: dorny/paths-filter@v4
-        id: filter
-        if: github.event_name == 'pull_request'
-        with:
-          predicate-quantifier: 'some-with-excludes'
-          filters: |
-            mobile:
-              - 'mobile/**'
-              - 'shared/**'
-              - '.maestro/**'
-              - 'package.json'
-              - 'package-lock.json'
-              - 'backend/api/v1/dev.test-login.ts'
-              - 'backend/api/router.ts'
-              - 'backend/server.ts'
-              - 'backend/services/auth.server.ts'
-              - 'backend/services/auth-context.server.ts'
-              - '.github/scripts/**'
-              - '.github/workflows/mobile-e2e.yml'
-              - '!**/*.md'
-              - '!mobile/.eas/**'
-              - '!mobile/scripts/post-build-comment.js'
-              - '!mobile/scripts/qrcode.js'
-              - '!mobile/scripts/notify-mobile-update.js'
-              - '!mobile/scripts/r2-apk-storage.js'
-              - '!mobile/scripts/resolve-eas-release.js'
-              - '!mobile/scripts/update-android-download-url.js'
-              - '!.github/scripts/mobile-eas-release-helpers.mjs'
 
   build-apk:
     name: Build debug APK
     needs: changes
-    if: success() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || needs.changes.outputs.mobile == 'true')
+    if: success() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || needs.changes.outputs.mobile_e2e == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -351,7 +322,7 @@ jobs:
   maestro-shard:
     name: Maestro shard
     needs: [changes, build-apk]
-    if: success() && github.event_name != 'push' && (github.event_name == 'workflow_dispatch' || needs.changes.outputs.mobile == 'true')
+    if: success() && github.event_name != 'push' && !(github.event_name == 'workflow_dispatch' && inputs.capture_screenshots == true) && (github.event_name == 'workflow_dispatch' || needs.changes.outputs.mobile_e2e == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:
@@ -516,9 +487,192 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  maestro-screenshots:
+    name: Maestro screenshots
+    needs: [changes, build-apk]
+    if: success() && github.event_name == 'workflow_dispatch' && inputs.capture_screenshots == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Apply local D1 migrations
+        run: npx wrangler d1 migrations apply synx-db --local --config backend/wrangler.jsonc --persist-to backend/.wrangler/state
+
+      - name: Download built debug APK and web bundle
+        uses: actions/download-artifact@v8
+        with:
+          name: mobile-e2e-build
+
+      - name: Start local Wrangler backend
+        run: |
+          # Keep floors at 1 so the debug APK (versionCode 1) is current — not
+          # optional-behind-latest or SemVer-blocked — so screenshot capture is never hard-gated.
+          npx wrangler dev --config web/build/server/wrangler.json --persist-to backend/.wrangler/state --ip 127.0.0.1 --port 8787 --var ALLOW_DEV_TEST_AUTH:true --var MOBILE_MIN_APP_VERSION:1.0.0 --var MOBILE_MIN_BUILD_VERSION:1 --var MOBILE_LATEST_BUILD_VERSION:1 > /tmp/wrangler.log 2>&1 &
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8787/api/v1/mobile/version >/dev/null 2>&1; then
+              echo "Local Wrangler backend ready"
+              exit 0
+            fi
+            sleep 2
+          done
+          cat /tmp/wrangler.log || true
+          exit 1
+
+      - name: Enable KVM on hosted runner
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Cache Maestro CLI archive
+        id: maestro-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/maestro
+          key: maestro-${{ env.MAESTRO_VERSION }}-${{ env.MAESTRO_ZIP_SHA256 }}
+
+      - name: Install Maestro CLI
+        shell: bash
+        env:
+          CACHE_HIT: ${{ steps.maestro-cache.outputs.cache-hit }}
+          MAESTRO_CLI_NO_ANALYTICS: '1'
+          MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED: 'true'
+        run: |
+          set -euo pipefail
+          for cmd in java curl sha256sum; do
+            if ! command -v "$cmd" > /dev/null; then
+              echo "Missing required prerequisite: $cmd" >&2
+              exit 1
+            fi
+          done
+          if ! command -v unzip > /dev/null; then
+            sudo apt-get update && sudo apt-get install -y unzip
+          fi
+
+          CACHE_DIR="$HOME/.cache/maestro"
+          ZIP_PATH="$CACHE_DIR/maestro.zip"
+          mkdir -p "$CACHE_DIR"
+
+          if [ "${CACHE_HIT:-}" != "true" ] || [ ! -f "$ZIP_PATH" ]; then
+            TMP_ZIP="$(mktemp "$CACHE_DIR/maestro.zip.XXXXXX")"
+            curl -fsSL "https://github.com/mobile-dev-inc/maestro/releases/download/cli-${MAESTRO_VERSION}/maestro.zip" -o "$TMP_ZIP"
+            mv "$TMP_ZIP" "$ZIP_PATH"
+          fi
+
+          # Always verify SHA-256 on both fresh downloads and restored cache entries
+          echo "${MAESTRO_ZIP_SHA256}  ${ZIP_PATH}" | sha256sum -c -
+
+          TMP_DIR="$(mktemp -d)"
+          trap 'rm -rf "$TMP_DIR"' EXIT
+          unzip -qo "$ZIP_PATH" -d "$TMP_DIR"
+
+          MAESTRO_DIR="$HOME/.maestro"
+          mkdir -p "$MAESTRO_DIR"
+          rm -rf "${MAESTRO_DIR}/bin" "${MAESTRO_DIR}/lib"
+          cp -rf "$TMP_DIR"/maestro/* "$MAESTRO_DIR/"
+
+          "$MAESTRO_DIR/bin/maestro" --version
+          echo "$MAESTRO_DIR/bin" >> "$GITHUB_PATH"
+
+      - name: Capture UI screenshots on Android emulator
+        id: emulator_run_1
+        continue-on-error: true
+        timeout-minutes: 8
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ env.ANDROID_API_LEVEL }}
+          target: ${{ env.ANDROID_TARGET }}
+          arch: ${{ env.ANDROID_ARCH }}
+          cores: ${{ env.EMULATOR_CORES }}
+          ram-size: ${{ env.EMULATOR_RAM_SIZE }}
+          force-avd-creation: false
+          emulator-options: ${{ env.EMULATOR_OPTIONS }}
+          disable-animations: true
+          script: |
+            rm -f /tmp/emulator-booted
+            E2E_BOOT_MARKER=/tmp/emulator-booted E2E_TEARDOWN_WATCHDOG=1 MAESTRO_SCREENSHOT_DIR=/tmp/maestro-screenshots bash .maestro/run-android-e2e.sh screenshots
+
+      - name: Verify failure was an emulator boot error before retrying
+        id: check_boot_failure
+        if: steps.emulator_run_1.outcome == 'failure'
+        run: |
+          if [ -f /tmp/emulator-booted ]; then
+            echo "::error::Maestro screenshot capture failed after emulator booted; flow failures are never retried."
+            exit 1
+          fi
+          echo "::warning::Emulator failed before screenshot capture started; retrying once."
+          pkill -9 -f qemu-system || true
+          adb kill-server || true
+
+      - name: Retry UI screenshot capture once after emulator boot failure
+        if: steps.emulator_run_1.outcome == 'failure' && steps.check_boot_failure.outcome == 'success'
+        timeout-minutes: 8
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ env.ANDROID_API_LEVEL }}
+          target: ${{ env.ANDROID_TARGET }}
+          arch: ${{ env.ANDROID_ARCH }}
+          cores: ${{ env.EMULATOR_CORES }}
+          ram-size: ${{ env.EMULATOR_RAM_SIZE }}
+          force-avd-creation: true
+          emulator-options: ${{ env.EMULATOR_OPTIONS }}
+          disable-animations: true
+          script: |
+            E2E_TEARDOWN_WATCHDOG=1 MAESTRO_SCREENSHOT_DIR=/tmp/maestro-screenshots bash .maestro/run-android-e2e.sh screenshots
+
+      - name: List captured screenshots in job summary
+        if: success()
+        run: |
+          SCREENSHOT_DIR="/tmp/maestro-screenshots"
+          {
+            echo "### Maestro UI Screenshots"
+            echo ""
+            echo "Artifact: \`maestro-ui-screenshots\` (retention: 7 days)"
+            echo ""
+            while IFS= read -r file; do
+              echo "- \`$(basename "$file")\`"
+            done < <(find "$SCREENSHOT_DIR" -maxdepth 1 -type f -name '*.png' | sort)
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload captured UI screenshots
+        if: success()
+        uses: actions/upload-artifact@v7
+        with:
+          name: maestro-ui-screenshots
+          path: /tmp/maestro-screenshots/*.png
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload Maestro & Wrangler debug logs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: maestro-e2e-logs-screenshots
+          include-hidden-files: true
+          path: |
+            /tmp/maestro-debug/screenshots
+            /tmp/wrangler.log
+          if-no-files-found: ignore
+          retention-days: 7
+
   gate:
     name: Mobile (Maestro)
-    needs: [changes, build-apk, maestro-shard]
+    needs: [changes, build-apk, maestro-shard, maestro-screenshots]
     if: always() && github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -526,12 +680,14 @@ jobs:
       - name: Evaluate Mobile E2E gate
         env:
           EVENT_NAME: ${{ github.event_name }}
+          CAPTURE_SCREENSHOTS: ${{ github.event_name == 'workflow_dispatch' && inputs.capture_screenshots == true }}
           CHANGES_RESULT: ${{ needs.changes.result }}
-          MOBILE_CHANGED: ${{ needs.changes.outputs.mobile }}
+          MOBILE_CHANGED: ${{ needs.changes.outputs.mobile_e2e }}
           BUILD_RESULT: ${{ needs.build-apk.result }}
           SHARDS_RESULT: ${{ needs.maestro-shard.result }}
+          SCREENSHOTS_RESULT: ${{ needs.maestro-screenshots.result }}
         run: |
-          echo "event=${EVENT_NAME} changes=${CHANGES_RESULT} mobile=${MOBILE_CHANGED} build-apk=${BUILD_RESULT} maestro-shard=${SHARDS_RESULT}"
+          echo "event=${EVENT_NAME} capture_screenshots=${CAPTURE_SCREENSHOTS} changes=${CHANGES_RESULT} mobile=${MOBILE_CHANGED} build-apk=${BUILD_RESULT} maestro-shard=${SHARDS_RESULT} maestro-screenshots=${SCREENSHOTS_RESULT}"
 
           if [ "${CHANGES_RESULT}" != "success" ]; then
             echo "::error::changes job did not succeed (${CHANGES_RESULT})."
@@ -539,7 +695,7 @@ jobs:
           fi
 
           if [ "${EVENT_NAME}" != "workflow_dispatch" ] && [ "${MOBILE_CHANGED}" = "false" ]; then
-            if [ "${BUILD_RESULT}" = "failure" ] || [ "${BUILD_RESULT}" = "cancelled" ] || [ "${SHARDS_RESULT}" = "failure" ] || [ "${SHARDS_RESULT}" = "cancelled" ]; then
+            if [ "${BUILD_RESULT}" = "failure" ] || [ "${BUILD_RESULT}" = "cancelled" ] || [ "${SHARDS_RESULT}" = "failure" ] || [ "${SHARDS_RESULT}" = "cancelled" ] || [ "${SCREENSHOTS_RESULT}" = "failure" ] || [ "${SCREENSHOTS_RESULT}" = "cancelled" ]; then
               echo "::error::Downstream job failed or was cancelled despite mobile=false."
               exit 1
             fi
@@ -552,8 +708,26 @@ jobs:
             exit 1
           fi
 
+          if [ "${CAPTURE_SCREENSHOTS}" = "true" ]; then
+            if [ "${SCREENSHOTS_RESULT}" != "success" ]; then
+              echo "::error::maestro-screenshots job did not succeed (${SCREENSHOTS_RESULT})."
+              exit 1
+            fi
+            if [ "${SHARDS_RESULT}" = "failure" ] || [ "${SHARDS_RESULT}" = "cancelled" ]; then
+              echo "::error::maestro-shard job unexpectedly failed or was cancelled (${SHARDS_RESULT})."
+              exit 1
+            fi
+            echo "Maestro UI screenshots capture succeeded."
+            exit 0
+          fi
+
           if [ "${SHARDS_RESULT}" != "success" ]; then
             echo "::error::maestro-shard job did not succeed (${SHARDS_RESULT})."
+            exit 1
+          fi
+
+          if [ "${SCREENSHOTS_RESULT}" = "failure" ] || [ "${SCREENSHOTS_RESULT}" = "cancelled" ]; then
+            echo "::error::maestro-screenshots job unexpectedly failed or was cancelled (${SCREENSHOTS_RESULT})."
             exit 1
           fi
 

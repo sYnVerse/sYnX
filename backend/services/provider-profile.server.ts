@@ -86,17 +86,28 @@ export async function syncProviderProfile(
     force?: boolean;
     now?: number;
     fetchImpl?: typeof fetch;
+    onProfileChanged?: () => void;
   },
 ): Promise<void> {
   if (!input.accessToken || isLocalTestToken(input.accessToken)) return;
   const now = input.now ?? Date.now();
   try {
+    const existing = await db
+      .prepare(
+        `SELECT provider_profile_synced_at, display_name, avatar_url, suggested_display_name, display_name_suggestion_dismissed
+         FROM user_settings WHERE user_id = ?`,
+      )
+      .bind(input.userId)
+      .first<{
+        provider_profile_synced_at: number | null;
+        display_name: string | null;
+        avatar_url: string | null;
+        suggested_display_name: string | null;
+        display_name_suggestion_dismissed: number | null;
+      }>();
+
     if (!input.force) {
-      const row = await db
-        .prepare('SELECT provider_profile_synced_at FROM user_settings WHERE user_id = ?')
-        .bind(input.userId)
-        .first<{ provider_profile_synced_at: number | null }>();
-      const last = Number(row?.provider_profile_synced_at || 0);
+      const last = Number(existing?.provider_profile_synced_at || 0);
       if (last && now - last < PROVIDER_PROFILE_TTL_MS) return;
     }
 
@@ -116,6 +127,17 @@ export async function syncProviderProfile(
       return;
     }
 
+    const before = providerProfileFields(existing);
+    const after = providerProfileFields({
+      display_name: existing?.display_name,
+      avatar_url: info.picture,
+      suggested_display_name: info.name,
+      display_name_suggestion_dismissed: existing?.display_name_suggestion_dismissed,
+    });
+    const profileChanged =
+      before.avatarUrl !== after.avatarUrl ||
+      before.suggestedDisplayName !== after.suggestedDisplayName;
+
     await db
       .prepare(
         `INSERT INTO user_settings (user_id, email, avatar_url, suggested_display_name, provider_profile_synced_at)
@@ -127,6 +149,10 @@ export async function syncProviderProfile(
       )
       .bind(input.userId, email, info.picture, info.name, now)
       .run();
+
+    if (profileChanged) {
+      input.onProfileChanged?.();
+    }
   } catch (e) {
     console.error('Provider profile sync failed:', e);
   }

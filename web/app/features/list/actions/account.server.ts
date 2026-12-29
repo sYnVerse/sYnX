@@ -11,7 +11,7 @@ import {
 } from '@synx/backend/services/guest-migration';
 import {
   sanitizeDisplayNameInput,
-  setUserTimeZone,
+  setUserTimeZoneWithResult,
 } from '@synx/backend/services/user-profile.server';
 import {
   acceptSuggestedDisplayName,
@@ -183,53 +183,87 @@ export async function handleMigrateGuestLists(ctx: ListActionContext) {
 }
 
 export async function handleSetTimeZone(ctx: ListActionContext) {
-  const { isLoggedIn, db, userId, email, formData } = ctx;
+  const { isLoggedIn, db, userId, email, formData, env, waitUntil, actorClientId } = ctx;
   if (!isLoggedIn) {
     return Response.json({ error: 'Sign in required' }, { status: 401 });
   }
-  const stored = await setUserTimeZone(db, userId, email, formData.get('timeZone'), {
-    onlyIfUnset: false,
-  });
+  const { timeZone: stored, changed } = await setUserTimeZoneWithResult(
+    db,
+    userId,
+    email,
+    formData.get('timeZone'),
+    { onlyIfUnset: false },
+  );
   if (!stored) {
     return Response.json({ error: 'Invalid time zone' }, { status: 400 });
+  }
+  if (changed) {
+    broadcastUserEvent({ waitUntil }, env, userId, {
+      type: 'user_settings_changed',
+      scope: 'account',
+      actorClientId,
+    });
   }
   return Response.json({ success: true, timeZone: stored });
 }
 
 export async function handleInitTimeZone(ctx: ListActionContext) {
-  const { isLoggedIn, db, userId, email, formData } = ctx;
+  const { isLoggedIn, db, userId, email, formData, env, waitUntil, actorClientId } = ctx;
   if (!isLoggedIn) {
     return Response.json({ error: 'Sign in required' }, { status: 401 });
   }
-  const stored = await setUserTimeZone(db, userId, email, formData.get('timeZone'), {
-    onlyIfUnset: true,
-  });
+  const { timeZone: stored, changed } = await setUserTimeZoneWithResult(
+    db,
+    userId,
+    email,
+    formData.get('timeZone'),
+    { onlyIfUnset: true },
+  );
   if (!stored) {
     return Response.json({ error: 'Invalid time zone' }, { status: 400 });
+  }
+  if (changed) {
+    broadcastUserEvent({ waitUntil }, env, userId, {
+      type: 'user_settings_changed',
+      scope: 'account',
+      actorClientId,
+    });
   }
   return Response.json({ success: true, timeZone: stored });
 }
 
 export async function handleAcceptSuggestedDisplayName(ctx: ListActionContext) {
-  const { isLoggedIn, db, userId } = ctx;
+  const { isLoggedIn, db, userId, env, waitUntil, actorClientId } = ctx;
   if (!isLoggedIn) {
     return Response.json({ error: 'Sign in required' }, { status: 401 });
   }
   const saved = await acceptSuggestedDisplayName(db, userId);
+  if (saved) {
+    broadcastUserEvent({ waitUntil }, env, userId, {
+      type: 'user_settings_changed',
+      scope: 'account',
+      actorClientId,
+    });
+  }
   return Response.json({ success: saved });
 }
 
 export async function handleDismissSuggestedDisplayName(ctx: ListActionContext) {
-  const { isLoggedIn, db, userId } = ctx;
+  const { isLoggedIn, db, userId, env, waitUntil, actorClientId } = ctx;
   if (!isLoggedIn) {
     return Response.json({ error: 'Sign in required' }, { status: 401 });
   }
   await dismissSuggestedDisplayName(db, userId);
+  broadcastUserEvent({ waitUntil }, env, userId, {
+    type: 'user_settings_changed',
+    scope: 'account',
+    actorClientId,
+  });
   return Response.json({ success: true });
 }
 
 export async function handleSetArchiveSuggestions(ctx: ListActionContext) {
-  const { isLoggedIn, db, userId, email, formData } = ctx;
+  const { isLoggedIn, db, userId, email, formData, env, waitUntil, actorClientId } = ctx;
   if (!isLoggedIn) {
     return Response.json({ error: 'Sign in required' }, { status: 401 });
   }
@@ -243,11 +277,16 @@ export async function handleSetArchiveSuggestions(ctx: ListActionContext) {
     )
     .bind(userId, email || '', enabled ? 1 : 0)
     .run();
+  broadcastUserEvent({ waitUntil }, env, userId, {
+    type: 'user_settings_changed',
+    scope: 'tasks',
+    actorClientId,
+  });
   return Response.json({ success: true, archiveSuggestionsEnabled: enabled });
 }
 
 export async function handleUpdateSettings(ctx: ListActionContext) {
-  const { isLoggedIn, formData, db, userId, email } = ctx;
+  const { isLoggedIn, formData, db, userId, email, env, waitUntil, actorClientId } = ctx;
   if (!isLoggedIn) {
     return Response.json(
       { error: 'Sign in required to configure notification settings' },
@@ -303,7 +342,14 @@ export async function handleUpdateSettings(ctx: ListActionContext) {
       .run();
   } catch (e) {
     console.error('Failed to update settings in database:', e);
+    return Response.json({ error: 'Failed to update settings' }, { status: 500 });
   }
+
+  broadcastUserEvent({ waitUntil }, env, userId, {
+    type: 'user_settings_changed',
+    scope: 'all',
+    actorClientId,
+  });
 
   return Response.json({ success: true });
 }

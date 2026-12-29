@@ -121,9 +121,12 @@ vi.mock('@expo/ui/community/datetime-picker', () => ({
 vi.mock('lucide-react-native', () => ({
   CalendarClock: mocks.IconMock,
   Check: mocks.IconMock,
+  ChevronDown: mocks.IconMock,
   Copy: mocks.IconMock,
   Mic: mocks.IconMock,
   MicOff: mocks.IconMock,
+  Play: mocks.IconMock,
+  Plus: mocks.IconMock,
   Trash2: mocks.IconMock,
   X: mocks.IconMock,
 }));
@@ -216,13 +219,23 @@ describe('mobile TaskModal recurrence anchor scope toggle (#435)', () => {
     const tree1 = renderModal();
     expect(findFirst(tree1, (n) => n.props.testID === 'recurrence-anchor-scope')).toBeNull();
 
-    // Tap "+15m" reminder preset to change reminderAt
+    // Open Deadline quick reminders modal and tap "+15m" preset to change reminderAt
+    const deadlineBtn = findFirst(tree1, (n) => n.props.testID === 'task-deadline-btn');
+    expect(deadlineBtn).toBeTruthy();
+    (deadlineBtn!.props.onPress as () => void)();
+
+    const modalTree = renderModal();
     const preset15 = findFirst(
-      tree1,
+      modalTree,
       (n) => n.props.accessibilityLabel === 'Push reminder back 15 minutes',
     );
     expect(preset15).toBeTruthy();
     (preset15!.props.onPress as () => void)();
+
+    const afterPreset = renderModal();
+    const doneBtn = findFirst(afterPreset, (n) => n.props.testID === 'quick-reminders-done-btn');
+    expect(doneBtn).toBeTruthy();
+    (doneBtn!.props.onPress as () => void)();
 
     // Scope toggle is now visible with "Update recurring schedule" and "This occurrence only"
     const tree2 = renderModal();
@@ -276,8 +289,13 @@ describe('mobile TaskModal recurrence anchor scope toggle (#435)', () => {
     };
 
     const tree1 = renderModal();
+    const deadlineBtn = findFirst(tree1, (n) => n.props.testID === 'task-deadline-btn');
+    expect(deadlineBtn).toBeTruthy();
+    (deadlineBtn!.props.onPress as () => void)();
+
+    const modalTree = renderModal();
     const preset15 = findFirst(
-      tree1,
+      modalTree,
       (n) => n.props.accessibilityLabel === 'Push reminder back 15 minutes',
     );
     (preset15!.props.onPress as () => void)();
@@ -308,6 +326,7 @@ describe('mobile TaskModal recurrence anchor scope toggle (#435)', () => {
       onSave: vi.fn(),
     });
 
+    expect(findFirst(tree, (n) => n.props.testID === 'task-deadline-btn')).toBeNull();
     expect(
       findFirst(tree, (n) => n.props.accessibilityLabel === 'Push reminder back 15 minutes'),
     ).toBeNull();

@@ -380,6 +380,7 @@ describe('task row drag handle gesture', () => {
       canEdit: true,
       isOwner: true,
       canDragReorder: true,
+      reorderMode: true,
       isPending: false,
       isTimerActive: false,
       now: 1_700_000_000_000,
@@ -391,6 +392,10 @@ describe('task row drag handle gesture', () => {
       onReorderDragMove,
       onReorderDragEnd,
     };
+
+    mocks.beginRender();
+    const defaultTree = TaskRow({ ...props, reorderMode: false });
+    expect(findFirst(defaultTree, (el) => el.props.accessibilityRole === 'adjustable')).toBeNull();
 
     mocks.beginRender();
     const firstTree = TaskRow(props);
@@ -451,6 +456,7 @@ describe('task row drag handle gesture', () => {
         isPending: false,
         canDragPriority: true, // Must be ignored on subtasks
         canDragReorder: true,
+        reorderMode: true,
         onToggleCompleted: vi.fn(),
         onEdit: vi.fn(),
       }),

@@ -127,18 +127,18 @@ export async function getUserTimeZone(
  * use that to fill it in once from the device, and change it only when the
  * user asks. Returns the stored zone afterwards, or null for an invalid zone.
  */
-export async function setUserTimeZone(
+export async function setUserTimeZoneWithResult(
   db: D1Database,
   userId: string,
   email: string | null | undefined,
   timeZone: unknown,
   options: { onlyIfUnset?: boolean } = {},
-): Promise<string | null> {
-  if (!isValidTimeZone(timeZone)) return null;
+): Promise<{ timeZone: string | null; changed: boolean }> {
+  if (!isValidTimeZone(timeZone)) return { timeZone: null, changed: false };
   const guard = options.onlyIfUnset
     ? "user_settings.time_zone IS NULL OR user_settings.time_zone = ''"
     : 'user_settings.time_zone IS NOT excluded.time_zone';
-  await db
+  const result = await db
     .prepare(
       `INSERT INTO user_settings (user_id, email, time_zone)
        VALUES (?, ?, ?)
@@ -147,5 +147,18 @@ export async function setUserTimeZone(
     )
     .bind(userId, typeof email === 'string' ? email.trim() : '', timeZone)
     .run();
-  return (await getUserTimeZone(db, userId)) ?? null;
+  return {
+    timeZone: (await getUserTimeZone(db, userId)) ?? null,
+    changed: (result.meta?.changes ?? 0) > 0,
+  };
+}
+
+export async function setUserTimeZone(
+  db: D1Database,
+  userId: string,
+  email: string | null | undefined,
+  timeZone: unknown,
+  options: { onlyIfUnset?: boolean } = {},
+): Promise<string | null> {
+  return (await setUserTimeZoneWithResult(db, userId, email, timeZone, options)).timeZone;
 }

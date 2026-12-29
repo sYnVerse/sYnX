@@ -1,10 +1,33 @@
 import type { ReleaseNote } from '@synx/shared/changelog';
 
-export const WEB_VERSION = 'v7.8.1';
+export const WEB_VERSION = 'v7.9.0';
 
 export const WEB_CHANGELOG: ReleaseNote[] = [
   {
     version: WEB_VERSION,
+    date: '2026-12-29',
+    title: "What's new?",
+    changes: [
+      {
+        type: 'NEW',
+        text: 'Revamped Settings into a categorized hub (Account, Appearance, Tasks, Notifications, Integrations, About) with deep-link support matching mobile.',
+      },
+      {
+        type: 'NEW',
+        text: 'Server-backed account settings now sync in real time across signed-in devices without overwriting unsaved edits.',
+      },
+      {
+        type: 'IMPR',
+        text: 'Lists now load and refresh faster when you are signed in.',
+      },
+      {
+        type: 'FIX',
+        text: 'Newly added tasks and subtasks now appear right away before the server responds, update to the saved item once confirmed, stay visible during background refreshes, and are removed with an error notice if saving fails.',
+      },
+    ],
+  },
+  {
+    version: 'v7.8.1',
     date: '2026-12-28',
     title: "What's new?",
     changes: [

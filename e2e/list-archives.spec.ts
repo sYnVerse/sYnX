@@ -91,6 +91,7 @@ test.describe('Issue #230 Archive lists (Web)', () => {
 
     // 8. Disable Archive Suggestions in Profile Settings -> persists across reload & suppresses prompt
     await page.getByTitle('Profile, Statistics & Themes').click();
+    await page.getByTestId('settings-nav-tasks').click();
     const suggestionsToggle = page.getByTestId('archive-suggestions-toggle');
     await expect(suggestionsToggle).toHaveAttribute('aria-checked', 'true');
     await suggestionsToggle.click();
@@ -106,6 +107,7 @@ test.describe('Issue #230 Archive lists (Web)', () => {
     await page.reload();
     await waitForHydration(page);
     await page.getByTitle('Profile, Statistics & Themes').click();
+    await page.getByTestId('settings-nav-tasks').click();
     await expect(page.getByTestId('archive-suggestions-toggle')).toHaveAttribute(
       'aria-checked',
       'false',

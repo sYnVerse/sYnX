@@ -159,12 +159,14 @@ const mocks = vi.hoisted(() => {
 
   const lucideIcons = {
     Calendar: IconStub,
+    ChevronDown: IconStub,
     Copy: IconStub,
     Bell: IconStub,
     X: IconStub,
     Sparkles: IconStub,
     CalendarClock: IconStub,
     Trash2: IconStub,
+    Play: IconStub,
     Plus: IconStub,
     Minus: IconStub,
     Clock: IconStub,
@@ -649,7 +651,26 @@ describe('mobile modal wiring', () => {
     (subShell!.props.onRequestClose as () => void)();
     expect(onSubtaskClose).toHaveBeenCalledTimes(1);
 
-    const subInput = findFirst(subTree, (el) => el.type === mocks.reactNative.TextInput);
+    const subTitleDisplay = findFirst(
+      subTree,
+      (el) => el.props.testID === 'task-modal-title-display',
+    );
+    expect(subTitleDisplay).not.toBeNull();
+    (subTitleDisplay!.props.onPress as () => void)();
+    mocks.beginRender();
+    const editingSubTree = expandTree(
+      TaskModal({
+        visible: true,
+        isEditing: true,
+        isSubtask: true,
+        taskId: sampleTask.id,
+        initialText: sampleTask.text,
+        onClose: onSubtaskClose,
+        onSave: vi.fn(),
+      }),
+      mobileModalStop,
+    );
+    const subInput = findFirst(editingSubTree, (el) => el.type === mocks.reactNative.TextInput);
     expect(subInput).not.toBeNull();
     (subInput!.props.onChangeText as (v: string) => void)('Edited subtask');
     mocks.beginRender();

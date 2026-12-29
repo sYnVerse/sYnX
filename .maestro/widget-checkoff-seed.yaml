@@ -2,8 +2,7 @@ appId: io.christran.synx
 ---
 # Seeds a list with 3 tasks, pins it to PinnedListWidget, and backgrounds the app
 # so CI can fire an ACTION_WIDGET_INTERACTION broadcast for the middle task.
-- launchApp:
-    clearState: true
+- launchApp
 - runFlow: common/sign-in.yaml
 
 - extendedWaitUntil:
@@ -22,9 +21,8 @@ appId: io.christran.synx
 - tapOn: 'Create List'
 
 - extendedWaitUntil:
-    visible: 'Widget Checkoff List'
+    visible: 'List options for Widget Checkoff List'
     timeout: 15000
-- tapOn: 'Widget Checkoff List'
 
 - extendedWaitUntil:
     visible: 'Add task'

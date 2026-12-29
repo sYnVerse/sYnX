@@ -588,18 +588,17 @@ describe('mobile timer & widget check-off ops (#102)', () => {
       onOpenSubtasks: vi.fn(),
     });
 
+    // Play / Start timer button is moved off the default task row into TaskModal.
     const startBtn = findFirst(
       idleTree,
       (el) =>
         el.type === mocks.TouchableOpacity &&
         el.props.accessibilityLabel === 'Start timer for Write tests',
     );
-    expect(startBtn).not.toBeNull();
-    expect(findFirst(startBtn, (el) => el.type === mocks.Play)).not.toBeNull();
+    expect(startBtn).toBeNull();
+    expect(findFirst(idleTree, (el) => el.type === mocks.Play)).toBeNull();
     expect(findFirst(idleTree, (el) => el.type === mocks.Pencil)).toBeNull();
     expect(findFirst(idleTree, (el) => el.type === mocks.Trash2)).toBeNull();
-    (startBtn!.props.onPress as () => void)();
-    expect(onToggleStart).toHaveBeenCalledWith(baseItem, expect.any(Number));
 
     // Active timer state renders Stop timer control with elapsed label
     onToggleStart.mockClear();
@@ -648,10 +647,47 @@ describe('mobile timer & widget check-off ops (#102)', () => {
       taskId: 't-1',
       initialText: 'Write tests',
       initialPriority: 'medium',
+      onStartTimer: vi.fn(),
       initialDurationMinutes: 15,
       onClose: vi.fn(),
       onSave: vi.fn(),
     });
+    const modalStartBtn = findFirst(
+      modalTree,
+      (el) => el.props.testID === 'task-modal-start-timer-btn',
+    );
+    expect(modalStartBtn).not.toBeNull();
+    mocks.resetHooks();
+    mocks.beginRender();
+    const completedModal = TaskModal({
+      visible: true,
+      isEditing: true,
+      isCompleted: true,
+      taskId: 't-1',
+      initialText: 'Write tests',
+      onStartTimer: vi.fn(),
+      onClose: vi.fn(),
+      onSave: vi.fn(),
+    });
+    expect(
+      findFirst(completedModal, (el) => el.props.testID === 'task-modal-start-timer-btn'),
+    ).toBeNull();
+    mocks.resetHooks();
+    mocks.beginRender();
+    const runningModal = TaskModal({
+      visible: true,
+      isEditing: true,
+      isTimerRunning: true,
+      taskId: 't-1',
+      initialText: 'Write tests',
+      onStartTimer: vi.fn(),
+      onClose: vi.fn(),
+      onSave: vi.fn(),
+    });
+    expect(
+      findFirst(runningModal, (el) => el.props.testID === 'task-modal-start-timer-btn'),
+    ).toBeNull();
+
     const modalText = collectText(modalTree);
     expect(modalText).toContain('📊');
     expect(modalText).toContain('Took 10 min • est 15 (-5)');

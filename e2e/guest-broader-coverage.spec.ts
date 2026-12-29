@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { addTask, gotoGuestList, suppressWhatsNew } from './helpers';
+import { addTask, gotoGuestList, suppressWhatsNew, waitForHydration } from './helpers';
 
 test.describe('Guest Broader Coverage', () => {
   test.beforeEach(async ({ page }) => {
@@ -112,12 +112,14 @@ test.describe('Guest Broader Coverage', () => {
 
     // Open guest statistics & themes modal
     await page.getByTitle('Guest Statistics & Themes').click();
-    await expect(page.getByText('Usage Metrics')).toBeVisible();
-    await expect(page.getByText('Lists', { exact: true })).toBeVisible();
-    await expect(page.getByText('Tasks', { exact: true })).toBeVisible();
-    await expect(page.getByText('Done', { exact: true })).toBeVisible();
+    const accountSection = page.getByTestId('settings-section-account');
+    await expect(accountSection.getByText('Usage Metrics')).toBeVisible();
+    await expect(accountSection.getByText('Lists', { exact: true })).toBeVisible();
+    await expect(accountSection.getByText('Tasks', { exact: true })).toBeVisible();
+    await expect(accountSection.getByText('Done', { exact: true })).toBeVisible();
 
     // Test Theme switching
+    await page.getByTestId('settings-nav-appearance').click();
     await page.getByRole('button', { name: /Emerald Forest/i }).click();
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'emerald');
 
@@ -134,6 +136,34 @@ test.describe('Guest Broader Coverage', () => {
       .filter({ has: page.locator("svg path[d*='M6 18']") })
       .first()
       .click();
-    await expect(page.getByText('Usage Metrics')).not.toBeVisible();
+    await expect(page.getByTestId('settings-section-appearance')).not.toBeVisible();
+  });
+
+  test('clears /?settings=google-tasks deep link after opening Integrations', async ({ page }) => {
+    await page.goto('/?settings=google-tasks');
+    await waitForHydration(page);
+    await expect(page.getByTestId('settings-section-integrations')).toBeVisible();
+
+    await page.getByRole('button', { name: 'Close settings' }).click();
+    await expect(page.getByTestId('settings-section-integrations')).not.toBeVisible();
+
+    // Subsequent normal open starts on Account instead of Integrations
+    await page.getByTitle('Guest Statistics & Themes').click();
+    await expect(page.getByTestId('settings-section-account')).toBeVisible();
+    await expect(page.getByTestId('settings-section-integrations')).not.toBeVisible();
+    await page.getByRole('button', { name: 'Close settings' }).click();
+
+    // On narrow viewports, deep link opens detail with Back; next normal open shows hub list
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/?settings=google-tasks');
+    await waitForHydration(page);
+    await expect(page.getByTestId('settings-section-integrations')).toBeVisible();
+    await expect(page.getByTestId('settings-mobile-back')).toBeVisible();
+    await page.getByRole('button', { name: 'Close settings' }).click();
+
+    await page.getByRole('button', { name: 'Open sidebar' }).click();
+    await page.getByTitle('Guest Statistics & Themes').click();
+    await expect(page.getByTestId('settings-mobile-back')).not.toBeVisible();
+    await expect(page.getByTestId('settings-nav-account')).toBeVisible();
   });
 });

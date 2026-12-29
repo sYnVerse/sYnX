@@ -155,6 +155,7 @@ const mocks = vi.hoisted(() => {
   };
 
   const addSubtaskMutate = vi.fn();
+  const showError = vi.fn();
 
   return {
     resetHooks,
@@ -173,6 +174,7 @@ const mocks = vi.hoisted(() => {
     Trash2,
     IconStub,
     addSubtaskMutate,
+    showError,
   };
 });
 
@@ -216,6 +218,9 @@ vi.mock('lucide-react-native', () => ({
   Calendar: mocks.IconStub,
   MoreHorizontal: mocks.IconStub,
   Circle: mocks.IconStub,
+  Search: mocks.IconStub,
+  CheckSquare: mocks.IconStub,
+  ArrowUpDown: mocks.IconStub,
 }));
 
 vi.mock('@tanstack/react-query', () => ({
@@ -278,7 +283,7 @@ vi.mock('../mobile/src/context/ThemeContext', () => ({
 vi.mock('../mobile/src/context/ToastContext', () => ({
   useToast: () => ({
     showToast: vi.fn(),
-    showError: vi.fn(),
+    showError: mocks.showError,
     showSuccess: vi.fn(),
     dismissToast: vi.fn(),
   }),
@@ -331,6 +336,7 @@ describe('mobile UX rendered component checks', () => {
     mocks.themeState.resolvedMode = 'dark';
     mocks.themeState.themeMode = 'system';
     mocks.addSubtaskMutate.mockClear();
+    mocks.showError.mockClear();
   });
 
   afterEach(() => {
@@ -449,16 +455,14 @@ describe('mobile UX rendered component checks', () => {
       expect(findFirst(tree, (el) => el.type === mocks.Pencil)).toBeNull();
       expect(findFirst(tree, (el) => el.type === mocks.Trash2)).toBeNull();
 
+      // Add subtask button is moved off the default task row into TaskModal.
       const addSubtaskBtn = findFirst(
         tree,
         (el) =>
           el.type === mocks.TouchableOpacity &&
           el.props.accessibilityLabel === 'Add subtask for Buy groceries',
       );
-      expect(addSubtaskBtn).not.toBeNull();
-      expect(findFirst(addSubtaskBtn, (el) => el.type === mocks.Plus)).not.toBeNull();
-      (addSubtaskBtn!.props.onPress as () => void)();
-      expect(onOpenSubtasks).toHaveBeenCalledWith(itemWithSubtasks);
+      expect(addSubtaskBtn).toBeNull();
 
       const chip = findFirst(
         tree,
@@ -468,7 +472,7 @@ describe('mobile UX rendered component checks', () => {
       );
       expect(chip).not.toBeNull();
       (chip!.props.onPress as () => void)();
-      expect(onOpenSubtasks).toHaveBeenCalledTimes(2);
+      expect(onOpenSubtasks).toHaveBeenCalledTimes(1);
     });
 
     it('displays formatted reminder date+time pill when reminderAt is set and omits it when null/undefined', () => {
@@ -508,10 +512,23 @@ describe('mobile UX rendered component checks', () => {
         isEditing: true,
         taskId: 'task-1',
         initialText: 'Buy groceries',
+        onAddSubtask: vi.fn(),
         onClose: vi.fn(),
         onSave: vi.fn(),
         onDelete,
       });
+      const modalAddSubtaskBtn = findFirst(
+        editTree,
+        (el) => el.props.testID === 'task-modal-add-subtask-btn',
+      );
+      expect(modalAddSubtaskBtn).not.toBeNull();
+      const modalTitleText = findFirst(
+        editTree,
+        (el) => el.props.testID === 'task-modal-title-text',
+      );
+      expect(modalTitleText).not.toBeNull();
+      expect(modalTitleText!.props.numberOfLines).toBe(2);
+      expect(modalTitleText!.props.ellipsizeMode).toBe('tail');
       const deleteBtn = findFirst(
         editTree,
         (el) => el.type === mocks.TouchableOpacity && el.props.accessibilityLabel === 'Delete task',
@@ -527,12 +544,17 @@ describe('mobile UX rendered component checks', () => {
       const editNoDeleteTree = TaskModal({
         visible: true,
         isEditing: true,
+        isCompleted: true,
         taskId: 'task-1',
         initialText: 'Buy groceries',
+        onAddSubtask: vi.fn(),
         onClose: vi.fn(),
         onSave: vi.fn(),
         onDelete: undefined,
       });
+      expect(
+        findFirst(editNoDeleteTree, (el) => el.props.testID === 'task-modal-add-subtask-btn'),
+      ).toBeNull();
       expect(
         findFirst(
           editNoDeleteTree,
@@ -640,6 +662,8 @@ describe('mobile UX rendered component checks', () => {
         initialText: 'Pack passport',
         initialDurationMinutes: 10,
         initialPriority: 'medium',
+        onAddSubtask: vi.fn(),
+        onStartTimer: vi.fn(),
         onClose,
         onSave,
       });
@@ -649,7 +673,17 @@ describe('mobile UX rendered component checks', () => {
       expect(text).toContain('Subtask of Plan trip');
       expect(text).toContain('Priority Level');
       expect(text).not.toContain('Recurrence Pattern');
+      expect(text).not.toContain('Deadline');
       expect(text).not.toContain('Set Quick Reminder');
+      expect(findFirst(tree, (el) => el.props?.testID === 'task-modal-add-subtask-btn')).toBeNull();
+      expect(
+        findFirst(tree, (el) => el.props?.testID === 'task-modal-start-timer-btn'),
+      ).not.toBeNull();
+
+      const titleText = findFirst(tree, (el) => el.props?.testID === 'task-modal-title-text');
+      expect(titleText).not.toBeNull();
+      expect(titleText!.props.numberOfLines).toBe(2);
+      expect(titleText!.props.ellipsizeMode).toBe('tail');
 
       const saveBtn = findFirst(
         tree,
@@ -667,6 +701,474 @@ describe('mobile UX rendered component checks', () => {
         }),
         expect.any(Object),
       );
+    });
+
+    it('strips line breaks on title input and save and configures Return to blur', () => {
+      const onSave = vi.fn();
+      mocks.resetHooks();
+      mocks.beginRender();
+      const createTree = TaskModal({
+        visible: true,
+        isEditing: false,
+        initialText: 'Buy\r\nmilk',
+        onClose: vi.fn(),
+        onSave,
+      });
+      const input = findFirst(
+        createTree,
+        (el) => el.props.accessibilityLabel === 'Task description',
+      );
+      expect(input).not.toBeNull();
+      expect(input!.props.returnKeyType).toBe('done');
+      expect(input!.props.submitBehavior).toBe('blurAndSubmit');
+
+      // Trailing newline is dropped cleanly; embedded newline becomes a single space.
+      (input!.props.onChangeText as (v: string) => void)('Buy milk\n');
+      mocks.beginRender();
+      const afterTrailing = TaskModal({
+        visible: true,
+        isEditing: false,
+        initialText: 'Buy\r\nmilk',
+        onClose: vi.fn(),
+        onSave,
+      });
+      expect(
+        findFirst(afterTrailing, (el) => el.props.accessibilityLabel === 'Task description')!.props
+          .value,
+      ).toBe('Buy milk');
+
+      (input!.props.onChangeText as (v: string) => void)('Buy\nmilk');
+      mocks.beginRender();
+      const afterEmbedded = TaskModal({
+        visible: true,
+        isEditing: false,
+        initialText: 'Buy\r\nmilk',
+        onClose: vi.fn(),
+        onSave,
+      });
+      expect(
+        findFirst(afterEmbedded, (el) => el.props.accessibilityLabel === 'Task description')!.props
+          .value,
+      ).toBe('Buy milk');
+
+      // Save also normalizes any line breaks carried in from initialText.
+      mocks.resetHooks();
+      mocks.beginRender();
+      const dirtyInitialTree = TaskModal({
+        visible: true,
+        isEditing: true,
+        taskId: 't-nl',
+        initialText: 'Line one\r\nLine two',
+        onClose: vi.fn(),
+        onSave,
+      });
+      const saveBtn = findFirst(
+        dirtyInitialTree,
+        (el) => el.type === mocks.TouchableOpacity && collectText(el).includes('Save Task'),
+      );
+      (saveBtn!.props.onPress as () => void)();
+      expect(onSave).toHaveBeenCalledWith(
+        expect.objectContaining({ text: 'Line one Line two' }),
+        expect.any(Object),
+      );
+    });
+
+    it('saves valid dirty edits before opening Add subtask instead of discarding them', async () => {
+      // 1. Clean task opens Add subtask directly without calling onSave.
+      const cleanSave = vi.fn();
+      const cleanClose = vi.fn();
+      const cleanAddSub = vi.fn();
+      mocks.resetHooks();
+      mocks.beginRender();
+      const cleanTree = TaskModal({
+        visible: true,
+        isEditing: true,
+        taskId: 't-clean',
+        initialText: 'Original',
+        onAddSubtask: cleanAddSub,
+        onClose: cleanClose,
+        onSave: cleanSave,
+      });
+      const cleanAddBtn = findFirst(
+        cleanTree,
+        (el) => el.props.testID === 'task-modal-add-subtask-btn',
+      );
+      (cleanAddBtn!.props.onPress as () => void)();
+      expect(cleanSave).not.toHaveBeenCalled();
+      expect(cleanClose).toHaveBeenCalledTimes(1);
+      expect(cleanAddSub).toHaveBeenCalledTimes(1);
+
+      // 2. Dirty valid task saves edits first, then closes and opens Add subtask.
+      const callOrder: string[] = [];
+      const dirtySave = vi.fn(() => {
+        callOrder.push('save');
+      });
+      const dirtyClose = vi.fn(() => {
+        callOrder.push('close');
+      });
+      const dirtyAddSub = vi.fn(() => {
+        callOrder.push('addSubtask');
+      });
+      mocks.resetHooks();
+      mocks.beginRender();
+      const initialEditTree = TaskModal({
+        visible: true,
+        isEditing: true,
+        taskId: 't-dirty',
+        initialText: 'Original',
+        onAddSubtask: dirtyAddSub,
+        onClose: dirtyClose,
+        onSave: dirtySave,
+      });
+      const titleDisplay = findFirst(
+        initialEditTree,
+        (el) => el.props.testID === 'task-modal-title-display',
+      );
+      (titleDisplay!.props.onPress as () => void)();
+      mocks.beginRender();
+      const editingTree = TaskModal({
+        visible: true,
+        isEditing: true,
+        taskId: 't-dirty',
+        initialText: 'Original',
+        onAddSubtask: dirtyAddSub,
+        onClose: dirtyClose,
+        onSave: dirtySave,
+      });
+      const titleInput = findFirst(
+        editingTree,
+        (el) => el.props.accessibilityLabel === 'Task description',
+      );
+      (titleInput!.props.onChangeText as (v: string) => void)('Renamed task');
+      mocks.beginRender();
+      const readyTree = TaskModal({
+        visible: true,
+        isEditing: true,
+        taskId: 't-dirty',
+        initialText: 'Original',
+        onAddSubtask: dirtyAddSub,
+        onClose: dirtyClose,
+        onSave: dirtySave,
+      });
+      const dirtyAddBtn = findFirst(
+        readyTree,
+        (el) => el.props.testID === 'task-modal-add-subtask-btn',
+      );
+      (dirtyAddBtn!.props.onPress as () => void)();
+      expect(dirtySave).toHaveBeenCalledWith(
+        expect.objectContaining({ text: 'Renamed task' }),
+        expect.any(Object),
+        { waitForSave: true },
+      );
+      expect(callOrder).toEqual(['save', 'close', 'addSubtask']);
+
+      // 2b. Unsaved list move blocks Add subtask so it never opens against the old list.
+      const moveSave = vi.fn();
+      const moveClose = vi.fn();
+      const moveAddSub = vi.fn();
+      const moveLists = [
+        { id: 'list-1', name: 'Work' },
+        { id: 'list-2', name: 'Personal' },
+      ];
+      mocks.showError.mockClear();
+      mocks.resetHooks();
+      mocks.beginRender();
+      const moveInitTree = TaskModal({
+        visible: true,
+        isEditing: true,
+        taskId: 't-move',
+        currentListId: 'list-1',
+        availableLists: moveLists,
+        initialText: 'Move me',
+        onAddSubtask: moveAddSub,
+        onClose: moveClose,
+        onSave: moveSave,
+      });
+      const moveSelector = findFirst(
+        moveInitTree,
+        (el) => el.props.testID === 'task-move-list-selector',
+      );
+      expect(moveSelector).not.toBeNull();
+      (moveSelector!.props.onPress as () => void)();
+      mocks.beginRender();
+      const moveSheetTree = TaskModal({
+        visible: true,
+        isEditing: true,
+        taskId: 't-move',
+        currentListId: 'list-1',
+        availableLists: moveLists,
+        initialText: 'Move me',
+        onAddSubtask: moveAddSub,
+        onClose: moveClose,
+        onSave: moveSave,
+      });
+      const targetListOption = findFirst(
+        moveSheetTree,
+        (el) => el.props.testID === 'task-move-list-list-2',
+      );
+      expect(targetListOption).not.toBeNull();
+      (targetListOption!.props.onPress as () => void)();
+      mocks.beginRender();
+      const movedTree = TaskModal({
+        visible: true,
+        isEditing: true,
+        taskId: 't-move',
+        currentListId: 'list-1',
+        availableLists: moveLists,
+        initialText: 'Move me',
+        onAddSubtask: moveAddSub,
+        onClose: moveClose,
+        onSave: moveSave,
+      });
+      const movedAddBtn = findFirst(
+        movedTree,
+        (el) => el.props.testID === 'task-modal-add-subtask-btn',
+      );
+      (movedAddBtn!.props.onPress as () => void)();
+      expect(moveSave).not.toHaveBeenCalled();
+      expect(moveClose).not.toHaveBeenCalled();
+      expect(moveAddSub).not.toHaveBeenCalled();
+      expect(mocks.showError).toHaveBeenCalledWith('Save the list move before adding a subtask');
+
+      // 3. Invalid dirty edit (empty title) stays open and keeps edits intact.
+      const invalidSave = vi.fn();
+      const invalidClose = vi.fn();
+      const invalidAddSub = vi.fn();
+      (titleInput!.props.onChangeText as (v: string) => void)('   ');
+      mocks.beginRender();
+      const invalidTree = TaskModal({
+        visible: true,
+        isEditing: true,
+        taskId: 't-dirty',
+        initialText: 'Original',
+        onAddSubtask: invalidAddSub,
+        onClose: invalidClose,
+        onSave: invalidSave,
+      });
+      const invalidAddBtn = findFirst(
+        invalidTree,
+        (el) => el.props.testID === 'task-modal-add-subtask-btn',
+      );
+      (invalidAddBtn!.props.onPress as () => void)();
+      expect(invalidSave).not.toHaveBeenCalled();
+      expect(invalidClose).not.toHaveBeenCalled();
+      expect(invalidAddSub).not.toHaveBeenCalled();
+
+      // 4. Rejected async save keeps the editor open and does not open Add subtask.
+      const failingSave = vi.fn(async () => {
+        throw new Error('Network error');
+      });
+      const failingClose = vi.fn();
+      const failingAddSub = vi.fn();
+      mocks.resetHooks();
+      mocks.beginRender();
+      const failInitTree = TaskModal({
+        visible: true,
+        isEditing: true,
+        taskId: 't-fail',
+        initialText: 'Before',
+        onAddSubtask: failingAddSub,
+        onClose: failingClose,
+        onSave: failingSave,
+      });
+      (
+        findFirst(failInitTree, (el) => el.props.testID === 'task-modal-title-display')!.props
+          .onPress as () => void
+      )();
+      mocks.beginRender();
+      const failEditTree = TaskModal({
+        visible: true,
+        isEditing: true,
+        taskId: 't-fail',
+        initialText: 'Before',
+        onAddSubtask: failingAddSub,
+        onClose: failingClose,
+        onSave: failingSave,
+      });
+      (
+        findFirst(failEditTree, (el) => el.props.accessibilityLabel === 'Task description')!.props
+          .onChangeText as (v: string) => void
+      )('After');
+      mocks.beginRender();
+      const failReadyTree = TaskModal({
+        visible: true,
+        isEditing: true,
+        taskId: 't-fail',
+        initialText: 'Before',
+        onAddSubtask: failingAddSub,
+        onClose: failingClose,
+        onSave: failingSave,
+      });
+      (
+        findFirst(failReadyTree, (el) => el.props.testID === 'task-modal-add-subtask-btn')!.props
+          .onPress as () => void
+      )();
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(failingSave).toHaveBeenCalledTimes(1);
+      expect(failingClose).not.toHaveBeenCalled();
+      expect(failingAddSub).not.toHaveBeenCalled();
+    });
+
+    it('opens existing bi-weekly and monthly tasks under Custom without rewriting values', () => {
+      for (const tc of [
+        {
+          recurrence: 'biweekly' as const,
+          interval: '2',
+          unit: 'weeks',
+          summary: 'Repeats every 2 weeks',
+        },
+        {
+          recurrence: 'monthly' as const,
+          interval: '1',
+          unit: 'months',
+          summary: 'Repeats every 1 month',
+        },
+      ]) {
+        const onSave = vi.fn();
+        mocks.resetHooks();
+        mocks.beginRender();
+        const tree = TaskModal({
+          visible: true,
+          isEditing: true,
+          taskId: `t-${tc.recurrence}`,
+          initialText: 'Recurring item',
+          initialRecurrence: tc.recurrence,
+          onClose: vi.fn(),
+          onSave,
+        });
+
+        expect(
+          findFirst(tree, (el) => el.props.accessibilityLabel === 'Recurrence Bi-weekly'),
+        ).toBeNull();
+        expect(
+          findFirst(tree, (el) => el.props.accessibilityLabel === 'Recurrence Monthly'),
+        ).toBeNull();
+        expect(
+          findFirst(tree, (el) => el.props.accessibilityLabel === 'Recurrence None'),
+        ).not.toBeNull();
+        expect(
+          findFirst(tree, (el) => el.props.accessibilityLabel === 'Recurrence Daily'),
+        ).not.toBeNull();
+        expect(
+          findFirst(tree, (el) => el.props.accessibilityLabel === 'Recurrence Weekly'),
+        ).not.toBeNull();
+
+        const customChip = findFirst(
+          tree,
+          (el) => el.props.accessibilityLabel === 'Custom recurrence interval',
+        );
+        expect(customChip).not.toBeNull();
+        expect(customChip!.props.accessibilityState).toEqual({ selected: true });
+
+        const intervalInput = findFirst(
+          tree,
+          (el) => el.props.accessibilityLabel === 'Custom repeat interval',
+        );
+        expect(intervalInput!.props.value).toBe(tc.interval);
+
+        const unitBtn = findFirst(
+          tree,
+          (el) => el.props.accessibilityLabel === `Repeat unit ${tc.unit}`,
+        );
+        expect(unitBtn!.props.accessibilityState).toEqual({ selected: true });
+        expect(collectText(tree)).toContain(tc.summary);
+
+        const saveBtn = findFirst(tree, (el) => el.props.accessibilityLabel === 'Save task');
+        (saveBtn!.props.onPress as () => void)();
+        expect(onSave).toHaveBeenCalledWith(
+          expect.objectContaining({ recurrence: tc.recurrence }),
+          expect.objectContaining({ dirtyFields: [] }),
+        );
+      }
+    });
+
+    it('renders Deadline button and opens quick reminders modal with restore behavior', () => {
+      const renderEdit = (initialReminderAt?: number) => {
+        mocks.beginRender();
+        return TaskModal({
+          visible: true,
+          isEditing: true,
+          taskId: 't-deadline',
+          initialText: 'Call mom',
+          initialReminderAt,
+          onClose: vi.fn(),
+          onSave: vi.fn(),
+        });
+      };
+
+      mocks.resetHooks();
+      const closedTree = renderEdit();
+      const closedText = collectText(closedTree);
+      expect(closedText).toContain('Deadline');
+      expect(closedText).not.toContain('Set Quick Reminder');
+
+      const deadlineBtn = findFirst(closedTree, (el) => el.props.testID === 'task-deadline-btn');
+      expect(deadlineBtn).not.toBeNull();
+      expect(deadlineBtn!.props.accessibilityLabel).toBe('Deadline: None');
+      expect(
+        findFirst(closedTree, (el) => el.props.testID === 'task-quick-reminders-modal'),
+      ).toBeNull();
+      expect(
+        findFirst(
+          closedTree,
+          (el) => el.props.accessibilityLabel === 'Push reminder back 15 minutes',
+        ),
+      ).toBeNull();
+
+      (deadlineBtn!.props.onPress as () => void)();
+      const openTree = renderEdit();
+      const modal = findFirst(openTree, (el) => el.props.testID === 'task-quick-reminders-modal');
+      expect(modal).not.toBeNull();
+      const modalText = collectText(modal);
+      expect(modalText).toContain('None');
+      for (const mins of [5, 15, 30, 60]) {
+        expect(
+          findFirst(
+            openTree,
+            (el) => el.props.accessibilityLabel === `Push reminder back ${mins} minutes`,
+          ),
+        ).not.toBeNull();
+      }
+      expect(modalText).toContain('Pick date & time');
+      expect(
+        findFirst(openTree, (el) => el.props.testID === 'quick-reminder-hour-9'),
+      ).not.toBeNull();
+
+      const plus15 = findFirst(
+        openTree,
+        (el) => el.props.accessibilityLabel === 'Push reminder back 15 minutes',
+      );
+      (plus15!.props.onPress as () => void)();
+      const selectedTree = renderEdit();
+      expect(
+        findFirst(
+          selectedTree,
+          (el) => el.props.accessibilityLabel === 'Push reminder back 15 minutes',
+        )!.props.accessibilityState,
+      ).toEqual({ selected: true });
+
+      // Tapping the selected offset again restores the initial reminder (None).
+      const plus15Again = findFirst(
+        selectedTree,
+        (el) => el.props.accessibilityLabel === 'Push reminder back 15 minutes',
+      );
+      (plus15Again!.props.onPress as () => void)();
+      const restoredTree = renderEdit();
+      const doneBtn = findFirst(
+        restoredTree,
+        (el) => el.props.testID === 'quick-reminders-done-btn',
+      );
+      (doneBtn!.props.onPress as () => void)();
+
+      const afterClose = renderEdit();
+      expect(
+        findFirst(afterClose, (el) => el.props.testID === 'task-quick-reminders-modal'),
+      ).toBeNull();
+      expect(
+        findFirst(afterClose, (el) => el.props.testID === 'task-deadline-btn')!.props
+          .accessibilityLabel,
+      ).toBe('Deadline: None');
     });
   });
 
@@ -704,6 +1206,8 @@ describe('mobile UX rendered component checks', () => {
       });
 
       const text = collectText(tree);
+      expect(text).not.toContain('Tasks');
+      expect(text).toContain('List');
       expect(text).toContain('Pin to widget');
       expect(text).toContain('Share list access');
       expect(text).toContain('Edit list details');
@@ -750,6 +1254,83 @@ describe('mobile UX rendered component checks', () => {
       expect(onDeleteList).toHaveBeenCalledTimes(1);
     });
 
+    it('renders Tasks and List sections with task callbacks invoked after close', () => {
+      vi.useFakeTimers();
+      const onClose = vi.fn();
+      const onSearchTasks = vi.fn();
+      const onSelectTasks = vi.fn();
+      const onReorderTasks = vi.fn();
+
+      const tree = ListOptionsModal({
+        visible: true,
+        list: ownedList,
+        onClose,
+        onSearchTasks,
+        onSelectTasks,
+        onReorderTasks,
+        onToggleArchive: vi.fn(),
+        onDeleteList: vi.fn(),
+      });
+
+      const text = collectText(tree);
+      expect(text).toContain('Tasks');
+      expect(text).toContain('Search this list');
+      expect(text).toContain('Select tasks');
+      expect(text).toContain('Reorder tasks');
+      expect(text).toContain('List');
+      expect(text.indexOf('Tasks')).toBeLessThan(text.indexOf('List'));
+
+      const searchBtn = findFirst(
+        tree,
+        (el) =>
+          el.type === mocks.TouchableOpacity && el.props.accessibilityLabel === 'Search this list',
+      );
+      const selectBtn = findFirst(
+        tree,
+        (el) =>
+          el.type === mocks.TouchableOpacity && el.props.accessibilityLabel === 'Select tasks',
+      );
+      const reorderBtn = findFirst(
+        tree,
+        (el) =>
+          el.type === mocks.TouchableOpacity && el.props.accessibilityLabel === 'Reorder tasks',
+      );
+      expect(searchBtn).not.toBeNull();
+      expect(selectBtn).not.toBeNull();
+      expect(reorderBtn).not.toBeNull();
+
+      (searchBtn!.props.onPress as () => void)();
+      (selectBtn!.props.onPress as () => void)();
+      (reorderBtn!.props.onPress as () => void)();
+      expect(onClose).toHaveBeenCalledTimes(3);
+      expect(onSearchTasks).not.toHaveBeenCalled();
+      expect(onSelectTasks).not.toHaveBeenCalled();
+      expect(onReorderTasks).not.toHaveBeenCalled();
+
+      vi.runAllTimers();
+      expect(onSearchTasks).toHaveBeenCalledTimes(1);
+      expect(onSelectTasks).toHaveBeenCalledTimes(1);
+      expect(onReorderTasks).toHaveBeenCalledTimes(1);
+    });
+
+    it('omits unavailable task rows while keeping the Tasks heading', () => {
+      const tree = ListOptionsModal({
+        visible: true,
+        list: ownedList,
+        onClose: vi.fn(),
+        onSearchTasks: vi.fn(),
+        onToggleArchive: vi.fn(),
+      });
+
+      const text = collectText(tree);
+      expect(text).toContain('Tasks');
+      expect(text).toContain('Search this list');
+      expect(text).not.toContain('Select tasks');
+      expect(text).not.toContain('Reorder tasks');
+      expect(text).toContain('List');
+      expect(text).toContain('Archive list');
+    });
+
     it('hides owner-only Share, Edit details, and Delete list options for non-owners', () => {
       const sharedTree = ListOptionsModal({
         visible: true,
@@ -762,7 +1343,10 @@ describe('mobile UX rendered component checks', () => {
         onDeleteList: vi.fn(),
       });
       const text = collectText(sharedTree);
+      expect(text).not.toContain('Tasks');
+      expect(text).toContain('List');
       expect(text).toContain('Unpin from widget');
+      expect(text).toContain('Leave list');
       expect(text).not.toContain('Share list access');
       expect(text).not.toContain('Edit list details');
       expect(text).not.toContain('Delete list');

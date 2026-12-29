@@ -142,9 +142,12 @@ vi.mock('../node_modules/react-native', () => mocks.reactNative);
 vi.mock('../node_modules/react-native/index.js', () => mocks.reactNative);
 vi.mock('lucide-react-native', () => ({
   CalendarClock: mocks.IconStub,
+  ChevronDown: mocks.IconStub,
   Copy: mocks.IconStub,
   Mic: mocks.IconStub,
   MicOff: mocks.IconStub,
+  Play: mocks.IconStub,
+  Plus: mocks.IconStub,
   Trash2: mocks.IconStub,
   X: mocks.IconStub,
 }));
@@ -228,7 +231,7 @@ describe('Issue #308 smarter field focus & keyboard dismissal (mobile TaskModal)
     expect(scrollView!.props.keyboardShouldPersistTaps).toBe('handled');
   });
 
-  it('disables autoFocus on TextInput when editing an existing task', () => {
+  it('shows two-line title display without autoFocus on open when editing, then autoFocuses on tap', () => {
     mocks.beginRender();
     const tree = TaskModal({
       visible: true,
@@ -238,8 +241,28 @@ describe('Issue #308 smarter field focus & keyboard dismissal (mobile TaskModal)
       onSave: vi.fn(),
     });
 
-    const input = findFirst(tree, (el) => el.type === mocks.TextInput);
+    const titleDisplay = findFirst(tree, (el) => el.props.testID === 'task-modal-title-display');
+    expect(titleDisplay).not.toBeNull();
+    const initialTitleInput = findFirst(
+      tree,
+      (el) => el.type === mocks.TextInput && el.props.accessibilityLabel === 'Task description',
+    );
+    expect(initialTitleInput).toBeNull();
+
+    (titleDisplay!.props.onPress as () => void)();
+    mocks.beginRender();
+    const editingTree = TaskModal({
+      visible: true,
+      isEditing: true,
+      initialText: 'Existing task',
+      onClose: vi.fn(),
+      onSave: vi.fn(),
+    });
+    const input = findFirst(
+      editingTree,
+      (el) => el.type === mocks.TextInput && el.props.accessibilityLabel === 'Task description',
+    );
     expect(input).not.toBeNull();
-    expect(input!.props.autoFocus).toBe(false);
+    expect(input!.props.autoFocus).toBe(true);
   });
 });

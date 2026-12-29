@@ -49,6 +49,7 @@ test.describe('Signed-in Auth & Profile Suite', () => {
 
     // Guest modal shows only statistics and themes, omitting protected notification controls
     await page.getByRole('button', { name: 'Guest Statistics & Themes' }).click();
+    await page.getByTestId('settings-nav-notifications').click();
     await expect(
       page.getByText('Sign in to configure Email, SMS, and Discord task notifications.'),
     ).toBeVisible();
@@ -141,6 +142,9 @@ test.describe('Signed-in Auth & Profile Suite', () => {
     const tzInput = page.getByLabel('Home time zone');
     await tzInput.fill('America/Chicago');
 
+    // Switch to Notifications to edit channels
+    await page.getByTestId('settings-nav-notifications').click();
+
     // Toggle Email Notifications
     const emailToggle = page.locator(
       "div.flex.items-center.justify-between:has-text('Email Notifications') button",
@@ -187,8 +191,32 @@ test.describe('Signed-in Auth & Profile Suite', () => {
     await page.getByTitle('Profile, Statistics & Themes').click();
     await expect(page.locator("input[placeholder='sYnX user']")).toHaveValue(newName);
     await expect(page.getByLabel('Home time zone')).toHaveValue('America/Chicago');
+    await page.getByTestId('settings-nav-notifications').click();
     await expect(phoneInput).toHaveValue('5551234567');
     await expect(discordInput).toHaveValue('https://discord.com/api/webhooks/123/abc');
+  });
+
+  test('saves display name and home time zone directly from Account settings', async ({ page }) => {
+    const user = createTestUser('account_save');
+    await signInAs(page, user);
+
+    await page.getByTitle('Profile, Statistics & Themes').click();
+    await expect(page.getByTestId('settings-section-account')).toBeVisible();
+    await expect(page.getByLabel('Home time zone')).not.toHaveValue('');
+
+    const newName = `Account Saved ${user.displayName}`;
+    await page.locator("input[placeholder='sYnX user']").fill(newName);
+    await page.getByLabel('Home time zone').fill('America/New_York');
+    await page.getByTestId('account-save-btn').click();
+    await expect(page.locator('aside').getByText(newName)).toBeVisible();
+
+    await page.reload();
+    await waitForHydration(page);
+    await expect(page.locator('aside').getByText(newName)).toBeVisible();
+
+    await page.getByTitle('Profile, Statistics & Themes').click();
+    await expect(page.locator("input[placeholder='sYnX user']")).toHaveValue(newName);
+    await expect(page.getByLabel('Home time zone')).toHaveValue('America/New_York');
   });
 
   test('unsaved notification settings prompt warns on close and allows cancel or discard', async ({
@@ -199,6 +227,7 @@ test.describe('Signed-in Auth & Profile Suite', () => {
 
     await page.getByTitle('Profile, Statistics & Themes').click();
     await expect(page.getByText('Usage Metrics')).toBeVisible();
+    await page.getByTestId('settings-nav-notifications').click();
 
     // Toggle email notification without saving
     const emailToggle = page.locator(
@@ -223,7 +252,7 @@ test.describe('Signed-in Auth & Profile Suite', () => {
     await expect(
       page.getByRole('heading', { name: 'Unsaved Notification Settings' }),
     ).not.toBeVisible();
-    await expect(page.getByText('Usage Metrics')).toBeVisible();
+    await expect(page.getByTestId('settings-section-notifications')).toBeVisible();
 
     // Try to close again and click Discard
     await closeBtn.click();
@@ -236,9 +265,7 @@ test.describe('Signed-in Auth & Profile Suite', () => {
     await expect(
       page.getByRole('heading', { name: 'Unsaved Notification Settings' }),
     ).not.toBeVisible();
-    await expect(
-      page.locator('div.fixed.inset-0').filter({ hasText: 'Usage Metrics' }),
-    ).not.toBeVisible();
+    await expect(page.getByTestId('settings-section-notifications')).not.toBeVisible();
   });
 
   test('accepts suggested display name from bottom banner', async ({ page }) => {

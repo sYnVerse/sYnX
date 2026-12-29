@@ -596,6 +596,7 @@ const mocks = vi.hoisted(() => {
   };
 
   const iconsMod = {
+    ArrowUpDown: icon('ArrowUpDown'),
     Search: icon('Search'),
     Plus: icon('Plus'),
     FolderKanban: icon('FolderKanban'),
@@ -611,6 +612,7 @@ const mocks = vi.hoisted(() => {
     ListTree: icon('ListTree'),
     Repeat: icon('Repeat'),
     Bell: icon('Bell'),
+    ChevronDown: icon('ChevronDown'),
     Play: icon('Play'),
     GripVertical: icon('GripVertical'),
     // WelcomeTutorialModal slides (imported via BottomTabNavigator)
@@ -619,6 +621,7 @@ const mocks = vi.hoisted(() => {
     Timer: icon('Timer'),
     Archive: icon('Archive'),
     CheckSquare: icon('CheckSquare'),
+    MoreHorizontal: icon('MoreHorizontal'),
   };
 
   return {
@@ -1216,6 +1219,13 @@ describe('mobile resume and cached startup (#198)', () => {
     )[0];
     expect(editBtn).toBeDefined();
     editBtn.props.onPress();
+    await flushAsync(2);
+
+    const titleDisplay = harness.findAll(
+      (n) => n.kind === 'host' && n.props.testID === 'task-modal-title-display',
+    )[0];
+    expect(titleDisplay).toBeDefined();
+    titleDisplay.props.onPress();
     await flushAsync(2);
 
     const descInput = harness.findAll(

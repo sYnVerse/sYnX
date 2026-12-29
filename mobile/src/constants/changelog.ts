@@ -6,6 +6,29 @@ export { MOBILE_APP_VERSION, MOBILE_VERSION };
 export const MOBILE_CHANGELOG: ReleaseNote[] = [
   {
     version: MOBILE_VERSION,
+    date: '2026-12-29',
+    title: "What's new?",
+    changes: [
+      {
+        type: 'NEW',
+        text: 'Combined Lists and Tasks into a single hub with a header list-picker sheet and automatic navigation into newly created lists.',
+      },
+      {
+        type: 'NEW',
+        text: 'Added a Connect AI Assistant (MCP) card in Settings → Integrations with one-tap endpoint and Claude Code command copy, VS Code install link, and setup guides.',
+      },
+      {
+        type: 'NEW',
+        text: 'Server-backed account settings now sync in real time across signed-in devices without overwriting unsaved edits.',
+      },
+      {
+        type: 'IMPR',
+        text: 'Improved task title wrapping and truncation for long task names.',
+      },
+    ],
+  },
+  {
+    version: 'v5.9.2',
     date: '2026-12-28',
     title: "What's new?",
     changes: [

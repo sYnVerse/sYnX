@@ -6,6 +6,7 @@ import {
   type ListActionContext,
 } from './context';
 import {
+  canDeleteTaskDirectly,
   normalizeRecurrence,
   SetTodoCompletedBaseFieldsSchema,
   StartTodoBaseFieldsSchema,
@@ -98,7 +99,13 @@ export async function handleCreateTask(ctx: ListActionContext) {
     return Response.json({ error: wishlistValidation.error }, { status: 400 });
   }
 
-  const created = await todoManager.create(
+  const rawClientTodoId = formData.get('clientTodoId');
+  const clientTodoId =
+    typeof rawClientTodoId === 'string' && rawClientTodoId.trim() !== ''
+      ? rawClientTodoId.trim()
+      : undefined;
+
+  const { todo: created, listRevision } = await todoManager.createWithRevision(
     text,
     priority,
     reminderAt,
@@ -108,6 +115,7 @@ export async function handleCreateTask(ctx: ListActionContext) {
     isLoggedIn ? userId : null,
     isLoggedIn ? userId : null,
     wishlistValidation.values,
+    clientTodoId ? { id: clientTodoId } : undefined,
   );
   scheduleActivityLog({
     listId: activeListId,
@@ -146,7 +154,24 @@ export async function handleCreateTask(ctx: ListActionContext) {
       actorClientId,
     });
   }
-  return { success: true, unarchivedList };
+  const canEdit = hasOwnership || (isLoggedIn && activeShareMode === 'public_edit');
+  const todo = {
+    ...created,
+    canDeleteDirectly: canDeleteTaskDirectly({
+      tasks: [
+        {
+          id: created.id,
+          parentId: created.parentId ?? null,
+          createdBy: created.createdBy ?? null,
+        },
+      ],
+      taskId: created.id,
+      userId: isLoggedIn ? userId : null,
+      isOwner: hasOwnership,
+      canEdit,
+    }),
+  };
+  return { success: true, todo, listRevision, unarchivedList };
 }
 
 export async function handleToggleTask(ctx: ListActionContext) {
@@ -557,7 +582,7 @@ export async function handleDeleteTask(ctx: ListActionContext) {
       });
     }
   }
-  if (result.kind === 'deleted') return { success: true };
+  if (result.kind === 'deleted') return { success: true, deletedId: id };
   if (result.kind === 'requested') {
     return {
       success: true,

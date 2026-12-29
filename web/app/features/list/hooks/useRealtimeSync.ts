@@ -14,17 +14,29 @@ import {
   isTerminalSyncProbeStatus,
   parseSyncServerEvent,
   type ApiEndpoint,
+  type UserSettingsSyncScope,
 } from '@synx/shared';
 import { callWebApi } from '~/lib/api-client';
 import { getWebSyncClientId } from '../realtime-client-id';
 
 export const GOOGLE_TASKS_CHANGED_EVENT = 'synx:google-tasks-changed';
+export const USER_SETTINGS_CHANGED_EVENT = 'synx:user-settings-changed';
 
 function emitWebGoogleTasksChanged(callback: (() => void) | undefined): void {
   callback?.();
   if (typeof window === 'undefined') return;
   if (typeof window.dispatchEvent !== 'function') return;
   window.dispatchEvent(new CustomEvent(GOOGLE_TASKS_CHANGED_EVENT));
+}
+
+function emitWebUserSettingsChanged(
+  scope: UserSettingsSyncScope,
+  callback: ((scope: UserSettingsSyncScope) => void) | undefined,
+): void {
+  callback?.(scope);
+  if (typeof window === 'undefined') return;
+  if (typeof window.dispatchEvent !== 'function') return;
+  window.dispatchEvent(new CustomEvent(USER_SETTINGS_CHANGED_EVENT, { detail: { scope } }));
 }
 
 export interface UseRealtimeSyncOptions {
@@ -37,6 +49,7 @@ export interface UseRealtimeSyncOptions {
   hasQueuedSaves?: boolean;
   onExternalSyncReason?: (reason: string, listId?: string) => void;
   onGoogleTasksChanged?: () => void;
+  onUserSettingsChanged?: (scope: UserSettingsSyncScope) => void;
 }
 
 export interface UseRealtimeSyncResult {
@@ -239,6 +252,7 @@ interface WebUserChannelEventContext {
   userCtrl: ChannelController;
   listCtrl: ChannelController;
   onGoogleTasksChanged: (() => void) | undefined;
+  onUserSettingsChanged: ((scope: UserSettingsSyncScope) => void) | undefined;
   onExternalSyncReason: ((reason: string, listId?: string) => void) | undefined;
   scheduleRevalidate: () => void;
   syncReconnectingIndicator: () => void;
@@ -274,11 +288,23 @@ function handleWebUserSessionRevokedEvent(ctx: WebUserChannelEventContext): void
   void ctx.runRevalidate();
 }
 
+function handleWebUserSettingsChangedEvent(ctx: WebUserChannelEventContext): void {
+  if (ctx.parsed.type !== 'user_settings_changed') return;
+  if (ctx.parsed.actorClientId && ctx.parsed.actorClientId === ctx.clientId) return;
+  const { scope } = ctx.parsed;
+  if (scope === 'integrations' || scope === 'all') {
+    emitWebGoogleTasksChanged(ctx.onGoogleTasksChanged);
+  }
+  emitWebUserSettingsChanged(scope, ctx.onUserSettingsChanged);
+  ctx.scheduleRevalidate();
+}
+
 const WEB_USER_EVENT_HANDLERS: Partial<
   Record<SyncServerEventParsed['type'], (ctx: WebUserChannelEventContext) => void>
 > = {
   connected: handleWebUserConnectedEvent,
   google_tasks_changed: (ctx) => emitWebGoogleTasksChanged(ctx.onGoogleTasksChanged),
+  user_settings_changed: handleWebUserSettingsChangedEvent,
   lists_changed: handleWebUserListChangeEvent,
   delete_requests_changed: handleWebUserListChangeEvent,
   list_archived: handleWebUserListChangeEvent,
@@ -287,6 +313,26 @@ const WEB_USER_EVENT_HANDLERS: Partial<
 
 function handleWebUserChannelEvent(ctx: WebUserChannelEventContext): void {
   WEB_USER_EVENT_HANDLERS[ctx.parsed.type]?.(ctx);
+}
+
+function useLatestSyncCallbacks(callbacks: {
+  onExternalSyncReason?: (reason: string, listId?: string) => void;
+  onGoogleTasksChanged?: () => void;
+  onUserSettingsChanged?: (scope: UserSettingsSyncScope) => void;
+}) {
+  const onExternalSyncReasonRef = useRef(callbacks.onExternalSyncReason);
+  const onGoogleTasksChangedRef = useRef(callbacks.onGoogleTasksChanged);
+  const onUserSettingsChangedRef = useRef(callbacks.onUserSettingsChanged);
+  useEffect(() => {
+    onExternalSyncReasonRef.current = callbacks.onExternalSyncReason;
+    onGoogleTasksChangedRef.current = callbacks.onGoogleTasksChanged;
+    onUserSettingsChangedRef.current = callbacks.onUserSettingsChanged;
+  }, [
+    callbacks.onExternalSyncReason,
+    callbacks.onGoogleTasksChanged,
+    callbacks.onUserSettingsChanged,
+  ]);
+  return { onExternalSyncReasonRef, onGoogleTasksChangedRef, onUserSettingsChangedRef };
 }
 
 /**
@@ -304,15 +350,12 @@ export function useRealtimeSync({
   hasQueuedSaves = false,
   onExternalSyncReason,
   onGoogleTasksChanged,
+  onUserSettingsChanged,
 }: UseRealtimeSyncOptions): UseRealtimeSyncResult {
   const revalidator = useRevalidator();
   const revalidatorRef = useRef(revalidator);
-  const onExternalSyncReasonRef = useRef(onExternalSyncReason);
-  const onGoogleTasksChangedRef = useRef(onGoogleTasksChanged);
-  useEffect(() => {
-    onExternalSyncReasonRef.current = onExternalSyncReason;
-    onGoogleTasksChangedRef.current = onGoogleTasksChanged;
-  }, [onExternalSyncReason, onGoogleTasksChanged]);
+  const { onExternalSyncReasonRef, onGoogleTasksChangedRef, onUserSettingsChangedRef } =
+    useLatestSyncCallbacks({ onExternalSyncReason, onGoogleTasksChanged, onUserSettingsChanged });
   const [isOnline, setIsOnline] = useState<boolean>(() =>
     typeof navigator !== 'undefined' ? navigator.onLine !== false : true,
   );
@@ -557,6 +600,7 @@ export function useRealtimeSync({
           userCtrl,
           listCtrl: listCtrlRef.current,
           onGoogleTasksChanged: onGoogleTasksChangedRef.current,
+          onUserSettingsChanged: onUserSettingsChangedRef.current,
           onExternalSyncReason: onExternalSyncReasonRef.current,
           scheduleRevalidate,
           syncReconnectingIndicator,
@@ -654,6 +698,9 @@ export function useRealtimeSync({
     scheduleRevalidate,
     scheduleSyncIndicator,
     syncReconnectingIndicator,
+    onExternalSyncReasonRef,
+    onGoogleTasksChangedRef,
+    onUserSettingsChangedRef,
   ]);
 
   // List-channel lifecycle: reconnects on list switch without disturbing the user socket.
@@ -872,6 +919,7 @@ export function useRealtimeSync({
     scheduleRevalidate,
     scheduleSyncIndicator,
     syncReconnectingIndicator,
+    onExternalSyncReasonRef,
   ]);
 
   const syncStatusText = resolveWebSyncStatusText({

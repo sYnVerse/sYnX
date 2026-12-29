@@ -28,68 +28,10 @@ concurrency:
 jobs:
   changes:
     name: Detect changes
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
+    uses: ./.github/workflows/detect-changes.yml
     permissions:
       contents: read
       pull-requests: read # dorny/paths-filter lists PR files through the API
-    outputs:
-      backend: ${{ steps.filter.outputs.backend }}
-      web: ${{ steps.filter.outputs.web }}
-      mobile: ${{ steps.filter.outputs.mobile }}
-    steps:
-      - uses: actions/checkout@v7
-      # On pull requests this compares against the base branch.
-      - uses: dorny/paths-filter@v4
-        id: filter
-        with:
-          filters: |
-            backend:
-              - 'backend/**'
-              - 'shared/**'
-              - 'test/**'
-              - 'package.json'
-              - 'package-lock.json'
-              - '.npmrc'
-              - '.nvmrc'
-              - 'tsconfig.json'
-              - 'vitest.config.ts'
-              - 'oxlint.config.ts'
-              - 'oxfmt.config.ts'
-              - '.editorconfig'
-              - '.github/workflows/ci.yml'
-            web:
-              - 'web/**'
-              - 'shared/**'
-              - 'test/**'
-              - 'e2e/**'
-              - 'scripts/**'
-              - 'package.json'
-              - 'package-lock.json'
-              - '.npmrc'
-              - '.nvmrc'
-              - 'tsconfig*.json'
-              - 'vitest.config.ts'
-              - 'oxlint.config.ts'
-              - 'oxfmt.config.ts'
-              - '.editorconfig'
-              - '.github/scripts/mobile-fingerprint-*.mjs'
-              - '.github/workflows/ci.yml'
-            mobile:
-              - 'mobile/**'
-              - 'shared/**'
-              - 'test/mobile-*.ts'
-              - 'test/android-*.ts'
-              - 'test/widget-*.ts'
-              - 'test/post-build-comment.test.ts'
-              - 'test/tsconfig.mobile.json'
-              - 'package.json'
-              - 'package-lock.json'
-              - 'oxlint.config.ts'
-              - 'oxfmt.config.ts'
-              - '.editorconfig'
-              - '.github/scripts/mobile-fingerprint-*.mjs'
-              - '.github/workflows/ci.yml'
 
   backend:
     name: Backend
@@ -135,6 +77,8 @@ jobs:
       - name: Verify React Compiler transform
         run: node scripts/verify-react-compiler-bundle.mjs --transform-only
       - name: Tests
+        env:
+          SYNX_EXCLUDE_MOBILE_TESTS: '1'
         run: npm test -- --run --maxWorkers=2
       - name: Web typecheck
         run: npm run typecheck

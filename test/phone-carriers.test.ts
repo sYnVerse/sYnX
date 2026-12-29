@@ -10,7 +10,7 @@ import { PHONE_CARRIERS as SHARED_INDEX_CARRIERS } from '../shared';
 import { PHONE_CARRIERS as MOBILE_INDEX_CARRIERS } from '../mobile/src/shared';
 import serverSource from '../backend/server.ts?raw';
 import * as mobileTheme from '../mobile/src/theme/theme';
-import { findAll, findFirst, collectText } from './helpers/jsxTree';
+import { findAll, findFirst, collectText, expandJsxTree } from './helpers/jsxTree';
 
 const webMocks = vi.hoisted(() => {
   const jsx = (type: unknown, props: Record<string, unknown> | null, key?: unknown) => ({
@@ -22,6 +22,11 @@ const webMocks = vi.hoisted(() => {
   const react: Record<string, unknown> = {
     ...jsxRuntime,
     Suspense: ({ children }: { children?: unknown }) => children,
+    useState: (initial: unknown) => [
+      typeof initial === 'function' ? (initial as () => unknown)() : initial,
+      () => {},
+    ],
+    useEffect: () => {},
   };
   react.default = react;
   return { jsxRuntime, react };
@@ -50,8 +55,7 @@ vi.mock('~/components/SignOutConfirmModal', () => ({
   }),
 }));
 vi.mock('~/components/WebModal', () => ({
-  WebModal: ({ isOpen, children }: { isOpen: boolean; children?: unknown }) =>
-    isOpen ? children : null,
+  WebModal: ({ open, children }: { open: boolean; children?: unknown }) => (open ? children : null),
 }));
 vi.mock('~/constants/changelog', () => ({
   WEB_VERSION: '0.0.0',
@@ -125,46 +129,49 @@ describe('shared phone carrier list', () => {
 describe('carrier list is not duplicated', () => {
   it('web settings render <select> options matching all shared PHONE_CARRIERS', () => {
     const setPhoneCarrier = vi.fn();
-    const tree = ProfileModal({
-      isProfileOpen: true,
-      requestCloseProfile: vi.fn(),
-      profileLabel: { primary: 'Test User', secondary: 'test@example.com', initials: 'TU' },
-      displayNameInput: 'Test User',
-      setDisplayNameInput: vi.fn(),
-      email: 'test@example.com',
-      userId: 'user-1',
-      showToast: vi.fn(),
-      pendingNameSuggestion: null,
-      acceptNameSuggestion: vi.fn(),
-      dismissNameSuggestion: vi.fn(),
-      isLoggedIn: true,
-      homeTimeZoneInput: 'UTC',
-      setHomeTimeZoneInput: vi.fn(),
-      timeZoneOptions: ['UTC'],
-      browserTimeZone: 'UTC',
-      stats: { totalLists: 1, totalTasks: 2, completedTasks: 1 },
-      theme: 'dark',
-      changeTheme: vi.fn(),
-      emailEnabled: false,
-      setEmailEnabled: vi.fn(),
-      smsEnabled: true,
-      setSmsEnabled: vi.fn(),
-      phoneInput: '+15551234567',
-      setPhoneInput: vi.fn(),
-      phoneCarrier: 'verizon',
-      setPhoneCarrier,
-      discordEnabled: false,
-      setDiscordEnabled: vi.fn(),
-      discordInput: '',
-      setDiscordInput: vi.fn(),
-      handleSaveSettings: () => true,
-      setIsProfileOpen: vi.fn(),
-      setIsChangelogOpenedManually: vi.fn(),
-      handleExportData: vi.fn(),
-      handleExportCompletionsCsv: vi.fn(),
-      smartQuickAddEnabled: false,
-      setSmartQuickAddEnabled: vi.fn(),
-    });
+    const tree = expandJsxTree(
+      ProfileModal({
+        isProfileOpen: true,
+        initialCategory: 'notifications',
+        requestCloseProfile: vi.fn(),
+        profileLabel: { primary: 'Test User', secondary: 'test@example.com', initials: 'TU' },
+        displayNameInput: 'Test User',
+        setDisplayNameInput: vi.fn(),
+        email: 'test@example.com',
+        userId: 'user-1',
+        showToast: vi.fn(),
+        pendingNameSuggestion: null,
+        acceptNameSuggestion: vi.fn(),
+        dismissNameSuggestion: vi.fn(),
+        isLoggedIn: true,
+        homeTimeZoneInput: 'UTC',
+        setHomeTimeZoneInput: vi.fn(),
+        timeZoneOptions: ['UTC'],
+        browserTimeZone: 'UTC',
+        stats: { totalLists: 1, totalTasks: 2, completedTasks: 1 },
+        theme: 'dark',
+        changeTheme: vi.fn(),
+        emailEnabled: false,
+        setEmailEnabled: vi.fn(),
+        smsEnabled: true,
+        setSmsEnabled: vi.fn(),
+        phoneInput: '+15551234567',
+        setPhoneInput: vi.fn(),
+        phoneCarrier: 'verizon',
+        setPhoneCarrier,
+        discordEnabled: false,
+        setDiscordEnabled: vi.fn(),
+        discordInput: '',
+        setDiscordInput: vi.fn(),
+        handleSaveSettings: () => true,
+        setIsProfileOpen: vi.fn(),
+        setIsChangelogOpenedManually: vi.fn(),
+        handleExportData: vi.fn(),
+        handleExportCompletionsCsv: vi.fn(),
+        smartQuickAddEnabled: false,
+        setSmartQuickAddEnabled: vi.fn(),
+      }),
+    );
 
     const carrierSelect = findFirst(
       tree,
