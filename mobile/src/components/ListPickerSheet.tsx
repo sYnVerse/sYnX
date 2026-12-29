@@ -115,6 +115,89 @@ const PickerGroup: React.FC<PickerGroupProps> = ({ label, items, activeListId, o
   );
 };
 
+interface PickerSearchBoxProps {
+  value: string;
+  onChange: (value: string) => void;
+}
+
+const PickerSearchBox: React.FC<PickerSearchBoxProps> = ({ value, onChange }) => {
+  const { theme } = useTheme();
+  return (
+    <View
+      style={[styles.searchBox, { backgroundColor: theme.inputBg, borderColor: theme.inputBorder }]}
+    >
+      <Search size={16} color={theme.inputPlaceholder} />
+      <TextInput
+        testID="list-picker-search"
+        style={[styles.searchInput, { color: theme.textPrimary }]}
+        placeholder="Filter lists..."
+        placeholderTextColor={theme.inputPlaceholder}
+        value={value}
+        onChangeText={onChange}
+        accessibilityLabel="Filter lists"
+      />
+      {value.length > 0 ? (
+        <TouchableOpacity
+          onPress={() => onChange('')}
+          accessibilityRole="button"
+          accessibilityLabel="Clear list filter"
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+        >
+          <X size={15} color={theme.textMuted} />
+        </TouchableOpacity>
+      ) : null}
+    </View>
+  );
+};
+
+interface PickerFooterProps {
+  onCreateList?: () => void;
+  onOpenListsManager?: () => void;
+  onAction: (action?: () => void) => void;
+}
+
+const PickerFooter: React.FC<PickerFooterProps> = ({
+  onCreateList,
+  onOpenListsManager,
+  onAction,
+}) => {
+  const { theme } = useTheme();
+  if (!onCreateList && !onOpenListsManager) return null;
+  return (
+    <View style={[styles.footer, { borderTopColor: theme.cardBorder }]}>
+      {onCreateList ? (
+        <TouchableOpacity
+          testID="list-picker-new-list-btn"
+          style={[styles.footerBtn, { backgroundColor: theme.accent }]}
+          onPress={() => onAction(onCreateList)}
+          accessibilityRole="button"
+          accessibilityLabel="Create or manage lists"
+        >
+          <Plus size={16} color="#FFFFFF" />
+          <Text style={styles.footerPrimaryText}>New / manage</Text>
+        </TouchableOpacity>
+      ) : null}
+      {onOpenListsManager ? (
+        <TouchableOpacity
+          testID="list-picker-manage-btn"
+          style={[
+            styles.footerBtn,
+            { backgroundColor: theme.inputBg, borderColor: theme.inputBorder, borderWidth: 1 },
+          ]}
+          onPress={() => onAction(onOpenListsManager)}
+          accessibilityRole="button"
+          accessibilityLabel="All lists and smart views"
+        >
+          <FolderKanban size={15} color={theme.accent} />
+          <Text style={[styles.footerSecondaryText, { color: theme.textPrimary }]}>
+            All lists &amp; views
+          </Text>
+        </TouchableOpacity>
+      ) : null}
+    </View>
+  );
+};
+
 export const ListPickerSheet: React.FC<ListPickerSheetProps> = ({
   visible,
   onClose,
@@ -177,33 +260,7 @@ export const ListPickerSheet: React.FC<ListPickerSheetProps> = ({
         </TouchableOpacity>
       </View>
 
-      <View
-        style={[
-          styles.searchBox,
-          { backgroundColor: theme.inputBg, borderColor: theme.inputBorder },
-        ]}
-      >
-        <Search size={16} color={theme.inputPlaceholder} />
-        <TextInput
-          testID="list-picker-search"
-          style={[styles.searchInput, { color: theme.textPrimary }]}
-          placeholder="Filter lists..."
-          placeholderTextColor={theme.inputPlaceholder}
-          value={query}
-          onChangeText={setQuery}
-          accessibilityLabel="Filter lists"
-        />
-        {query.length > 0 ? (
-          <TouchableOpacity
-            onPress={() => setQuery('')}
-            accessibilityRole="button"
-            accessibilityLabel="Clear list filter"
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-          >
-            <X size={15} color={theme.textMuted} />
-          </TouchableOpacity>
-        ) : null}
-      </View>
+      <PickerSearchBox value={query} onChange={setQuery} />
 
       <ScrollView
         style={styles.listScroll}
@@ -232,39 +289,11 @@ export const ListPickerSheet: React.FC<ListPickerSheetProps> = ({
         )}
       </ScrollView>
 
-      {onCreateList || onOpenListsManager ? (
-        <View style={[styles.footer, { borderTopColor: theme.cardBorder }]}>
-          {onCreateList ? (
-            <TouchableOpacity
-              testID="list-picker-new-list-btn"
-              style={[styles.footerBtn, { backgroundColor: theme.accent }]}
-              onPress={() => handleFooterAction(onCreateList)}
-              accessibilityRole="button"
-              accessibilityLabel="Create or manage lists"
-            >
-              <Plus size={16} color="#FFFFFF" />
-              <Text style={styles.footerPrimaryText}>New / manage</Text>
-            </TouchableOpacity>
-          ) : null}
-          {onOpenListsManager ? (
-            <TouchableOpacity
-              testID="list-picker-manage-btn"
-              style={[
-                styles.footerBtn,
-                { backgroundColor: theme.inputBg, borderColor: theme.inputBorder, borderWidth: 1 },
-              ]}
-              onPress={() => handleFooterAction(onOpenListsManager)}
-              accessibilityRole="button"
-              accessibilityLabel="All lists and smart views"
-            >
-              <FolderKanban size={15} color={theme.accent} />
-              <Text style={[styles.footerSecondaryText, { color: theme.textPrimary }]}>
-                All lists &amp; views
-              </Text>
-            </TouchableOpacity>
-          ) : null}
-        </View>
-      ) : null}
+      <PickerFooter
+        onCreateList={onCreateList}
+        onOpenListsManager={onOpenListsManager}
+        onAction={handleFooterAction}
+      />
     </MobileModal>
   );
 };
