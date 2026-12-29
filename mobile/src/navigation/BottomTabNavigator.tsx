@@ -229,35 +229,6 @@ function SyncStatusPill(props: {
   );
 }
 
-function useDeferredNewListRequest(token: string | null) {
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const clear = useCallback(() => {
-    if (timerRef.current !== null) {
-      clearTimeout(timerRef.current);
-      timerRef.current = null;
-    }
-  }, []);
-
-  const schedule = useCallback(
-    (request: () => void) => {
-      clear();
-      timerRef.current = setTimeout(() => {
-        timerRef.current = null;
-        request();
-      }, 0);
-    },
-    [clear],
-  );
-
-  useEffect(() => clear, [clear]);
-  useEffect(() => {
-    if (!token) clear();
-  }, [clear, token]);
-
-  return schedule;
-}
-
 const MainAppContent: React.FC<BottomTabNavigatorProps> = ({ onNavigationReady }) => {
   const {
     token,
@@ -287,7 +258,6 @@ const MainAppContent: React.FC<BottomTabNavigatorProps> = ({ onNavigationReady }
   const [activeTimeInsights, setActiveTimeInsights] = useState(false);
   const [editingSmartTask, setEditingSmartTask] = useState<SmartViewTask | null>(null);
   const [testLoginError, setTestLoginError] = useState<string | null>(null);
-  const scheduleNewListRequest = useDeferredNewListRequest(token);
   const clearListsSubViews = useCallback(() => {
     setActiveSmartView(null);
     setActiveTimeInsights(false);
@@ -599,7 +569,7 @@ const MainAppContent: React.FC<BottomTabNavigatorProps> = ({ onNavigationReady }
       onCreateNewList: () => {
         clearListsSubViews();
         handleTabSwitch('lists');
-        scheduleNewListRequest(deepLinks.requestNewList);
+        deepLinks.requestNewListDeferred();
       },
       showArchivedRequestId: deepLinks.showArchivedRequestId,
       clearShowArchivedRequest: deepLinks.clearShowArchivedRequest,
@@ -648,7 +618,6 @@ const MainAppContent: React.FC<BottomTabNavigatorProps> = ({ onNavigationReady }
       availableSmartViewLists,
       clearListsSubViews,
       deepLinks,
-      scheduleNewListRequest,
       editingSmartTask,
       goToMyLists,
       handleTabSwitch,

@@ -13,6 +13,7 @@ import {
   type TodoList,
 } from '../shared';
 import { mapDeepLinkSettingsSection, type TabRouteName } from './navigationRoutes';
+import { useDeferredNewListRequest } from './useDeferredNewListRequest';
 
 export interface NewTaskRequest {
   id: number;
@@ -523,7 +524,7 @@ function useDeepLinkSubscriptions(options: {
   }, [handleDeepLink]);
 }
 
-function useDeepLinkRequestState() {
+function useDeepLinkRequestState(userId?: string) {
   const [newTaskRequest, setNewTaskRequest] = useState<NewTaskRequest | null>(null);
   const [openTaskRequest, setOpenTaskRequest] = useState<OpenTaskRequest | null>(null);
   const [pickPinnedListRequest, setPickPinnedListRequest] = useState<number | null>(null);
@@ -548,6 +549,12 @@ function useDeepLinkRequestState() {
   const [pendingWishlistRequest, setPendingWishlistRequest] =
     useState<PendingWishlistRequest | null>(null);
 
+  const requestNewList = useCallback(
+    () => setNewListRequestId((prev) => Math.max(Date.now(), (prev ?? 0) + 1)),
+    [],
+  );
+  const requestNewListDeferred = useDeferredNewListRequest(requestNewList, userId);
+
   return {
     newTaskRequest,
     setNewTaskRequest,
@@ -569,10 +576,8 @@ function useDeepLinkRequestState() {
     clearListsSearchQueryRequest: useCallback(() => setListsSearchQueryRequest(null), []),
     newListRequestId,
     setNewListRequestId,
-    requestNewList: useCallback(
-      () => setNewListRequestId((prev) => Math.max(Date.now(), (prev ?? 0) + 1)),
-      [],
-    ),
+    requestNewList,
+    requestNewListDeferred,
     clearNewListRequest: useCallback(() => setNewListRequestId(null), []),
     showArchivedRequestId,
     setShowArchivedRequestId,
@@ -587,7 +592,7 @@ function useDeepLinkRequestState() {
 }
 
 export function useDeepLinkRouting(options: UseDeepLinkRoutingOptions) {
-  const reqs = useDeepLinkRequestState();
+  const reqs = useDeepLinkRequestState(options.userId);
   const allSmartSourceTodosRef = useRef(options.allSmartSourceTodos);
   const allListsDataRef = useRef(options.allListsData);
   const toggleSmartTimerRef = useRef(options.toggleSmartTimer);
@@ -654,6 +659,7 @@ export function useDeepLinkRouting(options: UseDeepLinkRoutingOptions) {
     clearListsSearchQueryRequest: reqs.clearListsSearchQueryRequest,
     newListRequestId: reqs.newListRequestId,
     requestNewList: reqs.requestNewList,
+    requestNewListDeferred: reqs.requestNewListDeferred,
     clearNewListRequest: reqs.clearNewListRequest,
     showArchivedRequestId: reqs.showArchivedRequestId,
     clearShowArchivedRequest: reqs.clearShowArchivedRequest,
