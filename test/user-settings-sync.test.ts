@@ -7,6 +7,7 @@ import {
   parseSyncServerEvent,
   resolveSettingsUpdateScope,
 } from '../shared/sync-events';
+import * as providerProfile from '../backend/services/provider-profile.server';
 import { cloudflareContext } from '../backend/services/context.server';
 import { handleApiRequest } from '../backend/api/router';
 import {
@@ -66,19 +67,19 @@ function makeApiHarness(testUser: string, testEmail: string) {
   const send = async (
     path: string,
     method: string,
-    body: Record<string, unknown>,
+    body?: Record<string, unknown>,
     clientId?: string,
   ) => {
     const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
       Authorization: authHeader,
     };
+    if (body !== undefined) headers['Content-Type'] = 'application/json';
     if (clientId) headers[X_SYNX_CLIENT_ID_HEADER] = clientId;
     const res = await handleApiRequest(
       new Request(`http://127.0.0.1:8788${path}`, {
         method,
         headers,
-        body: JSON.stringify(body),
+        body: body !== undefined ? JSON.stringify(body) : undefined,
       }),
       routerCtx,
     );
@@ -339,5 +340,29 @@ describe('backend and web user settings broadcast emission (#572)', () => {
       },
     ]);
     expect(apiEvents).toEqual([]);
+  });
+
+  it('broadcasts account scope from GET /api/v1/settings when provider profile sync changes', async () => {
+    const { send, userEvents } = makeApiHarness(TEST_USER, TEST_EMAIL);
+    const spy = vi
+      .spyOn(providerProfile, 'syncProviderProfile')
+      .mockImplementationOnce(async (_db, input) => {
+        input.onProfileChanged?.();
+      })
+      .mockResolvedValueOnce();
+
+    try {
+      expect((await send('/api/v1/settings', 'GET')).status).toBe(200);
+      expect((await send('/api/v1/settings', 'GET')).status).toBe(200);
+    } finally {
+      spy.mockRestore();
+    }
+
+    expect(userEvents).toEqual([
+      {
+        channel: `user:${TEST_USER}`,
+        event: { type: 'user_settings_changed', scope: 'account' },
+      },
+    ]);
   });
 });

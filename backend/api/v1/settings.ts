@@ -79,6 +79,12 @@ export async function loader({ request, context }: ApiRouteArgs) {
     email: user.email,
     accessToken: user.token,
     issuer: getAuthSettings(request, env).issuer,
+    onProfileChanged: () => {
+      broadcastUserEvent(getCloudflareContext(context).ctx, env, user.userId, {
+        type: 'user_settings_changed',
+        scope: 'account',
+      });
+    },
   });
 
   const row = await db
