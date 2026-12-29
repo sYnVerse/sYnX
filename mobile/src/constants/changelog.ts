@@ -10,6 +10,25 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
     title: "What's new?",
     changes: [
       {
+        type: 'FIX',
+        text: 'Reduced Google Tasks daily API quota usage by caching OAuth access tokens, excluding token refreshes from the daily sync quota, and spacing background pulls to 30 minutes.',
+      },
+      {
+        type: 'FIX',
+        text: 'Tapping the active Settings or Lists tab in the bottom navigation bar now returns to the hub home screen while preserving unsaved-changes prompts.',
+      },
+      {
+        type: 'FIX',
+        text: 'Hid completed tasks from Calendar date dots and the active daily schedule, moving scheduled completed tasks into a collapsed-by-default Completed section that resets when switching dates or lists.',
+      },
+    ],
+  },
+  {
+    version: 'v5.10.0',
+    date: '2026-12-29',
+    title: "What's new?",
+    changes: [
+      {
         type: 'NEW',
         text: 'Combined Lists and Tasks into a single hub with a header list-picker sheet and automatic navigation into newly created lists.',
       },
