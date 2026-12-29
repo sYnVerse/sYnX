@@ -61,7 +61,7 @@ async function dispatchFCMMessageBody(
       const errText = await response.text();
       console.error(`[FCM] ${logLabel} failed with status ${response.status}: ${errText}`);
       if (isInvalidTokenResponse(errText) && env.DB) {
-        await removeDeviceToken(env.DB as D1Database, token);
+        await removeDeviceToken(env.DB, token);
       }
       return false;
     }
@@ -146,25 +146,46 @@ export async function sendFCMSilentDataPush(
  * (a bad payload) are not the token's fault and keep it.
  */
 export function isInvalidTokenResponse(body: string): boolean {
-  type FcmErrorDetail = { errorCode?: string; fieldViolations?: { field?: string }[] };
-  type FcmError = { status?: string; message?: string; details?: FcmErrorDetail[] };
-  let error: FcmError | null = null;
+  let status: string | undefined;
+  let message = '';
+  let details: unknown[] = [];
   try {
-    error = (JSON.parse(body) as { error?: FcmError })?.error ?? null;
+    const parsed: unknown = JSON.parse(body);
+    if (typeof parsed === 'object' && parsed !== null && 'error' in parsed) {
+      const error = parsed.error;
+      if (typeof error === 'object' && error !== null) {
+        if ('status' in error && typeof error.status === 'string') {
+          status = error.status;
+        }
+        if ('message' in error && typeof error.message === 'string') {
+          message = error.message;
+        }
+        if ('details' in error && Array.isArray(error.details)) {
+          details = error.details;
+        }
+      }
+    }
   } catch {
     // Non-JSON error body
   }
-  const details = Array.isArray(error?.details) ? error.details : [];
-  const errorCodes = details.map((d) => d?.errorCode);
+  const errorCodes = details.map((d) =>
+    typeof d === 'object' && d !== null && 'errorCode' in d && typeof d.errorCode === 'string'
+      ? d.errorCode
+      : undefined,
+  );
 
   // Require FCM's UNREGISTERED code: a bare 404 can also mean a wrong project
   // ID, and that must not wipe every token.
   if (errorCodes.includes('UNREGISTERED')) return true;
-  if (error?.status === 'INVALID_ARGUMENT' || errorCodes.includes('INVALID_ARGUMENT')) {
-    const pointsAtToken = details.some((d) =>
-      (d?.fieldViolations ?? []).some((f) => f?.field === 'message.token'),
-    );
-    return pointsAtToken || /registration token/i.test(String(error?.message ?? ''));
+  if (status === 'INVALID_ARGUMENT' || errorCodes.includes('INVALID_ARGUMENT')) {
+    const pointsAtToken = details.some((d) => {
+      if (typeof d !== 'object' || d === null || !('fieldViolations' in d)) return false;
+      if (!Array.isArray(d.fieldViolations)) return false;
+      return d.fieldViolations.some(
+        (f) => typeof f === 'object' && f !== null && 'field' in f && f.field === 'message.token',
+      );
+    });
+    return pointsAtToken || /registration token/i.test(message);
   }
   return false;
 }
@@ -224,7 +245,7 @@ async function getGoogleOAuthToken(
       return null;
     }
 
-    const tokenData = (await tokenRes.json()) as { access_token?: string };
+    const tokenData = await tokenRes.json<{ access_token?: string }>();
     return tokenData.access_token || null;
   } catch (e) {
     console.error('[FCM] getGoogleOAuthToken error:', e);

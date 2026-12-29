@@ -249,31 +249,28 @@ export function parsePkceCookie(request: Request): OAuthPkceChallenge | null {
   if (!raw) return null;
 
   try {
-    const parsed = JSON.parse(raw) as {
-      state?: unknown;
-      verifier?: unknown;
-      redirectTo?: unknown;
-      addAccount?: unknown;
-    };
-    if (
-      typeof parsed.state !== 'string' ||
-      !parsed.state ||
-      typeof parsed.verifier !== 'string' ||
-      !parsed.verifier
-    ) {
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== 'object' || parsed === null) {
+      return null;
+    }
+    const state = 'state' in parsed ? parsed.state : undefined;
+    const verifier = 'verifier' in parsed ? parsed.verifier : undefined;
+    const redirectTo = 'redirectTo' in parsed ? parsed.redirectTo : undefined;
+    const addAccount = 'addAccount' in parsed ? parsed.addAccount : undefined;
+    if (typeof state !== 'string' || !state || typeof verifier !== 'string' || !verifier) {
       return null;
     }
     const challenge: OAuthPkceChallenge = {
-      state: parsed.state,
-      verifier: parsed.verifier,
+      state,
+      verifier,
     };
     const safeRedirect = parseSafeRedirectTo(
-      typeof parsed.redirectTo === 'string' ? parsed.redirectTo : undefined,
+      typeof redirectTo === 'string' ? redirectTo : undefined,
     );
     if (safeRedirect) {
       challenge.redirectTo = safeRedirect;
     }
-    if (parsed.addAccount === true) {
+    if (addAccount === true) {
       challenge.addAccount = true;
     }
     return challenge;

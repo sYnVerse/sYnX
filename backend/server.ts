@@ -1,4 +1,4 @@
-import { createRequestHandler, type ServerBuild } from 'react-router';
+import { createRequestHandler } from 'react-router';
 // @ts-ignore This file won’t exist if it hasn’t yet been built
 import * as build from 'virtual:react-router/server-build';
 import { getLoadContext } from './load-context';
@@ -22,10 +22,7 @@ import { pruneOldListActivity } from './services/list-activity.server';
 import { pruneVoidedTaskCompletions } from './services/to-do-manager';
 import { pruneExpiredAuthSessions } from './services/auth-sessions.server';
 import { processGoogleSyncCron } from './services/google-tasks-sync.server';
-import {
-  processScheduledUpdateNotifications,
-  type UpdateNotifyEnv,
-} from './services/update-notify-queue.server';
+import { processScheduledUpdateNotifications } from './services/update-notify-queue.server';
 import { phoneCarrierGatewayDomain } from '@synx/shared/phone-carriers';
 import { REMINDER_NOTIFICATION_CATEGORY } from '@synx/shared';
 import { handleApiRequest } from './api/router';
@@ -33,7 +30,7 @@ import { handleMcpWorkerRequest } from './services/mcp-server.server';
 
 export { ListSyncDO } from './durable-objects/list-sync-do';
 
-const handleRequest = createRequestHandler(build as unknown as ServerBuild);
+const handleRequest = createRequestHandler(build);
 
 async function enqueueDueReminderMobilePushes(
   db: D1Database,
@@ -46,12 +43,8 @@ async function enqueueDueReminderMobilePushes(
     const queryRes = await db
       .prepare('SELECT token, platform, channel FROM device_tokens WHERE user_id = ?')
       .bind(reminder.userId)
-      .all();
-    const tokens = (queryRes.results || []) as {
-      token: string;
-      platform?: string | null;
-      channel?: string | null;
-    }[];
+      .all<{ token: string; platform?: string | null; channel?: string | null }>();
+    const tokens = queryRes.results || [];
     if (tokens.length === 0) return;
 
     const pushPayload = buildDueReminderFcmPayload(
@@ -270,7 +263,7 @@ async function processDueReminder(
   ctx: ExecutionContext,
 ): Promise<void> {
   const promises: Promise<unknown>[] = [];
-  const listTitle = (reminder.listName && String(reminder.listName).trim()) || 'Reminder';
+  const listTitle = (reminder.listName && reminder.listName.trim()) || 'Reminder';
   const emailSubject = sanitizeEmailSubject(listTitle);
   const emailHtml = buildReminderEmailHtml(reminder.text);
 
@@ -358,7 +351,7 @@ export default {
     ctx.waitUntil(
       processScheduledUpdateNotifications({
         db,
-        env: env as unknown as UpdateNotifyEnv,
+        env,
         now,
       }).catch((e) => {
         console.error('[Cron] Scheduled update notifications error:', e);

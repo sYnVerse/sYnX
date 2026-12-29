@@ -10,16 +10,25 @@ export interface CloudflarePlatformContext {
 
 export const cloudflareContext = createContext<CloudflarePlatformContext>();
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
+function isCloudflarePlatformContext(value: unknown): value is CloudflarePlatformContext {
+  return isRecord(value) && 'env' in value && 'ctx' in value;
+}
+
+function hasContextGetter(value: unknown): value is { get: (key: unknown) => unknown } {
+  return isRecord(value) && 'get' in value && typeof value.get === 'function';
+}
+
 export function getCloudflareContext(context: unknown): CloudflarePlatformContext {
-  if (context && typeof (context as { get?: unknown }).get === 'function') {
-    const val = (context as { get: (key: unknown) => CloudflarePlatformContext }).get(
-      cloudflareContext,
-    );
-    if (val) return val;
+  if (hasContextGetter(context)) {
+    const val = context.get(cloudflareContext);
+    if (isCloudflarePlatformContext(val)) return val;
   }
-  const legacy = context as { cloudflare?: CloudflarePlatformContext } | undefined;
-  if (legacy?.cloudflare) {
-    return legacy.cloudflare;
+  if (isRecord(context) && isCloudflarePlatformContext(context.cloudflare)) {
+    return context.cloudflare;
   }
   throw new Error('Cloudflare context is not available in current request context');
 }

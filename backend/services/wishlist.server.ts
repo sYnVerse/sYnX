@@ -243,7 +243,7 @@ export function projectTodoClaimState(
     return { ...STRIPPED_CLAIM_STATE };
   }
 
-  const claimedAt = row.claimed_at != null ? Number(row.claimed_at) : null;
+  const claimedAt = row.claimed_at != null ? row.claimed_at : null;
   const isClaimed = claimedAt !== null && Number.isFinite(claimedAt);
   if (!isClaimed) {
     return { ...STRIPPED_CLAIM_STATE };
@@ -258,7 +258,7 @@ export function projectTodoClaimState(
 
   return {
     isClaimed: true,
-    claimedByName: row.claimed_by_name ? String(row.claimed_by_name) : null,
+    claimedByName: row.claimed_by_name ? row.claimed_by_name : null,
     claimedAt,
     claimedByMe: matchedUser || matchedCookie,
   };

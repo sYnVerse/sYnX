@@ -18,7 +18,7 @@ export async function executeD1Reads<T>(
   const resultSets =
     statements.length === 1
       ? [await statements[0].all<T>()]
-      : ((await db.batch([...statements])) as unknown as Array<D1QueryResult<T>>);
+      : await db.batch<T>([...statements]);
   const rows: T[] = [];
   for (const res of resultSets) {
     for (const row of res.results || []) {
@@ -32,7 +32,7 @@ export async function executeD1Reads<T>(
  * Flattens a slice of `db.batch()` result sets into a single typed array.
  */
 export function flattenBatchSlice<T>(
-  resultSets: ReadonlyArray<D1QueryResult<unknown>>,
+  resultSets: ReadonlyArray<D1QueryResult>,
   startIndex: number,
   count: number,
 ): T[] {
@@ -57,10 +57,7 @@ export async function runUpdateAndSelect<T>(
   if (!updateStmt) {
     return selectStmt.first<T>();
   }
-  const [, selectRes] = (await db.batch([updateStmt, selectStmt])) as unknown as [
-    unknown,
-    D1QueryResult<T>,
-  ];
+  const [, selectRes] = await db.batch<T>([updateStmt, selectStmt]);
   return selectRes.results?.[0] ?? null;
 }
 

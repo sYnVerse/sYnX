@@ -112,7 +112,8 @@ export async function getUserTimeZone(
       .prepare('SELECT time_zone FROM user_settings WHERE user_id = ?')
       .bind(userId)
       .first<{ time_zone?: string | null }>();
-    return isValidTimeZone(row?.time_zone) ? row!.time_zone! : undefined;
+    const timeZone = row?.time_zone;
+    return isValidTimeZone(timeZone) ? timeZone : undefined;
   } catch (e) {
     // Best effort: without a stored zone, repeats are rescheduled in UTC rather
     // than failing the request. Log it so a real D1 error isn't silent.

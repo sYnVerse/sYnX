@@ -44,9 +44,12 @@ const SKIP_WEB_AUTH_PREFIXES = [
 
 function isContextProvider(context: unknown): context is RouterContextProvider {
   return (
-    Boolean(context) &&
-    typeof (context as { get?: unknown }).get === 'function' &&
-    typeof (context as { set?: unknown }).set === 'function'
+    typeof context === 'object' &&
+    context !== null &&
+    'get' in context &&
+    typeof context.get === 'function' &&
+    'set' in context &&
+    typeof context.set === 'function'
   );
 }
 

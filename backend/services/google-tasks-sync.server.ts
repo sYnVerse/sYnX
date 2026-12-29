@@ -124,7 +124,7 @@ export async function getGoogleTasksStatus(input: {
 
   const today = getUtcDateKey(now);
   const quotaUsed =
-    conn && conn.daily_request_date === today ? Number(conn.daily_request_count ?? 0) : 0;
+    conn && conn.daily_request_date === today ? (conn.daily_request_count ?? 0) : 0;
 
   return {
     configured,

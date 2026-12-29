@@ -60,7 +60,7 @@ export function resolveActorType(actorId: string, isOwner: boolean): ListActivit
 
 export function trimActivitySummary(raw: string | null | undefined): string | null {
   if (raw == null) return null;
-  const trimmed = String(raw).trim().replace(/\s+/g, ' ');
+  const trimmed = raw.trim().replace(/\s+/g, ' ');
   if (!trimmed) return null;
   return trimmed.length > SUMMARY_MAX ? `${trimmed.slice(0, SUMMARY_MAX - 1)}…` : trimmed;
 }
@@ -105,7 +105,7 @@ export function formatActivitySummaryWithAttribution(
     return trimActivitySummary(rawSummary);
   }
 
-  const base = rawSummary == null ? '' : String(rawSummary).trim().replace(/\s+/g, ' ');
+  const base = rawSummary == null ? '' : rawSummary.trim().replace(/\s+/g, ' ');
   const boundedSuffix = suffix.length > SUMMARY_MAX ? suffix.slice(0, SUMMARY_MAX) : suffix;
   if (!base) {
     return boundedSuffix;
@@ -280,7 +280,7 @@ export async function listActivityForOwner(
     LIST_ACTIVITY_MAX_LIMIT,
   );
   const before =
-    options.before != null && Number.isFinite(options.before) ? Number(options.before) : null;
+    options.before != null && Number.isFinite(options.before) ? options.before : null;
 
   const { list, rows } = await fetchOwnerActivityBatch(db, { listId, ownerId, limit, before });
   if (!list) {
@@ -298,8 +298,8 @@ export async function listActivityForOwner(
     id: r.id,
     listId: r.list_id,
     taskId: r.task_id,
-    action: r.action as ListActivityAction,
-    actorType: r.actor_type as ListActivityActorType,
+    action: toListActivityAction(r.action),
+    actorType: toListActivityActorType(r.actor_type),
     actorId: r.actor_id,
     actorClientId: r.actor_client_id ?? null,
     actorLabel:
@@ -309,10 +309,41 @@ export async function listActivityForOwner(
     clientIp: r.client_ip,
     userAgent: r.user_agent,
     summary: r.summary,
-    createdAt: Number(r.created_at),
+    createdAt: r.created_at,
   }));
 
   return { kind: 'ok', entries, listName: list.name };
+}
+
+const LIST_ACTIVITY_ACTIONS: ReadonlyMap<string, ListActivityAction> = new Map<
+  string,
+  ListActivityAction
+>([
+  ['task_created', 'task_created'],
+  ['task_edited', 'task_edited'],
+  ['task_completed', 'task_completed'],
+  ['task_uncompleted', 'task_uncompleted'],
+  ['task_deleted', 'task_deleted'],
+  ['clear_completed', 'clear_completed'],
+  ['list_renamed', 'list_renamed'],
+  ['list_settings_changed', 'list_settings_changed'],
+  ['list_archived', 'list_archived'],
+  ['list_unarchived', 'list_unarchived'],
+  ['list_deleted', 'list_deleted'],
+  ['delete_requested', 'delete_requested'],
+  ['delete_approved', 'delete_approved'],
+  ['delete_declined', 'delete_declined'],
+  ['gift_claimed', 'gift_claimed'],
+  ['gift_unclaimed', 'gift_unclaimed'],
+]);
+
+function toListActivityAction(raw: string): ListActivityAction {
+  return LIST_ACTIVITY_ACTIONS.get(raw) ?? 'task_edited';
+}
+
+function toListActivityActorType(raw: string): ListActivityActorType {
+  if (raw === 'owner' || raw === 'guest') return raw;
+  return 'collaborator';
 }
 
 type ActivityRow = {

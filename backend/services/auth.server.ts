@@ -254,11 +254,13 @@ function getClientID(
       const map: unknown =
         typeof env.CLIENT_ID_MAP === 'string' ? JSON.parse(env.CLIENT_ID_MAP) : env.CLIENT_ID_MAP;
       if (map && typeof map === 'object') {
-        const record = map as Record<string, unknown>;
-        if (typeof record[url.hostname] === 'string') {
-          return record[url.hostname] as string;
+        const entries = Object.entries(map);
+        for (const [key, value] of entries) {
+          if (key === url.hostname && typeof value === 'string') {
+            return value;
+          }
         }
-        for (const [key, value] of Object.entries(record)) {
+        for (const [key, value] of entries) {
           if (url.hostname.includes(key) && typeof value === 'string') {
             return value;
           }
@@ -686,7 +688,7 @@ async function resolveOptionalUser(
       guestId: null,
       isNewGuest: false,
       /** The verified sYnID access token (server-side only; never send to the client). */
-      accessToken: token as string | null,
+      accessToken: token,
     };
   }
 
@@ -699,7 +701,7 @@ async function resolveOptionalUser(
       isLoggedIn: true,
       guestId: null,
       isNewGuest: false,
-      accessToken: renewed.token as string | null,
+      accessToken: renewed.token,
     };
   }
 

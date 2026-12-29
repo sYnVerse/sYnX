@@ -14,7 +14,7 @@ export function buildArchivedListMap(
 ): Map<string, number> {
   const archived = new Map<string, number>();
   for (const row of rows || []) {
-    archived.set(row.list_id, Number(row.archived_at));
+    archived.set(row.list_id, row.archived_at);
   }
   return archived;
 }
@@ -67,7 +67,7 @@ export async function isListArchivedForUser(
     .prepare('SELECT archived_at FROM list_archives WHERE user_id = ? AND list_id = ?')
     .bind(userId, listId)
     .first<{ archived_at: number }>();
-  return row ? Number(row.archived_at) : null;
+  return row ? row.archived_at : null;
 }
 
 export async function archiveListForUser(

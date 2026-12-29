@@ -86,7 +86,7 @@ export async function isListFull(db: D1Database, listId: string): Promise<boolea
     .prepare('SELECT COUNT(*) AS n FROM todos WHERE list_id = ?')
     .bind(listId)
     .first<{ n: number }>();
-  return Number(row?.n ?? 0) >= MAX_TASKS_PER_LIST;
+  return (row?.n ?? 0) >= MAX_TASKS_PER_LIST;
 }
 
 /** Guest-created D1 lists were given a 24-hour expiration_ttl (in seconds). */
@@ -128,8 +128,12 @@ export async function deleteExpiredGuestLists(
       )
       .bind(GUEST_ID_GLOB, now),
   ]);
-  const deletedRows = (results[2]?.results ?? []) as Array<{ id?: string }>;
-  const deletedIds = deletedRows.map((row) => row.id).filter((id): id is string => Boolean(id));
+  const deletedIds: string[] = [];
+  for (const row of results[2]?.results ?? []) {
+    if (typeof row === 'object' && row !== null && 'id' in row && typeof row.id === 'string' && row.id) {
+      deletedIds.push(row.id);
+    }
+  }
   const deleted = deletedIds.length || (results[2]?.meta?.changes ?? 0);
 
   if (deletedIds.length > 0 && options?.env?.LIST_SYNC_DO) {

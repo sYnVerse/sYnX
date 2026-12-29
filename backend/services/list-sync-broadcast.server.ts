@@ -12,7 +12,6 @@ import {
   type SyncPushUrgencyOption,
 } from './sync-push.server';
 import { scheduleGoogleTasksPushForList } from './google-tasks-push.server';
-import type { GoogleTasksEnv } from './google-tasks-core.server';
 import type { ApnsEnv } from './apns.server';
 
 type WaitUntilContext =
@@ -163,7 +162,7 @@ async function resolveListMetadata(
   return {
     ownerId: row.owner_id,
     shareMode,
-    revision: Number(row.revision ?? 0),
+    revision: row.revision ?? 0,
   };
 }
 
@@ -353,7 +352,7 @@ async function runBroadcastListUpdate(
   await Promise.allSettled(tasks);
 
   if (ownerId && env.DB) {
-    scheduleGoogleTasksPushForList(ctx, env as GoogleTasksEnv, {
+    scheduleGoogleTasksPushForList(ctx, { ...env, DB: env.DB }, {
       listId: options.listId,
       ownerId,
       reason: options.reason,

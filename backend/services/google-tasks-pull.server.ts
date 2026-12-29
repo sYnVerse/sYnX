@@ -265,7 +265,7 @@ async function applyCompletionUpdate(input: {
   });
   const isRepeating = Boolean(local.recurrence && local.recurrence !== 'none');
   if (!googleCheckedOff || !isRepeating) return;
-  snapshot.completed = Boolean(outcome.todo.completed);
+  snapshot.completed = outcome.todo.completed;
   snapshot.due =
     outcome.todo.reminderAt != null
       ? formatReminderDateInZone({
@@ -347,7 +347,7 @@ async function reconcileExistingLink(
       dueDate: localDue,
       completed: Boolean(local.completed),
       parentId: local.parent_id ?? null,
-      updatedAt: Number(local.updated_at ?? local.created_at),
+      updatedAt: local.updated_at ?? local.created_at,
     },
     remote: {
       text: (remote.title ?? '').trim() || local.text,

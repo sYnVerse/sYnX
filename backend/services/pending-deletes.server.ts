@@ -91,7 +91,7 @@ export function mapPendingDeleteRow(row: PendingDeleteRow): PendingDeleteRequest
     targetType: row.target_type,
     targetId: row.target_id || '',
     targetLabel: row.target_label,
-    createdAt: Number(row.created_at),
+    createdAt: row.created_at,
   };
 }
 
@@ -339,6 +339,24 @@ export async function requestOrPerformDelete(
   });
 }
 
+function toGoogleTasksEnv(db: D1Database, env: unknown): GoogleTasksEnv {
+  if (typeof env !== 'object' || env === null) return { DB: db };
+  const record: GoogleTasksEnv = { DB: db };
+  if ('GOOGLE_TASKS_CLIENT_ID' in env && typeof env.GOOGLE_TASKS_CLIENT_ID === 'string') {
+    record.GOOGLE_TASKS_CLIENT_ID = env.GOOGLE_TASKS_CLIENT_ID;
+  }
+  if ('GOOGLE_TASKS_CLIENT_SECRET' in env && typeof env.GOOGLE_TASKS_CLIENT_SECRET === 'string') {
+    record.GOOGLE_TASKS_CLIENT_SECRET = env.GOOGLE_TASKS_CLIENT_SECRET;
+  }
+  if ('GOOGLE_TASKS_TOKEN_KEY' in env && typeof env.GOOGLE_TASKS_TOKEN_KEY === 'string') {
+    record.GOOGLE_TASKS_TOKEN_KEY = env.GOOGLE_TASKS_TOKEN_KEY;
+  }
+  if ('GOOGLE_TASKS_REDIRECT_URI' in env && typeof env.GOOGLE_TASKS_REDIRECT_URI === 'string') {
+    record.GOOGLE_TASKS_REDIRECT_URI = env.GOOGLE_TASKS_REDIRECT_URI;
+  }
+  return record;
+}
+
 /** Delete specific tasks (and, by cascade, their subtasks) and any task delete requests for them. */
 export async function deleteTasksById(
   db: D1Database,
@@ -352,7 +370,7 @@ export async function deleteTasksById(
     await captureAndEnqueueTodoDeletes({
       db,
       ctx: waitUntil ? { waitUntil } : null,
-      env: env as GoogleTasksEnv,
+      env: toGoogleTasksEnv(db, env),
       todoIds: ids,
     });
   }
@@ -399,7 +417,7 @@ async function performDelete(
       await captureAndEnqueueTodoDeletes({
         db,
         ctx: gCtx,
-        env: env as GoogleTasksEnv,
+        env: toGoogleTasksEnv(db, env),
         todoIds: [targetId],
       });
     }
@@ -435,7 +453,7 @@ async function performDelete(
         await captureAndEnqueueTodoDeletes({
           db,
           ctx: gCtx,
-          env: env as GoogleTasksEnv,
+          env: toGoogleTasksEnv(db, env),
           todoIds: completedIds,
         });
       }
@@ -464,7 +482,12 @@ async function performDelete(
   }
   // list — cascades to todos and pending_delete_requests
   if (env) {
-    await captureAndEnqueueListDelete({ db, ctx: gCtx, env: env as GoogleTasksEnv, listId });
+    await captureAndEnqueueListDelete({
+      db,
+      ctx: gCtx,
+      env: toGoogleTasksEnv(db, env),
+      listId,
+    });
   }
   if (approvedRequestId) {
     await runD1Batch(db, [
