@@ -330,17 +330,18 @@ describe('post-build-comment script', () => {
 
     it('throws error when OTA update runtime mismatch occurs', async () => {
       // Mock global fetch to return dummy pulls and comments response
-      const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
-        new Response(
-          JSON.stringify([
-            {
-              merged_at: '2026-11-08T00:00:00Z',
-              number: 42,
-              html_url: 'https://github.com/pull/42',
-            },
-          ]),
-          { status: 200, headers: { 'Content-Type': 'application/json' } },
-        ),
+      const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(
+        async () =>
+          new Response(
+            JSON.stringify([
+              {
+                merged_at: '2026-11-08T00:00:00Z',
+                number: 42,
+                html_url: 'https://github.com/pull/42',
+              },
+            ]),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
       );
 
       await expect(

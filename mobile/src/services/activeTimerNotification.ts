@@ -49,7 +49,8 @@ export async function syncActiveTimerNotifications(
 
   try {
     const perms = await Notifications.getPermissionsAsync();
-    if (perms.status !== Notifications.PermissionStatus.GRANTED) {
+    const status: string = perms.status;
+    if (status !== 'granted') {
       return;
     }
   } catch {

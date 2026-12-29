@@ -111,10 +111,12 @@ vi.mock('../node_modules/expo-notifications', () => ({}));
 vi.mock('expo-task-manager', () => ({ defineTask: vi.fn() }));
 vi.mock('../node_modules/expo-task-manager', () => ({ defineTask: vi.fn() }));
 vi.mock('expo-network', () => ({
+  NetworkStateType: { WIFI: 'WIFI', CELLULAR: 'CELLULAR', NONE: 'NONE' },
   getNetworkStateAsync: vi.fn(async () => ({ isConnected: true, isInternetReachable: true })),
   addNetworkStateListener: vi.fn(() => ({ remove: vi.fn() })),
 }));
 vi.mock('../node_modules/expo-network', () => ({
+  NetworkStateType: { WIFI: 'WIFI', CELLULAR: 'CELLULAR', NONE: 'NONE' },
   getNetworkStateAsync: vi.fn(async () => ({ isConnected: true, isInternetReachable: true })),
   addNetworkStateListener: vi.fn(() => ({ remove: vi.fn() })),
 }));

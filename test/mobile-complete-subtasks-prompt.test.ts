@@ -9,6 +9,7 @@ import {
 } from '../shared';
 
 const mocks = vi.hoisted(() => {
+  let activeQueryClient: QueryClient | null = null;
   let stateIndex = 0;
   const states: any[] = [];
   let refIndex = 0;
@@ -50,7 +51,13 @@ const mocks = vi.hoisted(() => {
       useEffect: () => {},
       useCallback: (fn: any) => fn,
     },
-    queryClient: new QueryClient(),
+    get queryClient(): QueryClient {
+      if (!activeQueryClient) throw new Error('queryClient accessed before beforeEach');
+      return activeQueryClient;
+    },
+    set queryClient(qc: QueryClient) {
+      activeQueryClient = qc;
+    },
     lastMutationPromise: Promise.resolve(),
     alertCalls: [] as { title: string; message?: string; buttons?: any[]; options?: any }[],
     apiPost: vi.fn<(...args: any[]) => Promise<{ data: any }>>(),

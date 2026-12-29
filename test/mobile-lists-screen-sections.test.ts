@@ -14,7 +14,7 @@ const mocks = vi.hoisted(() => {
   const isRenderFn = (value: unknown): value is (p: Record<string, unknown>) => unknown =>
     typeof value === 'function';
   const isListRowMock = (value: unknown): value is (p: Record<string, unknown>) => unknown =>
-    typeof value === 'function' && Boolean(Reflect.get(value, 'isListRowMock'));
+    typeof value === 'function' && Boolean(Reflect.get(value, '__isListRowMock'));
 
   let hookStates: unknown[] = [];
   let hookIndex = 0;

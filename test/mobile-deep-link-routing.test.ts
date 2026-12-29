@@ -26,7 +26,11 @@ describe('useDeepLinkRouting deep-link routing & cold-start pending resolution (
     expect(routingSrc).toContain('deps.setPendingTimerTaskRequest({');
     expect(routingSrc).toContain('deps.setPendingTaskOnlyRequest({');
     expect(routingSrc).toContain('deps.setPendingWishlistRequest({');
-    expect(routingSrc).toContain('if (!req || !opts.userId || opts.smartViewsLoading) return;');
-    expect(routingSrc).toContain('if (!req || !opts.userId || !opts.allListsFetched) return;');
+    expect(routingSrc).toContain(
+      'if (!req || !opts.userId || opts.smartViewsLoading) return undefined;',
+    );
+    expect(routingSrc).toContain(
+      'if (!req || !opts.userId || !opts.allListsFetched) return undefined;',
+    );
   });
 });
