@@ -110,7 +110,7 @@ jobs:
         run: npm --workspace=mobile run lint
       # expo-doctor still runs so package drift is visible, but a failure only
       # writes a warning and a job-summary note. It does not fail the Mobile
-      # check. Mobile lint above stays a blocking error gate.
+      # check. Mobile lint above stays a blocking error-and-warning gate.
       - name: Expo doctor
         working-directory: mobile
         run: |

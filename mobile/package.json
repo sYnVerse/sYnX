@@ -15,7 +15,7 @@
     "eas-build-pre-install": "node ./scripts/sync-shared.js && node ./scripts/sync-version.js && node ./scripts/decode-google-services.js",
     "sync-version": "node ./scripts/sync-shared.js && node ./scripts/sync-version.js",
     "typecheck": "tsc --noEmit",
-    "lint": "oxlint --config ../oxlint.config.ts --type-aware .",
+    "lint": "oxlint --config ../oxlint.config.ts --type-aware --deny-warnings .",
     "doctor": "npx expo-doctor"
   },
   "dependencies": {
