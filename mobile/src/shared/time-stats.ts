@@ -256,7 +256,7 @@ function accumulateRow(
     prevPeriodStartMs: number | null;
   },
 ): void {
-  const completedAt = Number(row.completedAt);
+  const completedAt = row.completedAt;
   if (!Number.isFinite(completedAt) || completedAt >= bounds.tomorrowStartMs) return;
 
   const validDur = isValidDuration(row.durationSeconds) ? Math.round(row.durationSeconds) : null;
@@ -472,9 +472,12 @@ export function isForgottenTimer(
 ): boolean {
   if (!Number.isFinite(elapsedSeconds) || elapsedSeconds <= 0) return false;
   if (elapsedSeconds > FORGOTTEN_TIMER_MAX_SECONDS) return true;
-  const hasEstimate =
-    estimatedMinutes != null && Number.isFinite(estimatedMinutes) && estimatedMinutes > 0;
-  return Boolean(hasEstimate && elapsedSeconds > (estimatedMinutes as number) * 60 * 3);
+  return (
+    estimatedMinutes != null &&
+    Number.isFinite(estimatedMinutes) &&
+    estimatedMinutes > 0 &&
+    elapsedSeconds > estimatedMinutes * 60 * 3
+  );
 }
 
 /**

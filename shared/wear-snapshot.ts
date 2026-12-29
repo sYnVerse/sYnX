@@ -101,11 +101,6 @@ function isValidFinitePositive(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value > 0;
 }
 
-function isEligibleWearTodo(todo: TodoItem, endOfTodayMs: number): boolean {
-  if (todo.completed) return false;
-  return isValidFinitePositive(todo.reminderAt) && todo.reminderAt < endOfTodayMs;
-}
-
 function partitionTodosByParent(allTodos: readonly TodoItem[]): {
   topLevel: TodoItem[];
   subtasksByParent: Map<string, TodoItem[]>;
@@ -126,6 +121,7 @@ function partitionTodosByParent(allTodos: readonly TodoItem[]): {
 
 function toWearCandidate(
   todo: TodoItem,
+  reminderAt: number,
   meta: {
     listId: string;
     listTitle: string;
@@ -136,7 +132,6 @@ function toWearCandidate(
   },
   subtasks: readonly TodoItem[],
 ): WearCandidate {
-  const reminderAt = todo.reminderAt as number;
   const hasOpenSubtasks = hasOpenSubtasksForTodo(todo, subtasks);
   const item: WearTaskItem = {
     id: todo.id,
@@ -174,9 +169,11 @@ function collectListWearTasks(input: CollectListWearTasksInput): WearCandidate[]
     locale: input.locale,
   };
   const { topLevel, subtasksByParent } = partitionTodosByParent(input.entry.todos || []);
-  return topLevel
-    .filter((todo) => isEligibleWearTodo(todo, input.endOfTodayMs))
-    .map((todo) => toWearCandidate(todo, meta, subtasksByParent.get(todo.id) ?? []));
+  return topLevel.flatMap((todo) => {
+    if (todo.completed || !isValidFinitePositive(todo.reminderAt)) return [];
+    if (todo.reminderAt >= input.endOfTodayMs) return [];
+    return [toWearCandidate(todo, todo.reminderAt, meta, subtasksByParent.get(todo.id) ?? [])];
+  });
 }
 
 function compareWearCandidates(a: WearCandidate, b: WearCandidate): number {
@@ -341,6 +338,10 @@ function asNonEmptyString(value: unknown): string | null {
   return trimmed.length > 0 ? trimmed : null;
 }
 
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
 function parseJsonRecord(raw: unknown): Record<string, unknown> | null {
   let parsed: unknown = raw;
   if (typeof raw === 'string') {
@@ -351,8 +352,7 @@ function parseJsonRecord(raw: unknown): Record<string, unknown> | null {
       return null;
     }
   }
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
-  return parsed as Record<string, unknown>;
+  return isPlainRecord(parsed) ? parsed : null;
 }
 
 function parseOptionalReminderAt(value: unknown): number | null | undefined {

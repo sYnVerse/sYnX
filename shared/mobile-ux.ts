@@ -77,12 +77,18 @@ export function parseSubtaskDurationMinutes(durationText: string): number | null
   return Number.isNaN(parsed) ? undefined : parsed;
 }
 
+function isObjectRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object';
+}
+
 export function getErrorMessage(error: unknown, fallback = 'Something went wrong'): string {
-  const err = error as {
-    response?: { data?: { error?: string; message?: string } };
-    message?: string;
-  };
-  return err?.response?.data?.error || err?.response?.data?.message || err?.message || fallback;
+  if (!isObjectRecord(error)) return fallback;
+  const response = isObjectRecord(error.response) ? error.response : undefined;
+  const data = response && isObjectRecord(response.data) ? response.data : undefined;
+  if (typeof data?.error === 'string' && data.error) return data.error;
+  if (typeof data?.message === 'string' && data.message) return data.message;
+  if (typeof error.message === 'string' && error.message) return error.message;
+  return fallback;
 }
 
 function toLocalDate(input: string | number | Date): Date {

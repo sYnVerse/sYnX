@@ -148,10 +148,18 @@ export function isValidDeepLinkDate(value: string | null | undefined): value is 
   });
 }
 
+function toStringMap<T extends string>(values: ReadonlySet<T>): ReadonlyMap<string, T> {
+  return new Map(Array.from(values, (value) => [value, value]));
+}
+
+const PRIORITY_BY_KEY = toStringMap(VALID_PRIORITIES);
+const VIEW_BY_KEY = toStringMap(VALID_VIEWS);
+const SETTINGS_SECTION_BY_KEY = toStringMap(VALID_SETTINGS_SECTIONS);
+const LIST_TASK_ACTION_BY_KEY = toStringMap(VALID_LIST_TASK_ACTIONS);
+
 export function sanitizePriority(value: string | null | undefined): PriorityLevel | undefined {
   if (!value) return undefined;
-  const lower = value.trim().toLowerCase() as PriorityLevel;
-  return VALID_PRIORITIES.has(lower) ? lower : undefined;
+  return PRIORITY_BY_KEY.get(value.trim().toLowerCase());
 }
 
 export function sanitizeViewKind(value: string | null | undefined): DeepLinkViewKind | undefined {
@@ -159,15 +167,14 @@ export function sanitizeViewKind(value: string | null | undefined): DeepLinkView
   const lower = value.trim().toLowerCase();
   if (lower === 'analytics') return 'insights';
   if (lower === 'wishlists') return 'wishlist';
-  return VALID_VIEWS.has(lower as DeepLinkViewKind) ? (lower as DeepLinkViewKind) : undefined;
+  return VIEW_BY_KEY.get(lower);
 }
 
 export function sanitizeSettingsSection(
   value: string | null | undefined,
 ): DeepLinkSettingsSection | undefined {
   if (!value) return undefined;
-  const lower = value.trim().toLowerCase() as DeepLinkSettingsSection;
-  return VALID_SETTINGS_SECTIONS.has(lower) ? lower : undefined;
+  return SETTINGS_SECTION_BY_KEY.get(value.trim().toLowerCase());
 }
 
 function appendUniqueTag(state: { seen: Set<string>; tags: string[]; rawPart: string }): void {
@@ -215,7 +222,5 @@ export function sanitizeAction(
   const trimmed = value.trim();
   if (context === 'timer') return TIMER_ACTION_MAP[trimmed.toLowerCase()] ?? null;
   if (context === 'lists') return trimmed === 'newList' ? 'newList' : null;
-  return VALID_LIST_TASK_ACTIONS.has(trimmed as DeepLinkAction)
-    ? (trimmed as DeepLinkAction)
-    : null;
+  return LIST_TASK_ACTION_BY_KEY.get(trimmed) ?? null;
 }

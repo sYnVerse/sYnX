@@ -139,7 +139,8 @@ export function isOwnTaskTree(
   const queue = [taskId];
 
   while (queue.length > 0) {
-    const current = queue.shift() as string;
+    const current = queue.shift();
+    if (current === undefined) continue;
     for (const child of childrenByParent.get(current) ?? []) {
       if (seen.has(child.id)) continue;
       if (child.createdBy !== userId) return false;
@@ -156,7 +157,7 @@ export function canArchiveList(input: {
   isOwner: boolean;
   hasSharedAccess: boolean;
 }): boolean {
-  return Boolean(input.isLoggedIn && (input.isOwner || input.hasSharedAccess));
+  return input.isLoggedIn && (input.isOwner || input.hasSharedAccess);
 }
 
 export function canDeleteTaskDirectly(input: {

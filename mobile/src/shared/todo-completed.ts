@@ -124,7 +124,7 @@ export function applySetCompletedLocal<T extends SetCompletedFields>(
     };
   }
 
-  if (Boolean(todo.completed) === Boolean(completed)) {
+  if (todo.completed === completed) {
     const hasTimer = todo.startedAt != null || todo.startedBy != null;
     return {
       todo: completed && hasTimer ? clearRunningTimer(todo) : todo,

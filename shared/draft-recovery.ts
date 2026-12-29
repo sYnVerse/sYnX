@@ -108,47 +108,66 @@ function hasOwn(obj: object, key: string): boolean {
   return Object.prototype.hasOwnProperty.call(obj, key);
 }
 
-interface FieldDiff {
-  next: unknown;
-  base: unknown;
+function isObjectRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object';
 }
 
-function computeFieldDiff(
+function recordFieldDiff(
   field: EditableTodoField,
   current: TaskDraftValues,
   base: TaskDraftValues,
-): FieldDiff | null {
+  changes: UpdateTodoInput,
+  baseFields: TodoBaseFields,
+): boolean {
   switch (field) {
     case 'text': {
-      if (current.text === undefined) return null;
+      if (current.text === undefined) return false;
       const next = current.text.trim();
-      return next !== (base.text ?? '').trim() ? { next, base: base.text ?? '' } : null;
+      const baseVal = base.text ?? '';
+      if (next === baseVal.trim()) return false;
+      changes.text = next;
+      baseFields.text = baseVal;
+      return true;
     }
     case 'priority': {
-      if (current.priority === undefined) return null;
+      if (current.priority === undefined) return false;
       const next: PriorityLevel = current.priority || 'none';
       const baseVal: PriorityLevel = base.priority || 'none';
-      return next !== baseVal ? { next, base: baseVal } : null;
+      if (next === baseVal) return false;
+      changes.priority = next;
+      baseFields.priority = baseVal;
+      return true;
     }
     case 'reminderAt': {
-      if (!hasOwn(current, 'reminderAt') || current.reminderAt === undefined) return null;
+      if (!hasOwn(current, 'reminderAt') || current.reminderAt === undefined) return false;
       const next = current.reminderAt ?? null;
       const baseVal = base.reminderAt ?? null;
-      return next !== baseVal ? { next, base: baseVal } : null;
+      if (next === baseVal) return false;
+      changes.reminderAt = next;
+      baseFields.reminderAt = baseVal;
+      return true;
     }
     case 'recurrence': {
-      if (current.recurrence === undefined) return null;
+      if (current.recurrence === undefined) return false;
       const next = normalizeRecurrence(current.recurrence || 'none') ?? 'none';
       const baseVal = normalizeRecurrence(base.recurrence || 'none') ?? 'none';
-      return next !== baseVal ? { next, base: baseVal } : null;
+      if (next === baseVal) return false;
+      changes.recurrence = next;
+      baseFields.recurrence = baseVal;
+      return true;
     }
     case 'durationMinutes': {
-      if (!hasOwn(current, 'durationMinutes') || current.durationMinutes === undefined) return null;
+      if (!hasOwn(current, 'durationMinutes') || current.durationMinutes === undefined)
+        return false;
       const next = current.durationMinutes ?? null;
       const baseVal = base.durationMinutes ?? null;
-      return next !== baseVal ? { next, base: baseVal } : null;
+      if (next === baseVal) return false;
+      changes.durationMinutes = next;
+      baseFields.durationMinutes = baseVal;
+      return true;
     }
   }
+  return false;
 }
 
 /**
@@ -169,34 +188,90 @@ export function computeDirtyTodoFields(
   const baseFields: TodoBaseFields = {};
 
   for (const field of allowedFields) {
-    const diff = computeFieldDiff(field, current, base);
-    if (!diff) continue;
-    dirtyFields.push(field);
-    (changes as Record<string, unknown>)[field] = diff.next;
-    (baseFields as Record<string, unknown>)[field] = diff.base;
+    if (recordFieldDiff(field, current, base, changes, baseFields)) {
+      dirtyFields.push(field);
+    }
   }
   return { dirtyFields, changes, baseFields };
 }
 
-function copyTodoFieldValue(
-  target: Record<string, unknown>,
-  source: Record<string, unknown>,
+function copyDraftFieldValue(
+  target: TaskDraftValues,
+  source: TaskDraftValues,
   field: EditableTodoField,
-  options?: { normalizeRecurrenceValue?: boolean; skipNullTextPriorityRecurrence?: boolean },
+  normalizeRecurrenceValue = false,
 ): void {
-  const value = source[field];
-  if (value === undefined) return;
-  if (
-    options?.skipNullTextPriorityRecurrence &&
-    value === null &&
-    (field === 'text' || field === 'priority' || field === 'recurrence')
-  ) {
-    return;
+  switch (field) {
+    case 'text':
+      if (source.text !== undefined) target.text = source.text;
+      return;
+    case 'priority':
+      if (source.priority !== undefined) target.priority = source.priority;
+      return;
+    case 'reminderAt':
+      if (source.reminderAt !== undefined) target.reminderAt = source.reminderAt;
+      return;
+    case 'recurrence':
+      if (source.recurrence === undefined) return;
+      target.recurrence = normalizeRecurrenceValue
+        ? (normalizeRecurrence(source.recurrence || 'none') ?? 'none')
+        : source.recurrence;
+      return;
+    case 'durationMinutes':
+      if (source.durationMinutes !== undefined) target.durationMinutes = source.durationMinutes;
+      return;
   }
-  target[field] =
-    field === 'recurrence' && options?.normalizeRecurrenceValue
-      ? (normalizeRecurrence((value as RecurrencePattern) || 'none') ?? 'none')
-      : value;
+}
+
+function copyBaseFieldToBase(
+  target: TodoBaseFields,
+  source: TodoBaseFields,
+  field: EditableTodoField,
+): void {
+  switch (field) {
+    case 'text':
+      if (source.text !== undefined) target.text = source.text;
+      return;
+    case 'priority':
+      if (source.priority !== undefined) target.priority = source.priority;
+      return;
+    case 'reminderAt':
+      if (source.reminderAt !== undefined) target.reminderAt = source.reminderAt;
+      return;
+    case 'recurrence':
+      if (source.recurrence !== undefined) target.recurrence = source.recurrence;
+      return;
+    case 'durationMinutes':
+      if (source.durationMinutes !== undefined) target.durationMinutes = source.durationMinutes;
+      return;
+  }
+}
+
+function copyBaseFieldToDraft(
+  target: TaskDraftValues,
+  source: TodoBaseFields,
+  field: EditableTodoField,
+): void {
+  switch (field) {
+    case 'text':
+      if (source.text !== undefined && source.text !== null) target.text = source.text;
+      return;
+    case 'priority':
+      if (source.priority !== undefined && source.priority !== null) {
+        target.priority = source.priority;
+      }
+      return;
+    case 'reminderAt':
+      if (source.reminderAt !== undefined) target.reminderAt = source.reminderAt;
+      return;
+    case 'recurrence':
+      if (source.recurrence === undefined || source.recurrence === null) return;
+      target.recurrence = normalizeRecurrence(source.recurrence || 'none') ?? 'none';
+      return;
+    case 'durationMinutes':
+      if (source.durationMinutes !== undefined) target.durationMinutes = source.durationMinutes;
+      return;
+  }
 }
 
 /**
@@ -209,12 +284,7 @@ export function applyRecoveredDraftToValues(
 ): TaskDraftValues {
   const next: TaskDraftValues = { ...serverValues };
   for (const field of draft.dirtyFields) {
-    copyTodoFieldValue(
-      next as Record<string, unknown>,
-      draft.draftValues as Record<string, unknown>,
-      field,
-      { normalizeRecurrenceValue: true },
-    );
+    copyDraftFieldValue(next, draft.draftValues, field, true);
   }
   return next;
 }
@@ -232,12 +302,7 @@ export function resolveModalSaveBaseValues<T extends TaskDraftValues>(
   const next = { ...serverBase };
   for (const field of draft.dirtyFields) {
     if (draft.isConflict && resolvedSet?.has(field)) continue;
-    copyTodoFieldValue(
-      next as Record<string, unknown>,
-      draft.baseFields as Record<string, unknown>,
-      field,
-      { normalizeRecurrenceValue: true, skipNullTextPriorityRecurrence: true },
-    );
+    copyBaseFieldToDraft(next, draft.baseFields, field);
   }
   return next;
 }
@@ -267,16 +332,8 @@ export function filterRecoveredDraftFields(
   const draftValues: TaskDraftValues = {};
   const baseFields: TodoBaseFields = {};
   for (const field of keptDirty) {
-    copyTodoFieldValue(
-      draftValues as Record<string, unknown>,
-      draft.draftValues as Record<string, unknown>,
-      field,
-    );
-    copyTodoFieldValue(
-      baseFields as Record<string, unknown>,
-      draft.baseFields as Record<string, unknown>,
-      field,
-    );
+    copyDraftFieldValue(draftValues, draft.draftValues, field);
+    copyBaseFieldToBase(baseFields, draft.baseFields, field);
   }
   if (
     keptDirty.includes('reminderAt') &&
@@ -329,19 +386,11 @@ export function mergeRecoveredTaskDrafts(
   const baseFields: TodoBaseFields = {};
   for (const field of mergedDirty) {
     const valueSource = newerSet.has(field) ? newerDraft : olderDraft;
-    copyTodoFieldValue(
-      draftValues as Record<string, unknown>,
-      valueSource.draftValues as Record<string, unknown>,
-      field,
-    );
+    copyDraftFieldValue(draftValues, valueSource.draftValues, field);
     const keepOlderConflictBase =
       olderDraft.isConflict && !newerDraft.isConflict && olderConflictSet.has(field);
     const baseSource = keepOlderConflictBase ? olderDraft : valueSource;
-    copyTodoFieldValue(
-      baseFields as Record<string, unknown>,
-      baseSource.baseFields as Record<string, unknown>,
-      field,
-    );
+    copyBaseFieldToBase(baseFields, baseSource.baseFields, field);
   }
   if (mergedDirty.includes('reminderAt')) {
     const reminderSource = newerSet.has('reminderAt') ? newerDraft : olderDraft;
@@ -375,16 +424,14 @@ export function isVersionConflictPayload(data: unknown): data is {
   conflictingFields?: string[];
   error?: string;
 } {
-  if (!data || typeof data !== 'object') return false;
-  const obj = data as Record<string, unknown>;
-  return obj.code === 'version_conflict' && Boolean(obj.todo && typeof obj.todo === 'object');
+  if (!isObjectRecord(data)) return false;
+  return data.code === 'version_conflict' && isObjectRecord(data.todo);
 }
 
 export function isNotFoundErrorPayload(status: number | undefined, data: unknown): boolean {
   if (status === 404) return true;
-  if (!data || typeof data !== 'object') return false;
-  const obj = data as Record<string, unknown>;
-  return obj.status === 404 || obj.code === 'not_found' || obj.code === 'NOT_FOUND';
+  if (!isObjectRecord(data)) return false;
+  return data.status === 404 || data.code === 'not_found' || data.code === 'NOT_FOUND';
 }
 
 export function countRecoveredDraftsByList(
@@ -405,5 +452,5 @@ export function hasNonExpiredRecoveredDraftForTodo(
   now: number = Date.now(),
 ): boolean {
   const draft = drafts[todoId];
-  return Boolean(draft && !isRecoveredDraftExpired(draft, now, RECOVERED_DRAFT_TTL_MS));
+  return draft != null && !isRecoveredDraftExpired(draft, now, RECOVERED_DRAFT_TTL_MS);
 }

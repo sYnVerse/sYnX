@@ -30,6 +30,18 @@ export function formatShortAccountId(userId: string | null | undefined): string 
   return `${trimmed.slice(0, 6)}...${trimmed.slice(-4)}`;
 }
 
+function isObjectRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object';
+}
+
+function readClaimString(value: unknown): string {
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'bigint') {
+    return String(value);
+  }
+  return '';
+}
+
 /** Best-effort decode of JWT payload for mobile OAuth access tokens. */
 export function tryDecodeMobileJwtUser(token: string): { userId: string; email: string } | null {
   try {
@@ -37,10 +49,11 @@ export function tryDecodeMobileJwtUser(token: string): { userId: string; email: 
     if (parts.length < 2 || typeof atob !== 'function') return null;
     const padded = parts[1].replace(/-/g, '+').replace(/_/g, '/');
     const b64 = padded + '='.repeat((4 - (padded.length % 4)) % 4);
-    const payload = JSON.parse(atob(b64)) as Record<string, unknown>;
-    const props = (payload.properties as Record<string, unknown>) || payload;
-    const userId = String(props.id || props.sub || props.userId || '');
-    const email = String(props.email || '');
+    const payload: unknown = JSON.parse(atob(b64));
+    if (!isObjectRecord(payload)) return null;
+    const props = isObjectRecord(payload.properties) ? payload.properties : payload;
+    const userId = readClaimString(props.id || props.sub || props.userId);
+    const email = readClaimString(props.email);
     if (!userId && !email) return null;
     return { userId: userId || email, email: email || userId };
   } catch {
@@ -68,39 +81,39 @@ export function createEmptyMobileAccountStore(): MobileAccountStore {
 }
 
 function parseStoredAccountEntry(entry: unknown, seen: Set<string>): StoredMobileAccount | null {
-  if (!entry || typeof entry !== 'object') return null;
-  const rec = entry as Record<string, unknown>;
-  const userId = typeof rec.userId === 'string' ? rec.userId.trim() : '';
-  const accessToken = typeof rec.accessToken === 'string' ? rec.accessToken : '';
+  if (!isObjectRecord(entry)) return null;
+  const userId = typeof entry.userId === 'string' ? entry.userId.trim() : '';
+  const accessToken = typeof entry.accessToken === 'string' ? entry.accessToken : '';
   if (!userId || !accessToken || seen.has(userId)) return null;
   seen.add(userId);
-  const email = typeof rec.email === 'string' ? rec.email.trim() : '';
+  const email = typeof entry.email === 'string' ? entry.email.trim() : '';
   return {
     userId,
     email: email || userId,
-    displayName: typeof rec.displayName === 'string' ? rec.displayName : null,
+    displayName: typeof entry.displayName === 'string' ? entry.displayName : null,
     accessToken,
     refreshToken:
-      typeof rec.refreshToken === 'string' && rec.refreshToken ? rec.refreshToken : null,
-    sessionId: typeof rec.sessionId === 'string' && rec.sessionId ? rec.sessionId : null,
+      typeof entry.refreshToken === 'string' && entry.refreshToken ? entry.refreshToken : null,
+    sessionId: typeof entry.sessionId === 'string' && entry.sessionId ? entry.sessionId : null,
     updatedAt:
-      typeof rec.updatedAt === 'number' && Number.isFinite(rec.updatedAt) ? rec.updatedAt : 0,
+      typeof entry.updatedAt === 'number' && Number.isFinite(entry.updatedAt) ? entry.updatedAt : 0,
   };
 }
 
 export function parseMobileAccountStore(raw: string | null | undefined): MobileAccountStore {
   if (!raw) return createEmptyMobileAccountStore();
   try {
-    const parsed = JSON.parse(raw) as { activeUserId?: unknown; accounts?: unknown };
+    const parsed: unknown = JSON.parse(raw);
+    if (!isObjectRecord(parsed)) return createEmptyMobileAccountStore();
     const accounts: StoredMobileAccount[] = [];
     const seen = new Set<string>();
-    if (Array.isArray(parsed?.accounts)) {
+    if (Array.isArray(parsed.accounts)) {
       for (const entry of parsed.accounts) {
         const account = parseStoredAccountEntry(entry, seen);
         if (account) accounts.push(account);
       }
     }
-    const candidate = typeof parsed?.activeUserId === 'string' ? parsed.activeUserId : null;
+    const candidate = typeof parsed.activeUserId === 'string' ? parsed.activeUserId : null;
     const activeUserId =
       candidate && accounts.some((a) => a.userId === candidate) ? candidate : null;
     return { activeUserId, accounts: accounts.slice(0, MAX_MOBILE_ACCOUNTS) };

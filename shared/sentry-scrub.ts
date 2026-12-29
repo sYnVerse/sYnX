@@ -146,7 +146,8 @@ export function scrubValue(value: unknown, depth = 0): unknown {
   if (typeof value !== 'object') return value;
   if (depth > MAX_SCRUB_DEPTH) return FILTERED;
   if (Array.isArray(value)) return value.map((item) => scrubValue(item, depth + 1));
-  return scrubRecord(value as Record<string, unknown>, depth + 1);
+  if (!isPlainObject(value)) return value;
+  return scrubRecord(value, depth + 1);
 }
 
 function scrubRecordEntryValue(
@@ -188,18 +189,18 @@ export function scrubExceptionValues<T extends ScrubbableExceptionValue>(values:
   return values.map((ex) => (ex.value ? { ...ex, value: scrubString(ex.value) } : ex));
 }
 
-function scrubContextEntry(entry: [string, unknown]): [string, unknown] | null {
-  const [key, value] = entry;
-  if (SENSITIVE_KEY_PATTERN.test(key)) return null;
-  const cleaned = isPlainObject(value) ? scrubRecord(value, 1) : scrubValue(value, 1);
-  return [key, cleaned];
-}
-
 export function scrubContexts<T extends Record<string, unknown>>(contexts: T): T {
-  const entries = Object.entries(contexts)
-    .map(scrubContextEntry)
-    .filter((entry): entry is [string, unknown] => entry !== null);
-  return Object.fromEntries(entries) as T;
+  const out = { ...contexts };
+  for (const key of Object.keys(out)) {
+    if (SENSITIVE_KEY_PATTERN.test(key)) {
+      Reflect.deleteProperty(out, key);
+    } else {
+      const value = Reflect.get(out, key);
+      const cleaned = isPlainObject(value) ? scrubRecord(value, 1) : scrubValue(value, 1);
+      Reflect.set(out, key, cleaned);
+    }
+  }
+  return out;
 }
 
 export function scrubBreadcrumb<T extends ScrubbableBreadcrumb>(breadcrumb: T): T {
@@ -238,10 +239,10 @@ export function scrubSpan<T extends ScrubbableSpan>(span: T): T {
   };
 }
 
-function scrubEventCollections<T extends ScrubbableEvent>(event: T): void {
+function scrubEventCollections(event: ScrubbableEvent): void {
   event.extra = event.extra ? scrubRecord(event.extra) : event.extra;
   event.contexts = event.contexts ? scrubContexts(event.contexts) : event.contexts;
-  event.tags = event.tags ? (scrubRecord(event.tags) as T['tags']) : event.tags;
+  event.tags = event.tags ? scrubRecord(event.tags) : event.tags;
   event.breadcrumbs = event.breadcrumbs?.map(scrubBreadcrumb);
 }
 
