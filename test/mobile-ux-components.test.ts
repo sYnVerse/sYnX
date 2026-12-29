@@ -155,6 +155,7 @@ const mocks = vi.hoisted(() => {
   };
 
   const addSubtaskMutate = vi.fn();
+  const showError = vi.fn();
 
   return {
     resetHooks,
@@ -173,6 +174,7 @@ const mocks = vi.hoisted(() => {
     Trash2,
     IconStub,
     addSubtaskMutate,
+    showError,
   };
 });
 
@@ -278,7 +280,7 @@ vi.mock('../mobile/src/context/ThemeContext', () => ({
 vi.mock('../mobile/src/context/ToastContext', () => ({
   useToast: () => ({
     showToast: vi.fn(),
-    showError: vi.fn(),
+    showError: mocks.showError,
     showSuccess: vi.fn(),
     dismissToast: vi.fn(),
   }),
@@ -331,6 +333,7 @@ describe('mobile UX rendered component checks', () => {
     mocks.themeState.resolvedMode = 'dark';
     mocks.themeState.themeMode = 'system';
     mocks.addSubtaskMutate.mockClear();
+    mocks.showError.mockClear();
   });
 
   afterEach(() => {
@@ -851,8 +854,59 @@ describe('mobile UX rendered component checks', () => {
       expect(dirtySave).toHaveBeenCalledWith(
         expect.objectContaining({ text: 'Renamed task' }),
         expect.any(Object),
+        { waitForSave: true },
       );
       expect(callOrder).toEqual(['save', 'close', 'addSubtask']);
+
+      // 2b. Unsaved list move blocks Add subtask so it never opens against the old list.
+      const moveSave = vi.fn();
+      const moveClose = vi.fn();
+      const moveAddSub = vi.fn();
+      const moveLists = [
+        { id: 'list-1', name: 'Work' },
+        { id: 'list-2', name: 'Personal' },
+      ];
+      mocks.showError.mockClear();
+      mocks.resetHooks();
+      mocks.beginRender();
+      const moveInitTree = TaskModal({
+        visible: true,
+        isEditing: true,
+        taskId: 't-move',
+        currentListId: 'list-1',
+        availableLists: moveLists,
+        initialText: 'Move me',
+        onAddSubtask: moveAddSub,
+        onClose: moveClose,
+        onSave: moveSave,
+      });
+      const targetListPill = findFirst(
+        moveInitTree,
+        (el) => el.props.testID === 'task-move-list-list-2',
+      );
+      expect(targetListPill).not.toBeNull();
+      (targetListPill!.props.onPress as () => void)();
+      mocks.beginRender();
+      const movedTree = TaskModal({
+        visible: true,
+        isEditing: true,
+        taskId: 't-move',
+        currentListId: 'list-1',
+        availableLists: moveLists,
+        initialText: 'Move me',
+        onAddSubtask: moveAddSub,
+        onClose: moveClose,
+        onSave: moveSave,
+      });
+      const movedAddBtn = findFirst(
+        movedTree,
+        (el) => el.props.testID === 'task-modal-add-subtask-btn',
+      );
+      (movedAddBtn!.props.onPress as () => void)();
+      expect(moveSave).not.toHaveBeenCalled();
+      expect(moveClose).not.toHaveBeenCalled();
+      expect(moveAddSub).not.toHaveBeenCalled();
+      expect(mocks.showError).toHaveBeenCalledWith('Save the list move before adding a subtask');
 
       // 3. Invalid dirty edit (empty title) stays open and keeps edits intact.
       const invalidSave = vi.fn();

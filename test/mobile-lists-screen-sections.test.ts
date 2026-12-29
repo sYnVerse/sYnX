@@ -8,6 +8,9 @@ const mocks = vi.hoisted(() => {
   let hookStates: unknown[] = [];
   let hookIndex = 0;
   let refIndex = 0;
+  let effectIndex = 0;
+  let effectQueue: (() => void)[] = [];
+  let effectSlots: { deps?: readonly unknown[]; cleanup?: () => void }[] = [];
   const refs: { current: unknown }[] = [];
   const asyncStore = new Map<string, string>();
 
@@ -15,12 +18,30 @@ const mocks = vi.hoisted(() => {
     hookStates = [];
     hookIndex = 0;
     refIndex = 0;
+    effectIndex = 0;
+    effectQueue = [];
+    effectSlots = [];
     refs.length = 0;
   };
   const resetHookCursor = () => {
     hookIndex = 0;
     refIndex = 0;
+    effectIndex = 0;
+    effectQueue = [];
   };
+  const depsChanged = (prev?: readonly unknown[], next?: readonly unknown[]) => {
+    if (!prev || !next) return true;
+    if (prev.length !== next.length) return true;
+    for (let i = 0; i < prev.length; i += 1) {
+      if (!Object.is(prev[i], next[i])) return true;
+    }
+    return false;
+  };
+  const flushEffects = () => {
+    const queue = effectQueue.splice(0);
+    for (const cb of queue) cb();
+  };
+  const loadRecoveredDraftCountsByList = vi.fn(async () => ({}) as Record<string, number>);
 
   const ListRowMock = function ListRowMock() {
     return null;
@@ -62,7 +83,20 @@ const mocks = vi.hoisted(() => {
       }
       return refs[idx] as { current: T };
     },
-    useEffect: () => {},
+    useEffect: (fn: () => void | (() => void), deps?: readonly unknown[]) => {
+      const idx = effectIndex++;
+      const prev = effectSlots[idx];
+      if (!prev || depsChanged(prev.deps, deps)) {
+        effectQueue.push(() => {
+          prev?.cleanup?.();
+          const cleanup = fn();
+          effectSlots[idx] = {
+            deps,
+            cleanup: typeof cleanup === 'function' ? cleanup : undefined,
+          };
+        });
+      }
+    },
   };
   react.default = react;
 
@@ -208,6 +242,8 @@ const mocks = vi.hoisted(() => {
     asyncStorage,
     resetHooks,
     resetHookCursor,
+    flushEffects,
+    loadRecoveredDraftCountsByList,
     View,
     Text,
     TextInput,
@@ -417,7 +453,7 @@ vi.mock('../mobile/src/services/widgetPreferences', () => ({
   setPinnedWidgetConfig: vi.fn(async () => {}),
 }));
 vi.mock('../mobile/src/services/recoveredDraftStorage', () => ({
-  loadRecoveredDraftCountsByList: vi.fn(async () => ({})),
+  loadRecoveredDraftCountsByList: mocks.loadRecoveredDraftCountsByList,
 }));
 vi.mock('../mobile/src/services/widgetSync', () => ({
   syncPinnedList: vi.fn(async () => {}),
@@ -802,5 +838,74 @@ describe('ListsScreen decluttered menu rows & collapsible sections (#462)', () =
           .refreshControl as { props: { refreshing: boolean } }
       ).props.refreshing,
     ).toBe(false);
+  });
+
+  it('reloads recovered draft counts when lists or archived lists change and filters to loaded ids', async () => {
+    mocks.loadRecoveredDraftCountsByList
+      .mockReset()
+      .mockResolvedValueOnce({ 'own-1': 2, 'deleted-list': 5 })
+      .mockResolvedValueOnce({ 'own-1': 1, 'own-3': 4, 'stale-9': 9 })
+      .mockResolvedValueOnce({ 'own-1': 1, 'own-3': 4, 'arch-2': 3 });
+
+    renderListsScreen();
+    mocks.flushEffects();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(mocks.loadRecoveredDraftCountsByList).toHaveBeenCalledTimes(1);
+
+    let tree = renderListsScreen();
+    expect(
+      findFirst(tree, (n) => n.props.testID === 'list-row-own-1')?.props.unsavedDraftCount,
+    ).toBe(2);
+
+    // Same list array references must not trigger another reload.
+    mocks.flushEffects();
+    expect(mocks.loadRecoveredDraftCountsByList).toHaveBeenCalledTimes(1);
+
+    // Updating active lists reloads draft counts and picks up the new list's count.
+    mocks.queryDataState.activeLists = [
+      ...mocks.ownedLists,
+      {
+        id: 'own-3',
+        name: 'Errands',
+        ownerId: 'user-1',
+        createdAt: 5,
+        shareMode: 'private',
+        isOwner: true,
+      },
+      ...mocks.sharedLists,
+    ];
+    renderListsScreen();
+    mocks.flushEffects();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(mocks.loadRecoveredDraftCountsByList).toHaveBeenCalledTimes(2);
+
+    tree = renderListsScreen();
+    expect(
+      findFirst(tree, (n) => n.props.testID === 'list-row-own-1')?.props.unsavedDraftCount,
+    ).toBe(1);
+    expect(
+      findFirst(tree, (n) => n.props.testID === 'list-row-own-3')?.props.unsavedDraftCount,
+    ).toBe(4);
+
+    // Updating archived lists also reloads draft counts.
+    mocks.queryDataState.archivedLists = [
+      ...mocks.archivedLists,
+      {
+        id: 'arch-2',
+        name: 'Old Project',
+        ownerId: 'user-1',
+        createdAt: 6,
+        shareMode: 'private',
+        isOwner: true,
+        isArchived: true,
+      },
+    ];
+    renderListsScreen();
+    mocks.flushEffects();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(mocks.loadRecoveredDraftCountsByList).toHaveBeenCalledTimes(3);
   });
 });

@@ -15,21 +15,34 @@ const mocks = vi.hoisted(() => {
   const refs: { current: unknown }[] = [];
 
   let effectCallbacks: (() => void)[] = [];
+  let effectSlots: { deps?: readonly unknown[]; cleanup?: () => void }[] = [];
+  let effectIndex = 0;
   const resetHooks = () => {
     hookStates = [];
     hookIndex = 0;
     refIndex = 0;
     refs.length = 0;
     effectCallbacks = [];
+    effectSlots = [];
+    effectIndex = 0;
   };
   const resetCursor = () => {
     hookIndex = 0;
     refIndex = 0;
+    effectIndex = 0;
     effectCallbacks = [];
   };
   const flushEffects = () => {
     const queue = effectCallbacks.splice(0);
     for (const cb of queue) cb();
+  };
+  const depsChanged = (prev?: readonly unknown[], next?: readonly unknown[]) => {
+    if (!prev || !next) return true;
+    if (prev.length !== next.length) return true;
+    for (let i = 0; i < prev.length; i += 1) {
+      if (!Object.is(prev[i], next[i])) return true;
+    }
+    return false;
   };
   let mockTodos: Record<string, unknown>[] = [];
   let mockCanEdit = true;
@@ -70,8 +83,19 @@ const mocks = vi.hoisted(() => {
       }
       return refs[idx] as { current: T };
     },
-    useEffect: (fn: () => void) => {
-      effectCallbacks.push(fn);
+    useEffect: (fn: () => void | (() => void), deps?: readonly unknown[]) => {
+      const idx = effectIndex++;
+      const prev = effectSlots[idx];
+      if (!prev || depsChanged(prev.deps, deps)) {
+        effectCallbacks.push(() => {
+          prev?.cleanup?.();
+          const cleanup = fn();
+          effectSlots[idx] = {
+            deps,
+            cleanup: typeof cleanup === 'function' ? cleanup : undefined,
+          };
+        });
+      }
     },
   };
   react.default = react;
@@ -81,6 +105,8 @@ const mocks = vi.hoisted(() => {
   };
   const captured: CapturedListOptions = {};
   const clearDismissedArchivePromptForList = vi.fn(async () => {});
+  const getPinnedWidgetConfig = vi.fn(async () => null);
+  const updateMutationMutate = vi.fn();
 
   return {
     resetHooks,
@@ -95,6 +121,8 @@ const mocks = vi.hoisted(() => {
     Stub,
     captured,
     clearDismissedArchivePromptForList,
+    getPinnedWidgetConfig,
+    updateMutationMutate,
   };
 });
 
@@ -256,7 +284,7 @@ vi.mock('../mobile/src/services/archivePreferences', () => ({
   useArchivePreferences: () => ({ archiveSuggestionsEnabled: false, dismissedListIds: new Set() }),
 }));
 vi.mock('../mobile/src/services/widgetPreferences', () => ({
-  getPinnedWidgetConfig: vi.fn(async () => null),
+  getPinnedWidgetConfig: mocks.getPinnedWidgetConfig,
   setPinnedWidgetConfig: vi.fn(async () => {}),
 }));
 vi.mock('../mobile/src/services/widgetSync', () => ({
@@ -292,7 +320,7 @@ vi.mock('../mobile/src/hooks/useListMutations', () => ({
 vi.mock('../mobile/src/hooks/useTaskMutations', () => ({
   useTaskMutations: () => ({
     createMutation: { mutate: vi.fn(), isPending: false },
-    updateMutation: { mutate: vi.fn(), isPending: false },
+    updateMutation: { mutate: mocks.updateMutationMutate, isPending: false },
     deleteMutation: { mutate: vi.fn(), isPending: false },
     reorderMutation: { mutate: vi.fn(), isPending: false },
   }),
@@ -343,6 +371,8 @@ describe('TasksScreen list archive and delete success callbacks', () => {
     mocks.captured.onArchiveSuccess = undefined;
     mocks.captured.onDeleteSuccess = undefined;
     mocks.clearDismissedArchivePromptForList.mockClear();
+    mocks.getPinnedWidgetConfig.mockClear();
+    mocks.updateMutationMutate.mockReset();
   });
 
   it('calls onGoToMyLists and not onSwitchLists on archive success when both are provided', async () => {
@@ -455,5 +485,139 @@ describe('TasksScreen list archive and delete success callbacks', () => {
     ).toBeNull();
 
     mocks.setMockTodos([]);
+  });
+
+  it('stores measured row height once without double-counting marginBottom during drag', () => {
+    mocks.setMockCanEdit(true);
+    const task1 = {
+      id: 't-1',
+      listId: 'list-1',
+      text: 'First',
+      completed: false,
+      priority: 'none',
+      reminderSent: false,
+      recurrence: 'none',
+      createdAt: 100,
+    };
+    const task2 = {
+      id: 't-2',
+      listId: 'list-1',
+      text: 'Second',
+      completed: false,
+      priority: 'none',
+      reminderSent: false,
+      recurrence: 'none',
+      createdAt: 200,
+    };
+    mocks.setMockTodos([task1, task2]);
+
+    const getRow1Props = (tree: ReturnType<typeof renderTasksScreen>) => {
+      const list = findFirst(
+        tree,
+        (el) => Array.isArray(el.props.data) && typeof el.props.renderItem === 'function',
+      );
+      expect(list).not.toBeNull();
+      const rows = list!.props.data as unknown[];
+      const rendered = (
+        list!.props.renderItem as (info: { item: unknown; index: number }) => unknown
+      )({ item: rows[0], index: 0 }) as { props: Record<string, unknown> };
+      return rendered.props;
+    };
+
+    const tree = renderTasksScreen({ listId: 'list-1' });
+    const row1 = getRow1Props(tree);
+    const onRowLayout = row1.onRowLayout as (id: string, height: number) => void;
+    // Measured heights already include marginBottom: 6 (50pt => midpoint is 25pt, not 28pt).
+    onRowLayout('t-1', 50);
+    onRowLayout('t-2', 50);
+
+    (row1.onReorderDragStart as (task: unknown) => void)(task1);
+    (row1.onReorderDragMove as (task: unknown, dy: number) => void)(task1, 24);
+    expect(getRow1Props(renderTasksScreen({ listId: 'list-1' })).dragPreviewLabel).toBeNull();
+
+    (row1.onReorderDragMove as (task: unknown, dy: number) => void)(task1, 26);
+    expect(getRow1Props(renderTasksScreen({ listId: 'list-1' })).dragPreviewLabel).toBe(
+      'Position 2 of 2',
+    );
+    mocks.setMockTodos([]);
+  });
+
+  it('returns a promise from editing TaskModal onSave only when waitForSave is true', async () => {
+    mocks.setMockCanEdit(true);
+    const task = {
+      id: 't-save',
+      listId: 'list-1',
+      text: 'Original',
+      completed: false,
+      priority: 'none',
+      reminderSent: false,
+      recurrence: 'none',
+      createdAt: 100,
+    };
+    mocks.setMockTodos([task]);
+
+    const tree = renderTasksScreen({ listId: 'list-1' });
+    const list = findFirst(
+      tree,
+      (el) => Array.isArray(el.props.data) && typeof el.props.renderItem === 'function',
+    );
+    const rows = list!.props.data as unknown[];
+    const rowNode = (list!.props.renderItem as (info: { item: unknown; index: number }) => unknown)(
+      {
+        item: rows[0],
+        index: 0,
+      },
+    ) as { props: Record<string, unknown> };
+    (rowNode.props.onEdit as (t: unknown) => void)(task);
+
+    const editingTree = renderTasksScreen({ listId: 'list-1' });
+    const editModal = findFirst(
+      editingTree,
+      (el) => el.props.isEditing === true && typeof el.props.onSave === 'function',
+    );
+    expect(editModal).not.toBeNull();
+    const onSave = editModal!.props.onSave as (
+      updated: Record<string, unknown>,
+      editMeta?: unknown,
+      options?: { waitForSave?: boolean },
+    ) => void | Promise<void>;
+
+    // Normal Save stays fire-and-close (returns undefined).
+    expect(onSave({ text: 'Updated' })).toBeUndefined();
+    expect(mocks.updateMutationMutate).toHaveBeenCalledTimes(1);
+
+    // waitForSave resolves when mutation succeeds.
+    mocks.updateMutationMutate.mockImplementationOnce(
+      (_vars: unknown, callbacks?: { onSuccess?: () => void }) => {
+        callbacks?.onSuccess?.();
+      },
+    );
+    await expect(onSave({ text: 'Updated' }, undefined, { waitForSave: true })).resolves.toBe(
+      undefined,
+    );
+
+    // waitForSave rejects when mutation fails so Add subtask does not open.
+    mocks.updateMutationMutate.mockImplementationOnce(
+      (_vars: unknown, callbacks?: { onError?: (err: unknown) => void }) => {
+        callbacks?.onError?.(new Error('Save failed'));
+      },
+    );
+    await expect(onSave({ text: 'Updated' }, undefined, { waitForSave: true })).rejects.toThrow(
+      'Save failed',
+    );
+    mocks.setMockTodos([]);
+  });
+
+  it('reloads pinned widget config when switching lists', () => {
+    renderTasksScreen({ listId: 'list-1' });
+    expect(mocks.getPinnedWidgetConfig).toHaveBeenCalledTimes(1);
+
+    // Re-rendering the same listId does not re-run the effect.
+    renderTasksScreen({ listId: 'list-1' });
+    expect(mocks.getPinnedWidgetConfig).toHaveBeenCalledTimes(1);
+
+    // Switching listId re-runs the effect.
+    renderTasksScreen({ listId: 'list-2' });
+    expect(mocks.getPinnedWidgetConfig).toHaveBeenCalledTimes(2);
   });
 });

@@ -294,4 +294,79 @@ describe('TaskRow single-line title truncation (#579)', () => {
     (rowBtn!.props.onPress as () => void)();
     expect(onToggleSelect).toHaveBeenCalledWith(subtask);
   });
+
+  it('disables the stop-timer pill and subtask expand toggle in reorder mode', () => {
+    const onToggleStart = vi.fn();
+    const onToggleSubtasksExpanded = vi.fn();
+    const item = makeTask({
+      id: 'task-reorder-guards',
+      startedAt: 1_700_000_000_000,
+      subtasks: [makeTask({ id: 'sub-a', parentId: 'task-reorder-guards', text: 'Sub A' })],
+    });
+
+    // Normal mode keeps both controls interactive.
+    const normalTree = TaskRow({
+      item,
+      canEdit: true,
+      isOwner: true,
+      isPending: false,
+      reorderMode: false,
+      onToggleCompleted: vi.fn(),
+      onEdit: vi.fn(),
+      onToggleStart,
+      onToggleSubtasksExpanded,
+    });
+    const normalStopBtn = findFirst(
+      normalTree,
+      (el) =>
+        el.type === mocks.TouchableOpacity &&
+        typeof el.props.accessibilityLabel === 'string' &&
+        el.props.accessibilityLabel.startsWith('Stop timer for '),
+    );
+    expect(normalStopBtn).not.toBeNull();
+    const normalSubtaskToggle = findFirst(
+      normalTree,
+      (el) => el.props.testID === `task-subtask-toggle-${item.id}`,
+    );
+    expect(normalSubtaskToggle).not.toBeNull();
+    expect(normalSubtaskToggle!.props.disabled).toBe(false);
+    expect(normalSubtaskToggle!.props.accessibilityState).toEqual({
+      expanded: false,
+      disabled: false,
+    });
+
+    // Reorder mode renders the timer badge non-interactively and disables the subtask toggle.
+    const reorderTree = TaskRow({
+      item,
+      canEdit: true,
+      isOwner: true,
+      isPending: false,
+      reorderMode: true,
+      onToggleCompleted: vi.fn(),
+      onEdit: vi.fn(),
+      onToggleStart,
+      onToggleSubtasksExpanded,
+    });
+    const reorderStopBtn = findFirst(
+      reorderTree,
+      (el) =>
+        el.type === mocks.TouchableOpacity &&
+        typeof el.props.accessibilityLabel === 'string' &&
+        el.props.accessibilityLabel.startsWith('Stop timer for '),
+    );
+    expect(reorderStopBtn).toBeNull();
+
+    const reorderSubtaskToggle = findFirst(
+      reorderTree,
+      (el) => el.props.testID === `task-subtask-toggle-${item.id}`,
+    );
+    expect(reorderSubtaskToggle).not.toBeNull();
+    expect(reorderSubtaskToggle!.props.disabled).toBe(true);
+    expect(reorderSubtaskToggle!.props.accessibilityState).toEqual({
+      expanded: false,
+      disabled: true,
+    });
+    (reorderSubtaskToggle!.props.onPress as () => void)();
+    expect(onToggleSubtasksExpanded).not.toHaveBeenCalled();
+  });
 });

@@ -112,32 +112,91 @@ describe('height-based drag targeting', () => {
   it('accounts for expanded inline subtasks sitting between parent tasks', () => {
     const parents = [makeTask({ id: 'p1' }), makeTask({ id: 'p2' })];
     const heights = { p1: DEFAULT_TASK_ROW_HEIGHT, p2: 48, s1: 42, s2: 42 };
+    // Subtasks of p1 sit between p1 and p2 in visual order.
     const visualRows: SubtaskRowShape[] = [
       { kind: 'task', task: { id: 'p1' } },
-      { kind: 'task', task: { id: 'p2' } },
       { kind: 'subtask', task: { id: 's1' } },
       { kind: 'subtask', task: { id: 's2' } },
       { kind: 'subtask-completed-header' },
+      { kind: 'task', task: { id: 'p2' } },
     ];
     const extra = buildExpandedSubtaskSpanMap(visualRows, heights);
-    expect(extra).toEqual({ p2: 84 + SUBTASK_COMPLETED_HEADER_HEIGHT });
+    expect(SUBTASK_COMPLETED_HEADER_HEIGHT).toBe(48);
+    expect(extra).toEqual({ p1: 84 + SUBTASK_COMPLETED_HEADER_HEIGHT });
 
-    // p2 + its 2 subtasks + completed header span 48 + 84 + 34 = 166pt (midpoint 83pt).
+    // Gap between p1 and p2 is p1's expanded subtasks (84) + completed header (48) = 132pt,
+    // plus half of p2 (24pt) = 156pt midpoint when dragging p1 down.
     const dragOpts = {
       sortMode: 'manual' as const,
       rowHeights: heights,
       fallbackStepPx: 48,
       extraSpanById: extra,
     };
-    expect(resolveListReorderDragWithHeights(parents, 'p1', 70, dragOpts)).toEqual({
+    expect(resolveListReorderDragWithHeights(parents, 'p1', 150, dragOpts)).toEqual({
       kind: 'none',
     });
-    expect(resolveListReorderDragWithHeights(parents, 'p1', 85, dragOpts)).toEqual({
+    expect(resolveListReorderDragWithHeights(parents, 'p1', 160, dragOpts)).toEqual({
       kind: 'reorder',
       targetIndex: 1,
       orderedIds: ['p2', 'p1'],
       positionInGroup: 2,
       groupSize: 2,
+    });
+
+    // Dragging p2 up crosses the same gap symmetrically: 132pt + half of p1 (24pt) = 156pt.
+    expect(resolveListReorderDragWithHeights(parents, 'p2', -150, dragOpts)).toEqual({
+      kind: 'none',
+    });
+    expect(resolveListReorderDragWithHeights(parents, 'p2', -160, dragOpts)).toEqual({
+      kind: 'reorder',
+      targetIndex: 0,
+      orderedIds: ['p2', 'p1'],
+      positionInGroup: 1,
+      groupSize: 2,
+    });
+  });
+
+  it('ignores a target parent own subtasks below it when dragging a different parent down', () => {
+    const parents = [makeTask({ id: 'p1' }), makeTask({ id: 'p2' }), makeTask({ id: 'p3' })];
+    const heights = { p1: 48, p2: 48, p3: 48, s1: 42, s2: 42 };
+    // p2 has expanded subtasks below it; p1 has none.
+    const visualRows: SubtaskRowShape[] = [
+      { kind: 'task', task: { id: 'p1' } },
+      { kind: 'task', task: { id: 'p2' } },
+      { kind: 'subtask', task: { id: 's1' } },
+      { kind: 'subtask', task: { id: 's2' } },
+      { kind: 'task', task: { id: 'p3' } },
+    ];
+    const extra = buildExpandedSubtaskSpanMap(visualRows, heights);
+    const dragOpts = {
+      sortMode: 'manual' as const,
+      rowHeights: heights,
+      fallbackStepPx: 48,
+      extraSpanById: extra,
+    };
+
+    // Crossing p2 from p1 uses only p2's base height (midpoint 24pt), not p2's subtasks below it.
+    expect(resolveListReorderDragWithHeights(parents, 'p1', 26, dragOpts)).toEqual({
+      kind: 'reorder',
+      targetIndex: 1,
+      orderedIds: ['p2', 'p1', 'p3'],
+      positionInGroup: 2,
+      groupSize: 3,
+    });
+    // Crossing p3 after p2 must clear p2 (48) + p2's subtasks (84) + half of p3 (24) = 156pt.
+    expect(resolveListReorderDragWithHeights(parents, 'p1', 150, dragOpts)).toEqual({
+      kind: 'reorder',
+      targetIndex: 1,
+      orderedIds: ['p2', 'p1', 'p3'],
+      positionInGroup: 2,
+      groupSize: 3,
+    });
+    expect(resolveListReorderDragWithHeights(parents, 'p1', 160, dragOpts)).toEqual({
+      kind: 'reorder',
+      targetIndex: 2,
+      orderedIds: ['p2', 'p3', 'p1'],
+      positionInGroup: 3,
+      groupSize: 3,
     });
   });
 
@@ -166,6 +225,45 @@ describe('height-based drag targeting', () => {
     expect(resolvePriorityModeDragWithHeights(tasks, 'l1', -44, { rowHeights: heights })).toEqual({
       kind: 'priority',
       nextPriority: 'medium',
+    });
+  });
+
+  it('accounts for expanded subtasks owned by the dragged parent in priority mode', () => {
+    const tasks = [
+      makeTask({ id: 'h1', priority: 'high' }),
+      makeTask({ id: 'h2', priority: 'high' }),
+    ];
+    const heights = { h1: 48, h2: 48, s1: 40, s2: 40 };
+    const visualRows: SubtaskRowShape[] = [
+      { kind: 'task', task: { id: 'h1' } },
+      { kind: 'subtask', task: { id: 's1' } },
+      { kind: 'subtask', task: { id: 's2' } },
+      { kind: 'task', task: { id: 'h2' } },
+    ];
+    const extra = buildExpandedSubtaskSpanMap(visualRows, heights);
+    const dragOpts = { rowHeights: heights, fallbackStepPx: 48, extraSpanById: extra };
+
+    // Dragging h1 down must clear its own 80pt subtasks + half of h2 (24pt) = 104pt.
+    expect(resolvePriorityModeDragWithHeights(tasks, 'h1', 100, dragOpts)).toEqual({
+      kind: 'none',
+    });
+    expect(resolvePriorityModeDragWithHeights(tasks, 'h1', 108, dragOpts)).toEqual({
+      kind: 'reorder',
+      targetIndex: 1,
+      orderedGroupIds: ['h2', 'h1'],
+      positionInGroup: 2,
+      groupSize: 2,
+    });
+    // Dragging h2 up crosses the exact same 104pt midpoint.
+    expect(resolvePriorityModeDragWithHeights(tasks, 'h2', -100, dragOpts)).toEqual({
+      kind: 'none',
+    });
+    expect(resolvePriorityModeDragWithHeights(tasks, 'h2', -108, dragOpts)).toEqual({
+      kind: 'reorder',
+      targetIndex: 0,
+      orderedGroupIds: ['h2', 'h1'],
+      positionInGroup: 1,
+      groupSize: 2,
     });
   });
 });
