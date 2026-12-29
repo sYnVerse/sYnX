@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { collectText, findAll, findFirst } from './helpers/jsxTree';
+import { collectText, expandJsxTree, findAll, findFirst } from './helpers/jsxTree';
 import type { Todo } from '../backend/services/to-do-manager';
 import type { SmartViewTask } from '../shared/smart-views';
 import todoPageRaw from '../web/app/features/list/TodoPage.tsx?raw';
@@ -356,7 +356,9 @@ describe("Web Christmas ('Winter Night') theme (#467)", () => {
       prefersReducedMotion: false,
     };
 
-    const midnightTree = ProfileModal({ ...baseProps, theme: 'midnight' });
+    const renderProfile = (overrides: { theme: string; prefersReducedMotion?: boolean }) =>
+      expandJsxTree(ProfileModal({ ...baseProps, initialCategory: 'appearance', ...overrides }));
+    const midnightTree = renderProfile({ theme: 'midnight' });
     const christmasBtn = findFirst(
       midnightTree,
       (el) => el.type === 'button' && el.props['data-testid'] === 'theme-option-christmas',
@@ -366,27 +368,21 @@ describe("Web Christmas ('Winter Night') theme (#467)", () => {
     expect(
       findFirst(midnightTree, (el) => el.props['data-testid'] === 'festive-animations-toggle'),
     ).toBeNull();
-
     (christmasBtn.props.onClick as () => void)();
     expect(changeTheme).toHaveBeenCalledWith('christmas');
 
     mocks.beginRender();
-    const christmasTree = ProfileModal({ ...baseProps, theme: 'christmas' });
+    const christmasTree = renderProfile({ theme: 'christmas' });
     const toggle = findFirst(
       christmasTree,
       (el) => el.props['data-testid'] === 'festive-animations-toggle',
     )!;
-    expect(toggle).toBeDefined();
     expect(toggle.props['aria-checked']).toBe(true);
     (toggle.props.onClick as () => void)();
     expect(setFestiveAnimationsEnabled).toHaveBeenCalledWith(false);
 
     mocks.beginRender();
-    const reducedTree = ProfileModal({
-      ...baseProps,
-      theme: 'christmas',
-      prefersReducedMotion: true,
-    });
+    const reducedTree = renderProfile({ theme: 'christmas', prefersReducedMotion: true });
     expect(collectText(reducedTree)).toContain('OS Reduce Motion is enabled');
   });
 

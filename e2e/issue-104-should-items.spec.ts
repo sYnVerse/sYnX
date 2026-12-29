@@ -14,6 +14,7 @@ test.describe('Issue #104 Should items (Web)', () => {
 
     // Disable Smart Quick Add in Profile Settings
     await page.getByTitle('Profile, Statistics & Themes').click();
+    await page.getByTestId('settings-nav-tasks').click();
     const toggle = page.locator('[data-testid="smart-quick-add-toggle"]');
     await expect(toggle).toHaveAttribute('aria-checked', 'true');
     await toggle.click();
@@ -44,6 +45,7 @@ test.describe('Issue #104 Should items (Web)', () => {
     // Reload preserves disabled preference, then turning back ON resumes chip detection
     await page.reload();
     await page.getByTitle('Profile, Statistics & Themes').click();
+    await page.getByTestId('settings-nav-tasks').click();
     await expect(toggle).toHaveAttribute('aria-checked', 'false');
     await toggle.click();
     await expect(toggle).toHaveAttribute('aria-checked', 'true');
@@ -125,6 +127,7 @@ test.describe('Issue #104 Should items (Web)', () => {
 
     // 4. Export Completions (CSV) from ProfileModal
     await page.getByTitle('Profile, Statistics & Themes').click();
+    await page.getByTestId('settings-nav-tasks').click();
     const downloadPromise = page.waitForEvent('download');
     await page.locator('[data-testid="export-completions-csv"]').click();
     const download = await downloadPromise;
