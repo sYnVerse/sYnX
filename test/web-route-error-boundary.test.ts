@@ -1,7 +1,7 @@
-import { describe, expect, it } from 'vitest';
-import { createElement } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createElement, isValidElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describeRouteError } from '../web/app/components/RouteErrorBoundary';
+import { RouteErrorBoundary, describeRouteError } from '../web/app/components/RouteErrorBoundary';
 import * as idRoute from '../web/app/routes/$id';
 import * as listIdRoute from '../web/app/routes/list.$id';
 import * as indexRoute from '../web/app/routes/_index';
@@ -25,7 +25,36 @@ function makeRouteErrorResponse(
   };
 }
 
+function findPrimaryButtonOnClick(node: unknown): (() => void) | null {
+  if (Array.isArray(node)) {
+    for (const child of node) {
+      const found = findPrimaryButtonOnClick(child);
+      if (found) return found;
+    }
+    return null;
+  }
+  if (!isValidElement(node)) {
+    return null;
+  }
+  const props = node.props;
+  if (node.type === 'button' && props && typeof props === 'object') {
+    const onClick: unknown = Reflect.get(props, 'onClick');
+    if (typeof onClick === 'function') {
+      return () => {
+        onClick();
+      };
+    }
+  }
+  if (props && typeof props === 'object' && 'children' in props) {
+    return findPrimaryButtonOnClick(props.children);
+  }
+  return null;
+}
+
 describe('route ErrorBoundary components (#169)', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
   it('describes React Router ErrorResponse statuses clearly', () => {
     expect(
       describeRouteError(makeRouteErrorResponse(404, 'Not Found', 'List does not exist'), 'list'),
@@ -140,6 +169,45 @@ describe('route ErrorBoundary components (#169)', () => {
     );
     expect(html).toContain('A newer version of sYnX is available. Reload to continue.');
     expect(html).toContain('>Reload<');
+  });
+
+  it('calls window.location.reload for chunk errors and assign(pathname + search) for non-chunk errors', () => {
+    const reload = vi.fn();
+    const assign = vi.fn();
+    vi.stubGlobal('window', {
+      location: {
+        pathname: '/list/123',
+        search: '?view=active',
+        reload,
+        assign,
+      },
+    });
+
+    const chunkError = new TypeError(
+      'Failed to fetch dynamically imported module: https://synx.christran.io/assets/WhatsNewModal-0srROwfH.js',
+    );
+    const chunkTree = RouteErrorBoundary({ error: chunkError, routeId: 'list', preset: 'list' });
+    const chunkOnClick = findPrimaryButtonOnClick(chunkTree);
+    expect(chunkOnClick).not.toBeNull();
+    chunkOnClick?.();
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(assign).not.toHaveBeenCalled();
+
+    reload.mockClear();
+    assign.mockClear();
+
+    const ordinaryError = new Error('POST action failed');
+    const ordinaryTree = RouteErrorBoundary({
+      error: ordinaryError,
+      routeId: 'list',
+      preset: 'list',
+    });
+    const ordinaryOnClick = findPrimaryButtonOnClick(ordinaryTree);
+    expect(ordinaryOnClick).not.toBeNull();
+    ordinaryOnClick?.();
+    expect(assign).toHaveBeenCalledTimes(1);
+    expect(assign).toHaveBeenCalledWith('/list/123?view=active');
+    expect(reload).not.toHaveBeenCalled();
   });
 
   it('exports ErrorBoundary from $id and API-adjacent UI routes plus root', () => {

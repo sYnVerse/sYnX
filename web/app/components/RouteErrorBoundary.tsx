@@ -176,7 +176,13 @@ export function RouteErrorBoundary({ error, routeId, preset = 'root' }: RouteErr
         <div className="pt-2 flex flex-wrap gap-3">
           <button
             type="button"
-            onClick={() => window.location.reload()}
+            onClick={() => {
+              if (isChunkError) {
+                window.location.reload();
+              } else {
+                window.location.assign(window.location.pathname + window.location.search);
+              }
+            }}
             className="px-4 py-2 rounded-lg text-sm font-semibold bg-indigo-600 hover:bg-indigo-500 text-white transition-colors cursor-pointer"
           >
             {isChunkError ? 'Reload' : 'Try again'}
