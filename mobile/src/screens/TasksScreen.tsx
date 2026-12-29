@@ -17,16 +17,7 @@ import {
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
-import {
-  ArrowUpDown,
-  CheckSquare,
-  Search,
-  Plus,
-  FolderKanban,
-  Pencil,
-  X,
-  Archive,
-} from 'lucide-react-native';
+import { Search, Plus, MoreHorizontal, X, Archive } from 'lucide-react-native';
 import { callMobileApi } from '../api/callMobileApi';
 import { getMobileOnlineStatus, rescheduleOverdue } from '../api/client';
 import { OfflineQueueBanner } from '../components/OfflineQueueBanner';
@@ -1192,7 +1183,13 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
     }
   }, [canSelectInList, exitSelectionMode, isSelectionMode]);
 
-  // Exit selection mode, reorder mode, and flush pending bulk deletes when switching lists.
+  const closeSearch = React.useCallback(() => {
+    setSearch('');
+    Keyboard.dismiss();
+    setSearchVisible(false);
+  }, []);
+
+  // Exit selection mode, reorder mode, close search, and flush pending bulk deletes when switching lists.
   const prevListIdRef = React.useRef(listId);
   React.useEffect(() => {
     if (prevListIdRef.current === listId) return;
@@ -1200,9 +1197,17 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
     rowHeightsRef.current = {};
     exitSelectionMode();
     exitReorderMode();
+    closeSearch();
     void pendingDeleteController.flush();
     dismissToast('bulk-delete-undo');
-  }, [dismissToast, exitReorderMode, exitSelectionMode, listId, pendingDeleteController]);
+  }, [
+    closeSearch,
+    dismissToast,
+    exitReorderMode,
+    exitSelectionMode,
+    listId,
+    pendingDeleteController,
+  ]);
 
   // Flush any pending bulk delete on unmount or when app moves to background/inactive.
   React.useEffect(() => {
@@ -1265,19 +1270,29 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
     setReorderModeActive(true);
   }, [canReorderAny, clearDragState, exitSelectionMode]);
 
-  // Android hardware back exits selection or reorder mode instead of leaving the screen.
+  // Android hardware back exits selection mode, reorder mode, or in-list search
+  // instead of leaving the screen.
   React.useEffect(() => {
-    if (!isSelectionMode && !isReorderMode) return undefined;
+    if (!isSelectionMode && !isReorderMode && !searchVisible) return undefined;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       if (isSelectionMode) {
         exitSelectionMode();
-      } else {
+      } else if (isReorderMode) {
         exitReorderMode();
+      } else {
+        closeSearch();
       }
       return true;
     });
     return () => sub.remove();
-  }, [exitReorderMode, exitSelectionMode, isReorderMode, isSelectionMode]);
+  }, [
+    closeSearch,
+    exitReorderMode,
+    exitSelectionMode,
+    isReorderMode,
+    isSelectionMode,
+    searchVisible,
+  ]);
 
   const invalidateAfterBatch = React.useCallback(
     async (updatedListIds: readonly string[]) => {
@@ -1912,70 +1927,9 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
             ) : null}
           </View>
           <View style={styles.listHeaderActions}>
-            {canSelectInList && selectableVisibleIds.length > 0 ? (
-              <TouchableOpacity
-                testID="tasks-select-mode-btn"
-                style={[
-                  styles.headerIconBtn,
-                  { backgroundColor: theme.inputBg, borderColor: theme.inputBorder },
-                ]}
-                onPress={() => {
-                  triggerImpactHaptic();
-                  exitReorderMode();
-                  enterSelectionMode();
-                }}
-                accessibilityRole="button"
-                accessibilityLabel="Select tasks"
-                hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
-              >
-                <CheckSquare size={17} color={theme.textSecondary} />
-              </TouchableOpacity>
-            ) : null}
-
-            {canReorderAny ? (
-              <TouchableOpacity
-                testID="tasks-reorder-mode-btn"
-                style={[
-                  styles.headerIconBtn,
-                  { backgroundColor: theme.inputBg, borderColor: theme.inputBorder },
-                ]}
-                onPress={() => {
-                  triggerImpactHaptic();
-                  enterReorderMode();
-                }}
-                accessibilityRole="button"
-                accessibilityLabel="Reorder tasks"
-                hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
-              >
-                <ArrowUpDown size={17} color={theme.textSecondary} />
-              </TouchableOpacity>
-            ) : null}
-
-            <TouchableOpacity
-              style={[
-                styles.headerIconBtn,
-                {
-                  backgroundColor: searchVisible ? theme.accentLight : theme.inputBg,
-                  borderColor: searchVisible ? theme.accent : theme.inputBorder,
-                },
-              ]}
-              onPress={() => {
-                triggerImpactHaptic();
-                if (searchVisible) {
-                  setSearch('');
-                  Keyboard.dismiss();
-                }
-                setSearchVisible(!searchVisible);
-              }}
-              accessibilityRole="button"
-              accessibilityLabel="Search tasks"
-              hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
-            >
-              <Search size={17} color={searchVisible ? theme.accent : theme.textSecondary} />
-            </TouchableOpacity>
-
             {listMeta ? (
               <TouchableOpacity
+                testID="tasks-options-btn"
                 style={[
                   styles.headerIconBtn,
                   { backgroundColor: theme.inputBg, borderColor: theme.inputBorder },
@@ -1988,25 +1942,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
                 accessibilityLabel={`List options for ${listMeta.name}`}
                 hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
               >
-                <Pencil size={17} color={theme.textSecondary} />
-              </TouchableOpacity>
-            ) : null}
-
-            {onSwitchLists ? (
-              <TouchableOpacity
-                style={[
-                  styles.headerIconBtn,
-                  { backgroundColor: theme.accentLight, borderColor: theme.accent },
-                ]}
-                onPress={() => {
-                  triggerImpactHaptic();
-                  onSwitchLists();
-                }}
-                accessibilityRole="button"
-                accessibilityLabel="Switch lists"
-                hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
-              >
-                <FolderKanban size={17} color={theme.accent} />
+                <MoreHorizontal size={17} color={theme.textSecondary} />
               </TouchableOpacity>
             ) : null}
           </View>
@@ -2043,6 +1979,18 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
               <X size={16} color={theme.textMuted} />
             </TouchableOpacity>
           ) : null}
+          <TouchableOpacity
+            testID="tasks-search-close-btn"
+            onPress={() => {
+              triggerImpactHaptic();
+              closeSearch();
+            }}
+            accessibilityRole="button"
+            accessibilityLabel="Close search"
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            <Text style={[styles.searchCloseText, { color: theme.accent }]}>Close</Text>
+          </TouchableOpacity>
         </View>
       ) : null}
 
@@ -2796,6 +2744,27 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
         taskCount={structuredTodos.length}
         isPinned={pinnedConfig?.listId === listId}
         onClose={() => setShowListOptionsModal(false)}
+        onSearchTasks={() => {
+          triggerImpactHaptic();
+          setSearchVisible(true);
+        }}
+        onSelectTasks={
+          canSelectInList && selectableVisibleIds.length > 0
+            ? () => {
+                triggerImpactHaptic();
+                exitReorderMode();
+                enterSelectionMode();
+              }
+            : undefined
+        }
+        onReorderTasks={
+          canReorderAny
+            ? () => {
+                triggerImpactHaptic();
+                enterReorderMode();
+              }
+            : undefined
+        }
         onTogglePin={async () => {
           if (!listMeta) return;
           triggerImpactHaptic();
@@ -3057,19 +3026,9 @@ const styles = StyleSheet.create({
     fontWeight: '500',
     marginTop: 2,
   },
-  switchListBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderRadius: 12,
-    borderWidth: 1,
-    minHeight: MIN_TOUCH_TARGET,
-  },
-  switchListText: {
+  searchCloseText: {
     fontSize: typography.sm,
-    fontWeight: '700',
+    fontWeight: '600',
   },
   activitySheet: {
     borderTopLeftRadius: 20,
@@ -3216,6 +3175,7 @@ const styles = StyleSheet.create({
   },
   searchInput: {
     flex: 1,
+    minWidth: 0,
     fontSize: typography.sm,
     height: '100%',
   },

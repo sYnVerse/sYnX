@@ -128,6 +128,7 @@ vi.mock('@expo/ui/community/datetime-picker', () => ({
 vi.mock('lucide-react-native', () => ({
   CalendarClock: mocks.IconMock,
   Check: mocks.IconMock,
+  ChevronDown: mocks.IconMock,
   Copy: mocks.IconMock,
   Mic: mocks.IconMock,
   MicOff: mocks.IconMock,
@@ -194,7 +195,7 @@ describe('mobile TaskModal Move to list picker (#396)', () => {
     mocks.clearStates();
   });
 
-  it('renders list pills in edit mode and includes target listId in editMeta.payload on save', () => {
+  it('opens Move to list selector sheet in edit mode and saves chosen listId', () => {
     const onSave = vi.fn();
     const renderModal = () => {
       mocks.resetState();
@@ -216,13 +217,31 @@ describe('mobile TaskModal Move to list picker (#396)', () => {
     };
 
     const tree1 = renderModal();
-    const destPill = findFirst(tree1, (node) => node.props.testID === 'task-move-list-list-b');
-    expect(destPill).toBeTruthy();
-    const destPress = destPill?.props.onPress;
+    const selector = findFirst(tree1, (node) => node.props.testID === 'task-move-list-selector');
+    expect(selector).toBeTruthy();
+    expect(selector!.props.accessibilityLabel).toBe('Move to list: Inbox');
+    expect(findFirst(tree1, (node) => node.props.testID === 'task-move-list-list-b')).toBeNull();
+    const selectorPress = selector?.props.onPress;
+    expect(typeof selectorPress).toBe('function');
+    if (typeof selectorPress === 'function') Reflect.apply(selectorPress, undefined, []);
+
+    const sheetTree = renderModal();
+    const destOption = findFirst(
+      sheetTree,
+      (node) => node.props.testID === 'task-move-list-list-b',
+    );
+    expect(destOption).toBeTruthy();
+    const destPress = destOption?.props.onPress;
     expect(typeof destPress).toBe('function');
     if (typeof destPress === 'function') Reflect.apply(destPress, undefined, []);
 
     const tree2 = renderModal();
+    expect(findFirst(tree2, (node) => node.props.testID === 'task-move-list-sheet')).toBeNull();
+    const updatedSelector = findFirst(
+      tree2,
+      (node) => node.props.testID === 'task-move-list-selector',
+    );
+    expect(updatedSelector!.props.accessibilityLabel).toBe('Move to list: Work');
     const saveBtn = findFirst(tree2, (node) => node.props.accessibilityLabel === 'Save task');
     expect(saveBtn).toBeTruthy();
     const savePress = saveBtn?.props.onPress;

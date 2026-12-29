@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { invokeProp } from './helpers/jsxTree';
 
 type DeleteResult = { id: string; pendingApproval: boolean; message?: string };
 type CapturedListOptions = {
@@ -115,6 +116,9 @@ const mocks = vi.hoisted(() => {
   const Stub = function Stub() {
     return null;
   };
+  const ListOptionsModal = function ListOptionsModal() {
+    return null;
+  };
   const captured: CapturedListOptions = {};
   const clearDismissedArchivePromptForList = vi.fn(async () => {});
   const getPinnedWidgetConfig = vi.fn(async () => null);
@@ -144,6 +148,8 @@ const mocks = vi.hoisted(() => {
   };
   const emptyList: Record<string, unknown>[] = [];
   const refetchStub = vi.fn(async () => ({}));
+  const backHandlers = new Set<() => boolean>();
+  const keyboardDismiss = vi.fn();
 
   return {
     resetHooks,
@@ -156,6 +162,7 @@ const mocks = vi.hoisted(() => {
     jsxRuntime,
     react,
     Stub,
+    ListOptionsModal,
     captured,
     clearDismissedArchivePromptForList,
     getPinnedWidgetConfig,
@@ -164,6 +171,8 @@ const mocks = vi.hoisted(() => {
     getStableListMeta,
     emptyList,
     refetchStub,
+    backHandlers,
+    keyboardDismiss,
   };
 });
 
@@ -187,9 +196,18 @@ vi.mock('react-native', () => ({
   Platform: { OS: 'android', select: (o: Record<string, unknown>) => o.android ?? o.default },
   ActivityIndicator: mocks.Stub,
   AppState: { currentState: 'active', addEventListener: () => ({ remove: () => {} }) },
-  BackHandler: { addEventListener: () => ({ remove: () => {} }) },
+  BackHandler: {
+    addEventListener: (_event: string, handler: () => boolean) => {
+      mocks.backHandlers.add(handler);
+      return {
+        remove: () => {
+          mocks.backHandlers.delete(handler);
+        },
+      };
+    },
+  },
   ScrollView: mocks.Stub,
-  Keyboard: { dismiss: () => {} },
+  Keyboard: { dismiss: mocks.keyboardDismiss },
 }));
 vi.mock('@tanstack/react-query', () => ({
   useQueryClient: () => mocks.queryClient,
@@ -235,13 +253,9 @@ vi.mock('expo-haptics', () => ({
   impactAsync: vi.fn(async () => {}),
 }));
 vi.mock('lucide-react-native', () => ({
-  ArrowUpDown: mocks.Stub,
-  CheckSquare: mocks.Stub,
-  ChevronDown: mocks.Stub,
   Search: mocks.Stub,
   Plus: mocks.Stub,
-  FolderKanban: mocks.Stub,
-  Pencil: mocks.Stub,
+  MoreHorizontal: mocks.Stub,
   X: mocks.Stub,
   Archive: mocks.Stub,
 }));
@@ -265,7 +279,9 @@ vi.mock('../mobile/src/components/ListPermissionBanner', () => ({
 vi.mock('../mobile/src/components/ListAccessErrorState', () => ({
   ListAccessErrorState: mocks.Stub,
 }));
-vi.mock('../mobile/src/components/ListOptionsModal', () => ({ ListOptionsModal: mocks.Stub }));
+vi.mock('../mobile/src/components/ListOptionsModal', () => ({
+  ListOptionsModal: mocks.ListOptionsModal,
+}));
 vi.mock('../mobile/src/components/EditListModal', () => ({ EditListModal: mocks.Stub }));
 vi.mock('../mobile/src/components/ShareListModal', () => ({ ShareListModal: mocks.Stub }));
 vi.mock('../mobile/src/components/WishlistItemCard', () => ({ WishlistItemCard: mocks.Stub }));
@@ -409,6 +425,8 @@ describe('TasksScreen list archive and delete success callbacks', () => {
     mocks.clearDismissedArchivePromptForList.mockClear();
     mocks.getPinnedWidgetConfig.mockClear();
     mocks.updateMutationMutate.mockReset();
+    mocks.backHandlers.clear();
+    mocks.keyboardDismiss.mockClear();
   });
 
   it('calls onGoToMyLists and not onSwitchLists on archive success when both are provided', async () => {
@@ -477,12 +495,11 @@ describe('TasksScreen list archive and delete success callbacks', () => {
     ]);
 
     const initial = renderTasksScreen({ listId: 'list-1' });
-    const reorderBtn = findFirst(initial, (el) => el.props.testID === 'tasks-reorder-mode-btn');
-    expect(reorderBtn).not.toBeNull();
-    expect(typeof reorderBtn!.props.onPress).toBe('function');
-    if (typeof reorderBtn!.props.onPress === 'function') {
-      Reflect.apply(reorderBtn!.props.onPress, undefined, []);
-    }
+    const initialMenu = findFirst(initial, (el) => el.type === mocks.ListOptionsModal);
+    expect(initialMenu).not.toBeNull();
+    const initialReorder = initialMenu?.props.onReorderTasks;
+    expect(typeof initialReorder).toBe('function');
+    if (typeof initialReorder === 'function') Reflect.apply(initialReorder, undefined, []);
 
     const reordered = renderTasksScreen({ listId: 'list-1' });
     expect(findFirst(reordered, (el) => el.props.testID === 'tasks-reorder-header')).not.toBeNull();
@@ -496,14 +513,10 @@ describe('TasksScreen list archive and delete success callbacks', () => {
     ).toBeNull();
 
     // Re-enter reorder mode, then make reorder unavailable (read-only): it must stay off when edit returns.
-    const reorderAgainBtn = findFirst(
-      backToOriginal,
-      (el) => el.props.testID === 'tasks-reorder-mode-btn',
-    );
-    expect(typeof reorderAgainBtn!.props.onPress).toBe('function');
-    if (typeof reorderAgainBtn!.props.onPress === 'function') {
-      Reflect.apply(reorderAgainBtn!.props.onPress, undefined, []);
-    }
+    const menuAgain = findFirst(backToOriginal, (el) => el.type === mocks.ListOptionsModal);
+    const reorderAgain = menuAgain?.props.onReorderTasks;
+    expect(typeof reorderAgain).toBe('function');
+    if (typeof reorderAgain === 'function') Reflect.apply(reorderAgain, undefined, []);
     expect(
       findFirst(
         renderTasksScreen({ listId: 'list-1' }),
@@ -512,12 +525,12 @@ describe('TasksScreen list archive and delete success callbacks', () => {
     ).not.toBeNull();
 
     mocks.setMockCanEdit(false);
-    expect(
-      findFirst(
-        renderTasksScreen({ listId: 'list-1' }),
-        (el) => el.props.testID === 'tasks-reorder-header',
-      ),
-    ).toBeNull();
+    const readOnlyTree = renderTasksScreen({ listId: 'list-1' });
+    expect(findFirst(readOnlyTree, (el) => el.props.testID === 'tasks-reorder-header')).toBeNull();
+    const readOnlyMenu = findFirst(readOnlyTree, (el) => el.type === mocks.ListOptionsModal);
+    expect(readOnlyMenu!.props.onSelectTasks).toBeUndefined();
+    expect(readOnlyMenu!.props.onReorderTasks).toBeUndefined();
+    expect(typeof readOnlyMenu!.props.onSearchTasks).toBe('function');
     mocks.setMockCanEdit(true);
     expect(
       findFirst(
@@ -525,6 +538,183 @@ describe('TasksScreen list archive and delete success callbacks', () => {
         (el) => el.props.testID === 'tasks-reorder-header',
       ),
     ).toBeNull();
+
+    mocks.setMockTodos([]);
+  });
+
+  it('wires search open from the options menu with separate clear and close controls', () => {
+    mocks.setMockCanEdit(true);
+    mocks.setMockTodos([
+      {
+        id: 't-1',
+        listId: 'list-1',
+        text: 'Alpha',
+        completed: false,
+        priority: 'none',
+        reminderSent: false,
+        recurrence: 'none',
+        createdAt: 100,
+      },
+    ]);
+
+    const initial = renderTasksScreen({ listId: 'list-1' });
+    expect(findFirst(initial, (el) => el.props.testID === 'tasks-options-btn')).not.toBeNull();
+    expect(findFirst(initial, (el) => el.props.testID === 'tasks-select-mode-btn')).toBeNull();
+    expect(findFirst(initial, (el) => el.props.testID === 'tasks-reorder-mode-btn')).toBeNull();
+    expect(findFirst(initial, (el) => el.props.accessibilityLabel === 'Switch lists')).toBeNull();
+    expect(findFirst(initial, (el) => el.props.testID === 'tasks-search-close-btn')).toBeNull();
+
+    const menu = findFirst(initial, (el) => el.type === mocks.ListOptionsModal);
+    expect(typeof menu!.props.onSearchTasks).toBe('function');
+    expect(typeof menu!.props.onSelectTasks).toBe('function');
+    invokeProp(menu, 'onSearchTasks');
+
+    const openTree = renderTasksScreen({ listId: 'list-1' });
+    const searchInput = findFirst(
+      openTree,
+      (el) => el.props.accessibilityLabel === 'Search tasks' && Boolean(el.props.placeholder),
+    );
+    expect(searchInput).not.toBeNull();
+    invokeProp(searchInput, 'onChangeText', 'Alp');
+
+    const typedTree = renderTasksScreen({ listId: 'list-1' });
+    const clearBtn = findFirst(typedTree, (el) => el.props.accessibilityLabel === 'Clear search');
+    expect(clearBtn).not.toBeNull();
+    invokeProp(clearBtn, 'onPress');
+
+    // Clearing text keeps the search row open until Close is tapped.
+    const clearedTree = renderTasksScreen({ listId: 'list-1' });
+    expect(
+      findFirst(clearedTree, (el) => el.props.accessibilityLabel === 'Clear search'),
+    ).toBeNull();
+    const closeBtn = findFirst(clearedTree, (el) => el.props.testID === 'tasks-search-close-btn');
+    expect(closeBtn).not.toBeNull();
+    invokeProp(closeBtn, 'onPress');
+
+    const closedTree = renderTasksScreen({ listId: 'list-1' });
+    expect(findFirst(closedTree, (el) => el.props.testID === 'tasks-search-close-btn')).toBeNull();
+
+    mocks.setMockTodos([]);
+  });
+
+  it('closes and clears in-list search when switching lists', () => {
+    mocks.setMockCanEdit(true);
+    mocks.setMockTodos([
+      {
+        id: 't-1',
+        listId: 'list-1',
+        text: 'Alpha',
+        completed: false,
+        priority: 'none',
+        reminderSent: false,
+        recurrence: 'none',
+        createdAt: 100,
+      },
+    ]);
+
+    const initial = renderTasksScreen({ listId: 'list-1' });
+    const menu = findFirst(initial, (el) => el.type === mocks.ListOptionsModal);
+    invokeProp(menu, 'onSearchTasks');
+
+    const openTree = renderTasksScreen({ listId: 'list-1' });
+    const input = findFirst(
+      openTree,
+      (el) => el.props.accessibilityLabel === 'Search tasks' && Boolean(el.props.placeholder),
+    );
+    invokeProp(input, 'onChangeText', 'Alp');
+    expect(renderTasksScreen({ listId: 'list-1' })).toBeTruthy();
+
+    mocks.keyboardDismiss.mockClear();
+    void renderTasksScreen({ listId: 'list-2' });
+    expect(mocks.keyboardDismiss).toHaveBeenCalledTimes(1);
+
+    const switchedTree = renderTasksScreen({ listId: 'list-2' });
+    expect(
+      findFirst(switchedTree, (el) => el.props.testID === 'tasks-search-close-btn'),
+    ).toBeNull();
+
+    // Reopening search on the new list starts with an empty query.
+    const nextMenu = findFirst(switchedTree, (el) => el.type === mocks.ListOptionsModal);
+    invokeProp(nextMenu, 'onSearchTasks');
+    const reopenedTree = renderTasksScreen({ listId: 'list-2' });
+    const reopenedInput = findFirst(
+      reopenedTree,
+      (el) => el.props.accessibilityLabel === 'Search tasks' && Boolean(el.props.placeholder),
+    );
+    expect(reopenedInput!.props.value).toBe('');
+
+    mocks.setMockTodos([]);
+  });
+
+  it('closes in-list search on Android Back without changing selection or reorder Back', () => {
+    mocks.setMockCanEdit(true);
+    mocks.setMockTodos([
+      {
+        id: 't-1',
+        listId: 'list-1',
+        text: 'Alpha',
+        completed: false,
+        priority: 'high',
+        reminderSent: false,
+        recurrence: 'none',
+        createdAt: 100,
+      },
+      {
+        id: 't-2',
+        listId: 'list-1',
+        text: 'Beta',
+        completed: false,
+        priority: 'low',
+        reminderSent: false,
+        recurrence: 'none',
+        createdAt: 200,
+      },
+    ]);
+
+    const initial = renderTasksScreen({ listId: 'list-1' });
+    expect(mocks.backHandlers.size).toBe(0);
+
+    const menu = findFirst(initial, (el) => el.type === mocks.ListOptionsModal);
+    invokeProp(menu, 'onSearchTasks');
+    const openTree = renderTasksScreen({ listId: 'list-1' });
+    const input = findFirst(
+      openTree,
+      (el) => el.props.accessibilityLabel === 'Search tasks' && Boolean(el.props.placeholder),
+    );
+    invokeProp(input, 'onChangeText', 'Alp');
+    void renderTasksScreen({ listId: 'list-1' });
+
+    expect(mocks.backHandlers.size).toBe(1);
+    const searchBack = [...mocks.backHandlers][0];
+    mocks.keyboardDismiss.mockClear();
+    expect(searchBack()).toBe(true);
+    expect(mocks.keyboardDismiss).toHaveBeenCalledTimes(1);
+
+    const afterBack = renderTasksScreen({ listId: 'list-1' });
+    expect(findFirst(afterBack, (el) => el.props.testID === 'tasks-search-close-btn')).toBeNull();
+    expect(mocks.backHandlers.size).toBe(0);
+
+    // When reorder mode AND search are both active, Back exits reorder mode first.
+    const menuAgain = findFirst(afterBack, (el) => el.type === mocks.ListOptionsModal);
+    invokeProp(menuAgain, 'onSearchTasks');
+    invokeProp(menuAgain, 'onReorderTasks');
+    const bothTree = renderTasksScreen({ listId: 'list-1' });
+    expect(findFirst(bothTree, (el) => el.props.testID === 'tasks-reorder-header')).not.toBeNull();
+    const reorderBack = [...mocks.backHandlers][0];
+    expect(reorderBack()).toBe(true);
+    const afterReorderBack = renderTasksScreen({ listId: 'list-1' });
+    expect(
+      findFirst(afterReorderBack, (el) => el.props.testID === 'tasks-reorder-header'),
+    ).toBeNull();
+    expect(
+      findFirst(afterReorderBack, (el) => el.props.testID === 'tasks-search-close-btn'),
+    ).not.toBeNull();
+
+    // Next Back closes the remaining open search row.
+    const nextSearchBack = [...mocks.backHandlers][0];
+    expect(nextSearchBack()).toBe(true);
+    const finalTree = renderTasksScreen({ listId: 'list-1' });
+    expect(findFirst(finalTree, (el) => el.props.testID === 'tasks-search-close-btn')).toBeNull();
 
     mocks.setMockTodos([]);
   });

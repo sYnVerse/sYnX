@@ -630,6 +630,7 @@ const mocks = vi.hoisted(() => {
     Timer: icon('Timer'),
     Archive: icon('Archive'),
     CheckSquare: icon('CheckSquare'),
+    MoreHorizontal: icon('MoreHorizontal'),
   };
 
   return {

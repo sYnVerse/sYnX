@@ -150,6 +150,7 @@ vi.mock('../node_modules/react-native', () => mocks.reactNative);
 vi.mock('../node_modules/react-native/index.js', () => mocks.reactNative);
 vi.mock('lucide-react-native', () => ({
   CalendarClock: mocks.IconStub,
+  ChevronDown: mocks.IconStub,
   Copy: mocks.IconStub,
   Mic: mocks.IconStub,
   MicOff: mocks.IconStub,

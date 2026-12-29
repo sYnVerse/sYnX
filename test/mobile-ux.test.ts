@@ -593,16 +593,19 @@ describe('evaluateCalendarSoftAskPolicy (#134)', () => {
 });
 
 describe('TasksScreen Header & Default Values (#158)', () => {
-  it('renders header pencil icon opening ListOptionsModal', () => {
+  it('renders header ellipsis icon opening ListOptionsModal', () => {
     expect(TasksScreenSource).toContain('ListOptionsModal');
     expect(TasksScreenSource).toContain('setShowListOptionsModal(true)');
     expect(TasksScreenSource).toContain('accessibilityLabel={`List options for ${listMeta.name}`}');
+    expect(TasksScreenSource).toContain('<MoreHorizontal');
   });
 
-  it("renders icon-only switch button without 'Switch' text", () => {
-    expect(TasksScreenSource).toContain('<FolderKanban');
+  it('removes Switch lists button from header while keeping picker manager access', () => {
+    expect(TasksScreenSource).not.toContain('<FolderKanban');
+    expect(TasksScreenSource).not.toContain('accessibilityLabel="Switch lists"');
     expect(TasksScreenSource).not.toContain('<Text style={[styles.switchListText');
     expect(TasksScreenSource).not.toContain('>Switch<');
+    expect(TasksScreenSource).toContain('onOpenListsManager={onSwitchLists}');
   });
 
   it("hides 'Yours' ownership subtitle when user is the list owner", () => {
@@ -613,9 +616,11 @@ describe('TasksScreen Header & Default Values (#158)', () => {
     expect(TasksScreenSource).toMatch(/listMeta && shareMode !== ['"]private['"] \? \(/);
   });
 
-  it('renders expandable search bar on demand via search icon', () => {
+  it('renders expandable search bar with clear and close controls opened from the menu', () => {
     expect(TasksScreenSource).toContain('searchVisible ? (');
-    expect(TasksScreenSource).toContain('setSearchVisible');
+    expect(TasksScreenSource).toContain('setSearchVisible(true)');
+    expect(TasksScreenSource).toContain('accessibilityLabel="Clear search"');
+    expect(TasksScreenSource).toContain('accessibilityLabel="Close search"');
   });
 });
 

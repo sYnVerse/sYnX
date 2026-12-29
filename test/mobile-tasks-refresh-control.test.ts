@@ -77,6 +77,7 @@ const mocks = vi.hoisted(() => {
     Pencil: Stub,
     X: Stub,
     Archive: Stub,
+    MoreHorizontal: Stub,
   };
 
   const queryState = {
