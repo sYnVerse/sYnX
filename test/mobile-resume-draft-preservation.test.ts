@@ -611,6 +611,7 @@ const mocks = vi.hoisted(() => {
     ListTree: icon('ListTree'),
     Repeat: icon('Repeat'),
     Bell: icon('Bell'),
+    ChevronDown: icon('ChevronDown'),
     Play: icon('Play'),
     GripVertical: icon('GripVertical'),
     // WelcomeTutorialModal slides (imported via BottomTabNavigator)

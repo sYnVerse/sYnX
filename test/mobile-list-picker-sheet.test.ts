@@ -262,8 +262,8 @@ describe('Mobile Lists & Tasks hub picker (#578)', () => {
     });
     const trigger = findFirst(phoneTree, (el) => el.props.testID === 'tasks-list-picker-trigger');
     expect(trigger).not.toBeNull();
-    expect(trigger?.props.accessibilityLabel).toBe('Switch list. Current list: Groceries');
-    (trigger?.props.onPress as () => void)();
+    expect(trigger!.props.accessibilityLabel).toBe('Switch list. Current list: Groceries');
+    (trigger!.props.onPress as () => void)();
     expect(onPressPicker).toHaveBeenCalledTimes(1);
 
     const tabletTree = TasksHeaderTitle({
