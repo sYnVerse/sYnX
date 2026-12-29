@@ -195,6 +195,18 @@ vi.mock('../node_modules/react-native', () => ({
     }),
   },
 }));
+vi.mock('expo-haptics', () => ({
+  ImpactFeedbackStyle: { Light: 'light', Medium: 'medium', Heavy: 'heavy' },
+  NotificationFeedbackType: { Success: 'success', Warning: 'warning', Error: 'error' },
+  impactAsync: vi.fn(async () => {}),
+  notificationAsync: vi.fn(async () => {}),
+}));
+vi.mock('../node_modules/expo-haptics', () => ({
+  ImpactFeedbackStyle: { Light: 'light', Medium: 'medium', Heavy: 'heavy' },
+  NotificationFeedbackType: { Success: 'success', Warning: 'warning', Error: 'error' },
+  impactAsync: vi.fn(async () => {}),
+  notificationAsync: vi.fn(async () => {}),
+}));
 vi.mock('../mobile/src/services/notifications', () => ({
   getPushPermissionStatus: vi.fn(async () => 'granted'),
   hasStoredPushToken: vi.fn(async () => true),
