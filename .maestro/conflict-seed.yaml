@@ -21,13 +21,9 @@ appId: io.christran.synx
 - hideKeyboard
 - tapOn: 'Create List'
 
-- scrollUntilVisible:
-    element: 'Conflict Sync List'
-    direction: DOWN
-    speed: 70
+- extendedWaitUntil:
+    visible: 'List options for Conflict Sync List'
     timeout: 15000
-    centerElement: true
-- tapOn: 'Conflict Sync List'
 
 - extendedWaitUntil:
     visible: 'Add task'
@@ -48,8 +44,10 @@ appId: io.christran.synx
     visible: 'Edit Task'
     timeout: 10000
 - tapOn:
-    text: 'Task description'
-    point: '95%,50%'
+    id: 'task-modal-title-display'
+- extendedWaitUntil:
+    visible: 'Task description'
+    timeout: 10000
 - eraseText: 25
 - inputText: 'Conflict Sync Local Edit'
 - hideKeyboard
