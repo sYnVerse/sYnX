@@ -33,7 +33,6 @@ import {
   KEEP_MINE_LABEL,
   PriorityLevel,
   QUICK_REMINDER_HOURS,
-  RECURRENCE_PRESETS,
   RecurrencePattern,
   ReminderSelection,
   SUBTASK_EDITABLE_TODO_FIELDS,
@@ -126,6 +125,12 @@ interface TaskModalProps {
   isTimerRunning?: boolean;
   onStartTimer?: () => void;
   onAddSubtask?: () => void;
+}
+
+const MOBILE_RECURRENCE_CHIPS: readonly RecurrencePattern[] = ['none', 'daily', 'weekly'];
+
+function usesCustomRecurrenceUI(recurrence: RecurrencePattern): boolean {
+  return isCustomRecurrence(recurrence) || recurrence === 'biweekly' || recurrence === 'monthly';
 }
 
 function normalizeSingleLineTitle(value: string): string {
@@ -274,7 +279,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
       nextText,
       nextManualPriority,
       nextManualRecurrence,
-      nextShowCustom: isCustomRecurrence(effectiveInitRec),
+      nextShowCustom: usesCustomRecurrenceUI(effectiveInitRec),
       nextCustomInterval: String(customParts.interval),
       nextCustomUnit: customParts.unit,
       nextManualDuration,
@@ -527,7 +532,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
     : NaN;
   const customRecurrenceInvalid =
     !isSubtask &&
-    (showCustomRecurrence || isCustomRecurrence(recurrence)) &&
+    (showCustomRecurrence || usesCustomRecurrenceUI(recurrence)) &&
     !normalizeCustomRecurrence(parsedCustomRecurrenceInterval, customUnit);
   const saveDisabled = !text.trim() || saving || customRecurrenceInvalid || !allConflictsResolved;
 
@@ -576,7 +581,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
         const nextRec = activeDraft.draftValues.recurrence;
         setManualRecurrence(nextRec);
         const parts = extractCustomRecurrenceParts(nextRec);
-        setShowCustomRecurrence(isCustomRecurrence(nextRec));
+        setShowCustomRecurrence(usesCustomRecurrenceUI(nextRec));
         setCustomIntervalText(String(parts.interval));
         setCustomUnit(parts.unit);
       }
@@ -592,7 +597,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
       } else if (field === 'recurrence') {
         setManualRecurrence(null);
         const parts = extractCustomRecurrenceParts(openBaseValues.recurrence);
-        setShowCustomRecurrence(isCustomRecurrence(openBaseValues.recurrence));
+        setShowCustomRecurrence(usesCustomRecurrenceUI(openBaseValues.recurrence));
         setCustomIntervalText(String(parts.interval));
         setCustomUnit(parts.unit);
       }
@@ -1415,7 +1420,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
             >
               <Text style={[styles.label, { color: theme.textMuted }]}>Recurrence Pattern</Text>
               <View style={styles.row} accessibilityRole="radiogroup">
-                {RECURRENCE_PRESETS.map((r) => {
+                {MOBILE_RECURRENCE_CHIPS.map((r) => {
                   const selected = !showCustomRecurrence && recurrence === r;
                   const label = formatRecurrenceLabel(r);
                   return (
@@ -1453,13 +1458,13 @@ export const TaskModal: React.FC<TaskModalProps> = ({
                 <TouchableOpacity
                   accessibilityRole="radio"
                   accessibilityState={{
-                    selected: showCustomRecurrence || isCustomRecurrence(recurrence),
+                    selected: showCustomRecurrence || usesCustomRecurrenceUI(recurrence),
                   }}
                   accessibilityLabel="Custom recurrence interval"
                   style={[
                     styles.pill,
                     { backgroundColor: theme.inputBg, borderColor: theme.inputBorder },
-                    (showCustomRecurrence || isCustomRecurrence(recurrence)) && {
+                    (showCustomRecurrence || usesCustomRecurrenceUI(recurrence)) && {
                       backgroundColor: theme.accent,
                       borderColor: theme.accent,
                     },
@@ -1472,7 +1477,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
                     setCustomUnit(parts.unit);
                     setShowCustomRecurrence(true);
                     const next = normalizeCustomRecurrence(parts.interval, parts.unit);
-                    if (next) setManualRecurrence(next);
+                    if (next && next !== recurrence) setManualRecurrence(next);
                   }}
                   disabled={saving}
                 >
@@ -1480,7 +1485,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
                     style={[
                       styles.pillText,
                       { color: theme.textSecondary },
-                      (showCustomRecurrence || isCustomRecurrence(recurrence)) && {
+                      (showCustomRecurrence || usesCustomRecurrenceUI(recurrence)) && {
                         color: '#FFFFFF',
                         fontWeight: '700',
                       },
@@ -1491,13 +1496,14 @@ export const TaskModal: React.FC<TaskModalProps> = ({
                   </Text>
                 </TouchableOpacity>
               </View>
-              {(showCustomRecurrence || isCustomRecurrence(recurrence)) &&
+              {(showCustomRecurrence || usesCustomRecurrenceUI(recurrence)) &&
                 (() => {
                   const limits = CUSTOM_RECURRENCE_LIMITS[customUnit];
                   const parsedInterval = /^\d+$/.test(customIntervalText.trim())
                     ? Number(customIntervalText.trim())
                     : NaN;
                   const customInvalid = !normalizeCustomRecurrence(parsedInterval, customUnit);
+                  const unitWord = parsedInterval === 1 ? limits.singularLabel : limits.label;
                   return (
                     <View style={styles.customRecurrenceBox}>
                       <View style={styles.customRecurrenceRow}>
@@ -1569,9 +1575,13 @@ export const TaskModal: React.FC<TaskModalProps> = ({
                           );
                         })}
                       </View>
-                      {customInvalid && (
+                      {customInvalid ? (
                         <Text style={[styles.customRecurrenceError, { color: theme.danger }]}>
                           Enter {limits.min}–{limits.max} {limits.label}.
+                        </Text>
+                      ) : (
+                        <Text style={[styles.customRecurrenceHint, { color: theme.textMuted }]}>
+                          {`Repeats every ${parsedInterval} ${unitWord}`}
                         </Text>
                       )}
                     </View>
@@ -2134,6 +2144,10 @@ const styles = StyleSheet.create({
   customRecurrenceError: {
     fontSize: typography.xs,
     fontWeight: '600',
+  },
+  customRecurrenceHint: {
+    fontSize: typography.xs,
+    fontWeight: '500',
   },
   anchorScopeContainer: {
     marginTop: 4,
