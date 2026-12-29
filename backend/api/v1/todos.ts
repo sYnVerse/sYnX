@@ -151,6 +151,12 @@ function checkSingleListAccess(
     : Response.json({ error: 'Access denied to list' }, { status: 403 });
 }
 
+function isPendingDeleteRow(
+  row: PendingDeleteRow | { target_id: string },
+): row is PendingDeleteRow {
+  return 'id' in row && 'target_type' in row;
+}
+
 function unpackPendingDeletes(
   hasUser: boolean,
   pendingRows: Array<PendingDeleteRow | { target_id: string }>,
@@ -158,12 +164,10 @@ function unpackPendingDeletes(
   if (!hasUser) {
     return {
       pendingDeleteRequests: [],
-      pendingTaskIds: new Set(
-        (pendingRows as Array<{ target_id: string }>).map((r) => r.target_id),
-      ),
+      pendingTaskIds: new Set(pendingRows.map((r) => r.target_id)),
     };
   }
-  const pendingDeleteRequests = (pendingRows as PendingDeleteRow[]).map(mapPendingDeleteRow);
+  const pendingDeleteRequests = pendingRows.filter(isPendingDeleteRow).map(mapPendingDeleteRow);
   const pendingTaskIds = new Set(
     pendingDeleteRequests
       .filter((r) => r.targetType === 'task' && r.targetId !== '')
@@ -264,7 +268,7 @@ async function loadSingleListTodos(params: {
     success: true,
     todos: todosWithPending,
     pendingDeleteRequests,
-    listRevision: Number(access.list?.revision ?? 0),
+    listRevision: access.list?.revision ?? 0,
   });
 }
 
@@ -276,7 +280,7 @@ function missingListIdResponse(hasUser: boolean): Response {
 }
 
 export async function loader({ request, context }: ApiRouteArgs) {
-  const db = getCloudflareContext(context).env.DB as D1Database;
+  const db = getCloudflareContext(context).env.DB;
   const user = await getRequestApiAuth(request, context);
   const url = new URL(request.url);
   const scope = url.searchParams.get('scope');
@@ -444,7 +448,7 @@ export async function action({ request, context }: ApiRouteArgs) {
   if (request.method !== 'POST') {
     return Response.json({ error: 'Method not allowed' }, { status: 405 });
   }
-  const db = getCloudflareContext(context).env.DB as D1Database;
+  const db = getCloudflareContext(context).env.DB;
   const user = await getRequestApiAuth(request, context);
   if (!user) return Response.json({ error: 'Unauthorized' }, { status: 401 });
 

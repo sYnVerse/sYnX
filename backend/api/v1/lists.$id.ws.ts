@@ -31,7 +31,7 @@ export async function loader({ request, params, context }: ApiRouteArgs<{ id: st
   }
 
   const { env } = getCloudflareContext(context);
-  const db = env.DB as D1Database;
+  const db = env.DB;
   if (!env.LIST_SYNC_DO) {
     return Response.json({ error: 'Live sync unavailable' }, { status: 503 });
   }
@@ -84,7 +84,7 @@ export async function loader({ request, params, context }: ApiRouteArgs<{ id: st
   headers.set(SYNC_INTERNAL_HEADERS.listId, listId);
   headers.set(SYNC_INTERNAL_HEADERS.userId, viewerUserId);
   headers.set(SYNC_INTERNAL_HEADERS.isGuest, isGuest ? '1' : '0');
-  headers.set(SYNC_INTERNAL_HEADERS.listRevision, String(Number(access.list.revision ?? 0)));
+  headers.set(SYNC_INTERNAL_HEADERS.listRevision, String(access.list.revision ?? 0));
   if (sessionId) {
     headers.set(SYNC_INTERNAL_HEADERS.sessionId, sessionId);
   }

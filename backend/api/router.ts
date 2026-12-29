@@ -103,7 +103,14 @@ function idRoute(pattern: string, mod: IdModule): RegisteredApiRoute {
     pattern,
     segments,
     invoke: (method, args) => {
-      const idArgs = args as ApiRouteArgs<{ id: string }>;
+      const id = args.params.id;
+      if (typeof id !== 'string') {
+        return Response.json({ error: 'Invalid route parameter' }, { status: 400 });
+      }
+      const idArgs: ApiRouteArgs<{ id: string }> = {
+        ...args,
+        params: { ...args.params, id },
+      };
       return dispatchMethod(
         method,
         mod.loader ? () => mod.loader!(idArgs) : undefined,

@@ -190,7 +190,7 @@ async function handleRegisterDevice(
 
 export async function action({ request, context }: ApiRouteArgs) {
   const env = getCloudflareContext(context).env;
-  const db = env.DB as D1Database;
+  const db = env.DB;
 
   if (request.method === 'DELETE') {
     return handleDeleteDevice(db, request, context);

@@ -74,7 +74,7 @@ function applyArchivedFilter(
 
 export async function loader({ request, context }: ApiRouteArgs) {
   const env = getCloudflareContext(context).env;
-  const db = env.DB as D1Database;
+  const db = env.DB;
   const user = await getRequestApiAuth(request, context);
 
   if (!user) {
@@ -107,7 +107,7 @@ async function insertListAndGetDisplayName(
     hideClaimsFromOwner: boolean;
   },
 ): Promise<string> {
-  const [, settingsRes] = (await db.batch([
+  const results = await db.batch<{ display_name?: string | null }>([
     db
       .prepare(
         'INSERT INTO lists (id, name, owner_id, created_at, share_mode, category, is_wishlist, hide_claims_from_owner) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
@@ -123,8 +123,8 @@ async function insertListAndGetDisplayName(
         params.hideClaimsFromOwner ? 1 : 0,
       ),
     db.prepare('SELECT display_name FROM user_settings WHERE user_id = ?').bind(params.userId),
-  ])) as unknown as [unknown, { results?: Array<{ display_name?: string | null }> }];
-  return resolveDisplayName(settingsRes.results?.[0]?.display_name);
+  ]);
+  return resolveDisplayName(results[1]?.results?.[0]?.display_name);
 }
 
 export async function action({ request, context }: ApiRouteArgs) {
@@ -133,7 +133,7 @@ export async function action({ request, context }: ApiRouteArgs) {
   }
 
   const env = getCloudflareContext(context).env;
-  const db = env.DB as D1Database;
+  const db = env.DB;
   const user = await getRequestApiAuth(request, context);
 
   if (!user) {
@@ -151,7 +151,7 @@ export async function action({ request, context }: ApiRouteArgs) {
   const category = normalizeOptionalCategory(parsed.category);
   const isWishlist = Boolean(parsed.isWishlist);
   const hideClaimsFromOwner =
-    parsed.hideClaimsFromOwner === undefined ? true : Boolean(parsed.hideClaimsFromOwner);
+    parsed.hideClaimsFromOwner === undefined ? true : parsed.hideClaimsFromOwner;
   const limitError = listNameError(parsed.name) || categoryError(category);
   if (limitError) {
     return Response.json({ error: limitError }, { status: 400 });

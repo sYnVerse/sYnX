@@ -39,7 +39,7 @@ export async function action({ request, context }: ApiRouteArgs) {
   }
 
   const env = getCloudflareContext(context).env;
-  const db = env.DB as D1Database;
+  const db = env.DB;
   const user = await getRequestApiAuth(request, context);
   if (!user) {
     return Response.json({ error: 'Unauthorized' }, { status: 401 });
@@ -59,7 +59,7 @@ export async function action({ request, context }: ApiRouteArgs) {
       .prepare('SELECT display_name FROM user_settings WHERE user_id = ?')
       .bind(user.userId)
       .first<{ display_name?: string | null }>();
-    const displayNameSet = Boolean(row?.display_name && String(row.display_name).trim());
+    const displayNameSet = Boolean(row?.display_name && row.display_name.trim());
     const success = decision === 'dismiss' || saved;
 
     broadcastSuggestionUpdate(context, env, request, user.userId, success);

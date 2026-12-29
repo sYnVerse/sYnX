@@ -32,7 +32,7 @@ export async function action({ request, context }: ApiRouteArgs) {
 
   const { env } = getCloudflareContext(context);
   try {
-    const attached = await attachTokenToAuthSession(env.DB as D1Database, {
+    const attached = await attachTokenToAuthSession(env.DB, {
       sessionId,
       userId: user.userId,
       source: 'mobile',

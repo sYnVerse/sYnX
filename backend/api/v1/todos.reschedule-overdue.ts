@@ -150,7 +150,7 @@ export async function action({ request, context }: ApiRouteArgs) {
   }
 
   const { env, ctx: cfCtx } = getCloudflareContext(context);
-  const db = env.DB as D1Database;
+  const db = env.DB;
   const user = await getRequestApiAuth(request, context);
 
   if (!user) {
@@ -200,12 +200,7 @@ export async function action({ request, context }: ApiRouteArgs) {
 
     const affectedListIds = Array.from(new Set(overdueRows.map((row) => row.list_id)));
     const updateStatements: D1PreparedStatement[] = overdueRows.map((row) => {
-      const nextReminderAt = computeRescheduledReminderAt(
-        Number(row.reminder_at),
-        target,
-        nowMs,
-        timeZone,
-      );
+      const nextReminderAt = computeRescheduledReminderAt(row.reminder_at, target, nowMs, timeZone);
       return db
         .prepare(
           `UPDATE todos
@@ -237,9 +232,7 @@ export async function action({ request, context }: ApiRouteArgs) {
     let updatedCount = 0;
     const changedListIdSet = new Set<string>();
     for (let i = 0; i < overdueRows.length; i++) {
-      const changes = Number(
-        (batchResults[i] as { meta?: { changes?: number } } | undefined)?.meta?.changes ?? 0,
-      );
+      const changes = batchResults[i]?.meta?.changes ?? 0;
       if (changes > 0) {
         updatedCount += changes;
         changedListIdSet.add(overdueRows[i].list_id);

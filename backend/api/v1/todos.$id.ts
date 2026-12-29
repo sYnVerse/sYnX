@@ -188,7 +188,7 @@ async function emitEditActivityAndBroadcast(params: {
   );
   const reminderAffected =
     params.reminderChanged ||
-    Boolean(todoRow.reminder_at != null && (params.recurrenceProvided || params.textChanged));
+    (todoRow.reminder_at != null && (params.recurrenceProvided || params.textChanged));
   broadcastListUpdate(cfCtx, env, {
     listId: todoRow.list_id,
     ownerId: access.list?.owner_id,
@@ -292,7 +292,7 @@ async function handleUpdateTodo(params: {
         destAccess,
         reminderChanged,
       });
-    } else if (Number(updatedTodo.version ?? 1) !== Number(todoRow.version ?? 1)) {
+    } else if ((updatedTodo.version ?? 1) !== (todoRow.version ?? 1)) {
       await emitEditActivityAndBroadcast({
         db,
         env,
@@ -396,7 +396,7 @@ async function handleDeleteTodo(params: {
 
 export async function action({ request, params, context }: ApiRouteArgs<{ id: string }>) {
   const { env, ctx: cfCtx } = getCloudflareContext(context);
-  const db = env.DB as D1Database;
+  const db = env.DB;
   const user = await getRequestApiAuth(request, context);
   if (!user) return Response.json({ error: 'Unauthorized' }, { status: 401 });
 

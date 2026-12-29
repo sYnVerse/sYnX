@@ -53,7 +53,7 @@ export async function action({ request, context }: ApiRouteArgs) {
   }
 
   const { env, ctx: cfCtx } = getCloudflareContext(context);
-  const db = env.DB as D1Database;
+  const db = env.DB;
   const user = await getRequestApiAuth(request, context);
   if (!user) {
     return Response.json({ error: 'Unauthorized' }, { status: 401 });

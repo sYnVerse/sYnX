@@ -122,7 +122,7 @@ async function loadListAccessAndArchiveMaps(
     results?: unknown[];
   }>;
   distinctListIds.forEach((listId, idx) => {
-    const listRow = (metaResults[idx]?.results?.[0] ?? null) as ListRow | null;
+    const listRow = flattenBatchSlice<ListRow>(metaResults, idx, 1)[0] ?? null;
     accessByListId.set(listId, computeListAccess(listRow, userId));
   });
   const archivedRows = flattenBatchSlice<ArchivedListRow>(
@@ -157,14 +157,15 @@ async function loadMoveCapacityMeta(
     db.prepare('SELECT COUNT(*) AS n FROM todos WHERE list_id = ?').bind(targetListId),
     ...subtaskCountStmts,
   ])) as Array<{ results?: Array<Record<string, unknown>> }>;
-  const destTaskCount = Number((countRes?.results?.[0] as { n?: number } | undefined)?.n ?? 0);
+  const rawDestCount = countRes?.results?.[0]?.n;
+  const destTaskCount = typeof rawDestCount === 'number' ? rawDestCount : 0;
   const subtaskCountByParentId = new Map<string, number>();
   for (const r of flattenBatchSlice<{ parent_id: string; cnt: number }>(
     subtaskCountRes,
     0,
     subtaskCountRes.length,
   )) {
-    subtaskCountByParentId.set(r.parent_id, Number(r.cnt));
+    subtaskCountByParentId.set(r.parent_id, r.cnt);
   }
   return { destTaskCount, subtaskCountByParentId };
 }
@@ -175,7 +176,7 @@ export async function action({ request, context }: ApiRouteArgs) {
   }
 
   const { env, ctx: cfCtx } = getCloudflareContext(context);
-  const db = env.DB as D1Database;
+  const db = env.DB;
   const user = await getRequestApiAuth(request, context);
 
   if (!user) {

@@ -18,7 +18,7 @@ export async function action({ request, params, context }: ApiRouteArgs<{ id: st
   }
 
   const env = getCloudflareContext(context).env;
-  const db = env.DB as D1Database;
+  const db = env.DB;
   const user = await getRequestApiAuth(request, context);
 
   if (!user) {
@@ -90,7 +90,7 @@ export async function action({ request, params, context }: ApiRouteArgs<{ id: st
         listId,
         ownerId: updated.owner_id,
         shareMode: parsed.shareMode,
-        revision: Number(updated.revision ?? 0),
+        revision: updated.revision ?? 0,
         actorClientId: getRequestClientId(request),
         actorDeviceId: getRequestDeviceId(request),
       });
