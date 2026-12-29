@@ -81,6 +81,7 @@ export interface TaskRowProps {
   onToggleSubtasksExpanded?: (item: TodoItem) => void;
   hasUnsavedDraft?: boolean;
   reorderMode?: boolean;
+  onRowLayout?: (taskId: string, height: number) => void;
   selectionMode?: boolean;
   isSelected?: boolean;
   isSelectable?: boolean;
@@ -122,6 +123,7 @@ export const TaskRow: React.FC<TaskRowProps> = ({
   onToggleSubtasksExpanded,
   hasUnsavedDraft = false,
   reorderMode = false,
+  onRowLayout,
   selectionMode = false,
   isSelected = false,
   isSelectable = false,
@@ -141,7 +143,7 @@ export const TaskRow: React.FC<TaskRowProps> = ({
     (canDragReorder || effectiveCanDragPriority);
   const activeDragging =
     reorderMode && !selectionMode && (isDraggingReorder || (!isSubtask && isDraggingPriority));
-  const cannotReopenUnderCompletedParent = Boolean(isSubtask && parentCompleted && item.completed);
+  const cannotReopenUnderCompletedParent = isSubtask && parentCompleted && item.completed;
   const effectiveCanToggleSubtasks = Boolean(onToggleSubtasksExpanded || onOpenSubtasks);
   const highlightRanges = searchQuery.trim()
     ? findCaseInsensitiveMatches(item.text, searchQuery)
@@ -195,9 +197,8 @@ export const TaskRow: React.FC<TaskRowProps> = ({
 
   const subtaskCount = item.subtasks?.length || 0;
   const completedSubtasks = item.subtasks?.filter((s) => s.completed).length || 0;
-  const prio = (
-    isDraggingPriority && dragPreviewPriority ? dragPreviewPriority : item.priority || 'none'
-  ) as PriorityLevel;
+  const prio: PriorityLevel =
+    isDraggingPriority && dragPreviewPriority ? dragPreviewPriority : item.priority || 'none';
   const hasPriorityStripe = prio !== 'none';
   const reminderTimingState = (() => {
     if (item.completed || !item.reminderAt || now == null) {
@@ -247,6 +248,7 @@ export const TaskRow: React.FC<TaskRowProps> = ({
 
   return (
     <Animated.View
+      onLayout={onRowLayout ? (e) => onRowLayout(item.id, e.nativeEvent.layout.height) : undefined}
       style={[
         isSubtask && styles.subtaskIndentWrapper,
         {
@@ -298,16 +300,26 @@ export const TaskRow: React.FC<TaskRowProps> = ({
         }}
         accessibilityRole={selectionMode ? 'checkbox' : 'button'}
         accessibilityState={
-          selectionMode ? { checked: isSelected, disabled: !isSelectable } : undefined
+          reorderMode
+            ? { disabled: true }
+            : selectionMode
+              ? { checked: isSelected, disabled: !isSelectable }
+              : undefined
         }
         accessibilityLabel={
-          selectionMode
-            ? `${isSelected ? 'Deselect' : 'Select'} task ${item.text}`
-            : isSubtask
+          reorderMode
+            ? isSubtask
               ? parentTitle
-                ? `Subtask of ${parentTitle}: ${item.text}`
-                : `Edit subtask ${item.text}`
-              : `Edit task ${item.text}`
+                ? `Reorder subtask ${item.text} of ${parentTitle}`
+                : `Reorder subtask ${item.text}`
+              : `Reorder task ${item.text}`
+            : selectionMode
+              ? `${isSelected ? 'Deselect' : 'Select'} task ${item.text}`
+              : isSubtask
+                ? parentTitle
+                  ? `Subtask of ${parentTitle}: ${item.text}`
+                  : `Edit subtask ${item.text}`
+                : `Edit task ${item.text}`
         }
       >
         {selectionMode ? (
@@ -372,7 +384,8 @@ export const TaskRow: React.FC<TaskRowProps> = ({
             accessibilityRole="checkbox"
             accessibilityState={{
               checked: item.completed,
-              disabled: !canEdit || isOptimisticPending || cannotReopenUnderCompletedParent,
+              disabled:
+                reorderMode || !canEdit || isOptimisticPending || cannotReopenUnderCompletedParent,
             }}
             accessibilityLabel={
               cannotReopenUnderCompletedParent
@@ -400,10 +413,7 @@ export const TaskRow: React.FC<TaskRowProps> = ({
               {item.completed && (
                 <Check size={isSubtask ? 11 : 12} color="#FFFFFF" strokeWidth={3} />
               )}
-              <ChristmasSparkleBurst
-                triggerSeq={sparkleSeq}
-                enabled={Boolean(festiveAnimationsActive)}
-              />
+              <ChristmasSparkleBurst triggerSeq={sparkleSeq} enabled={festiveAnimationsActive} />
             </View>
           </TouchableOpacity>
         )}
@@ -614,7 +624,9 @@ export const TaskRow: React.FC<TaskRowProps> = ({
         </View>
 
         {isDragEnabled && (
-          <View
+          <TouchableOpacity
+            testID={`task-drag-handle-${item.id}`}
+            activeOpacity={0.75}
             style={styles.actionBtn}
             hitSlop={COMPACT_ACTION_HIT_SLOP}
             {...panResponder.panHandlers}
@@ -628,7 +640,7 @@ export const TaskRow: React.FC<TaskRowProps> = ({
             }
           >
             <GripVertical size={18} color={activeDragging ? theme.accent : theme.textMuted} />
-          </View>
+          </TouchableOpacity>
         )}
       </TouchableOpacity>
     </Animated.View>
