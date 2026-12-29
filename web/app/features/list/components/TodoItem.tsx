@@ -25,6 +25,7 @@ import {
 } from '@synx/shared';
 import type { CompletionSummary, Todo } from '@synx/backend/services/to-do-manager';
 import { useOptimisticField } from '../hooks/useOptimisticField';
+import { CREATE_TASK_FALLBACK_ERROR, isTempTodoId } from '../hooks/useOptimisticCreates';
 import type { BatchSaveResponse } from '../hooks/useEditTaskBatchSave';
 import { useRegisterUnsavedChanges } from '~/hooks/useUnsavedChangesGuard';
 import { useTaskDraftAutoSave } from '../draft-recovery-storage';
@@ -50,6 +51,23 @@ export function renderHighlightedText(text: string, query: string) {
       seg.text
     ),
   );
+}
+
+export function shouldToastSubtaskCreateFailure(input: {
+  isServerSubmit: boolean;
+  data?: {
+    success?: boolean;
+    pendingApproval?: boolean;
+    message?: string;
+    error?: string;
+  };
+}): string | null {
+  if (!input.isServerSubmit) return null;
+  const { data } = input;
+  if (data?.pendingApproval && data.message) return data.message;
+  if (data?.error) return data.error;
+  if (!data || data.success !== true) return CREATE_TASK_FALLBACK_ERROR;
+  return null;
 }
 
 export interface TodoItemProps {
@@ -90,6 +108,8 @@ export interface TodoItemProps {
   onMoveUp?: () => void;
   onMoveDown?: () => void;
   onReorderSubtasks?: (parentId: string, orderedIds: string[]) => void;
+  onCreateSubtask?: (input: { parentId: string; text: string }) => void;
+  onTaskDeleted?: (todoId: string) => void;
   hasUnsavedDraft?: boolean;
   recoveredDrafts?: Record<string, RecoveredTaskDraft>;
   onAutoSaveInlineDraft?: (draft: RecoveredTaskDraft) => void;
@@ -106,7 +126,7 @@ export function TodoItem({
   subtasks = [],
   isSubtask = false,
   parentCompleted = false,
-  canEdit = true,
+  canEdit: canEditProp = true,
   onNotify,
   onBeforeSetCompleted,
   onOpenSubtasksError,
@@ -128,6 +148,8 @@ export function TodoItem({
   onMoveUp,
   onMoveDown,
   onReorderSubtasks,
+  onCreateSubtask,
+  onTaskDeleted,
   hasUnsavedDraft = false,
   recoveredDrafts,
   onAutoSaveInlineDraft,
@@ -138,6 +160,8 @@ export function TodoItem({
   festiveSparklesEnabled = false,
   onFestiveCelebrate,
 }: TodoItemProps) {
+  const isOptimisticPending = isTempTodoId(todo.id);
+  const canEdit = canEditProp && !isOptimisticPending;
   const { isLoggedIn, canSetReminders, currentUserId, listOwnerId, onGuestAction } =
     useContext(GuestContext);
   // A task's reminder text goes to the user who set the reminder, so guests or
@@ -152,21 +176,47 @@ export function TodoItem({
     isLoggedIn && Boolean(listOwnerId) && listOwnerId !== currentUserId && !todo.canDeleteDirectly;
   const deleteFetcher = useFetcher<{
     success?: boolean;
+    deletedId?: string;
     pendingApproval?: boolean;
     message?: string;
     error?: string;
   }>();
-  const subtaskFetcher = useFetcher();
+  const subtaskFetcher = useFetcher<{
+    success?: boolean;
+    pendingApproval?: boolean;
+    message?: string;
+    error?: string;
+  }>();
+  const prevSubtaskStateRef = useRef(subtaskFetcher.state);
+  const pendingServerSubtaskSubmitRef = useRef(false);
+
+  useEffect(() => {
+    const wasActive = prevSubtaskStateRef.current !== 'idle';
+    prevSubtaskStateRef.current = subtaskFetcher.state;
+    if (!wasActive || subtaskFetcher.state !== 'idle') return;
+    const isServerSubmit = pendingServerSubtaskSubmitRef.current;
+    pendingServerSubtaskSubmitRef.current = false;
+    const message = shouldToastSubtaskCreateFailure({
+      isServerSubmit,
+      data: subtaskFetcher.data,
+    });
+    if (message) {
+      onNotify?.(message);
+    }
+  }, [subtaskFetcher.state, subtaskFetcher.data, onNotify]);
 
   useEffect(() => {
     if (deleteFetcher.state !== 'idle' || !deleteFetcher.data) return;
     const data = deleteFetcher.data;
+    if (data.success === true && !data.pendingApproval && data.deletedId) {
+      onTaskDeleted?.(data.deletedId);
+    }
     if (data.pendingApproval && data.message) {
       onNotify?.(data.message);
     } else if (data.error) {
       onNotify?.(data.error);
     }
-  }, [deleteFetcher.state, deleteFetcher.data, onNotify]);
+  }, [deleteFetcher.state, deleteFetcher.data, onNotify, onTaskDeleted]);
 
   const [showAddSubtask, setShowAddSubtask] = useState(false);
   // Completed subtasks sit in a section that starts collapsed and isn't remembered.
@@ -390,14 +440,24 @@ export function TodoItem({
 
   const handleAddSubtask = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!subtaskText.trim() || !canEdit || optimisticCompleted) return;
+    const trimmed = subtaskText.trim();
+    if (!trimmed || !canEdit || optimisticCompleted) return;
+    if (isLoggedIn && onCreateSubtask) {
+      onCreateSubtask({ parentId: todo.id, text: trimmed });
+      setSubtaskText('');
+      setShowAddSubtask(false);
+      return;
+    }
     if (!isLoggedIn) {
-      onGuestAction('create', { text: subtaskText.trim(), parentId: todo.id, priority: 'none' });
+      pendingServerSubtaskSubmitRef.current = false;
+      onGuestAction('create', { text: trimmed, parentId: todo.id, priority: 'none' });
+    } else {
+      pendingServerSubtaskSubmitRef.current = true;
     }
     subtaskFetcher.submit(
       {
         intent: 'create',
-        text: subtaskText.trim(),
+        text: trimmed,
         parentId: todo.id,
         priority: 'none',
       },
@@ -533,11 +593,13 @@ export function TodoItem({
     }
     return 'default' as const;
   })();
-  const canShowMoreMenu = Boolean(
-    onOpenDetails ||
-    (canEditText && !optimisticCompleted && !isEditing) ||
-    (canEdit && !todo.pendingDelete),
-  );
+  const canShowMoreMenu =
+    !isOptimisticPending &&
+    Boolean(
+      onOpenDetails ||
+      (canEditText && !optimisticCompleted && !isEditing) ||
+      (canEdit && !todo.pendingDelete),
+    );
 
   const handleRowClick = (e: React.MouseEvent<HTMLLIElement>) => {
     if (!canEdit || !onToggleSelect || isEditing) return;
@@ -560,6 +622,8 @@ export function TodoItem({
       <li
         data-task-nav-item="true"
         data-testid={`todo-row-${todo.id}`}
+        data-optimistic-pending={isOptimisticPending ? 'true' : undefined}
+        aria-busy={isOptimisticPending || undefined}
         tabIndex={-1}
         onClick={handleRowClick}
         className={`group flex flex-wrap lg:flex-nowrap items-center gap-x-2 gap-y-2 sm:gap-x-3 border transition-all duration-300 min-w-0 relative focus:outline-none focus:ring-1 focus:ring-themeAccentRing/50 focus-within:z-40 hover:z-20
@@ -570,7 +634,7 @@ export function TodoItem({
           }
           ${isSelectionMode && canEdit ? 'cursor-pointer select-none' : ''}
           ${isSelectionMode && isSelected ? '!border-themeAccentRing/60 !bg-themeAccentBg/20' : ''}
-          ${optimisticCompleted || flashComplete ? 'opacity-60' : 'opacity-100'}`}
+          ${optimisticCompleted || flashComplete ? 'opacity-60' : isOptimisticPending ? 'opacity-75' : 'opacity-100'}`}
       >
         {isSelectionMode ? (
           <button
@@ -689,9 +753,11 @@ export function TodoItem({
               type="button"
               data-testid="task-title"
               aria-label={onOpenDetails ? `Open details for ${optimisticText}` : undefined}
-              disabled={!onOpenDetails && !canEditText}
+              disabled={isOptimisticPending || (!onOpenDetails && !canEditText)}
               className={`min-w-0 max-w-full text-left bg-transparent border-0 p-0 break-words lg:truncate transition-all duration-200 ${
-                onOpenDetails || canEditText ? 'cursor-pointer hover:text-white' : 'cursor-default'
+                !isOptimisticPending && (onOpenDetails || canEditText)
+                  ? 'cursor-pointer hover:text-white'
+                  : 'cursor-default'
               } ${isSubtask ? 'text-xs text-slate-350' : 'text-sm text-slate-200'} ${
                 optimisticCompleted ? 'line-through text-slate-500 italic opacity-50' : ''
               }`}
@@ -705,6 +771,7 @@ export function TodoItem({
                     : optimisticText
               }
               onClick={(e) => {
+                if (isOptimisticPending) return;
                 if (isSelectionMode) return;
                 if (e.metaKey || e.ctrlKey || e.shiftKey) return;
                 if (!onOpenDetails) return;
@@ -1085,6 +1152,7 @@ export function TodoItem({
                     : false
                 }
                 onNotify={onNotify}
+                onTaskDeleted={onTaskDeleted}
                 onOpenSubtasksError={onOpenSubtasksError}
                 onTaskCompleted={onTaskCompleted}
                 onOpenDetails={onOpenDetails}
@@ -1146,6 +1214,7 @@ export function TodoItem({
                     : false
                 }
                 onNotify={onNotify}
+                onTaskDeleted={onTaskDeleted}
                 onOpenSubtasksError={onOpenSubtasksError}
                 onTaskCompleted={onTaskCompleted}
                 onOpenDetails={onOpenDetails}
