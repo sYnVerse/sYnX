@@ -794,11 +794,33 @@ describe('BottomTabNavigator Settings hub reset on tab exit (#562)', () => {
     await flushAsync();
     expect(resetSignal()).toBe(2);
 
-    // Return to Settings (still 2); re-tapping the active tab in FloatingTabBar is a no-op
+    // Return to Settings (still 2); re-tapping the active Settings tab resets to hub (#601)
     await tapTab('Settings');
     expect(resetSignal()).toBe(2);
     await tapTab('Settings');
-    expect(resetSignal()).toBe(2);
+    expect(resetSignal()).toBe(3);
+  });
+
+  it('prompts for unsaved changes when re-tapping the active Settings tab while dirty (#601)', async () => {
+    await mountNavigator();
+    await tapTab('Settings');
+
+    const resetSpy = vi.fn();
+    const saveSpy = vi.fn(async () => true);
+    await markSettingsDirty(saveSpy, resetSpy);
+
+    // Re-tapping active Settings tab while dirty -> Cancel does not reset hub
+    await tapTab('Settings');
+    expect(getCurrentAppAlert()?.title).toBe('Unsaved Settings');
+    expect(resetSignal()).toBe(0);
+    await pressAlertButton('Cancel');
+    expect(resetSignal()).toBe(0);
+
+    // Discard resets hub
+    await tapTab('Settings');
+    await pressAlertButton('Discard');
+    expect(resetSpy).toHaveBeenCalledTimes(1);
+    expect(resetSignal()).toBe(1);
   });
 
   it('preserves unsaved-changes prompt before leaving Settings on tab switch and back', async () => {

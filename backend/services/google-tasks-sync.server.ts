@@ -11,6 +11,7 @@ import {
 import { decryptGoogleToken } from './google-crypto.server';
 import { getGoogleTasksConfig, revokeGoogleToken } from './google-tasks-client.server';
 import {
+  clearGoogleAccessTokenCache,
   consumeGoogleQuota,
   getGoogleConnection,
   isSentinelGoogleListId,
@@ -36,6 +37,7 @@ import {
 export {
   captureAndEnqueueListDelete,
   captureAndEnqueueTodoDeletes,
+  clearGoogleAccessTokenCache,
   consumeGoogleQuota,
   importGoogleTaskLists,
   listImportableGoogleLists,
@@ -146,6 +148,7 @@ export async function disconnectGoogleTasks(input: {
   env: GoogleTasksEnv;
   userId: string;
 }): Promise<void> {
+  clearGoogleAccessTokenCache(input.userId);
   const conn = await getGoogleConnection(input.db, input.userId);
   const config = getGoogleTasksConfig(input.env);
   if (conn && config) {

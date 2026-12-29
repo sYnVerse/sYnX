@@ -6,6 +6,7 @@ import { encryptGoogleToken } from '../backend/services/google-crypto.server';
 import {
   captureAndEnqueueListDelete,
   captureAndEnqueueTodoDeletes,
+  clearGoogleAccessTokenCache,
   disconnectGoogleTasks,
   getGoogleTasksStatus,
   importGoogleTaskLists,
@@ -15,11 +16,19 @@ import {
   scheduleGoogleTasksPushForList,
 } from '../backend/services/google-tasks-sync.server';
 import {
+  MAX_ACCESS_TOKEN_CACHE_ENTRIES,
+  openSyncSession,
+} from '../backend/services/google-tasks-core.server';
+import {
   parseSafeMobileReturnUri,
   resolveGoogleTasksReturnTo,
 } from '../backend/api/v1/google-tasks.connect';
 import { handleApiRequest } from '../backend/api/router';
-import { GOOGLE_TASKS_DAILY_USER_QUOTA, GOOGLE_TASKS_PULL_COOLDOWN_MS } from '@synx/shared';
+import {
+  GOOGLE_TASKS_CRON_PULL_INTERVAL_MS,
+  GOOGLE_TASKS_DAILY_USER_QUOTA,
+  GOOGLE_TASKS_PULL_COOLDOWN_MS,
+} from '@synx/shared';
 
 const TOKEN_KEY = 'MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=';
 const TEST_USER = 'gt_user_1';
@@ -211,17 +220,38 @@ function createInvalidGrantMockFetch(calls: string[]) {
   }) as typeof fetch;
 }
 
-function createCronDeleteMockFetch(deletedUrls: string[]) {
+function createRetryDeleteMockFetch(state: { failImmediate: boolean; deletedUrls: string[] }) {
   return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
-    if (url.includes('oauth2.googleapis.com/token'))
-      return Response.json({ access_token: 'acc-1' });
+    if (url.includes('oauth2.googleapis.com/token')) {
+      return Response.json({ access_token: 'acc-1', expires_in: 3600 });
+    }
     if (init?.method === 'DELETE') {
-      deletedUrls.push(url);
+      if (state.failImmediate) return new Response(null, { status: 503 });
+      state.deletedUrls.push(url);
       return new Response(null, { status: 204 });
     }
     return Response.json({ items: [] });
   }) as typeof fetch;
+}
+
+function createTokenCountingFetch(state: { count: number }) {
+  return vi.fn(async (input: RequestInfo | URL) => {
+    if (String(input).includes('oauth2.googleapis.com/token')) {
+      state.count += 1;
+      return Response.json({ access_token: `acc-${state.count}`, expires_in: 3600 });
+    }
+    throw new Error(`Unexpected fetch: ${String(input)}`);
+  }) as typeof fetch;
+}
+
+async function getDailyRequestCount(userId: string): Promise<number | undefined> {
+  const row = await env.DB.prepare(
+    'SELECT daily_request_count FROM google_connections WHERE user_id = ?',
+  )
+    .bind(userId)
+    .first<{ daily_request_count: number }>();
+  return row?.daily_request_count;
 }
 
 async function seedPushLists(now: number) {
@@ -417,6 +447,7 @@ describe('Google Tasks sync engine and API', () => {
   const originalFetch = globalThis.fetch;
 
   beforeEach(async () => {
+    clearGoogleAccessTokenCache();
     await env.DB.batch([
       env.DB.prepare('DELETE FROM google_sync_queue'),
       env.DB.prepare('DELETE FROM google_task_links'),
@@ -706,37 +737,112 @@ describe('Google Tasks sync engine and API', () => {
       now,
     });
 
-    const deletedUrls: string[] = [];
-    globalThis.fetch = createCronDeleteMockFetch(deletedUrls);
-
-    await captureAndEnqueueTodoDeletes({
-      db: env.DB,
-      ctx: null,
-      env: makeGoogleEnv(),
-      todoIds: ['t-c'],
-      now,
-    });
-    await captureAndEnqueueListDelete({
-      db: env.DB,
-      ctx: null,
-      env: makeGoogleEnv(),
-      listId: 'l-c',
-      now,
-    });
+    const retryState = { failImmediate: true, deletedUrls: [] as string[] };
+    globalThis.fetch = createRetryDeleteMockFetch(retryState);
+    const gEnv = makeGoogleEnv();
+    await captureAndEnqueueTodoDeletes({ db: env.DB, ctx: null, env: gEnv, todoIds: ['t-c'], now });
+    await captureAndEnqueueListDelete({ db: env.DB, ctx: null, env: gEnv, listId: 'l-c', now });
+    await new Promise((r) => setTimeout(r, 20));
+    retryState.failImmediate = false;
     const cronRes = await processGoogleSyncCron({
       db: env.DB,
-      env: makeGoogleEnv(),
+      env: gEnv,
       ctx,
       now: now + 1000,
       pruneOAuthStates: true,
     });
     expect(cronRes.queueProcessed).toBeGreaterThanOrEqual(2);
-    expect(deletedUrls.some((u) => u.includes('/tasks/gt-c'))).toBe(true);
-    expect(deletedUrls.some((u) => u.includes('/users/@me/lists/gl-c'))).toBe(true);
+    expect(retryState.deletedUrls.some((u) => u.includes('/tasks/gt-c'))).toBe(true);
+    expect(retryState.deletedUrls.some((u) => u.includes('/users/@me/lists/gl-c'))).toBe(true);
   });
 
-  it('uses a 30-second Google Tasks pull cooldown', () => {
+  it('uses a 30-second Google Tasks pull cooldown and 30-minute cron interval', () => {
     expect(GOOGLE_TASKS_PULL_COOLDOWN_MS).toBe(30_000);
+    expect(GOOGLE_TASKS_CRON_PULL_INTERVAL_MS).toBe(30 * 60 * 1000);
+  });
+
+  it('reuses cached access tokens without charging daily quota for OAuth token refreshes', async () => {
+    await seedConnection();
+    const tokenState = { count: 0 };
+    globalThis.fetch = createTokenCountingFetch(tokenState);
+
+    const baseNow = Date.UTC(2026, 11, 29, 20, 0, 0);
+    const openAt = (offsetMs: number) =>
+      openSyncSession({ db: env.DB, env: makeGoogleEnv(), now: baseNow + offsetMs }, TEST_USER);
+
+    expect((await openAt(0))?.accessToken).toBe('acc-1');
+    expect(tokenState.count).toBe(1);
+    expect(await getDailyRequestCount(TEST_USER)).toBe(0);
+
+    expect((await openAt(58 * 60 * 1000))?.accessToken).toBe('acc-1');
+    expect(tokenState.count).toBe(1);
+
+    expect((await openAt(59 * 60 * 1000))?.accessToken).toBe('acc-2');
+    expect(tokenState.count).toBe(2);
+
+    clearGoogleAccessTokenCache(TEST_USER);
+    expect((await openAt(59 * 60 * 1000 + 1000))?.accessToken).toBe('acc-3');
+    expect(tokenState.count).toBe(3);
+    expect(await getDailyRequestCount(TEST_USER)).toBe(0);
+  });
+
+  it('clears cached access tokens when disconnecting Google Tasks', async () => {
+    await seedConnection();
+    let tokenFetchCount = 0;
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('oauth2.googleapis.com/token')) {
+        tokenFetchCount += 1;
+        return Response.json({ access_token: `acc-${tokenFetchCount}`, expires_in: 3600 });
+      }
+      if (url.includes('oauth2.googleapis.com/revoke')) {
+        return new Response(null, { status: 200 });
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    }) as typeof fetch;
+
+    const now = Date.UTC(2026, 11, 29, 20, 0, 0);
+    await openSyncSession({ db: env.DB, env: makeGoogleEnv(), now }, TEST_USER);
+    expect(tokenFetchCount).toBe(1);
+
+    await disconnectGoogleTasks({ db: env.DB, env: makeGoogleEnv(), userId: TEST_USER });
+    await seedConnection();
+    const afterReconnect = await openSyncSession(
+      { db: env.DB, env: makeGoogleEnv(), now: now + 1000 },
+      TEST_USER,
+    );
+    expect(afterReconnect?.accessToken).toBe('acc-2');
+    expect(tokenFetchCount).toBe(2);
+  });
+
+  it('prunes expired entries and evicts the oldest entry when the token cache hits its bound', async () => {
+    const enc = await encryptGoogleToken({ value: 'refresh-tok-cap', secret: TOKEN_KEY });
+    const fakeConn = {
+      encrypted_refresh_token: enc,
+      sync_enabled: 1,
+      needs_reconnect: 0,
+      daily_request_date: null,
+      daily_request_count: 0,
+      time_zone: 'UTC',
+    };
+    const fakeDb = {
+      prepare: () => ({ bind: () => ({ first: async () => fakeConn }) }),
+    } as unknown as D1Database;
+    let calls = 0;
+    globalThis.fetch = vi.fn(async () =>
+      Response.json({ access_token: `cap-${++calls}`, expires_in: calls === 1 ? 300 : 3600 }),
+    ) as typeof fetch;
+    const baseNow = Date.UTC(2026, 11, 29, 20, 0, 0);
+    const later = baseNow + 6 * 60 * 1000;
+    const open = (userId: string, now: number) =>
+      openSyncSession({ db: fakeDb, env: makeGoogleEnv(), now }, userId);
+    for (let i = 0; i < MAX_ACCESS_TOKEN_CACHE_ENTRIES; i++) await open(`cap-u-${i}`, baseNow);
+    await open('cap-new-1', later);
+    expect((await open('cap-u-1', later))?.accessToken).toBe('cap-2');
+    await open('cap-new-2', later);
+    expect((await open('cap-u-1', later))?.accessToken).toBe(
+      `cap-${MAX_ACCESS_TOKEN_CACHE_ENTRIES + 3}`,
+    );
   });
 
   it('redirects mobile OAuth callback to validated synx:// URI and rejects untrusted schemes', async () => {

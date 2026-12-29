@@ -7,17 +7,28 @@ const mocks = vi.hoisted(() => {
   let hookStates: unknown[] = [];
   let hookIndex = 0;
   let refIndex = 0;
+  let effectIndex = 0;
+  let effectDeps: (unknown[] | undefined)[] = [];
   const refs: { current: unknown }[] = [];
+
+  const isSameDeps = (a?: unknown[], b?: unknown[]) => {
+    if (!a || !b) return false;
+    if (a.length !== b.length) return false;
+    return a.every((v, i) => Object.is(v, b[i]));
+  };
 
   const resetHooks = () => {
     hookStates = [];
     hookIndex = 0;
     refIndex = 0;
+    effectIndex = 0;
+    effectDeps = [];
     refs.length = 0;
   };
   const resetCursor = () => {
     hookIndex = 0;
     refIndex = 0;
+    effectIndex = 0;
   };
 
   const jsx = (type: unknown, props: Record<string, unknown> | null, key?: unknown) => ({
@@ -48,7 +59,14 @@ const mocks = vi.hoisted(() => {
       }
       return refs[idx] as { current: T };
     },
-    useEffect: () => {},
+    useEffect: (fn: () => void | (() => void), deps?: unknown[]) => {
+      const idx = effectIndex++;
+      const prev = effectDeps[idx];
+      if (!(idx in effectDeps) || !isSameDeps(prev, deps)) {
+        effectDeps[idx] = deps;
+        fn();
+      }
+    },
   };
   react.default = react;
 
@@ -64,6 +82,7 @@ const mocks = vi.hoisted(() => {
 
   const queryState = {
     isRefetching: false,
+    todos: [] as Array<Record<string, unknown>>,
     refetch: vi.fn(async () => ({})),
   };
 
@@ -111,7 +130,7 @@ vi.mock('@tanstack/react-query', () => ({
     }
     if (key === 'todos') {
       return {
-        data: [],
+        data: mocks.queryState.todos,
         isRefetching: mocks.queryState.isRefetching,
         refetch: mocks.queryState.refetch,
         isError: false,
@@ -127,6 +146,8 @@ vi.mock('react-native-safe-area-context', () => ({
 vi.mock('lucide-react-native', () => ({
   Clock: mocks.Stub,
   Check: mocks.Stub,
+  ChevronDown: mocks.Stub,
+  ChevronRight: mocks.Stub,
   Calendar: mocks.Stub,
   Plus: mocks.Stub,
   Bell: mocks.Stub,
@@ -188,9 +209,9 @@ vi.mock('../mobile/src/hooks/useResponsiveLayout', () => ({
 
 import { CalendarScreen } from '../mobile/src/screens/CalendarScreen';
 
-function renderCalendarScreen() {
+function renderCalendarScreen(listId: string = 'list-1') {
   mocks.resetCursor();
-  return CalendarScreen({ listId: 'list-1' }) as {
+  return CalendarScreen({ listId }) as {
     type: unknown;
     props: Record<string, unknown>;
     key: unknown;
@@ -213,6 +234,7 @@ describe('CalendarScreen RefreshControl (#562)', () => {
   beforeEach(() => {
     mocks.resetHooks();
     mocks.queryState.isRefetching = false;
+    mocks.queryState.todos = [];
     mocks.queryState.refetch.mockReset().mockResolvedValue({});
   });
 
@@ -220,6 +242,7 @@ describe('CalendarScreen RefreshControl (#562)', () => {
     mocks.queryState.isRefetching = true;
     const bgControl = getRefreshControlProps(renderCalendarScreen());
     expect(bgControl.refreshing).toBe(false);
+    mocks.queryState.refetch.mockClear();
 
     mocks.queryState.isRefetching = false;
     let resolveRefetch!: () => void;
@@ -260,5 +283,121 @@ describe('CalendarScreen RefreshControl (#562)', () => {
     process.removeListener('unhandledRejection', onUnhandled);
 
     expect(getRefreshControlProps(renderCalendarScreen()).refreshing).toBe(false);
+  });
+});
+
+function toLocalDateKey(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+type TestNode = { type: unknown; props: Record<string, unknown>; key: unknown };
+
+function seedCompletedFilterTodos() {
+  const now = new Date();
+  const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 9, 0, 0);
+  const todayReminder = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate(),
+    14,
+    0,
+    0,
+  ).getTime();
+  mocks.queryState.todos = [
+    { id: 't-active', text: 'Active dated', completed: false, reminderAt: todayReminder },
+    { id: 't-done', text: 'Done dated', completed: true, reminderAt: todayReminder },
+    { id: 't-undated-active', text: 'Active undated', completed: false, reminderAt: null },
+    { id: 't-undated-done', text: 'Done undated', completed: true, reminderAt: null },
+    {
+      id: 't-tomorrow-done',
+      text: 'Done tomorrow',
+      completed: true,
+      reminderAt: tomorrow.getTime(),
+    },
+  ];
+  return { todayKey: toLocalDateKey(now), tomorrowKey: toLocalDateKey(tomorrow) };
+}
+
+function getFooterToggle(tree: TestNode) {
+  const flatList = findFirst(tree, (n) => n.type === mocks.FlatList)!;
+  const footer = flatList.props.ListFooterComponent as TestNode;
+  const toggle = findFirst(footer, (n) => n.props?.testID === 'calendar-completed-toggle')!;
+  return { flatList, footer, toggle };
+}
+
+function getMarkedDates(tree: TestNode) {
+  const calendar = findFirst(
+    tree,
+    (n) => typeof n.props?.markedDates === 'object' && n.props?.markedDates !== null,
+  )!;
+  return calendar.props.markedDates as Record<string, { marked?: boolean; selected?: boolean }>;
+}
+
+describe('CalendarScreen completed task filtering (#602)', () => {
+  beforeEach(() => {
+    mocks.resetHooks();
+    mocks.queryState.isRefetching = false;
+    mocks.queryState.refetch.mockReset().mockResolvedValue({});
+  });
+
+  it('excludes completed tasks from markedDates and default schedule', () => {
+    const { todayKey, tomorrowKey } = seedCompletedFilterTodos();
+    const tree = renderCalendarScreen();
+    const markedDates = getMarkedDates(tree);
+    expect(markedDates[tomorrowKey]?.marked).toBeUndefined();
+    expect(markedDates[todayKey]?.marked).toBe(true);
+    expect(markedDates[todayKey]?.selected).toBe(true);
+
+    const { flatList, footer, toggle } = getFooterToggle(tree);
+    const activeIds = (flatList.props.data as Array<{ id: string }>).map((t) => t.id);
+    expect(activeIds).toEqual(['t-active', 't-undated-active']);
+    expect(toggle.props.accessibilityState).toEqual({ expanded: false });
+    expect(toggle.props.accessibilityLabel).toBe('Completed tasks, 1');
+    expect(findFirst(footer, (n) => n.props?.children === 'Done dated')).toBeNull();
+  });
+
+  it('expands Completed (N) on tap to reveal only completed tasks for the selected date', () => {
+    seedCompletedFilterTodos();
+    const initial = getFooterToggle(renderCalendarScreen());
+    (initial.toggle.props.onPress as () => void)();
+
+    const expanded = getFooterToggle(renderCalendarScreen());
+    expect(expanded.toggle.props.accessibilityState).toEqual({ expanded: true });
+    expect(findFirst(expanded.footer, (n) => n.props?.children === 'Done dated')).toBeTruthy();
+    expect(findFirst(expanded.footer, (n) => n.props?.children === 'Done undated')).toBeNull();
+    expect(findFirst(expanded.footer, (n) => n.props?.children === 'Done tomorrow')).toBeNull();
+  });
+
+  it('collapses Completed (N) when switching selectedDate or listId', () => {
+    const { tomorrowKey } = seedCompletedFilterTodos();
+    const initial = getFooterToggle(renderCalendarScreen('list-1'));
+    (initial.toggle.props.onPress as () => void)();
+    expect(getFooterToggle(renderCalendarScreen('list-1')).toggle.props.accessibilityState).toEqual(
+      { expanded: true },
+    );
+
+    // Switching selectedDate collapses Completed (N) on the same render
+    const calendar = findFirst(
+      renderCalendarScreen('list-1'),
+      (n) => typeof n.props?.onDayPress === 'function',
+    )!;
+    (calendar.props.onDayPress as (day: { dateString: string }) => void)({
+      dateString: tomorrowKey,
+    });
+    expect(getFooterToggle(renderCalendarScreen('list-1')).toggle.props.accessibilityState).toEqual(
+      { expanded: false },
+    );
+
+    // Re-expand, then switching listId collapses Completed (N) on the same render
+    (getFooterToggle(renderCalendarScreen('list-1')).toggle.props.onPress as () => void)();
+    expect(getFooterToggle(renderCalendarScreen('list-1')).toggle.props.accessibilityState).toEqual(
+      { expanded: true },
+    );
+    expect(getFooterToggle(renderCalendarScreen('list-2')).toggle.props.accessibilityState).toEqual(
+      { expanded: false },
+    );
   });
 });

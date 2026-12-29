@@ -44,12 +44,10 @@ export const FloatingTabBar: React.FC<FloatingTabBarProps> = ({
   } = useTheme();
 
   const handlePress = (tab: TabType) => {
-    if (tab !== activeTab) {
-      if (hapticsEnabled && Platform.OS !== 'web') {
-        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-      }
-      onTabChange(tab);
+    if (hapticsEnabled && Platform.OS !== 'web') {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     }
+    onTabChange(tab);
   };
 
   const tabs: { id: TabType; label: string; Icon: LucideIcon }[] = [
