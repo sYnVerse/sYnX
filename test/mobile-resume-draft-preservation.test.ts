@@ -1220,6 +1220,13 @@ describe('mobile resume and cached startup (#198)', () => {
     editBtn.props.onPress();
     await flushAsync(2);
 
+    const titleDisplay = harness.findAll(
+      (n) => n.kind === 'host' && n.props.testID === 'task-modal-title-display',
+    )[0];
+    expect(titleDisplay).toBeDefined();
+    titleDisplay.props.onPress();
+    await flushAsync(2);
+
     const descInput = harness.findAll(
       (n) =>
         n.kind === 'host' &&
