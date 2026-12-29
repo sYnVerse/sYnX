@@ -82,13 +82,13 @@ export const FloatingTabBar: React.FC<FloatingTabBarProps> = ({
         {isChristmasTheme ? (
           <>
             <ChristmasSleighGlide
-              active={Boolean(festiveAnimationsActive)}
+              active={festiveAnimationsActive}
               paused={!isAppActive}
               trackWidth={barWidth}
             />
             <ChristmasSnowman
               bounceSeq={taskCompletedSeq ?? 0}
-              animate={Boolean(festiveAnimationsActive)}
+              animate={festiveAnimationsActive}
             />
           </>
         ) : null}

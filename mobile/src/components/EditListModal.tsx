@@ -57,7 +57,7 @@ const EditListContent: React.FC<EditListContentProps> = ({ list, onClose, onSucc
   const initialSortOverride: TaskSortOverride = taskSortPrefs.overrides[list.id] ?? 'app_default';
   const initialIsWishlist = Boolean(list.isWishlist);
   const initialHideClaims =
-    list.hideClaimsFromOwner === undefined ? true : Boolean(list.hideClaimsFromOwner);
+    list.hideClaimsFromOwner === undefined ? true : list.hideClaimsFromOwner;
 
   const [editName, setEditName] = useState(initialName);
   const [editCategory, setEditCategory] = useState<CategoryOption | null>(initialCategory ?? null);

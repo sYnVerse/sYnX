@@ -46,10 +46,10 @@ export function CurrentListWidget(
   };
 
   const isRecurringTask = (task: WidgetTaskItem) =>
-    Boolean(task.recurrence && task.recurrence !== 'none');
+    task.recurrence != null && task.recurrence !== 'none';
 
   const isTaskDone = (task: WidgetTaskItem) =>
-    Boolean(task.pendingCompletedAt != null || task.completed);
+    task.pendingCompletedAt != null || task.completed;
 
   const renderTaskMeta = (task: WidgetTaskItem) => {
     if (!task.isRunning && !task.subtaskProgress && !task.reminderLabel) {
@@ -108,7 +108,7 @@ export function CurrentListWidget(
       return undefined;
     }
     const opId = `w_${taskId}_${now}_${Math.floor(Math.random() * 1e9).toString(36)}`;
-    const isRecurring = Boolean(currentTask.recurrence && currentTask.recurrence !== 'none');
+    const isRecurring = currentTask.recurrence != null && currentTask.recurrence !== 'none';
     const nextTasks = existingTasks.map((t) => {
       if (t.id !== taskId) return t;
       const restored: WidgetTaskItem = {
@@ -158,7 +158,7 @@ export function CurrentListWidget(
       return undefined;
     }
     const opId = `w_${taskId}_${now}_${Math.floor(Math.random() * 1e9).toString(36)}`;
-    const isRecurring = Boolean(currentTask.recurrence && currentTask.recurrence !== 'none');
+    const isRecurring = currentTask.recurrence != null && currentTask.recurrence !== 'none';
     const nextTasks = existingTasks.map((t) =>
       t.id === taskId ? { ...t, completed: true, pendingCompletedAt: now } : t,
     );

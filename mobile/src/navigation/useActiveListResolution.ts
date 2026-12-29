@@ -13,7 +13,7 @@ export async function fetchOrCreateActiveListId(): Promise<string> {
   const created = await callMobileApi<{ list?: { id?: string } }>(API_ENDPOINTS.lists.create(), {
     name: '🎓 My Tasks',
   });
-  const newId = created.data?.list?.id as string | undefined;
+  const newId = created.data?.list?.id;
   if (!newId) throw new Error('Could not create a default list.');
   return newId;
 }
@@ -26,14 +26,24 @@ function hasCachedListEntry(queryClient: QueryClient, listId: string): boolean {
   return Boolean(allLists?.some((l) => l.id === listId && !l.isArchived));
 }
 
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? Object.fromEntries(Object.entries(value))
+    : null;
+}
+
 function isMissingListError(err: unknown): boolean {
-  const status = (err as { response?: { status?: number } })?.response?.status;
+  const response = asRecord(asRecord(err)?.response);
+  const status = response?.status;
   return status === 403 || status === 404;
 }
 
 function extractErrorMessage(err: unknown, fallback: string): string {
-  const maybeErr = err as { response?: { data?: { error?: string } }; message?: string };
-  return maybeErr?.response?.data?.error || maybeErr?.message || fallback;
+  const errObj = asRecord(err);
+  const dataObj = asRecord(asRecord(errObj?.response)?.data);
+  if (typeof dataObj?.error === 'string' && dataObj.error) return dataObj.error;
+  if (typeof errObj?.message === 'string' && errObj.message) return errObj.message;
+  return fallback;
 }
 
 function removedListToastMessage(reasonCode?: number): string {
@@ -52,7 +62,7 @@ interface RemoteListVerifyOptions {
 
 async function fetchAndCacheList(queryClient: QueryClient, listId: string) {
   const res = await callMobileApi<{ list?: TodoList }>(API_ENDPOINTS.lists.get(listId));
-  const fetchedList = res.data?.list as TodoList | undefined;
+  const fetchedList = res.data?.list;
   if (fetchedList) queryClient.setQueryData(['list_meta', listId], fetchedList);
   return fetchedList;
 }

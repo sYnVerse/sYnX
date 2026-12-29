@@ -80,7 +80,7 @@ function useFirstRunModals(options: {
   const pendingWelcomeCompleteRef = useRef(false);
 
   useEffect(() => {
-    if (isLoading || token) return;
+    if (isLoading || token) return undefined;
     let cancelled = false;
     void shouldShowWelcomeTutorial().then((show) => {
       if (!cancelled && show) setShowSignedOutWelcome(true);
@@ -91,7 +91,7 @@ function useFirstRunModals(options: {
   }, [isLoading, token]);
 
   useEffect(() => {
-    if (!isShellReady) return;
+    if (!isShellReady) return undefined;
     let cancelled = false;
     const check = async () => {
       if (await shouldShowWelcomeTutorial()) {
@@ -335,7 +335,7 @@ const MainAppContent: React.FC<BottomTabNavigatorProps> = ({ onNavigationReady }
     queryKey: ['lists', 'all'],
     queryFn: async () => {
       const res = await callMobileApi<{ lists?: TodoList[] }>(API_ENDPOINTS.lists.listAll());
-      return (res.data?.lists ?? []) as TodoList[];
+      return res.data?.lists ?? [];
     },
     enabled: Boolean(user?.userId),
   });
@@ -483,8 +483,22 @@ const MainAppContent: React.FC<BottomTabNavigatorProps> = ({ onNavigationReady }
     try {
       await action();
     } catch (e: unknown) {
-      const maybe = e as { response?: { data?: { error?: string } }; message?: string };
-      setTestLoginError(maybe?.response?.data?.error || maybe?.message || 'Test sign in failed.');
+      const errObj = e && typeof e === 'object' ? Object.fromEntries(Object.entries(e)) : null;
+      const respObj =
+        errObj?.response && typeof errObj.response === 'object'
+          ? Object.fromEntries(Object.entries(errObj.response))
+          : null;
+      const dataObj =
+        respObj?.data && typeof respObj.data === 'object'
+          ? Object.fromEntries(Object.entries(respObj.data))
+          : null;
+      const errText =
+        typeof dataObj?.error === 'string' && dataObj.error
+          ? dataObj.error
+          : typeof errObj?.message === 'string' && errObj.message
+            ? errObj.message
+            : 'Test sign in failed.';
+      setTestLoginError(errText);
     }
   }, []);
 
@@ -686,7 +700,7 @@ const MainAppContent: React.FC<BottomTabNavigatorProps> = ({ onNavigationReady }
             onClose={firstRun.handleDismissChangelog}
             onDismiss={firstRun.handleChangelogDismissed}
           />
-          <ChristmasSnowOverlay active={Boolean(festiveAnimationsActive)} paused={!isAppActive} />
+          <ChristmasSnowOverlay active={festiveAnimationsActive} paused={!isAppActive} />
           {syncStatusText ? (
             <View
               pointerEvents="none"

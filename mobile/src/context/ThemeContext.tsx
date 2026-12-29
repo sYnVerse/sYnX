@@ -112,14 +112,14 @@ export const ThemeProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     if (typeof AccessibilityInfo?.isReduceMotionEnabled === 'function') {
       AccessibilityInfo.isReduceMotionEnabled()
         .then((enabled) => {
-          if (mounted) setReduceMotionEnabled(Boolean(enabled));
+          if (mounted) setReduceMotionEnabled(enabled);
         })
         .catch(() => {});
     }
     const sub =
       typeof AccessibilityInfo?.addEventListener === 'function'
         ? AccessibilityInfo.addEventListener('reduceMotionChanged', (enabled) => {
-            setReduceMotionEnabled(Boolean(enabled));
+            setReduceMotionEnabled(enabled);
           })
         : null;
     return () => {
@@ -129,7 +129,7 @@ export const ThemeProvider: React.FC<{ children: ReactNode }> = ({ children }) =
   }, []);
 
   useEffect(() => {
-    (async () => {
+    void (async () => {
       try {
         const savedTheme = await AsyncStorage.getItem(STORAGE_KEY_THEME);
         if (

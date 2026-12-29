@@ -50,7 +50,7 @@ export const TimeInsightsPane: React.FC<TimeInsightsPaneProps> = ({ onBack, onSe
   });
 
   useEffect(() => {
-    if (!onBack || typeof BackHandler?.addEventListener !== 'function') return;
+    if (!onBack || typeof BackHandler?.addEventListener !== 'function') return undefined;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       onBack();
       return true;

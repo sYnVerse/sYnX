@@ -212,7 +212,7 @@ export function removeRecoveredDraft(todoId: string, userId?: string): Promise<v
 export async function clearRecoveredDraftsForUser(userId?: string): Promise<void> {
   if (userId) {
     const scope = getRecoveredDraftScope({ isGuest: false, userId });
-    return enqueueScopeOp(scope, async () => {
+    await enqueueScopeOp(scope, async () => {
       try {
         await AsyncStorage.removeItem(getRecoveredDraftStorageKey(scope));
         await unregisterScope(scope);
@@ -220,6 +220,7 @@ export async function clearRecoveredDraftsForUser(userId?: string): Promise<void
         console.warn('[recoveredDraftStorage] Failed to clear recovered drafts:', e);
       }
     });
+    return;
   }
 
   // Wait for any in-flight per-scope writes before clearing all scopes.

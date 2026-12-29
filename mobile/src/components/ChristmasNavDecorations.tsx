@@ -48,7 +48,7 @@ export const ChristmasSleighGlide: React.FC<ChristmasSleighGlideProps> = ({
       translateX.stopAnimation();
       opacity.stopAnimation();
       opacity.setValue(0);
-      return;
+      return undefined;
     }
 
     let cancelled = false;
@@ -179,9 +179,9 @@ export const ChristmasSnowman: React.FC<ChristmasSnowmanProps> = ({ bounceSeq, a
       scale.stopAnimation();
       translateY.setValue(0);
       scale.setValue(1);
-      return;
+      return undefined;
     }
-    if (bounceSeq <= 0) return;
+    if (bounceSeq <= 0) return undefined;
 
     translateY.setValue(0);
     scale.setValue(1);

@@ -27,7 +27,7 @@ export const NativeUpdateBanner: React.FC<NativeUpdateBannerProps> = ({ testUpda
   const [liveState, setLiveState] = React.useState<UpdateState>(getUpdateState());
 
   React.useEffect(() => {
-    if (testUpdateState) return;
+    if (testUpdateState) return undefined;
     return subscribeUpdateState(setLiveState);
   }, [testUpdateState]);
 

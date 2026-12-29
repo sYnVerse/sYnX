@@ -56,7 +56,7 @@ export async function exportCompletionsCsv(options?: {
 
     if (!canShare) {
       const copied = await Clipboard.setStringAsync(csvText);
-      if (copied === false) {
+      if (!copied) {
         return {
           status: 'error',
           message: "Sharing isn't available and couldn't copy to clipboard.",
@@ -67,7 +67,7 @@ export async function exportCompletionsCsv(options?: {
 
     const file = new File(Paths.cache, filename);
     file.create({ overwrite: true });
-    file.write(csvText);
+    await file.write(csvText);
 
     await Sharing.shareAsync(file.uri, {
       mimeType: 'text/csv',

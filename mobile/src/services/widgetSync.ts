@@ -141,26 +141,28 @@ export function resetWidgetsLoggedOut(): void {
 // Number of in-flight startup waits for native widget snapshots to become readable.
 let awaitingNativeSnapshotCount = 0;
 
-type WidgetErrorLike = {
-  message?: unknown;
-  response?: { status?: unknown; data?: { requiresAuth?: unknown } };
-};
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? Object.fromEntries(Object.entries(value))
+    : null;
+}
 
 function getWidgetErrorMessage(err: unknown): string | undefined {
-  const msg = (err as WidgetErrorLike | null | undefined)?.message;
+  const msg = asRecord(err)?.message;
   return typeof msg === 'string' ? msg : undefined;
 }
 
 function isRemovedListError(err: unknown): boolean {
-  const response = (err as WidgetErrorLike | null | undefined)?.response;
+  const response = asRecord(asRecord(err)?.response);
   const status = response?.status;
-  return status === 404 || (status === 403 && response?.data?.requiresAuth !== true);
+  const data = asRecord(response?.data);
+  return status === 404 || (status === 403 && data?.requiresAuth !== true);
 }
 
 function readWidgetSnapshot(widget: InteractiveWidgetHandle): Record<string, unknown> | null {
   if (Platform.OS !== 'android') return null;
   try {
-    return (widget.getSnapshot?.() as Record<string, unknown> | null) ?? null;
+    return asRecord(widget.getSnapshot?.());
   } catch {
     return null;
   }
@@ -186,7 +188,7 @@ function writeListWidgetSnapshot(
   }
   const queued = extractReplayableWidgetOps(prevSnap);
   const merged = mergePendingOpsIntoSnapshot(snapshot, queued, {
-    previousSnapshot: prevSnap as Partial<ListWidgetSnapshot> | null,
+    previousSnapshot: prevSnap,
     now: options?.now,
     undoWindowMs: options?.flushPendingUndo ? 0 : WIDGET_UNDO_WINDOW_MS,
   });
@@ -208,7 +210,7 @@ function writeAgendaWidgetSnapshot(
   }
   const queued = extractReplayableWidgetOps(prevSnap);
   const merged = mergePendingOpsIntoAgendaSnapshot(snapshot, queued, {
-    previousSnapshot: prevSnap as Partial<AgendaWidgetSnapshot> | null,
+    previousSnapshot: prevSnap,
     now: options?.now,
     undoWindowMs: options?.flushPendingUndo ? 0 : WIDGET_UNDO_WINDOW_MS,
   });
@@ -219,7 +221,7 @@ function getLatestPendingCompletedAt(tasks: unknown): number | null {
   if (!Array.isArray(tasks)) return null;
   let latest: number | null = null;
   for (const item of tasks) {
-    const pendingAt = (item as WidgetTaskItem | null | undefined)?.pendingCompletedAt;
+    const pendingAt = asRecord(item)?.pendingCompletedAt;
     if (typeof pendingAt === 'number' && (latest === null || pendingAt > latest)) {
       latest = pendingAt;
     }
@@ -240,13 +242,25 @@ function hasActivePendingWidgetTasks(): boolean {
  * taps made while the replay was running are kept, and keeps checked rows in
  * place until the ~10-second undo window ends (or is flushed on app open).
  */
-function clearHandledWidgetOps(
-  widget: InteractiveWidgetHandle,
+function readTypedWidgetSnapshot<T>(widget: { getSnapshot?: () => T | null }): T | null {
+  if (Platform.OS !== 'android') return null;
+  try {
+    const snap = widget.getSnapshot?.();
+    return snap && typeof snap === 'object' ? snap : null;
+  } catch {
+    return null;
+  }
+}
+
+function clearHandledWidgetOps<
+  T extends { tasks?: WidgetTaskItem[]; pendingOps?: WidgetPendingOp[] },
+>(
+  widget: { getSnapshot?: () => T | null; updateSnapshot: (props: T) => void },
   handled: WidgetPendingOp[],
   options?: WidgetSyncOptions & { restoreOpenSubtasksIds?: Set<string> },
 ): void {
   if (!handled.length) return;
-  const snap = readWidgetSnapshot(widget);
+  const snap = readTypedWidgetSnapshot(widget);
   if (!snap || !Array.isArray(snap.pendingOps) || snap.pendingOps.length === 0) return;
 
   const now = options?.now ?? Date.now();
@@ -295,8 +309,7 @@ function clearHandledWidgetOps(
       ...snap,
       tasks: nextTasks,
       pendingOps: remaining,
-    } as unknown as Parameters<ListWidgetHandle['updateSnapshot']>[0] &
-      Parameters<typeof agendaWidget.updateSnapshot>[0]),
+    }),
   );
 }
 
@@ -451,7 +464,7 @@ async function resolveListMetaWithStatus(
 
   try {
     const res = await callMobileApi<{ list?: TodoList }>(API_ENDPOINTS.lists.get(listId));
-    const list = res.data?.list as TodoList | undefined;
+    const list = res.data?.list;
     if (list) {
       queryClient?.setQueryData(['list_meta', listId], list);
       return { status: 'found', list };
@@ -504,7 +517,7 @@ export async function resolveListTodos(
 
   try {
     const res = await callMobileApi<{ todos?: TodoItem[] }>(API_ENDPOINTS.todos.list(listId));
-    const todos = (res.data?.todos || []) as TodoItem[];
+    const todos = res.data?.todos || [];
     queryClient?.setQueryData(['todos', listId], todos);
     return todos;
   } catch (err: unknown) {
@@ -558,7 +571,7 @@ export async function syncActiveList(
         if (token) {
           try {
             const res = await callMobileApi<{ lists?: TodoList[] }>(API_ENDPOINTS.lists.list());
-            const activeLists = (res.data?.lists || []) as TodoList[];
+            const activeLists = res.data?.lists || [];
             fallbackList = activeLists.find((l) => !l.isArchived && l.id !== excludedId);
           } catch {
             // Fall through and clear active widgets if no active fallback can be fetched.
@@ -729,7 +742,7 @@ export async function syncAgendaWidget(
     if (!lists) {
       try {
         const res = await callMobileApi<{ lists?: TodoList[] }>(API_ENDPOINTS.lists.list());
-        lists = (res.data?.lists || []) as TodoList[];
+        lists = res.data?.lists || [];
       } catch (err: unknown) {
         console.warn(
           '[widgetSync] Failed to fetch lists for agenda widget:',
@@ -878,11 +891,8 @@ function readSnapshotForDiagnostics(widget: { getSnapshot?: () => unknown }): {
     return { snapshot: null, error: 'getSnapshot() unavailable' };
   }
   try {
-    const snap = widget.getSnapshot();
-    if (snap == null || typeof snap !== 'object') {
-      return { snapshot: null };
-    }
-    return { snapshot: snap as Record<string, unknown> };
+    const snap = asRecord(widget.getSnapshot());
+    return { snapshot: snap };
   } catch (err) {
     return { snapshot: null, error: getDiagnosticErrorMessage(err) };
   }

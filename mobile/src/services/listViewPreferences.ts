@@ -34,7 +34,7 @@ export function parseListsSectionPreferences(raw: string | null): ListsSectionPr
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
       return { ...DEFAULT_LISTS_SECTION_PREFERENCES };
     }
-    const obj = parsed as Record<string, unknown>;
+    const obj: Record<string, unknown> = Object.fromEntries(Object.entries(parsed));
     return {
       smartViewsExpanded:
         typeof obj.smartViewsExpanded === 'boolean'

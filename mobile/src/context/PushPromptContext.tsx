@@ -96,9 +96,9 @@ export const PushPromptProvider: React.FC<PushPromptProviderProps> = ({ enabled,
   useEffect(() => {
     if (!enabled) {
       ranLaunchRef.current = false;
-      return;
+      return undefined;
     }
-    if (ranLaunchRef.current) return;
+    if (ranLaunchRef.current) return undefined;
     ranLaunchRef.current = true;
 
     let cancelled = false;
@@ -147,7 +147,7 @@ export const PushPromptProvider: React.FC<PushPromptProviderProps> = ({ enabled,
     if (!enabled) {
       awaitingSettingsReturnRef.current = false;
       appStateRef.current = AppState.currentState;
-      return;
+      return undefined;
     }
     appStateRef.current = AppState.currentState;
     const subscription = AppState.addEventListener('change', async (nextState) => {

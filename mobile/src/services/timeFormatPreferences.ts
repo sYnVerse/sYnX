@@ -158,7 +158,7 @@ export async function setTimeFormatPreference(pref: TimeFormatPreference): Promi
  */
 export async function setUse24HourPickerPreference(enabled: boolean): Promise<void> {
   await loadTimeFormatPreference();
-  const next = enabled === true;
+  const next = enabled;
   emitUse24HourPicker(next);
   try {
     await AsyncStorage.setItem(STORAGE_KEY_USE_24H_PICKER, next ? 'true' : 'false');

@@ -327,9 +327,7 @@ export const ShareListModal: React.FC<ShareListModalProps> = ({
           </View>
           <Switch
             value={
-              resolvedList.hideClaimsFromOwner === undefined
-                ? true
-                : Boolean(resolvedList.hideClaimsFromOwner)
+              resolvedList.hideClaimsFromOwner === undefined ? true : resolvedList.hideClaimsFromOwner
             }
             onValueChange={(val) => {
               updateListMutation.mutate({

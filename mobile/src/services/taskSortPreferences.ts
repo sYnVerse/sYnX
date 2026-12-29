@@ -31,7 +31,7 @@ function parseOverrides(raw: string | null): Record<string, TaskSortMode> {
     const parsed: unknown = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object') return {};
     const out: Record<string, TaskSortMode> = {};
-    for (const [listId, mode] of Object.entries(parsed as Record<string, unknown>)) {
+    for (const [listId, mode] of Object.entries(parsed)) {
       if (isTaskSortMode(mode)) out[listId] = mode;
     }
     return out;

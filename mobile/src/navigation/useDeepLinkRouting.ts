@@ -367,7 +367,7 @@ function usePendingTimerEffect(opts: PendingResolutionOptions): void {
     toggleSmartTimerRef,
   } = opts;
   useEffect(() => {
-    if (!req || !opts.userId || opts.smartViewsLoading) return;
+    if (!req || !opts.userId || opts.smartViewsLoading) return undefined;
     const targetTask = allSmartSourceTodos.find((t) => t.id === req.taskId);
     if (
       shouldWaitForPendingTask({
@@ -376,7 +376,7 @@ function usePendingTimerEffect(opts: PendingResolutionOptions): void {
         hasAnyTodos: allSmartSourceTodos.length > 0,
       })
     ) {
-      return;
+      return undefined;
     }
     const timer = setTimeout(() => {
       setPendingTimerTaskRequest((cur) => (cur?.id === req.id ? null : cur));
@@ -409,7 +409,7 @@ function usePendingTaskOnlyEffect(opts: PendingResolutionOptions): void {
     setOpenTaskRequest,
   } = opts;
   useEffect(() => {
-    if (!req || !opts.userId || opts.smartViewsLoading) return;
+    if (!req || !opts.userId || opts.smartViewsLoading) return undefined;
     const targetTask = allSmartSourceTodos.find((t) => t.id === req.taskId);
     if (
       shouldWaitForPendingTask({
@@ -418,7 +418,7 @@ function usePendingTaskOnlyEffect(opts: PendingResolutionOptions): void {
         hasAnyTodos: allSmartSourceTodos.length > 0,
       })
     ) {
-      return;
+      return undefined;
     }
     const timer = setTimeout(() => {
       setPendingTaskOnlyRequest((cur) => (cur?.id === req.id ? null : cur));
@@ -460,7 +460,7 @@ function usePendingWishlistEffect(opts: PendingResolutionOptions): void {
     applyDeepLinkedList,
   } = opts;
   useEffect(() => {
-    if (!req || !opts.userId || !opts.allListsFetched) return;
+    if (!req || !opts.userId || !opts.allListsFetched) return undefined;
     const wishlist = findActiveWishlist(allListsData);
     const timer = setTimeout(() => {
       setPendingWishlistRequest((cur) => (cur?.id === req.id ? null : cur));
@@ -513,7 +513,7 @@ function useDeepLinkSubscriptions(options: {
   }, [applyDeepLinkedList, setNewTaskRequest, setOpenTaskRequest]);
 
   useEffect(() => {
-    Linking.getInitialURL().then((url) => {
+    void Linking.getInitialURL().then((url) => {
       handleDeepLink(url, { isColdStart: true });
     });
     const subscription = Linking.addEventListener('url', (event) => {

@@ -39,7 +39,7 @@ export function StickyActiveTimerBar<T extends MobileStickyTimerItem>({
 
   const hasTimers = runningTimers.length > 0;
   useEffect(() => {
-    if (!hasTimers) return;
+    if (!hasTimers) return undefined;
     const id = setInterval(() => {
       setNowMs(Date.now());
     }, 1_000);

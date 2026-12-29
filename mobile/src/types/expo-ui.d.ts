@@ -1,4 +1,4 @@
-import '@expo/ui/jetpack-compose';
+export {};
 
 declare module '@expo/ui/jetpack-compose' {
   interface ButtonProps {
