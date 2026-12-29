@@ -821,6 +821,7 @@ describe('ListsScreen decluttered menu rows & collapsible sections (#462)', () =
         }),
     );
 
+    if (!bgProps.onRefresh) throw new Error('Expected RefreshControl onRefresh');
     bgProps.onRefresh();
     expect(mocks.queryControls.refetchLists).toHaveBeenCalledTimes(1);
     expect(mocks.queryControls.refetchArchived).toHaveBeenCalledTimes(1);
@@ -849,6 +850,7 @@ describe('ListsScreen decluttered menu rows & collapsible sections (#462)', () =
           rejectLists = () => reject(new Error('network failed'));
         }),
     );
+    if (!bgProps.onRefresh) throw new Error('Expected RefreshControl onRefresh');
     bgProps.onRefresh();
     expect(getRefreshControlProps(renderListsScreen()).refreshing).toBe(true);
 

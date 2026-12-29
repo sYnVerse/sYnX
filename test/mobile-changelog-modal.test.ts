@@ -234,6 +234,7 @@ function renderChangelogModal(props: Partial<ComponentProps<typeof ChangelogModa
           MobileModal({
             visible: true,
             onRequestClose: onClose,
+            children: null,
             ...root.props,
           }),
           'MobileModal tree',

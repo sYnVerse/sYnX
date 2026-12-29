@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { createElement, forwardRef, type ComponentProps } from 'react';
+import { createElement, type ComponentProps } from 'react';
 import { env } from 'cloudflare:test';
 import type { ListRow } from '../backend/services/api-helpers.server';
 import { TodoManager } from '../backend/services/to-do-manager';
@@ -137,8 +137,9 @@ function makeMockFetcher(): ComponentProps<typeof ListDialogs>['listFetcher'] {
     json: undefined,
     load: vi.fn(),
     submit: vi.fn(),
-    Form: forwardRef<HTMLFormElement, ComponentProps<'form'>>(({ children, ...rest }, ref) =>
-      createElement('form', { ...rest, ref }, children),
+    Form: Object.assign(
+      ({ children, ...rest }: ComponentProps<'form'>) => createElement('form', rest, children),
+      { $$typeof: Symbol.for('react.forward_ref'), render: () => null },
     ),
     unstable_reset: vi.fn(),
   };

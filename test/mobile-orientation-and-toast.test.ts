@@ -400,7 +400,9 @@ describe('ToastContext and tablet layout regressions', () => {
     return el;
   }
 
-  function getToastApi(el: El) {
+  function getToastApi(el: El): {
+    showToast: (msg: string, type?: string, opts?: Record<string, unknown>) => void;
+  } {
     const value = el.props.value;
     if (
       value === null ||
@@ -410,7 +412,12 @@ describe('ToastContext and tablet layout regressions', () => {
     ) {
       throw new Error('expected toast context value');
     }
-    return value;
+    const showToastFn = value.showToast;
+    return {
+      showToast: (msg, type, opts) => {
+        Reflect.apply(showToastFn, value, [msg, type, opts]);
+      },
+    };
   }
 
   it("renders standard toast in centered full-width container with landscape safe-area insets and pointerEvents='none'", () => {
@@ -420,7 +427,7 @@ describe('ToastContext and tablet layout regressions', () => {
     const initialTree = asEl(ToastProvider({ children: null }));
     const toastApi = getToastApi(initialTree);
 
-    Reflect.apply(toastApi.showToast, toastApi, ['Saved changes', 'success']);
+    toastApi.showToast('Saved changes', 'success');
 
     mocks.beginRender();
     const renderedTree = asEl(ToastProvider({ children: null }));
@@ -457,13 +464,9 @@ describe('ToastContext and tablet layout regressions', () => {
     const initialTree = asEl(ToastProvider({ children: null }));
     const toastApi = getToastApi(initialTree);
 
-    Reflect.apply(toastApi.showToast, toastApi, [
-      'Task deleted',
-      'info',
-      {
-        actions: [{ label: 'Undo', onPress: vi.fn() }],
-      },
-    ]);
+    toastApi.showToast('Task deleted', 'info', {
+      actions: [{ label: 'Undo', onPress: vi.fn() }],
+    });
 
     mocks.beginRender();
     const renderedTree = asEl(ToastProvider({ children: null }));

@@ -288,6 +288,13 @@ const event: GestureResponderEvent = {
   },
   currentTarget: 0,
   target: 0,
+  dispatchConfig: { registrationName: 'onResponderMove' },
+  touchHistory: {
+    touchBank: [],
+    numberActiveTouches: 1,
+    indexOfSingleActiveTouch: 0,
+    mostRecentTimeStamp: 0,
+  },
   bubbles: false,
   cancelable: false,
   defaultPrevented: false,
