@@ -225,6 +225,8 @@ const TasksListMainPane: React.FC<{ shell: NavigatorShellContextValue }> = ({ sh
       onOpenTaskRequestHandled={shell.clearOpenTaskRequest}
       onGoToMyLists={shell.onGoToMyLists}
       onSwitchLists={shell.isTwoPane ? undefined : () => shell.handleTabSwitch('lists')}
+      onSelectList={shell.isTwoPane ? undefined : (id) => shell.selectOwnedOrOtherList(id)}
+      onCreateList={shell.isTwoPane ? undefined : () => shell.handleTabSwitch('lists')}
     />
   );
 };

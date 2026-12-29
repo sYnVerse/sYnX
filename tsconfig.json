@@ -65,6 +65,7 @@
     "test/mobile-widget-background-task.test.ts",
     "test/mobile-widget-sync-replay.test.ts",
     "test/mobile-list-archives.test.ts",
+    "test/mobile-list-picker-sheet.test.ts",
     "test/mobile-list-row.test.ts",
     "test/mobile-lists-screen-sections.test.ts",
     "test/mobile-move-task-between-lists.test.ts",

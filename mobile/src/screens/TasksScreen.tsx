@@ -64,6 +64,8 @@ import { TaskCardSkeleton } from '../components/SkeletonLoader';
 import { ListPermissionBanner } from '../components/ListPermissionBanner';
 import { ListAccessErrorState, type ListAccessErrorKind } from '../components/ListAccessErrorState';
 import { ListOptionsModal } from '../components/ListOptionsModal';
+import { ListPickerSheet } from '../components/ListPickerSheet';
+import { TasksHeaderTitle } from '../components/TasksHeaderTitle';
 import { EditListModal } from '../components/EditListModal';
 import { ShareListModal } from '../components/ShareListModal';
 import { WishlistItemCard } from '../components/WishlistItemCard';
@@ -131,6 +133,8 @@ export interface TasksScreenProps {
   onOpenTaskRequestHandled?: () => void;
   onGoToMyLists?: () => void | Promise<void>;
   onSwitchLists?: () => void;
+  onSelectList?: (listId: string) => void;
+  onCreateList?: () => void;
   hasActiveTimer?: boolean;
 }
 
@@ -176,6 +180,8 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
   onOpenTaskRequestHandled,
   onGoToMyLists,
   onSwitchLists,
+  onSelectList,
+  onCreateList,
   hasActiveTimer = false,
 }) => {
   const { theme, hapticsEnabled } = useTheme();
@@ -204,6 +210,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
     [expandedCompletedSubtasksByList, listId],
   );
   const [showListOptionsModal, setShowListOptionsModal] = useState(false);
+  const [showListPicker, setShowListPicker] = useState(false);
   const [showEditListModal, setShowEditListModal] = useState(false);
   const [showShareListModal, setShowShareListModal] = useState(false);
   const [pinnedConfig, setPinnedConfig] = useState<PinnedWidgetConfig | null>(null);
@@ -1681,14 +1688,19 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
         </View>
       ) : (
         <View style={styles.listHeader}>
-          <View style={{ flex: 1 }}>
-            <Text
-              style={[styles.listTitle, { color: theme.textPrimary }]}
-              numberOfLines={2}
-              maxFontSizeMultiplier={1.4}
-            >
-              {listMeta?.name || 'List'}
-            </Text>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <TasksHeaderTitle
+              title={listMeta?.name || 'List'}
+              textStyle={styles.listTitle}
+              onPressPicker={
+                onSelectList
+                  ? () => {
+                      triggerImpactHaptic();
+                      setShowListPicker(true);
+                    }
+                  : undefined
+              }
+            />
             {!isOwner && ownershipLabel ? (
               <Text
                 style={[styles.ownershipText, { color: theme.textMuted }]}
@@ -2512,6 +2524,18 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
           }
         }}
       />
+
+      {onSelectList ? (
+        <ListPickerSheet
+          visible={showListPicker}
+          onClose={() => setShowListPicker(false)}
+          lists={allLists}
+          activeListId={listId}
+          onSelectList={onSelectList}
+          onCreateList={onCreateList}
+          onOpenListsManager={onSwitchLists}
+        />
+      ) : null}
 
       <ListOptionsModal
         visible={showListOptionsModal}
