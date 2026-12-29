@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { env } from 'cloudflare:test';
+import { createExecutionContext, env } from 'cloudflare:test';
 import { RouterContextProvider } from 'react-router';
 import { cloudflareContext } from '../backend/services/context.server';
 import { encryptGoogleToken } from '../backend/services/google-crypto.server';
@@ -25,25 +25,44 @@ const TOKEN_KEY = 'MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=';
 const TEST_USER = 'gt_user_1';
 const OTHER_USER = 'gt_user_2';
 
+function reqUrl(input: RequestInfo | URL): string {
+  return typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+}
+
+function parseJsonBody(body: BodyInit | null | undefined): Record<string, unknown> {
+  const parsed: unknown = JSON.parse(typeof body === 'string' ? body : '{}');
+  return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+    ? Object.assign({}, parsed)
+    : {};
+}
+
 function makeFakeListSyncDo() {
   const userEvents: Array<{ channel: string; event: unknown }> = [];
-  const ns = {
-    idFromName: (name: string) => name,
-    get: (id: string) => ({
-      broadcastUser: async (event: unknown) => {
-        userEvents.push({ channel: id, event });
-      },
-      broadcast: async () => {},
-      broadcastList: async () => {},
-      enforceListAccess: async () => {},
-      revokeSession: async () => {},
-    }),
-  } as unknown as DurableObjectNamespace;
+  const ns = new Proxy(env.LIST_SYNC_DO, {
+    get(target, prop, receiver) {
+      if (prop === 'idFromName') {
+        return (name: string) => target.idFromName(name);
+      }
+      if (prop === 'get') {
+        return (id: DurableObjectId) => ({
+          broadcastUser: async (event: unknown) => {
+            userEvents.push({ channel: id.toString(), event });
+          },
+          broadcast: async () => {},
+          broadcastList: async () => {},
+          enforceListAccess: async () => {},
+          revokeSession: async () => {},
+        });
+      }
+      return Reflect.get(target, prop, receiver);
+    },
+  });
   return { ns, userEvents };
 }
 
-function makeGoogleEnv(overrides?: Partial<Record<string, unknown>>) {
+function makeGoogleEnv(overrides?: Partial<Env>): Env {
   return {
+    ...env,
     DB: env.DB,
     GOOGLE_TASKS_CLIENT_ID: 'test-client-id',
     GOOGLE_TASKS_CLIENT_SECRET: 'test-client-secret',
@@ -54,13 +73,11 @@ function makeGoogleEnv(overrides?: Partial<Record<string, unknown>>) {
 
 function makeCtx(): { ctx: ExecutionContext; flush: () => Promise<void> } {
   const promises: Promise<unknown>[] = [];
-  const ctx = {
+  const ctx = Object.assign(createExecutionContext(), {
     waitUntil(promise: Promise<unknown>) {
       promises.push(promise);
     },
-    passThroughOnException() {},
-    props: {},
-  } as unknown as ExecutionContext;
+  });
   return {
     ctx,
     flush: async () => {
@@ -71,7 +88,7 @@ function makeCtx(): { ctx: ExecutionContext; flush: () => Promise<void> } {
 
 function createRepeatMockFetch(now: number, patchedPayloads: Array<Record<string, unknown>>) {
   return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = String(input);
+    const url = reqUrl(input);
     const method = init?.method ?? 'GET';
     if (url.includes('oauth2.googleapis.com/token')) {
       return Response.json({ access_token: 'acc-1' });
@@ -99,7 +116,7 @@ function createRepeatMockFetch(now: number, patchedPayloads: Array<Record<string
       });
     }
     if (url.includes('/lists/gl-rep/tasks/gt-rep') && method === 'PATCH') {
-      const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      const body = parseJsonBody(init?.body);
       patchedPayloads.push(body);
       return Response.json({ id: 'gt-rep', etag: 'e3', ...body });
     }
@@ -140,18 +157,21 @@ function createPushMockFetch(
   createdTasks: Array<{ title: string; notes?: string | null }>,
 ) {
   return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = String(input);
+    const url = reqUrl(input);
     if (url.includes('oauth2.googleapis.com/token'))
       return Response.json({ access_token: 'acc-1' });
     if (url.endsWith('/users/@me/lists') && init?.method === 'POST') {
-      const body = JSON.parse(String(init.body)) as { title: string };
-      createdLists.push(body.title);
-      return Response.json({ id: `gl-${createdLists.length}`, title: body.title });
+      const body = parseJsonBody(init.body);
+      const title = typeof body.title === 'string' ? body.title : '';
+      createdLists.push(title);
+      return Response.json({ id: `gl-${createdLists.length}`, title });
     }
     if (url.includes('/lists/gl-1/tasks') && init?.method === 'POST') {
-      const body = JSON.parse(String(init.body)) as { title: string; notes?: string | null };
-      createdTasks.push(body);
-      return Response.json({ id: 'gt-1', title: body.title, etag: 'e1' });
+      const body = parseJsonBody(init.body);
+      const title = typeof body.title === 'string' ? body.title : '';
+      const notes = typeof body.notes === 'string' || body.notes === null ? body.notes : undefined;
+      createdTasks.push({ title, notes });
+      return Response.json({ id: 'gt-1', title, etag: 'e1' });
     }
     throw new Error(`Unexpected fetch: ${init?.method} ${url}`);
   }) as typeof fetch;
@@ -159,7 +179,7 @@ function createPushMockFetch(
 
 function createDeletePullMockFetch(now: number) {
   return vi.fn(async (input: RequestInfo | URL) => {
-    const url = String(input);
+    const url = reqUrl(input);
     if (url.includes('oauth2.googleapis.com/token'))
       return Response.json({ access_token: 'acc-1' });
     if (url.includes('/lists/gl-del/tasks')) {
@@ -173,7 +193,7 @@ function createDeletePullMockFetch(now: number) {
 
 function createImportMockFetch() {
   return vi.fn(async (input: RequestInfo | URL) => {
-    const url = String(input);
+    const url = reqUrl(input);
     if (url.includes('oauth2.googleapis.com/token'))
       return Response.json({ access_token: 'acc-1' });
     if (url.includes('/users/@me/lists')) {
@@ -198,7 +218,7 @@ function createImportMockFetch() {
 
 function createInvalidGrantMockFetch(calls: string[]) {
   return vi.fn(async (input: RequestInfo | URL) => {
-    const url = String(input);
+    const url = reqUrl(input);
     calls.push(url);
     if (url.includes('oauth2.googleapis.com/token')) {
       return Response.json(
@@ -213,7 +233,7 @@ function createInvalidGrantMockFetch(calls: string[]) {
 
 function createCronDeleteMockFetch(deletedUrls: string[]) {
   return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = String(input);
+    const url = reqUrl(input);
     if (url.includes('oauth2.googleapis.com/token'))
       return Response.json({ access_token: 'acc-1' });
     if (init?.method === 'DELETE') {
@@ -286,14 +306,15 @@ function matchOptInTaskPost(input: {
   createdTasks: Array<{ title: string; parent: string | null }>;
 }): Response | null {
   if (!input.url.includes('/lists/gl-opt/tasks') || input.init?.method !== 'POST') return null;
-  const body = JSON.parse(String(input.init.body)) as { title: string };
+  const body = parseJsonBody(input.init.body);
+  const title = typeof body.title === 'string' ? body.title : '';
   input.createdTasks.push({
-    title: body.title,
+    title,
     parent: new URL(input.url).searchParams.get('parent'),
   });
   return Response.json({
-    id: body.title === 'Grocery run' ? 'gt-parent' : 'gt-sub',
-    title: body.title,
+    id: title === 'Grocery run' ? 'gt-parent' : 'gt-sub',
+    title,
     etag: 'e1',
   });
 }
@@ -303,13 +324,14 @@ function createOptInMockFetch(
   createdTasks: Array<{ title: string; parent: string | null }>,
 ) {
   return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = String(input);
+    const url = reqUrl(input);
     if (url.includes('oauth2.googleapis.com/token'))
       return Response.json({ access_token: 'acc-1' });
     if (url.endsWith('/users/@me/lists') && init?.method === 'POST') {
-      const body = JSON.parse(String(init.body)) as { title: string };
-      createdLists.push(body.title);
-      return Response.json({ id: 'gl-opt', title: body.title });
+      const body = parseJsonBody(init.body);
+      const title = typeof body.title === 'string' ? body.title : '';
+      createdLists.push(title);
+      return Response.json({ id: 'gl-opt', title });
     }
     const taskRes = matchOptInTaskPost({ url, init, createdTasks });
     if (taskRes) return taskRes;
@@ -328,16 +350,17 @@ function matchRemoteDeleteGet(input: { url: string; method: string }): Response 
 
 function createRemoteDeletePushMockFetch(reinsertedTitles: string[]) {
   return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = String(input);
+    const url = reqUrl(input);
     const method = init?.method ?? 'GET';
     if (url.includes('oauth2.googleapis.com/token'))
       return Response.json({ access_token: 'acc-1' });
     const getRes = matchRemoteDeleteGet({ url, method });
     if (getRes) return getRes;
     if (url.includes('/lists/gl-rdel/tasks') && method === 'POST') {
-      const body = JSON.parse(String(init?.body)) as { title: string };
-      reinsertedTitles.push(body.title);
-      return Response.json({ id: 'gt-edited-new', title: body.title, etag: 'e2' });
+      const body = parseJsonBody(init?.body);
+      const title = typeof body.title === 'string' ? body.title : '';
+      reinsertedTitles.push(title);
+      return Response.json({ id: 'gt-edited-new', title, etag: 'e2' });
     }
     throw new Error(`Unexpected fetch: ${method} ${url}`);
   }) as typeof fetch;
@@ -345,7 +368,7 @@ function createRemoteDeletePushMockFetch(reinsertedTitles: string[]) {
 
 function createListRenameMockFetch(calls: Array<{ method: string; url: string; body?: string }>) {
   return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = String(input);
+    const url = reqUrl(input);
     const method = init?.method ?? 'GET';
     calls.push({ method, url, body: typeof init?.body === 'string' ? init.body : undefined });
     if (url.includes('oauth2.googleapis.com/token'))
@@ -359,7 +382,7 @@ function createListRenameMockFetch(calls: Array<{ method: string; url: string; b
 
 function createOAuthCallbackMockFetch() {
   return vi.fn(async (input: RequestInfo | URL) => {
-    const url = String(input);
+    const url = reqUrl(input);
     if (url.includes('oauth2.googleapis.com/token')) {
       return Response.json({
         access_token: 'acc-1',
@@ -446,12 +469,12 @@ describe('Google Tasks sync engine and API', () => {
     });
     hanging.catch(() => {});
     globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
-      if (String(input).includes('oauth2.googleapis.com/token')) return hanging;
-      throw new Error(`Unexpected fetch: ${String(input)}`);
+      if (reqUrl(input).includes('oauth2.googleapis.com/token')) return hanging;
+      throw new Error(`Unexpected fetch: ${reqUrl(input)}`);
     }) as typeof fetch;
 
     const routerCtx = new RouterContextProvider();
-    routerCtx.set(cloudflareContext, { env: gEnv as unknown as Env, ctx } as never);
+    routerCtx.set(cloudflareContext, { env: gEnv, ctx });
     const req = new Request('http://127.0.0.1:8788/api/v1/google-tasks/sync', {
       method: 'POST',
       headers: {
@@ -618,8 +641,8 @@ describe('Google Tasks sync engine and API', () => {
     const tasks = await env.DB.prepare('SELECT id, text, parent_id FROM todos WHERE list_id = ?')
       .bind(result.importedListIds[0])
       .all<{ id: string; text: string; parent_id: string | null }>();
-    const parent = tasks.results!.find((t) => t.text === 'Dairy aisle');
-    const child = tasks.results!.find((t) => t.text === 'Buy oat milk');
+    const parent = tasks.results.find((t) => t.text === 'Dairy aisle');
+    const child = tasks.results.find((t) => t.text === 'Buy oat milk');
     expect(parent?.parent_id).toBeNull();
     expect(child?.parent_id).toBe(parent?.id);
   });
@@ -756,7 +779,7 @@ describe('Google Tasks sync engine and API', () => {
     const gEnv = makeGoogleEnv({ ALLOW_DEV_TEST_AUTH: 'true' });
     const authHeader = `Bearer e2e_test_session:${encodeURIComponent(TEST_USER)}:gt_user_1%40example.com`;
     const routerCtx = new RouterContextProvider();
-    routerCtx.set(cloudflareContext, { env: gEnv as unknown as Env, ctx } as never);
+    routerCtx.set(cloudflareContext, { env: gEnv, ctx });
 
     const connectRes = await handleApiRequest(
       new Request(
@@ -841,7 +864,7 @@ describe('Google Tasks sync engine and API', () => {
     expect(beforeStatus.lists.find((l) => l.listId === 'l-opt')?.linked).toBe(false);
 
     const routerCtx = new RouterContextProvider();
-    routerCtx.set(cloudflareContext, { env: gEnv as unknown as Env, ctx } as never);
+    routerCtx.set(cloudflareContext, { env: gEnv, ctx });
     const enableRes = await handleApiRequest(
       new Request('http://127.0.0.1:8788/api/v1/google-tasks/settings', {
         method: 'PUT',
@@ -854,9 +877,9 @@ describe('Google Tasks sync engine and API', () => {
       routerCtx,
     );
     expect(enableRes!.status).toBe(200);
-    const immediateBody = (await enableRes!.json()) as {
+    const immediateBody = await enableRes!.json<{
       lists: Array<{ listId: string; syncEnabled: boolean }>;
-    };
+    }>();
     expect(immediateBody.lists.find((l) => l.listId === 'l-opt')?.syncEnabled).toBe(true);
 
     await flush();
@@ -942,7 +965,7 @@ describe('Google Tasks sync engine and API', () => {
     const gEnv = makeGoogleEnv({ ALLOW_DEV_TEST_AUTH: 'true', LIST_SYNC_DO: ns });
     const authHeader = `Bearer e2e_test_session:${encodeURIComponent(TEST_USER)}:gt_user_1%40example.com`;
     const routerCtx = new RouterContextProvider();
-    routerCtx.set(cloudflareContext, { env: gEnv as unknown as Env, ctx } as never);
+    routerCtx.set(cloudflareContext, { env: gEnv, ctx });
 
     const connectRes = await handleApiRequest(
       new Request('http://127.0.0.1:8788/api/v1/google-tasks/connect?source=mobile&format=json', {
@@ -1002,7 +1025,7 @@ describe('Google Tasks sync engine and API', () => {
     const gEnv = makeGoogleEnv({ ALLOW_DEV_TEST_AUTH: 'true', LIST_SYNC_DO: ns });
     const authHeader = `Bearer e2e_test_session:${encodeURIComponent(TEST_USER)}:gt_user_1%40example.com`;
     const routerCtx = new RouterContextProvider();
-    routerCtx.set(cloudflareContext, { env: gEnv as unknown as Env, ctx } as never);
+    routerCtx.set(cloudflareContext, { env: gEnv, ctx });
 
     globalThis.fetch = createImportMockFetch();
     const importRes = await handleApiRequest(
@@ -1019,7 +1042,10 @@ describe('Google Tasks sync engine and API', () => {
       userEvents.filter(
         (e) =>
           e.channel === `user:${TEST_USER}` &&
-          (e.event as { type?: string }).type === 'google_tasks_changed',
+          e.event !== null &&
+          typeof e.event === 'object' &&
+          'type' in e.event &&
+          e.event.type === 'google_tasks_changed',
       );
     expect(gtEvents()).toHaveLength(1);
 
