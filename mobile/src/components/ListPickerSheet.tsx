@@ -198,6 +198,71 @@ const PickerFooter: React.FC<PickerFooterProps> = ({
   );
 };
 
+interface PickerHeaderProps {
+  onClose: () => void;
+}
+
+const PickerHeader: React.FC<PickerHeaderProps> = ({ onClose }) => {
+  const { theme } = useTheme();
+  return (
+    <View style={styles.header}>
+      <Text style={[styles.title, { color: theme.textPrimary }]}>Switch list</Text>
+      <TouchableOpacity
+        style={styles.closeBtn}
+        onPress={onClose}
+        accessibilityRole="button"
+        accessibilityLabel="Close list picker"
+        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+      >
+        <X size={18} color={theme.textMuted} />
+      </TouchableOpacity>
+    </View>
+  );
+};
+
+interface PickerListBodyProps {
+  owned: TodoList[];
+  shared: TodoList[];
+  activeListId: string;
+  onSelect: (id: string) => void;
+}
+
+const PickerListBody: React.FC<PickerListBodyProps> = ({
+  owned,
+  shared,
+  activeListId,
+  onSelect,
+}) => {
+  const { theme } = useTheme();
+  const hasResults = owned.length > 0 || shared.length > 0;
+  return (
+    <ScrollView
+      style={styles.listScroll}
+      contentContainerStyle={styles.listContent}
+      keyboardShouldPersistTaps="handled"
+    >
+      {hasResults ? (
+        <>
+          <PickerGroup
+            label="MY LISTS"
+            items={owned}
+            activeListId={activeListId}
+            onSelect={onSelect}
+          />
+          <PickerGroup
+            label="SHARED WITH ME"
+            items={shared}
+            activeListId={activeListId}
+            onSelect={onSelect}
+          />
+        </>
+      ) : (
+        <Text style={[styles.emptyText, { color: theme.textMuted }]}>No matching lists found.</Text>
+      )}
+    </ScrollView>
+  );
+};
+
 export const ListPickerSheet: React.FC<ListPickerSheetProps> = ({
   visible,
   onClose,
@@ -212,7 +277,6 @@ export const ListPickerSheet: React.FC<ListPickerSheetProps> = ({
   const [query, setQuery] = useState('');
 
   const { owned, shared } = useMemo(() => filterPickerLists(lists, query), [lists, query]);
-  const hasResults = owned.length > 0 || shared.length > 0;
 
   if (!visible) return null;
 
@@ -247,48 +311,14 @@ export const ListPickerSheet: React.FC<ListPickerSheetProps> = ({
         },
       ]}
     >
-      <View style={styles.header}>
-        <Text style={[styles.title, { color: theme.textPrimary }]}>Switch list</Text>
-        <TouchableOpacity
-          style={styles.closeBtn}
-          onPress={handleClose}
-          accessibilityRole="button"
-          accessibilityLabel="Close list picker"
-          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-        >
-          <X size={18} color={theme.textMuted} />
-        </TouchableOpacity>
-      </View>
-
+      <PickerHeader onClose={handleClose} />
       <PickerSearchBox value={query} onChange={setQuery} />
-
-      <ScrollView
-        style={styles.listScroll}
-        contentContainerStyle={styles.listContent}
-        keyboardShouldPersistTaps="handled"
-      >
-        {hasResults ? (
-          <>
-            <PickerGroup
-              label="MY LISTS"
-              items={owned}
-              activeListId={activeListId}
-              onSelect={handleSelect}
-            />
-            <PickerGroup
-              label="SHARED WITH ME"
-              items={shared}
-              activeListId={activeListId}
-              onSelect={handleSelect}
-            />
-          </>
-        ) : (
-          <Text style={[styles.emptyText, { color: theme.textMuted }]}>
-            No matching lists found.
-          </Text>
-        )}
-      </ScrollView>
-
+      <PickerListBody
+        owned={owned}
+        shared={shared}
+        activeListId={activeListId}
+        onSelect={handleSelect}
+      />
       <PickerFooter
         onCreateList={onCreateList}
         onOpenListsManager={onOpenListsManager}
