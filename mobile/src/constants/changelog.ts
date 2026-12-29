@@ -11,6 +11,17 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
     changes: [
       {
         type: 'FIX',
+        text: 'Fixed a race condition on Android where tapping "New list" in the Switch List sheet could dismiss before opening the Create List modal or trigger the underlying tab bar.',
+      },
+    ],
+  },
+  {
+    version: 'v5.10.2',
+    date: '2026-12-29',
+    title: "What's new?",
+    changes: [
+      {
+        type: 'FIX',
         text: 'Closing Time Insights now happens automatically when re-tapping the Lists tab, switching to another tab, or creating a new list from Tasks.',
       },
       {
