@@ -3,6 +3,17 @@ import { logListActivity } from './list-activity.server';
 
 export type ArchivedListRow = { list_id: string; archived_at: number };
 
+export function isArchivedListRow(row: unknown): row is ArchivedListRow {
+  return (
+    row !== null &&
+    typeof row === 'object' &&
+    'list_id' in row &&
+    typeof row.list_id === 'string' &&
+    'archived_at' in row &&
+    typeof row.archived_at === 'number'
+  );
+}
+
 export function prepareGetArchivedListMap(db: D1Database, userId: string): D1PreparedStatement {
   return db
     .prepare('SELECT list_id, archived_at FROM list_archives WHERE user_id = ?')

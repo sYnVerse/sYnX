@@ -52,6 +52,17 @@ export async function getDisplayNameForUser(db: D1Database, userId: string): Pro
 
 export type DisplayNameRow = { user_id: string; display_name: string | null };
 
+export function isDisplayNameRow(row: unknown): row is DisplayNameRow {
+  return (
+    row !== null &&
+    typeof row === 'object' &&
+    'user_id' in row &&
+    typeof row.user_id === 'string' &&
+    'display_name' in row &&
+    (typeof row.display_name === 'string' || row.display_name === null)
+  );
+}
+
 export function prepareDisplayNamesForUsers(
   db: D1Database,
   userIds: readonly string[],

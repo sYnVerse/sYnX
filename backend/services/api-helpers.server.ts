@@ -1,16 +1,16 @@
 import {
   buildDisplayNamesMap,
+  isDisplayNameRow,
   ownerPayload,
   prepareDisplayNamesForUsers,
-  type DisplayNameRow,
 } from './user-profile.server';
 import {
   buildArchivedListMap,
+  isArchivedListRow,
   isListArchivedForUser,
   prepareGetArchivedListMapForLists,
-  type ArchivedListRow,
 } from './list-archives.server';
-import { executeD1Reads, flattenBatchSlice } from './d1-batch.server';
+import { executeD1Reads, flattenBatchSlice, isRecordRow, type D1RowGuard } from './d1-batch.server';
 import {
   CompletionAttributionError,
   InvalidSubtaskParentError,
@@ -70,6 +70,30 @@ export interface ListRow {
   notifications_muted?: number | boolean | null;
   is_wishlist?: number | boolean | null;
   hide_claims_from_owner?: number | boolean | null;
+}
+
+export function isListRow(row: unknown): row is ListRow {
+  return (
+    isRecordRow(row) &&
+    typeof row.id === 'string' &&
+    typeof row.name === 'string' &&
+    typeof row.owner_id === 'string' &&
+    typeof row.created_at === 'number'
+  );
+}
+
+export function isTodoListIdRow(row: unknown): row is { list_id: string } {
+  return isRecordRow(row) && typeof row.list_id === 'string';
+}
+
+function isListTaskSummaryRow(row: unknown): row is ListTaskSummaryRow {
+  return (
+    isRecordRow(row) &&
+    typeof row.list_id === 'string' &&
+    typeof row.total_count === 'number' &&
+    typeof row.open_total_count === 'number' &&
+    typeof row.open_top_level_count === 'number'
+  );
 }
 
 export function parseListScope(raw: string | null): ListScope {
@@ -189,6 +213,7 @@ export async function getTodoWithListAccess<TRow extends object>(
   todoId: string,
   userId: string,
   selectTodoColumns: string,
+  isRow: D1RowGuard<TRow>,
 ): Promise<{
   todo: TRow | null;
   access: ReturnType<typeof computeListAccess>;
@@ -201,17 +226,20 @@ export async function getTodoWithListAccess<TRow extends object>(
        WHERE t.id = ?`,
     )
     .bind(todoId)
-    .first<TRow & JoinedListColumns>();
+    .first<Record<string, unknown> & JoinedListColumns>();
 
   if (!row) {
     return { todo: null, access: computeListAccess(null, userId) };
   }
   const listRow = extractJoinedListRow(row);
+  const stripped = stripJoinedListColumns(row);
   return {
-    todo: stripJoinedListColumns(row),
+    todo: isRow(stripped) ? stripped : null,
     access: computeListAccess(listRow, userId),
   };
 }
+
+export type ListAccessResult = ReturnType<typeof computeListAccess>;
 
 export interface ListTaskSummary {
   openTopLevelCount: number;
@@ -463,19 +491,20 @@ export async function serializeListRows(
   const resultSets =
     allStmts.length === 0 ? [] : ((await db.batch(allStmts)) as Array<{ results?: unknown[] }>);
 
-  const ownerRows = flattenBatchSlice<DisplayNameRow>(resultSets, 0, ownerPrep.statements.length);
+  const ownerRows = flattenBatchSlice(resultSets, 0, ownerPrep.statements.length, isDisplayNameRow);
   const summaryStart = ownerPrep.statements.length;
-  const summaryRows = flattenBatchSlice<ListTaskSummaryRow>(
+  const summaryRows = flattenBatchSlice(
     resultSets,
     summaryStart,
     summaryPrep.statements.length,
+    isListTaskSummaryRow,
   );
   const archivedStart = summaryStart + summaryPrep.statements.length;
   const archivedMap =
     archivedAtByListId !== undefined
       ? archivedAtByListId
       : buildArchivedListMap(
-          flattenBatchSlice<ArchivedListRow>(resultSets, archivedStart, archivedStmts.length),
+          flattenBatchSlice(resultSets, archivedStart, archivedStmts.length, isArchivedListRow),
         );
 
   const ownerNames = buildDisplayNamesMap(ownerPrep.unique, ownerRows);

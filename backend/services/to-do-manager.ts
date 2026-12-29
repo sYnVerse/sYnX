@@ -96,6 +96,23 @@ export interface TodoRow {
   claimer_token_hash?: string | null;
 }
 
+export function isTodoRow(row: unknown): row is TodoRow {
+  return (
+    row !== null &&
+    typeof row === 'object' &&
+    'id' in row &&
+    typeof row.id === 'string' &&
+    'list_id' in row &&
+    typeof row.list_id === 'string' &&
+    'text' in row &&
+    typeof row.text === 'string' &&
+    'completed' in row &&
+    (typeof row.completed === 'number' || typeof row.completed === 'boolean') &&
+    'created_at' in row &&
+    typeof row.created_at === 'number'
+  );
+}
+
 export interface CompletionSummary {
   id: string;
   durationSeconds: number | null;
@@ -666,12 +683,7 @@ function toPriorityLevel(raw: string | null | undefined): PriorityLevel {
 }
 
 export function assertD1Success(result: unknown): void {
-  if (
-    result &&
-    typeof result === 'object' &&
-    'success' in result &&
-    result.success === false
-  ) {
+  if (result && typeof result === 'object' && 'success' in result && result.success === false) {
     throw new Error('D1 write operation failed');
   }
 }
@@ -876,17 +888,14 @@ export class TodoManager {
       reminderUserId: t.reminder_user_id || undefined,
       parentId: t.parent_id || undefined,
       recurrence: normalizeRecurrence(t.recurrence || 'none') ?? 'none',
-      recurrenceAnchorAt:
-        t.recurrence_anchor_at != null ? t.recurrence_anchor_at : undefined,
+      recurrenceAnchorAt: t.recurrence_anchor_at != null ? t.recurrence_anchor_at : undefined,
       durationMinutes:
         t.duration_minutes !== null && t.duration_minutes !== undefined
           ? t.duration_minutes
           : undefined,
-      startedAt:
-        t.started_at !== null && t.started_at !== undefined ? t.started_at : undefined,
+      startedAt: t.started_at !== null && t.started_at !== undefined ? t.started_at : undefined,
       startedBy: t.started_by || undefined,
-      sortOrder:
-        t.sort_order !== null && t.sort_order !== undefined ? t.sort_order : undefined,
+      sortOrder: t.sort_order !== null && t.sort_order !== undefined ? t.sort_order : undefined,
       createdBy: t.created_by || undefined,
       version: t.version ?? 1,
       itemUrl: t.item_url ?? null,
@@ -2247,8 +2256,7 @@ export class TodoManager {
         ? row.previous_recurrence_anchor_at
         : restoredReminderAt
       : null;
-    const prevSentRaw =
-      row.previous_reminder_sent != null ? row.previous_reminder_sent : null;
+    const prevSentRaw = row.previous_reminder_sent != null ? row.previous_reminder_sent : null;
     const restoredReminderSent = resolveRestoredReminderSent(
       restoredReminderAt,
       prevSentRaw,

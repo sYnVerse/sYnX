@@ -545,11 +545,22 @@ describe('batched D1 hot-path queries', () => {
     });
 
     it('strips all __list_* alias keys from the returned todo in getTodoWithListAccess', async () => {
-      const { todo, access } = await getTodoWithListAccess<{
-        id: string;
-        list_id: string;
-        text: string;
-      }>(db, 't-priv-1', OWNER, 't.id, t.list_id, t.text');
+      const isMiniTodoRow = (row: unknown): row is { id: string; list_id: string; text: string } =>
+        row !== null &&
+        typeof row === 'object' &&
+        'id' in row &&
+        typeof row.id === 'string' &&
+        'list_id' in row &&
+        typeof row.list_id === 'string' &&
+        'text' in row &&
+        typeof row.text === 'string';
+      const { todo, access } = await getTodoWithListAccess(
+        db,
+        't-priv-1',
+        OWNER,
+        't.id, t.list_id, t.text',
+        isMiniTodoRow,
+      );
 
       expect(stats.totalRoundTrips()).toBe(1);
       expect(access.isOwner).toBe(true);

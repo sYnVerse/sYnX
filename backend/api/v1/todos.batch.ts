@@ -8,16 +8,17 @@ import { MAX_TASKS_PER_LIST } from '@synx/shared/write-limits';
 import type { ApiRouteArgs } from '../types';
 import { getCloudflareContext } from '../../services/context.server';
 import { getRequestApiAuth } from '../../services/auth-context.server';
+import { computeListAccess, isListRow, prepareListAccess } from '../../services/api-helpers.server';
 import {
-  computeListAccess,
-  prepareListAccess,
-  type ListRow,
-} from '../../services/api-helpers.server';
-import { batchPair, executeD1Reads, flattenBatchSlice } from '../../services/d1-batch.server';
+  batchPair,
+  executeD1Reads,
+  flattenBatchSlice,
+  isRecordRow,
+} from '../../services/d1-batch.server';
 import {
   buildArchivedListMap,
+  isArchivedListRow,
   prepareGetArchivedListMapForLists,
-  type ArchivedListRow,
 } from '../../services/list-archives.server';
 import { deleteRequestActivitySummary, logListActivity } from '../../services/list-activity.server';
 import { requestOrPerformDelete } from '../../services/pending-deletes.server';
@@ -55,10 +56,12 @@ async function loadMoveDestinationAccess(
   targetListId: string,
   userId: string,
 ): Promise<{ ok: true; destAccess: ListAccessResult } | { ok: false; response: Response }> {
-  const [listRows, archivedRows] = await batchPair<ListRow, ArchivedListRow>(
+  const [listRows, archivedRows] = await batchPair(
     db,
     prepareListAccess(db, targetListId),
     prepareGetArchivedListMapForLists(db, { userId, listIds: [targetListId] })[0],
+    isListRow,
+    isArchivedListRow,
   );
   const destAccess = computeListAccess(listRows[0] ?? null, userId);
   if (!destAccess.list) {
@@ -122,13 +125,14 @@ async function loadListAccessAndArchiveMaps(
     results?: unknown[];
   }>;
   distinctListIds.forEach((listId, idx) => {
-    const listRow = flattenBatchSlice<ListRow>(metaResults, idx, 1)[0] ?? null;
+    const listRow = flattenBatchSlice(metaResults, idx, 1, isListRow)[0] ?? null;
     accessByListId.set(listId, computeListAccess(listRow, userId));
   });
-  const archivedRows = flattenBatchSlice<ArchivedListRow>(
+  const archivedRows = flattenBatchSlice(
     metaResults,
     accessStmts.length,
     archiveStmts.length,
+    isArchivedListRow,
   );
   return { accessByListId, archivedMap: buildArchivedListMap(archivedRows) };
 }
@@ -159,11 +163,14 @@ async function loadMoveCapacityMeta(
   ])) as Array<{ results?: Array<Record<string, unknown>> }>;
   const rawDestCount = countRes?.results?.[0]?.n;
   const destTaskCount = typeof rawDestCount === 'number' ? rawDestCount : 0;
+  const isSubtaskCountRow = (row: unknown): row is { parent_id: string; cnt: number } =>
+    isRecordRow(row) && typeof row.parent_id === 'string' && typeof row.cnt === 'number';
   const subtaskCountByParentId = new Map<string, number>();
-  for (const r of flattenBatchSlice<{ parent_id: string; cnt: number }>(
+  for (const r of flattenBatchSlice(
     subtaskCountRes,
     0,
     subtaskCountRes.length,
+    isSubtaskCountRow,
   )) {
     subtaskCountByParentId.set(r.parent_id, r.cnt);
   }

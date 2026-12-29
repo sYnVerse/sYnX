@@ -27,6 +27,7 @@ import {
   computeListAccess,
   getListAccess,
   getTodoWithListAccess,
+  isListRow,
   prepareListAccess,
   serializeListRows,
   type ListRow,
@@ -36,9 +37,9 @@ import { isListFull } from './guest-access.server';
 import { logListActivity } from './list-activity.server';
 import {
   buildArchivedListMap,
+  isArchivedListRow,
   prepareGetArchivedListMap,
   unarchiveListIfArchivedOnTaskAdd,
-  type ArchivedListRow,
 } from './list-archives.server';
 import { broadcastListUpdate, broadcastUserEvent } from './list-sync-broadcast.server';
 import { prepareListSharedWithMe } from './shared-lists.server';
@@ -48,6 +49,7 @@ import {
   OpenSubtasksError,
   TodoManager,
   TodoNotFoundError,
+  isTodoRow,
   VersionConflictError,
   validateSubtaskParent,
   type Todo,
@@ -778,11 +780,11 @@ async function fetchAccessibleLists(
   let rows: ListRow[] = [];
 
   if (includeMine) {
-    rows = rows.concat(flattenBatchSlice<ListRow>(batchResults, offset++, 1));
+    rows = rows.concat(flattenBatchSlice(batchResults, offset++, 1, isListRow));
   }
 
   if (includeShared) {
-    const shared = flattenBatchSlice<ListRow>(batchResults, offset++, 1);
+    const shared = flattenBatchSlice(batchResults, offset++, 1, isListRow);
     const seenIds = new Set(rows.map((r) => r.id));
     for (const row of shared) {
       if (!seenIds.has(row.id)) rows.push(row);
@@ -790,7 +792,7 @@ async function fetchAccessibleLists(
   }
 
   const archivedAtByListId = buildArchivedListMap(
-    flattenBatchSlice<ArchivedListRow>(batchResults, offset, 1),
+    flattenBatchSlice(batchResults, offset, 1, isArchivedListRow),
   );
   if (!includeArchived) {
     rows = rows.filter((r) => !archivedAtByListId.has(r.id));
@@ -879,9 +881,7 @@ async function handleCreateList(
   const createdAt = Date.now();
   const isWishlist = parsed.output.isWishlist ?? false;
   const hideClaimsFromOwner =
-    parsed.output.hideClaimsFromOwner === undefined
-      ? true
-      : parsed.output.hideClaimsFromOwner;
+    parsed.output.hideClaimsFromOwner === undefined ? true : parsed.output.hideClaimsFromOwner;
 
   const displayName = await insertListAndResolveDisplayName(toolCtx.env.DB, {
     id,
@@ -927,10 +927,12 @@ async function loadAccessibleListWithRows(
   listId: string,
   userId: string,
 ): Promise<{ access: ReturnType<typeof computeListAccess>; rawRows: TodoRow[] }> {
-  const [listRows, rawRows] = await batchPair<ListRow, TodoRow>(
+  const [listRows, rawRows] = await batchPair(
     db,
     prepareListAccess(db, listId),
     TodoManager.prepareListRows(db, listId, { mode: 'user', userId }),
+    isListRow,
+    isTodoRow,
   );
   return {
     access: computeListAccess(listRows[0] ?? null, userId),
@@ -1290,7 +1292,7 @@ async function requireEditableTask(
   todoRow: TodoRow;
   access: ReturnType<typeof computeListAccess> & { list: ListRow };
 } | null> {
-  const { todo, access } = await getTodoWithListAccess<TodoRow>(db, taskId, userId, 't.*');
+  const { todo, access } = await getTodoWithListAccess(db, taskId, userId, 't.*', isTodoRow);
   if (!todo || !access.list || !access.canEdit) return null;
   return {
     todoRow: todo,

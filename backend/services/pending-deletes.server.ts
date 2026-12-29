@@ -21,7 +21,7 @@ import {
   type GoogleTasksEnv,
 } from './google-tasks-sync.server';
 import { sendApnsPushNotification, type ApnsEnv } from './apns.server';
-import { batchPair, executeD1Reads } from './d1-batch.server';
+import { batchPair, executeD1Reads, isRecordRow } from './d1-batch.server';
 
 export type { DeleteTargetType, PendingDeleteRequest };
 export { describeDeleteTarget };
@@ -81,6 +81,44 @@ export type PendingDeleteRow = {
   target_label: string | null;
   created_at: number;
 };
+
+export function isPendingDeleteRow(row: unknown): row is PendingDeleteRow {
+  return (
+    isRecordRow(row) &&
+    typeof row.id === 'string' &&
+    typeof row.list_id === 'string' &&
+    typeof row.list_name === 'string' &&
+    typeof row.requester_id === 'string' &&
+    (row.target_type === 'task' || row.target_type === 'list') &&
+    typeof row.target_id === 'string' &&
+    (typeof row.target_label === 'string' || row.target_label === null) &&
+    typeof row.created_at === 'number'
+  );
+}
+
+function isIdTextRow(row: unknown): row is { id: string; text: string } {
+  return isRecordRow(row) && typeof row.id === 'string' && typeof row.text === 'string';
+}
+
+function isTaskCreatorRow(row: unknown): row is TaskCreatorRow {
+  return (
+    isRecordRow(row) &&
+    typeof row.id === 'string' &&
+    (typeof row.parent_id === 'string' || row.parent_id === null) &&
+    (typeof row.created_by === 'string' ||
+      row.created_by === null ||
+      row.created_by === undefined) &&
+    (typeof row.completed === 'number' || typeof row.completed === 'boolean')
+  );
+}
+
+function isListNameOwnerRow(row: unknown): row is { name: string; owner_id: string } {
+  return isRecordRow(row) && typeof row.name === 'string' && typeof row.owner_id === 'string';
+}
+
+function isTextRow(row: unknown): row is { text: string } {
+  return isRecordRow(row) && typeof row.text === 'string';
+}
 
 export function mapPendingDeleteRow(row: PendingDeleteRow): PendingDeleteRequest {
   return {
@@ -261,12 +299,14 @@ async function checkCollaboratorTaskOwnership(
   db: D1Database,
   input: { listId: string; targetId: string; userId: string },
 ): Promise<'not_found' | 'own' | 'other'> {
-  const [todoRows, creatorRows] = await batchPair<{ id: string; text: string }, TaskCreatorRow>(
+  const [todoRows, creatorRows] = await batchPair(
     db,
     db
       .prepare('SELECT id, text FROM todos WHERE id = ? AND list_id = ?')
       .bind(input.targetId, input.listId),
     prepareTaskCreators(db, input.listId),
+    isIdTextRow,
+    isTaskCreatorRow,
   );
   if (!todoRows[0]) return 'not_found';
   return isOwnTaskTree(mapTaskCreatorRows(creatorRows), input.targetId, input.userId)
@@ -522,10 +562,13 @@ async function loadDeleteNotificationContext(
   if (input.targetType !== 'task' || !input.targetId) {
     return { list: await listStmt.first<{ name: string; owner_id: string }>(), targetLabel: null };
   }
-  const [listRows, todoRows] = await batchPair<
-    { name: string; owner_id: string },
-    { text: string }
-  >(db, listStmt, db.prepare('SELECT text FROM todos WHERE id = ?').bind(input.targetId));
+  const [listRows, todoRows] = await batchPair(
+    db,
+    listStmt,
+    db.prepare('SELECT text FROM todos WHERE id = ?').bind(input.targetId),
+    isListNameOwnerRow,
+    isTextRow,
+  );
   return { list: listRows[0] ?? null, targetLabel: todoRows[0]?.text ?? null };
 }
 

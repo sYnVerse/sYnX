@@ -5,8 +5,10 @@ import { TodoManager } from '../../services/to-do-manager';
 import {
   getListAccess,
   getTodoWithListAccess,
+  isTodoListIdRow,
   mapTodoConcurrencyError,
 } from '../../services/api-helpers.server';
+import { isRecordRow } from '../../services/d1-batch.server';
 import { isListArchivedForUser } from '../../services/list-archives.server';
 import { deleteRequestActivitySummary, logListActivity } from '../../services/list-activity.server';
 import { requestOrPerformDelete } from '../../services/pending-deletes.server';
@@ -406,11 +408,14 @@ export async function action({ request, params, context }: ApiRouteArgs<{ id: st
   let todoRow: LoadedTodoRow | null;
   let access: ListAccessResult;
   try {
-    const loaded = await getTodoWithListAccess<LoadedTodoRow>(
+    const isLoadedTodoRow = (row: unknown): row is LoadedTodoRow =>
+      isTodoListIdRow(row) && isRecordRow(row) && typeof row.text === 'string';
+    const loaded = await getTodoWithListAccess(
       db,
       todoId,
       user.userId,
       't.list_id, t.parent_id, t.text, t.reminder_at, t.reminder_user_id, t.version, t.claimed_at, t.claimed_by_user_id, t.claimed_by_name, t.claimer_token_hash',
+      isLoadedTodoRow,
     );
     if (!loaded.todo) return Response.json({ error: 'Todo not found' }, { status: 404 });
     todoRow = loaded.todo;

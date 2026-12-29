@@ -2,7 +2,13 @@ import type { ApiRouteArgs } from '../types';
 import { getCloudflareContext } from '../../services/context.server';
 import { getRequestApiAuth } from '../../services/auth-context.server';
 import { TodoManager } from '../../services/to-do-manager';
-import { getTodoWithListAccess, mapTodoConcurrencyError } from '../../services/api-helpers.server';
+import {
+  getTodoWithListAccess,
+  isTodoListIdRow,
+  mapTodoConcurrencyError,
+  type ListAccessResult,
+} from '../../services/api-helpers.server';
+import { isRecordRow } from '../../services/d1-batch.server';
 import { logListActivity } from '../../services/list-activity.server';
 import { getUserTimeZone } from '../../services/user-profile.server';
 import { SetTodoCompletedSchema } from '@synx/shared';
@@ -36,13 +42,22 @@ export async function action({ request, params, context }: ApiRouteArgs<{ id: st
     return Response.json({ error: 'Todo ID is required' }, { status: 400 });
   }
 
+  const isReminderOwnerRow = (
+    row: unknown,
+  ): row is { list_id: string; reminder_user_id: string | null } =>
+    isTodoListIdRow(row) &&
+    isRecordRow(row) &&
+    (typeof row.reminder_user_id === 'string' || row.reminder_user_id === null);
   let todoRow: { list_id: string; reminder_user_id: string | null } | null;
-  let access: Awaited<ReturnType<typeof getTodoWithListAccess>>['access'];
+  let access: ListAccessResult;
   try {
-    const loaded = await getTodoWithListAccess<{
-      list_id: string;
-      reminder_user_id: string | null;
-    }>(db, todoId, user.userId, 't.list_id, t.reminder_user_id');
+    const loaded = await getTodoWithListAccess(
+      db,
+      todoId,
+      user.userId,
+      't.list_id, t.reminder_user_id',
+      isReminderOwnerRow,
+    );
     if (!loaded.todo) {
       return Response.json({ error: 'Todo not found' }, { status: 404 });
     }

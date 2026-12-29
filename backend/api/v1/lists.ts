@@ -2,12 +2,17 @@ import type { ApiRouteArgs } from '../types';
 import { getCloudflareContext } from '../../services/context.server';
 import { getRequestApiAuth } from '../../services/auth-context.server';
 import { CreateListSchema } from '@synx/shared';
-import { parseListScope, serializeListRows, type ListRow } from '../../services/api-helpers.server';
+import {
+  isListRow,
+  parseListScope,
+  serializeListRows,
+  type ListRow,
+} from '../../services/api-helpers.server';
 import { internalServerError, parseJsonBody } from '../../services/request-body.server';
 import {
   buildArchivedListMap,
+  isArchivedListRow,
   prepareGetArchivedListMap,
-  type ArchivedListRow,
 } from '../../services/list-archives.server';
 import { prepareListSharedWithMe } from '../../services/shared-lists.server';
 import { ownerPayload, resolveDisplayName } from '../../services/user-profile.server';
@@ -43,15 +48,17 @@ async function loadScopedListsWithArchives(
 
   const batchResults = (await db.batch(stmts)) as Array<{ results?: unknown[] }>;
   let offset = 0;
-  const rows: ListRow[] = includeMine ? flattenBatchSlice<ListRow>(batchResults, offset++, 1) : [];
+  const rows: ListRow[] = includeMine
+    ? flattenBatchSlice(batchResults, offset++, 1, isListRow)
+    : [];
   if (includeShared) {
     const ownedIds = new Set(rows.map((r) => r.id));
-    for (const row of flattenBatchSlice<ListRow>(batchResults, offset++, 1)) {
+    for (const row of flattenBatchSlice(batchResults, offset++, 1, isListRow)) {
       if (!ownedIds.has(row.id)) rows.push(row);
     }
   }
   const archivedAtByListId = buildArchivedListMap(
-    flattenBatchSlice<ArchivedListRow>(batchResults, offset, 1),
+    flattenBatchSlice(batchResults, offset, 1, isArchivedListRow),
   );
   return { rows, archivedAtByListId };
 }

@@ -1,17 +1,13 @@
 import type { ApiRouteArgs } from '../types';
 import { getCloudflareContext } from '../../services/context.server';
 import { getRequestApiAuth } from '../../services/auth-context.server';
-import {
-  computeListAccess,
-  prepareListAccess,
-  type ListRow,
-} from '../../services/api-helpers.server';
+import { computeListAccess, isListRow, prepareListAccess } from '../../services/api-helpers.server';
 import { batchPair } from '../../services/d1-batch.server';
 import {
+  isPendingDeleteRow,
   listPendingDeletesForOwner,
   mapPendingDeleteRow,
   prepareListPendingDeletesForList,
-  type PendingDeleteRow,
 } from '../../services/pending-deletes.server';
 
 /**
@@ -32,10 +28,12 @@ export async function loader({ request, context }: ApiRouteArgs) {
   const listId = url.searchParams.get('listId');
 
   if (listId) {
-    const [listRows, requestRows] = await batchPair<ListRow, PendingDeleteRow>(
+    const [listRows, requestRows] = await batchPair(
       db,
       prepareListAccess(db, listId),
       prepareListPendingDeletesForList(db, listId, { authorizeUserId: user.userId }),
+      isListRow,
+      isPendingDeleteRow,
     );
     const access = computeListAccess(listRows[0] ?? null, user.userId);
     if (!access.hasAccess) {
