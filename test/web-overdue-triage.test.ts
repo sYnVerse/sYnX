@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { collectText, findAll, findFirst } from './helpers/jsxTree';
+import { collectText, findAll, findFirst, invokeProp, isRecord } from './helpers/jsxTree';
 import type { SmartViewTask } from '../shared/smart-views';
 import type { Todo } from '../backend/services/to-do-manager';
 
@@ -23,30 +23,32 @@ const mocks = vi.hoisted(() => {
   const jsxRuntime = { jsx, jsxs: jsx, jsxDEV: jsx, Fragment: Symbol.for('react.fragment') };
   const react: Record<string, unknown> = {
     ...jsxRuntime,
-    useState: <T>(initial: T | (() => T)) => {
+    useState: (initial: unknown) => {
       const idx = hookIndex++;
       if (!(idx in hookStates)) {
-        hookStates[idx] = typeof initial === 'function' ? (initial as () => T)() : initial;
-      }
-      const setState = (next: T | ((prev: T) => T)) => {
         hookStates[idx] =
-          typeof next === 'function' ? (next as (prev: T) => T)(hookStates[idx] as T) : next;
+          typeof initial === 'function' ? Reflect.apply(initial, undefined, []) : initial;
+      }
+      const setState = (next: unknown) => {
+        hookStates[idx] =
+          typeof next === 'function' ? Reflect.apply(next, undefined, [hookStates[idx]]) : next;
       };
-      return [hookStates[idx] as T, setState] as const;
+      return [hookStates[idx], setState] as const;
     },
-    useRef: <T>(initial: T) => {
+    useRef: (initial: unknown) => {
       const idx = hookIndex++;
       if (!(idx in hookStates)) {
         hookStates[idx] = { current: initial };
       }
-      return hookStates[idx] as { current: T };
+      return hookStates[idx];
     },
     useMemo: <T>(factory: () => T) => factory(),
     useCallback: <T extends (...args: never[]) => unknown>(fn: T) => fn,
     useEffect: () => {},
-    useContext: (ctx: { _currentValue?: unknown }) => ctx?._currentValue,
-    createContext: <T>(defaultValue: T) => ({
-      _currentValue: defaultValue,
+    useContext: (ctx: unknown) =>
+      typeof ctx === 'object' && ctx !== null ? Reflect.get(ctx, 'defaultValue') : undefined,
+    createContext: (defaultValue: unknown) => ({
+      defaultValue,
       Provider: ({ children }: { children?: unknown }) => children,
     }),
     useOptimistic: <T>(passthrough: T) => [passthrough, () => {}] as const,
@@ -202,10 +204,15 @@ describe('web overdue triage & Today cue (#397)', () => {
     // Scoped to g-1 only
     const singleCount = hook.rescheduleOverdue('tomorrow', 'g-1');
     expect(singleCount).toBe(1);
-    const afterSingle = JSON.parse(mocks.storageState.raw!) as Array<{
-      id: string;
-      todos: Array<{ id: string; reminderAt?: number; reminderSent?: boolean }>;
-    }>;
+    const parseGuestLists = (raw: string) => {
+      const parsed: unknown = JSON.parse(raw);
+      if (!Array.isArray(parsed)) throw new Error('Expected guest lists array');
+      return parsed.filter(isRecord).map((list) => ({
+        id: list.id,
+        todos: Array.isArray(list.todos) ? list.todos.filter(isRecord) : [],
+      }));
+    };
+    const afterSingle = parseGuestLists(mocks.storageState.raw);
     expect(afterSingle[0].todos.find((t) => t.id === 't1')?.reminderAt).toBeGreaterThan(fixedNow);
     expect(afterSingle[0].todos.find((t) => t.id === 't1')?.reminderSent).toBe(false);
     expect(afterSingle[0].todos.find((t) => t.id === 't2')?.reminderAt).toBe(earlierToday);
@@ -215,10 +222,7 @@ describe('web overdue triage & Today cue (#397)', () => {
     // Cross-list remaining overdue (only t4 left)
     const crossCount = hook.rescheduleOverdue('today');
     expect(crossCount).toBe(1);
-    const afterCross = JSON.parse(mocks.storageState.raw!) as Array<{
-      id: string;
-      todos: Array<{ id: string; reminderAt?: number; reminderSent?: boolean }>;
-    }>;
+    const afterCross = parseGuestLists(mocks.storageState.raw);
     expect(afterCross[1].todos.find((t) => t.id === 't4')?.reminderAt).toBeGreaterThan(fixedNow);
     expect(afterCross[1].todos.find((t) => t.id === 't4')?.reminderSent).toBe(false);
   });
@@ -261,8 +265,8 @@ describe('web overdue triage & Today cue (#397)', () => {
     expect(moveTodayBtn).toBeTruthy();
     expect(moveTomorrowBtn).toBeTruthy();
 
-    (moveTodayBtn!.props.onClick as () => void)();
-    (moveTomorrowBtn!.props.onClick as () => void)();
+    invokeProp(moveTodayBtn, 'onClick');
+    invokeProp(moveTomorrowBtn, 'onClick');
     expect(onRescheduleOverdue).toHaveBeenNthCalledWith(1, 'today');
     expect(onRescheduleOverdue).toHaveBeenNthCalledWith(2, 'tomorrow');
 
@@ -391,8 +395,8 @@ describe('web overdue triage & Today cue (#397)', () => {
       ),
     ).toBeNull();
 
-    (todayBtn!.props.onClick as () => void)();
-    (tomorrowBtn!.props.onClick as () => void)();
+    invokeProp(todayBtn, 'onClick');
+    invokeProp(tomorrowBtn, 'onClick');
     expect(onQuickSchedule).toHaveBeenNthCalledWith(1, editableTask, 'today');
     expect(onQuickSchedule).toHaveBeenNthCalledWith(2, editableTask, 'tomorrow');
 
@@ -402,9 +406,7 @@ describe('web overdue triage & Today cue (#397)', () => {
       (n) => n.props['data-testid'] === 'smart-view-subtasks-toggle-unsched-edit',
     );
     expect(toggleBtn).toBeTruthy();
-    (toggleBtn!.props.onClick as (e: { stopPropagation: () => void }) => void)({
-      stopPropagation: () => {},
-    });
+    invokeProp(toggleBtn, 'onClick', { stopPropagation: () => {} });
 
     mocks.beginRender();
     const expandedTree = SmartViewPanel({
@@ -424,9 +426,7 @@ describe('web overdue triage & Today cue (#397)', () => {
       (n) => n.props['data-testid'] === 'smart-view-subtask-complete-sub-inline-1',
     );
     expect(subCompleteBtn).toBeTruthy();
-    (subCompleteBtn!.props.onClick as (e: { stopPropagation: () => void }) => void)({
-      stopPropagation: () => {},
-    });
+    invokeProp(subCompleteBtn, 'onClick', { stopPropagation: () => {} });
     expect(onToggleComplete).toHaveBeenCalledWith(subtask);
   });
 
@@ -469,9 +469,7 @@ describe('web overdue triage & Today cue (#397)', () => {
       (n) => n.props['data-testid'] === 'smart-view-subtasks-toggle-unsched-sel',
     );
     expect(toggleBtn).toBeTruthy();
-    (toggleBtn!.props.onClick as (e: { stopPropagation: () => void }) => void)({
-      stopPropagation: () => {},
-    });
+    invokeProp(toggleBtn, 'onClick', { stopPropagation: () => {} });
 
     mocks.beginRender();
     const expandedSelectionTree = SmartViewPanel({
@@ -498,12 +496,8 @@ describe('web overdue triage & Today cue (#397)', () => {
     expect(subTitleBtn).toBeTruthy();
     expect(subCompleteBtn!.props.disabled).toBe(true);
 
-    (subCompleteBtn!.props.onClick as (e: { stopPropagation: () => void }) => void)({
-      stopPropagation: () => {},
-    });
-    (subTitleBtn!.props.onClick as (e: { stopPropagation: () => void }) => void)({
-      stopPropagation: () => {},
-    });
+    invokeProp(subCompleteBtn, 'onClick', { stopPropagation: () => {} });
+    invokeProp(subTitleBtn, 'onClick', { stopPropagation: () => {} });
 
     expect(onToggleComplete).not.toHaveBeenCalled();
     expect(onEditTask).not.toHaveBeenCalled();
@@ -679,11 +673,16 @@ describe('web overdue triage & Today cue (#397)', () => {
       );
 
       expect(fetchMock).toHaveBeenCalledTimes(1);
-      const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+      const readFetchCall = (call: unknown[] | undefined): [unknown, RequestInit] => {
+        const init = call?.[1];
+        if (!isRecord(init)) throw new Error('Expected RequestInit');
+        return [call?.[0], init];
+      };
+      const [url, init] = readFetchCall(fetchMock.mock.calls[0]);
       expect(url).toBe('/api/v1/todos/task%2F123%3Fa%3D1/completed');
       expect(init.method).toBe('POST');
       expect(init.method).not.toBe('PUT');
-      expect(JSON.parse(init.body as string)).toEqual({
+      expect(JSON.parse(typeof init.body === 'string' ? init.body : '')).toEqual({
         completed: true,
         source: 'web',
       });
@@ -720,9 +719,10 @@ describe('web overdue triage & Today cue (#397)', () => {
         { onSuccess, onError, onForgottenTimer },
       );
 
-      const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+      const init = fetchMock.mock.calls[0]?.[1];
+      if (!isRecord(init)) throw new Error('Expected RequestInit');
       expect(init.method).toBe('POST');
-      expect(JSON.parse(init.body as string)).toEqual({
+      expect(JSON.parse(typeof init.body === 'string' ? init.body : '')).toEqual({
         completed: false,
         source: 'web',
       });
@@ -771,12 +771,19 @@ describe('web overdue triage & Today cue (#397)', () => {
       );
 
       expect(fetchMock).toHaveBeenCalledTimes(2);
-      expect(JSON.parse((fetchMock.mock.calls[0][1] as RequestInit).body as string)).toEqual({
+      const bodyAt = (idx: number): unknown => {
+        const callInit = fetchMock.mock.calls[idx]?.[1];
+        if (!isRecord(callInit) || typeof callInit.body !== 'string') {
+          throw new Error(`Expected JSON string body at call ${idx}`);
+        }
+        return JSON.parse(callInit.body);
+      };
+      expect(bodyAt(0)).toEqual({
         completed: true,
         expectedReminderAt: 1734278400000,
         source: 'web',
       });
-      expect(JSON.parse((fetchMock.mock.calls[1][1] as RequestInit).body as string)).toEqual({
+      expect(bodyAt(1)).toEqual({
         completed: true,
         expectedReminderAt: null,
         source: 'web',
@@ -960,8 +967,11 @@ describe('web overdue triage & Today cue (#397)', () => {
       expect(onSuccess).not.toHaveBeenCalled();
 
       await completeSmartViewTask(task, { onSuccess, onError, onOpenSubtasksError }, 'promote');
-      const [, retryInit] = fetchMock.mock.calls[1] as [string, RequestInit];
-      expect(JSON.parse(retryInit.body as string)).toEqual({
+      const retryInit = fetchMock.mock.calls[1]?.[1];
+      if (!isRecord(retryInit) || typeof retryInit.body !== 'string') {
+        throw new Error('Expected retry RequestInit body');
+      }
+      expect(JSON.parse(retryInit.body)).toEqual({
         completed: true,
         subtaskAction: 'promote',
         source: 'web',

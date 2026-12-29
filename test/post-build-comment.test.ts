@@ -308,8 +308,8 @@ describe('post-build-comment script', () => {
     it('returns an empty string when buildId is missing or whitespace', () => {
       expect(deriveR2ArtifactUrl('', '5.1.0', {})).toBe('');
       expect(deriveR2ArtifactUrl('   ', '5.1.0', {})).toBe('');
-      expect(deriveR2ArtifactUrl(null as any, '5.1.0', {})).toBe('');
-      expect(deriveR2ArtifactUrl(undefined as any, '5.1.0', {})).toBe('');
+      expect(deriveR2ArtifactUrl(null, '5.1.0', {})).toBe('');
+      expect(deriveR2ArtifactUrl(undefined, '5.1.0', {})).toBe('');
     });
   });
 
@@ -330,12 +330,18 @@ describe('post-build-comment script', () => {
 
     it('throws error when OTA update runtime mismatch occurs', async () => {
       // Mock global fetch to return dummy pulls and comments response
-      const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
-        ok: true,
-        json: async () => [
-          { merged_at: '2026-11-08T00:00:00Z', number: 42, html_url: 'https://github.com/pull/42' },
-        ],
-      } as any);
+      const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+        new Response(
+          JSON.stringify([
+            {
+              merged_at: '2026-11-08T00:00:00Z',
+              number: 42,
+              html_url: 'https://github.com/pull/42',
+            },
+          ]),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      );
 
       await expect(
         main({
@@ -425,7 +431,6 @@ describe('post-build-comment script', () => {
         const pkcs1 = crypto
           .createPrivateKey(privateKey)
           .export({ type: 'pkcs1', format: 'pem' })
-          .toString()
           .trim();
         const oneLine = pkcs1.replace(/\n/g, ' ');
 
@@ -466,7 +471,7 @@ describe('post-build-comment script', () => {
         };
 
         expect(
-          loadPrivateKey('/home/expo/env/SYNX_GITHUB_APP_PRIVATE_KEY.pem', fakeFs as any),
+          loadPrivateKey('/home/expo/env/SYNX_GITHUB_APP_PRIVATE_KEY.pem', fakeFs),
         ).toBe(privateKey);
         expect(fakeFs.readFileSync).toHaveBeenCalledWith(
           '/home/expo/env/SYNX_GITHUB_APP_PRIVATE_KEY.pem',
@@ -478,9 +483,9 @@ describe('post-build-comment script', () => {
         const { privateKey } = await generateEphemeralRsaPemPair();
         const fakeFs = { existsSync: vi.fn(() => false), readFileSync: vi.fn() };
 
-        expect(loadPrivateKey(privateKey, fakeFs as any)).toBe(privateKey);
+        expect(loadPrivateKey(privateKey, fakeFs)).toBe(privateKey);
         expect(fakeFs.existsSync).not.toHaveBeenCalled();
-        expect(loadPrivateKey('/missing/key.pem', fakeFs as any)).toBe('/missing/key.pem');
+        expect(loadPrivateKey('/missing/key.pem', fakeFs)).toBe('/missing/key.pem');
         expect(fakeFs.readFileSync).not.toHaveBeenCalled();
       });
 
@@ -491,11 +496,22 @@ describe('post-build-comment script', () => {
           existsSync: vi.fn((p: string) => p === keyPath),
           readFileSync: vi.fn(() => privateKey),
         };
-        const fetchMock = vi.fn(async (url: string, init?: any) => {
-          const jwt = String(init?.headers?.Authorization || '').replace('Bearer ', '');
+        const fetchMock = async (_input: RequestInfo | URL, init?: RequestInit) => {
+          const authHeader =
+            init?.headers &&
+            typeof init.headers === 'object' &&
+            !Array.isArray(init.headers) &&
+            !(init.headers instanceof Headers)
+              ? init.headers.Authorization
+              : '';
+          const jwt = (authHeader || '').replace('Bearer ', '');
           expect(verifyJwtSignature(jwt, publicKey)).toBe(true);
-          return { ok: true, json: async () => ({ token: 'ghs_from_file_key' }) } as any;
-        });
+          return new Response(JSON.stringify({ token: 'ghs_from_file_key' }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        };
+        const fetchSpy = vi.fn(fetchMock);
 
         const auth = await getInstallationToken(
           {
@@ -503,11 +519,11 @@ describe('post-build-comment script', () => {
             SYNX_GITHUB_APP_PRIVATE_KEY: keyPath,
             SYNX_GITHUB_APP_INSTALLATION_ID: '999',
           },
-          fetchMock as any,
-          fakeFs as any,
+          fetchSpy,
+          fakeFs,
         );
         expect(auth).toEqual({ token: 'ghs_from_file_key', source: 'github-app' });
-        expect(fetchMock).toHaveBeenCalledWith(
+        expect(fetchSpy).toHaveBeenCalledWith(
           'https://api.github.com/app/installations/999/access_tokens',
           expect.objectContaining({ method: 'POST' }),
         );
@@ -516,7 +532,7 @@ describe('post-build-comment script', () => {
 
     it('falls back to SYNX_GITHUB_COMMENT_TOKEN when the App private key is malformed', async () => {
       const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-      const fetchMock = vi.fn();
+      const fetchMock = vi.fn<typeof fetch>();
 
       const auth = await getInstallationToken(
         {
@@ -525,7 +541,7 @@ describe('post-build-comment script', () => {
             '-----BEGIN RSA PRIVATE KEY----- broken -----END RSA PRIVATE KEY-----',
           SYNX_GITHUB_COMMENT_TOKEN: 'pat-fallback-token',
         },
-        fetchMock as any,
+        fetchMock,
       );
 
       expect(auth).toEqual({ token: 'pat-fallback-token', source: 'pat' });
@@ -543,7 +559,7 @@ describe('post-build-comment script', () => {
             SYNX_GITHUB_APP_PRIVATE_KEY:
               '-----BEGIN RSA PRIVATE KEY----- broken -----END RSA PRIVATE KEY-----',
           },
-          vi.fn() as any,
+          vi.fn<typeof fetch>(),
         ),
       ).rejects.toMatchObject({ code: INVALID_PRIVATE_KEY_CODE });
     });
@@ -552,10 +568,11 @@ describe('post-build-comment script', () => {
       const { privateKey } = await generateEphemeralRsaPemPair();
       const calls: { url: string; method?: string; auth?: string }[] = [];
 
-      const mockFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-        const url = String(input);
-        const headers = init?.headers as Record<string, string> | undefined;
-        calls.push({ url, method: init?.method, auth: headers?.Authorization });
+      const mockFetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url =
+          typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        const headers = init?.headers ? new Headers(init.headers) : new Headers();
+        calls.push({ url, method: init?.method, auth: headers.get('Authorization') ?? undefined });
 
         if (url === 'https://api.github.com/repos/sYnVerse/sYnX/installation') {
           return new Response(JSON.stringify({ id: 987654 }), { status: 200 });
@@ -586,11 +603,12 @@ describe('post-build-comment script', () => {
       const { privateKey } = await generateEphemeralRsaPemPair();
       const urls: string[] = [];
 
-      const mockFetch = vi.fn(async (input: RequestInfo | URL) => {
-        const url = String(input);
+      const mockFetch = async (input: RequestInfo | URL) => {
+        const url =
+          typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
         urls.push(url);
         return new Response(JSON.stringify({ token: 'ghs_static_tok' }), { status: 201 });
-      }) as unknown as typeof fetch;
+      };
 
       const result = await getInstallationToken(
         {
@@ -606,7 +624,7 @@ describe('post-build-comment script', () => {
     });
 
     it('falls back to SYNX_GITHUB_COMMENT_TOKEN when App ID or key is absent', async () => {
-      const mockFetch = vi.fn() as unknown as typeof fetch;
+      const mockFetch = vi.fn<typeof fetch>();
       const result = await getInstallationToken(
         {
           SYNX_GITHUB_APP_ID: '555111',
@@ -620,7 +638,7 @@ describe('post-build-comment script', () => {
     });
 
     it('falls back to GITHUB_TOKEN when App credentials and SYNX_GITHUB_COMMENT_TOKEN are absent', async () => {
-      const mockFetch = vi.fn() as unknown as typeof fetch;
+      const mockFetch = vi.fn<typeof fetch>();
       const result = await getInstallationToken(
         {
           GITHUB_TOKEN: 'ghs_actions_fallback',
@@ -637,9 +655,10 @@ describe('post-build-comment script', () => {
       const requestLog: { url: string; auth?: string }[] = [];
 
       const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
-        const url = String(input);
-        const headers = init?.headers as Record<string, string> | undefined;
-        requestLog.push({ url, auth: headers?.Authorization });
+        const url =
+          typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        const headers = init?.headers ? new Headers(init.headers) : new Headers();
+        requestLog.push({ url, auth: headers.get('Authorization') ?? undefined });
 
         if (url === 'https://api.github.com/app/installations/777/access_tokens') {
           return new Response(JSON.stringify({ token: 'ghs_exchanged_token' }), { status: 201 });
@@ -682,9 +701,7 @@ describe('post-build-comment script', () => {
 
     it('throws when GitHub App installation token exchange returns an HTTP error', async () => {
       const { privateKey } = await generateEphemeralRsaPemPair();
-      const mockFetch = vi.fn(
-        async () => new Response('Unauthorized', { status: 401 }),
-      ) as unknown as typeof fetch;
+      const mockFetch = async () => new Response('Unauthorized', { status: 401 });
 
       await expect(
         getInstallationToken(
@@ -702,13 +719,21 @@ describe('post-build-comment script', () => {
       const expectedApkUrl = 'https://apk.christran.io/synx/synx-4.1.0-bld-900.apk';
       let postedComment = '';
 
-      const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-        const url = String(input);
+      const fetchMock = async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url =
+          typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
         if (url === 'https://api.github.com/repos/sYnVerse/sYnX/commits/deadbeef1234/pulls') {
           return new Response(JSON.stringify([{ number: 312, merged_at: null }]), { status: 200 });
         }
         if (url === 'https://api.github.com/repos/sYnVerse/sYnX/issues/312/comments') {
-          postedComment = JSON.parse(String(init?.body)).body;
+          const parsedBody: unknown = JSON.parse(typeof init?.body === 'string' ? init.body : '{}');
+          postedComment =
+            parsedBody &&
+            typeof parsedBody === 'object' &&
+            'body' in parsedBody &&
+            typeof parsedBody.body === 'string'
+              ? parsedBody.body
+              : '';
           return new Response(
             JSON.stringify({
               html_url: 'https://github.com/sYnVerse/sYnX/pull/312#issuecomment-1',
@@ -717,7 +742,7 @@ describe('post-build-comment script', () => {
           );
         }
         throw new Error(`Unexpected URL: ${url}`);
-      }) as unknown as typeof fetch;
+      };
 
       await main(
         {
@@ -741,13 +766,21 @@ describe('post-build-comment script', () => {
       const expectedApkUrl = 'https://apk.christran.io/synx/synx-bld-matc.apk';
       let postedComment = '';
 
-      const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-        const url = String(input);
+      const fetchMock = async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url =
+          typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
         if (url === 'https://api.github.com/repos/sYnVerse/sYnX/commits/deadbeef1234/pulls') {
           return new Response(JSON.stringify([{ number: 312, merged_at: null }]), { status: 200 });
         }
         if (url === 'https://api.github.com/repos/sYnVerse/sYnX/issues/312/comments') {
-          postedComment = JSON.parse(String(init?.body)).body;
+          const parsedBody: unknown = JSON.parse(typeof init?.body === 'string' ? init.body : '{}');
+          postedComment =
+            parsedBody &&
+            typeof parsedBody === 'object' &&
+            'body' in parsedBody &&
+            typeof parsedBody.body === 'string'
+              ? parsedBody.body
+              : '';
           return new Response(
             JSON.stringify({
               html_url: 'https://github.com/sYnVerse/sYnX/pull/312#issuecomment-2',
