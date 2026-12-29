@@ -13,7 +13,17 @@ import {
 import { useQuery } from '@tanstack/react-query';
 import * as Haptics from 'expo-haptics';
 import { DateTimePicker } from '@expo/ui/community/datetime-picker';
-import { CalendarClock, Check, Copy, Mic, MicOff, Trash2, X } from 'lucide-react-native';
+import {
+  CalendarClock,
+  Check,
+  Copy,
+  Mic,
+  MicOff,
+  Play,
+  Plus,
+  Trash2,
+  X,
+} from 'lucide-react-native';
 import { callMobileApi } from '../api/callMobileApi';
 import {
   API_ENDPOINTS,
@@ -111,6 +121,10 @@ interface TaskModalProps {
   availableLists?: { id: string; name: string }[];
   isSubtask?: boolean;
   parentTaskTitle?: string;
+  isCompleted?: boolean;
+  isTimerRunning?: boolean;
+  onStartTimer?: () => void;
+  onAddSubtask?: () => void;
 }
 
 export const TaskModal: React.FC<TaskModalProps> = ({
@@ -133,6 +147,10 @@ export const TaskModal: React.FC<TaskModalProps> = ({
   availableLists,
   isSubtask = false,
   parentTaskTitle,
+  isCompleted = false,
+  isTimerRunning = false,
+  onStartTimer,
+  onAddSubtask,
 }) => {
   const { theme, hapticsEnabled } = useTheme();
   const { showError, showSuccess } = useToast();
@@ -752,6 +770,8 @@ export const TaskModal: React.FC<TaskModalProps> = ({
   const listChanged = Boolean(
     isEditing && !isSubtask && currentListId && targetListId && targetListId !== currentListId,
   );
+  const canShowStartTimer = Boolean(isEditing && !isCompleted && !isTimerRunning && onStartTimer);
+  const canShowAddSubtask = Boolean(isEditing && !isSubtask && !isCompleted && onAddSubtask);
   const isDirty = isEditing
     ? listChanged ||
       text.trim() !== openSaveBaseValues.text.trim() ||
@@ -1047,6 +1067,67 @@ export const TaskModal: React.FC<TaskModalProps> = ({
             ))}
           </View>
         )}
+
+        {canShowStartTimer || canShowAddSubtask ? (
+          <View style={styles.editorQuickActionsRow}>
+            {canShowStartTimer ? (
+              <TouchableOpacity
+                testID="task-modal-start-timer-btn"
+                style={[
+                  styles.editorQuickActionBtn,
+                  {
+                    backgroundColor: theme.accentLight,
+                    borderColor: `${theme.accent}55`,
+                  },
+                ]}
+                onPress={() => {
+                  if (saving || !onStartTimer) return;
+                  triggerHaptic();
+                  onStartTimer();
+                }}
+                disabled={saving}
+                accessibilityRole="button"
+                accessibilityLabel="Start timer"
+              >
+                <Play size={15} color={theme.accent} />
+                <Text style={[styles.editorQuickActionText, { color: theme.accent }]}>
+                  Start timer
+                </Text>
+              </TouchableOpacity>
+            ) : null}
+            {canShowAddSubtask ? (
+              <TouchableOpacity
+                testID="task-modal-add-subtask-btn"
+                style={[
+                  styles.editorQuickActionBtn,
+                  {
+                    backgroundColor: theme.inputBg,
+                    borderColor: theme.inputBorder,
+                  },
+                ]}
+                onPress={() => {
+                  if (saving || !onAddSubtask) return;
+                  triggerHaptic();
+                  confirmDiscardIfNeeded(isDirty || hasConflictUI, () => {
+                    if (activeDraft) {
+                      onDiscardDraft?.();
+                    }
+                    onClose();
+                    onAddSubtask();
+                  });
+                }}
+                disabled={saving}
+                accessibilityRole="button"
+                accessibilityLabel="Add subtask"
+              >
+                <Plus size={16} color={theme.textPrimary} />
+                <Text style={[styles.editorQuickActionText, { color: theme.textPrimary }]}>
+                  Add subtask
+                </Text>
+              </TouchableOpacity>
+            ) : null}
+          </View>
+        ) : null}
 
         <View
           style={
@@ -1790,6 +1871,28 @@ const styles = StyleSheet.create({
   titleInputMultiline: {
     maxHeight: 120,
     textAlignVertical: 'top',
+  },
+  editorQuickActionsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginTop: spacing.xs,
+    marginBottom: 4,
+  },
+  editorQuickActionBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 12,
+    borderWidth: 1,
+    minHeight: MIN_TOUCH_TARGET,
+  },
+  editorQuickActionText: {
+    fontSize: typography.sm,
+    fontWeight: '600',
   },
   voiceButton: {
     width: MIN_TOUCH_TARGET,

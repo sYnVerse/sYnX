@@ -17,7 +17,7 @@ import {
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
-import { Search, Plus, FolderKanban, Pencil, X, Archive } from 'lucide-react-native';
+import { ArrowUpDown, Search, Plus, FolderKanban, Pencil, X, Archive } from 'lucide-react-native';
 import { callMobileApi } from '../api/callMobileApi';
 import { getMobileOnlineStatus, rescheduleOverdue } from '../api/client';
 import { OfflineQueueBanner } from '../components/OfflineQueueBanner';
@@ -217,8 +217,20 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
   const [draggingTask, setDraggingTask] = useState<TodoItem | null>(null);
   const [dragPreviewPriority, setDragPreviewPriority] = useState<PriorityLevel | null>(null);
   const [dragPreviewLabel, setDragPreviewLabel] = useState<string | null>(null);
+  const [reorderListId, setReorderListId] = useState<string | null>(null);
   const lastPreviewPriorityRef = React.useRef<PriorityLevel | null>(null);
   const lastReorderTargetRef = React.useRef<number | null>(null);
+  const clearDragState = React.useCallback(() => {
+    lastPreviewPriorityRef.current = null;
+    lastReorderTargetRef.current = null;
+    setDraggingTask(null);
+    setDragPreviewPriority(null);
+    setDragPreviewLabel(null);
+  }, []);
+  const exitReorderMode = React.useCallback(() => {
+    clearDragState();
+    setReorderListId(null);
+  }, [clearDragState]);
 
   React.useEffect(() => {
     getPinnedWidgetConfig(user?.userId)
@@ -926,7 +938,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
         task.id,
         dy,
         taskSortMode,
-        task.parentId ? 56 : 64,
+        task.parentId ? 46 : 52,
       );
       if (outcome.kind === 'reorder') {
         if (lastReorderTargetRef.current !== outcome.targetIndex) {
@@ -969,7 +981,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
         task.id,
         dy,
         taskSortMode,
-        task.parentId ? 56 : 64,
+        task.parentId ? 46 : 52,
       );
       if (outcome.kind === 'reorder') {
         reorderMutation.mutate({ orderedIds: outcome.orderedIds, parentId: targetParentId });
@@ -1143,15 +1155,56 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
     };
   }, [dismissToast, pendingDeleteController]);
 
-  // Android hardware back exits selection mode instead of leaving the screen.
+  const canReorderAny = useMemo(() => {
+    if (!canEdit || isListArchived || isWishlist) return false;
+    return taskRows.some((row) => {
+      if (row.kind === 'task') {
+        return (
+          !isTempTodoId(row.task.id) &&
+          (canDragTaskForPriority({ canEdit, sortMode: taskSortMode, task: row.task }) ||
+            canDragTaskToReorder({
+              canEdit,
+              sortMode: taskSortMode,
+              task: row.task,
+              activeSiblings: activeTopLevelTasks,
+            }))
+        );
+      }
+      if (row.kind === 'subtask') {
+        return (
+          !isTempTodoId(row.task.id) &&
+          canDragTaskToReorder({
+            canEdit,
+            sortMode: taskSortMode,
+            task: row.task,
+            activeSiblings: row.activeSiblings,
+          })
+        );
+      }
+      return false;
+    });
+  }, [activeTopLevelTasks, canEdit, isListArchived, isWishlist, taskRows, taskSortMode]);
+  const isReorderMode = reorderListId === listId && !isSelectionMode && canReorderAny;
+  const enterReorderMode = React.useCallback(() => {
+    if (!canReorderAny) return;
+    exitSelectionMode();
+    clearDragState();
+    setReorderListId(listId);
+  }, [canReorderAny, clearDragState, exitSelectionMode, listId]);
+
+  // Android hardware back exits selection or reorder mode instead of leaving the screen.
   React.useEffect(() => {
-    if (!isSelectionMode) return;
+    if (!isSelectionMode && !isReorderMode) return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      exitSelectionMode();
+      if (isSelectionMode) {
+        exitSelectionMode();
+      } else {
+        exitReorderMode();
+      }
       return true;
     });
     return () => sub.remove();
-  }, [exitSelectionMode, isSelectionMode]);
+  }, [exitReorderMode, exitSelectionMode, isReorderMode, isSelectionMode]);
 
   const invalidateAfterBatch = React.useCallback(
     async (updatedListIds: readonly string[]) => {
@@ -1664,6 +1717,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
               }}
               accessibilityRole="button"
               accessibilityLabel={isAllSelected ? 'Deselect all tasks' : 'Select all tasks'}
+              hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
             >
               <Text style={[styles.headerTextBtnLabel, { color: theme.textPrimary }]}>
                 {isAllSelected ? 'Deselect all' : 'Select all'}
@@ -1681,10 +1735,51 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
               }}
               accessibilityRole="button"
               accessibilityLabel="Done selecting"
+              hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
             >
               <Text style={[styles.headerTextBtnLabel, { color: theme.onAccent }]}>Done</Text>
             </TouchableOpacity>
           </View>
+        </View>
+      ) : isReorderMode ? (
+        <View style={styles.listHeader} testID="tasks-reorder-header">
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text
+              testID="tasks-reorder-title"
+              style={[styles.reorderHeaderTitle, { color: theme.textPrimary }]}
+              numberOfLines={1}
+              maxFontSizeMultiplier={1.3}
+            >
+              {taskSortMode === 'priority' ? 'Reorder & Priority' : 'Reorder tasks'}
+            </Text>
+            <Text
+              style={[styles.reorderHeaderHint, { color: theme.textMuted }]}
+              numberOfLines={2}
+              maxFontSizeMultiplier={1.25}
+            >
+              {taskSortMode === 'priority'
+                ? 'Drag handles to reorder within a tier or change priority.'
+                : taskSortMode === 'manual'
+                  ? 'Drag handles to change task order.'
+                  : 'Drag tied handles to reorder, or switch to Manual sort.'}
+            </Text>
+          </View>
+          <TouchableOpacity
+            testID="tasks-reorder-done-btn"
+            style={[
+              styles.headerTextBtn,
+              { backgroundColor: theme.accent, borderColor: theme.accent },
+            ]}
+            onPress={() => {
+              triggerImpactHaptic();
+              exitReorderMode();
+            }}
+            accessibilityRole="button"
+            accessibilityLabel="Done reordering"
+            hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
+          >
+            <Text style={[styles.headerTextBtnLabel, { color: theme.onAccent }]}>Done</Text>
+          </TouchableOpacity>
         </View>
       ) : (
         <View style={styles.listHeader}>
@@ -1753,14 +1848,35 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
                 ]}
                 onPress={() => {
                   triggerImpactHaptic();
+                  exitReorderMode();
                   enterSelectionMode();
                 }}
                 accessibilityRole="button"
                 accessibilityLabel="Select tasks"
+                hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
               >
                 <Text style={[styles.headerTextBtnLabel, { color: theme.textPrimary }]}>
                   Select
                 </Text>
+              </TouchableOpacity>
+            ) : null}
+
+            {canReorderAny ? (
+              <TouchableOpacity
+                testID="tasks-reorder-mode-btn"
+                style={[
+                  styles.headerIconBtn,
+                  { backgroundColor: theme.inputBg, borderColor: theme.inputBorder },
+                ]}
+                onPress={() => {
+                  triggerImpactHaptic();
+                  enterReorderMode();
+                }}
+                accessibilityRole="button"
+                accessibilityLabel="Reorder tasks"
+                hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
+              >
+                <ArrowUpDown size={17} color={theme.textSecondary} />
               </TouchableOpacity>
             ) : null}
 
@@ -1782,9 +1898,9 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
               }}
               accessibilityRole="button"
               accessibilityLabel="Search tasks"
-              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
             >
-              <Search size={18} color={searchVisible ? theme.accent : theme.textSecondary} />
+              <Search size={17} color={searchVisible ? theme.accent : theme.textSecondary} />
             </TouchableOpacity>
 
             {listMeta ? (
@@ -1799,9 +1915,9 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
                 }}
                 accessibilityRole="button"
                 accessibilityLabel={`List options for ${listMeta.name}`}
-                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
               >
-                <Pencil size={18} color={theme.textSecondary} />
+                <Pencil size={17} color={theme.textSecondary} />
               </TouchableOpacity>
             ) : null}
 
@@ -1817,9 +1933,9 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
                 }}
                 accessibilityRole="button"
                 accessibilityLabel="Switch lists"
-                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
               >
-                <FolderKanban size={18} color={theme.accent} />
+                <FolderKanban size={17} color={theme.accent} />
               </TouchableOpacity>
             ) : null}
           </View>
@@ -2258,6 +2374,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
                     isSlowStartPendingId(row.task.id)
                   }
                   canDragPriority={false}
+                  reorderMode={isReorderMode}
                   canDragReorder={canDragTaskToReorder({
                     canEdit,
                     sortMode: taskSortMode,
@@ -2327,6 +2444,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
                   sortMode: taskSortMode,
                   task: row.task,
                 })}
+                reorderMode={isReorderMode}
                 isDraggingPriority={
                   draggingTask?.id === row.task.id && dragPreviewPriority !== null
                 }
@@ -2360,19 +2478,13 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
                         toggleSubtasksExpanded(task.id);
                       }
                 }
-                onAddSubtask={(task) => {
-                  if (isTempTodoId(task.id) || !canEdit || task.completed) return;
-                  triggerImpactHaptic();
-                  setEditingTask(null);
-                  setCreatingSubtaskForParent(task);
-                  setModalVisible(true);
-                }}
                 selectionMode={isSelectionMode}
                 isSelected={selectedIds.has(row.task.id)}
                 isSelectable={canSelectInList && !isTempTodoId(row.task.id)}
                 onToggleSelect={(task) => toggleSelect(task.id)}
                 onEnterSelectionMode={(task) => {
                   triggerImpactHaptic();
+                  exitReorderMode();
                   enterSelectionMode(task.id);
                 }}
               />
@@ -2381,7 +2493,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
         />
       )}
 
-      {canEdit && !isSelectionMode && (
+      {canEdit && !isSelectionMode && !isReorderMode && (
         <TouchableOpacity
           style={[styles.fab, { backgroundColor: theme.accent, bottom: fabBottom }]}
           onPress={() => {
@@ -2479,6 +2591,39 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
         initialRecurrence={editingTask?.recurrence}
         initialDurationMinutes={editingTask?.durationMinutes}
         initialReminderAt={editingTask?.reminderAt}
+        isCompleted={Boolean(editingTask?.completed)}
+        isTimerRunning={Boolean(editingTask?.startedAt)}
+        onStartTimer={
+          editingTask &&
+          canEdit &&
+          !editingTask.completed &&
+          !editingTask.startedAt &&
+          !isTempTodoId(editingTask.id)
+            ? () => {
+                const at = Date.now();
+                handleToggleStart(editingTask, at);
+                setEditingTask((prev) =>
+                  prev && prev.id === editingTask.id ? { ...prev, startedAt: at } : prev,
+                );
+              }
+            : undefined
+        }
+        onAddSubtask={
+          editingTask &&
+          canEdit &&
+          !editingTask.parentId &&
+          !editingTask.completed &&
+          !isTempTodoId(editingTask.id)
+            ? () => {
+                const parent = editingTask;
+                setTimeout(() => {
+                  if (!isMountedRef.current) return;
+                  setCreatingSubtaskForParent(parent);
+                  setModalVisible(true);
+                }, 120);
+              }
+            : undefined
+        }
         recoveredDraft={editingTask ? (recoveredDrafts[editingTask.id] ?? null) : null}
         onDiscardDraft={() => editingTask && clearModalDraft(editingTask.id)}
         onClose={() => {
@@ -2749,9 +2894,9 @@ const styles = StyleSheet.create({
     marginBottom: 10,
   },
   headerIconBtn: {
-    width: MIN_TOUCH_TARGET,
-    height: MIN_TOUCH_TARGET,
-    borderRadius: 14,
+    width: 36,
+    height: 36,
+    borderRadius: 12,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
@@ -2765,7 +2910,7 @@ const styles = StyleSheet.create({
   listHeaderActions: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 6,
     flexShrink: 0,
   },
   selectionTitle: {
@@ -2773,10 +2918,19 @@ const styles = StyleSheet.create({
     fontSize: typography.lg,
     fontWeight: '800',
   },
+  reorderHeaderTitle: {
+    fontSize: typography.lg,
+    fontWeight: '800',
+  },
+  reorderHeaderHint: {
+    fontSize: typography.xs,
+    fontWeight: '500',
+    marginTop: 2,
+  },
   headerTextBtn: {
-    minHeight: MIN_TOUCH_TARGET,
-    paddingHorizontal: 10,
-    borderRadius: 14,
+    minHeight: 36,
+    paddingHorizontal: 8,
+    borderRadius: 12,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',

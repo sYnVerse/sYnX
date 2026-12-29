@@ -14,10 +14,8 @@ import {
   ChevronRight,
   Clock,
   ListTree,
-  Play,
   Repeat,
   Bell,
-  Plus,
   GripVertical,
 } from 'lucide-react-native';
 import {
@@ -81,8 +79,8 @@ export interface TaskRowProps {
   searchQuery?: string;
   subtasksExpanded?: boolean;
   onToggleSubtasksExpanded?: (item: TodoItem) => void;
-  onAddSubtask?: (item: TodoItem) => void;
   hasUnsavedDraft?: boolean;
+  reorderMode?: boolean;
   selectionMode?: boolean;
   isSelected?: boolean;
   isSelectable?: boolean;
@@ -122,8 +120,8 @@ export const TaskRow: React.FC<TaskRowProps> = ({
   searchQuery = '',
   subtasksExpanded = false,
   onToggleSubtasksExpanded,
-  onAddSubtask,
   hasUnsavedDraft = false,
+  reorderMode = false,
   selectionMode = false,
   isSelected = false,
   isSelectable = false,
@@ -137,14 +135,14 @@ export const TaskRow: React.FC<TaskRowProps> = ({
   const isOptimisticPending = isTempTodoId(item.id);
   const effectiveCanDragPriority = !isSubtask && canDragPriority;
   const isDragEnabled =
-    !selectionMode && !isOptimisticPending && (canDragReorder || effectiveCanDragPriority);
+    reorderMode &&
+    !selectionMode &&
+    !isOptimisticPending &&
+    (canDragReorder || effectiveCanDragPriority);
   const activeDragging =
-    !selectionMode && (isDraggingReorder || (!isSubtask && isDraggingPriority));
+    reorderMode && !selectionMode && (isDraggingReorder || (!isSubtask && isDraggingPriority));
   const cannotReopenUnderCompletedParent = Boolean(isSubtask && parentCompleted && item.completed);
   const effectiveCanToggleSubtasks = Boolean(onToggleSubtasksExpanded || onOpenSubtasks);
-  const effectiveCanAddSubtask = Boolean(
-    !isSubtask && !item.completed && (onAddSubtask || onOpenSubtasks),
-  );
   const highlightRanges = searchQuery.trim()
     ? findCaseInsensitiveMatches(item.text, searchQuery)
     : [];
@@ -266,7 +264,9 @@ export const TaskRow: React.FC<TaskRowProps> = ({
       <TouchableOpacity
         testID={`task-row-${item.id}`}
         activeOpacity={0.8}
-        disabled={activeDragging || isOptimisticPending || (selectionMode && !isSelectable)}
+        disabled={
+          activeDragging || isOptimisticPending || reorderMode || (selectionMode && !isSelectable)
+        }
         style={[
           styles.todoCard,
           isSubtask && styles.subtaskCard,
@@ -281,6 +281,7 @@ export const TaskRow: React.FC<TaskRowProps> = ({
           (isOptimisticPending || (selectionMode && !isSelectable)) && { opacity: 0.6 },
         ]}
         onPress={() => {
+          if (reorderMode) return;
           if (selectionMode) {
             if (isSelectable) {
               onToggleSelect?.(item);
@@ -290,7 +291,9 @@ export const TaskRow: React.FC<TaskRowProps> = ({
           onEdit(item);
         }}
         onLongPress={() => {
-          if (isSubtask || selectionMode || !isSelectable || isOptimisticPending) return;
+          if (isSubtask || selectionMode || reorderMode || !isSelectable || isOptimisticPending) {
+            return;
+          }
           onEnterSelectionMode?.(item);
         }}
         accessibilityRole={selectionMode ? 'checkbox' : 'button'}
@@ -338,19 +341,28 @@ export const TaskRow: React.FC<TaskRowProps> = ({
           </TouchableOpacity>
         ) : (
           <TouchableOpacity
-            disabled={!canEdit || isOptimisticPending || cannotReopenUnderCompletedParent}
+            disabled={
+              reorderMode || !canEdit || isOptimisticPending || cannotReopenUnderCompletedParent
+            }
             style={[
               styles.checkboxHit,
               isSubtask && styles.subtaskCheckboxHit,
-              (!canEdit ||
+              (reorderMode ||
+                !canEdit ||
                 isPending ||
                 isOptimisticPending ||
                 cannotReopenUnderCompletedParent) && {
-                opacity: canEdit && !cannotReopenUnderCompletedParent ? 0.85 : 0.6,
+                opacity: !reorderMode && canEdit && !cannotReopenUnderCompletedParent ? 0.85 : 0.6,
               },
             ]}
             onPress={() => {
-              if (!canEdit || isOptimisticPending || cannotReopenUnderCompletedParent) return;
+              if (
+                reorderMode ||
+                !canEdit ||
+                isOptimisticPending ||
+                cannotReopenUnderCompletedParent
+              )
+                return;
               const hasOpenSubtasks = !isSubtask && (item.subtasks ?? []).some((s) => !s.completed);
               if (!item.completed && !hasOpenSubtasks && festiveAnimationsActive) {
                 setSparkleSeq((s) => s + 1);
@@ -600,43 +612,6 @@ export const TaskRow: React.FC<TaskRowProps> = ({
             </View>
           ) : null}
         </View>
-
-        {!selectionMode && canEdit && !item.completed && !item.startedAt && onToggleStart ? (
-          <TouchableOpacity
-            disabled={isOptimisticPending}
-            style={styles.actionBtn}
-            onPress={() => {
-              if (isOptimisticPending) return;
-              onToggleStart(item, Date.now());
-            }}
-            accessibilityRole="button"
-            accessibilityLabel={`Start timer for ${item.text}`}
-            hitSlop={COMPACT_ACTION_HIT_SLOP}
-          >
-            <Play size={16} color={theme.accent} />
-          </TouchableOpacity>
-        ) : null}
-
-        {!selectionMode && canEdit && effectiveCanAddSubtask && (
-          <TouchableOpacity
-            testID={`task-add-subtask-${item.id}`}
-            disabled={isOptimisticPending}
-            style={styles.actionBtn}
-            onPress={() => {
-              if (isOptimisticPending) return;
-              if (onAddSubtask) {
-                onAddSubtask(item);
-              } else {
-                onOpenSubtasks?.(item);
-              }
-            }}
-            accessibilityRole="button"
-            accessibilityLabel={`Add subtask for ${item.text}`}
-            hitSlop={COMPACT_ACTION_HIT_SLOP}
-          >
-            <Plus size={18} color={theme.textMuted} />
-          </TouchableOpacity>
-        )}
 
         {isDragEnabled && (
           <View
