@@ -86,8 +86,7 @@ export function Toast({
 }) {
   const hasActions = Boolean(visible && actions && actions.length > 0);
   return (
-    <div
-      role="status"
+    <output
       aria-live="polite"
       className={`fixed bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl text-sm font-medium shadow-2xl transition-all duration-300 border max-w-[calc(100vw-2rem)] flex flex-wrap items-center justify-center gap-2
         bg-slate-900/95 backdrop-blur-lg text-indigo-200 border-indigo-500/30
@@ -113,7 +112,7 @@ export function Toast({
           ))}
         </div>
       )}
-    </div>
+    </output>
   );
 }
 

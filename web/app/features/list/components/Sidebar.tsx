@@ -140,7 +140,7 @@ export function Sidebar({
       if (!res.ok) {
         throw new Error('Failed to update notification preference');
       }
-      revalidator.revalidate();
+      void revalidator.revalidate();
     } catch {
       setMutedOverrides((prev) => ({ ...prev, [listId]: currentMuted }));
     } finally {
@@ -173,16 +173,14 @@ export function Sidebar({
     const isCompletedList =
       !opts.archived && isLoggedIn && archiveSuggestionsEnabled && isListCompleted(list.todos);
     const remainingCount = (list.todos || []).filter((t) => !t.completed).length;
-    const pendingForList = (pendingDeleteRequests as PendingDeleteRequest[]).filter(
-      (r) => r.listId === list.id,
-    ).length;
+    const pendingForList = pendingDeleteRequests.filter((r) => r.listId === list.id).length;
     const unsavedDraftCount = draftCountsByList?.[list.id] ?? 0;
     const unsavedDraftLabel =
       unsavedDraftCount === 1 ? '1 unsaved edit' : `${unsavedDraftCount} unsaved edits`;
-    const listPendingDelete = (pendingDeleteRequests as PendingDeleteRequest[]).some(
+    const listPendingDelete = pendingDeleteRequests.some(
       (r) => r.listId === list.id && r.targetType === 'list',
     );
-    const shouldPrefetch = !isActive && (isLoggedIn || Boolean(isRowShared));
+    const shouldPrefetch = !isActive && (isLoggedIn || isRowShared);
     return (
       <div
         key={list.id}
@@ -292,7 +290,7 @@ export function Sidebar({
                     if (onUnarchiveList) {
                       onUnarchiveList(list.id);
                     } else {
-                      settingsFetcher.submit(
+                      void settingsFetcher.submit(
                         { intent: 'unarchiveList', listId: list.id },
                         { method: 'post' },
                       );
@@ -324,7 +322,7 @@ export function Sidebar({
                     if (onArchiveList) {
                       onArchiveList(list.id);
                     } else {
-                      settingsFetcher.submit(
+                      void settingsFetcher.submit(
                         { intent: 'archiveList', listId: list.id },
                         { method: 'post' },
                       );
@@ -355,7 +353,7 @@ export function Sidebar({
                       list.id in mutedOverrides
                         ? mutedOverrides[list.id]
                         : Boolean(list.notifications_muted);
-                    const isUpdatingMute = Boolean(mutingListIds[list.id]);
+                    const isUpdatingMute = mutingListIds[list.id];
                     const label = isMuted ? 'Unmute notifications' : 'Mute notifications';
                     return (
                       <button
@@ -406,9 +404,11 @@ export function Sidebar({
                   })()}
                 {list.share_mode === 'public_edit' && !listPendingDelete && (
                   <button
+                    type="button"
                     onClick={() => setListToDelete({ id: list.id, name: list.name })}
                     className="text-slate-500 hover:text-rose-400 p-0.5 rounded transition-colors"
                     title="Request delete (owner must approve)"
+                    aria-label={`Request delete for ${list.name}`}
                   >
                     <svg
                       className="w-3.5 h-3.5"
@@ -431,14 +431,16 @@ export function Sidebar({
                   </span>
                 )}
                 <button
+                  type="button"
                   onClick={() => {
-                    settingsFetcher.submit(
+                    void settingsFetcher.submit(
                       { intent: 'removeSharedList', listId: list.id },
                       { method: 'post' },
                     );
                   }}
                   className="text-slate-500 hover:text-rose-400 p-0.5 rounded transition-colors"
                   title="Remove from Shared with me"
+                  aria-label={`Remove ${list.name} from Shared with me`}
                 >
                   <svg
                     className="w-3.5 h-3.5"
@@ -454,12 +456,14 @@ export function Sidebar({
             ) : (
               <>
                 <button
+                  type="button"
                   onClick={() => {
                     setListToRename({ id: list.id, name: list.name });
                     setRenameInput(list.name);
                   }}
                   className="text-slate-500 hover:text-themeAccentText p-0.5 rounded transition-colors"
                   title="Rename list"
+                  aria-label={`Rename ${list.name}`}
                 >
                   <svg
                     className="w-3.5 h-3.5"
@@ -477,9 +481,11 @@ export function Sidebar({
                 </button>
                 {allOwnedLists.length > 1 && (
                   <button
+                    type="button"
                     onClick={() => setListToDelete({ id: list.id, name: list.name })}
                     className="text-slate-500 hover:text-rose-400 p-0.5 rounded transition-colors"
                     title="Delete list"
+                    aria-label={`Delete ${list.name}`}
                   >
                     <svg
                       className="w-3.5 h-3.5"
@@ -659,6 +665,7 @@ export function Sidebar({
                       <button
                         type="button"
                         data-testid="sidebar-time-insights"
+                        aria-label="Insights"
                         onClick={() => {
                           onSelectTimeInsights(!activeTimeInsights);
                           setIsSidebarOpen(false);
@@ -684,9 +691,11 @@ export function Sidebar({
                     My lists
                   </h3>
                   <button
+                    type="button"
                     onClick={() => setIsCreateListOpen(true)}
                     className="text-slate-500 hover:text-themeAccentText p-1 rounded-md hover:bg-white/[0.04] transition-all duration-205 cursor-pointer bg-transparent"
                     title="Create new list"
+                    aria-label="Create new list"
                   >
                     <svg
                       className="w-4 h-4"

@@ -77,7 +77,7 @@ export const FloatingPopover: React.FC<FloatingPopoverProps> = ({
 
   // Recalculate on scroll, resize, or child DOM mutation
   useEffect(() => {
-    if (!open) return;
+    if (!open) return undefined;
 
     const handleScrollOrResize = () => {
       updatePosition();
@@ -103,10 +103,10 @@ export const FloatingPopover: React.FC<FloatingPopoverProps> = ({
 
   // Dismiss on outside click and Escape key
   useEffect(() => {
-    if (!open) return;
+    if (!open) return undefined;
 
     const handleMouseDown = (e: MouseEvent) => {
-      const target = e.target as Node | null;
+      const target = e.target instanceof Node ? e.target : null;
       if (!target) return;
       if (popoverRef.current?.contains(target)) return;
       if (triggerRef.current?.contains(target)) return;

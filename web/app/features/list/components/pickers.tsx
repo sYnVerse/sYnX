@@ -7,6 +7,7 @@ import {
   RECURRENCE_PRESETS,
   extractCustomRecurrenceParts,
   formatRecurrenceLabel,
+  isCustomRecurrence,
   normalizeCustomRecurrence,
   type CustomRecurrenceUnit,
   type RecurrencePattern,
@@ -91,6 +92,15 @@ export function PriorityPicker({
   );
 }
 
+function isRecurrencePattern(value: unknown): value is RecurrencePattern {
+  if (typeof value !== 'string') return false;
+  return RECURRENCE_PRESETS.some((preset) => preset === value) || isCustomRecurrence(value);
+}
+
+function isCustomRecurrenceUnit(value: string): value is CustomRecurrenceUnit {
+  return CUSTOM_RECURRENCE_UNITS.some((unit) => unit === value);
+}
+
 export function RecurrencePicker({
   currentRecurrence,
   todoId,
@@ -106,7 +116,10 @@ export function RecurrencePicker({
   const [customUnit, setCustomUnit] = useState<CustomRecurrenceUnit>(initialCustom.unit);
   const buttonRef = useRef<HTMLButtonElement>(null);
 
-  const optimisticRecurrence = fetcher.formData?.get('recurrence') as RecurrencePattern | null;
+  const rawOptimisticRecurrence = fetcher.formData?.get('recurrence');
+  const optimisticRecurrence = isRecurrencePattern(rawOptimisticRecurrence)
+    ? rawOptimisticRecurrence
+    : null;
   const displayRecurrence = optimisticRecurrence || currentRecurrence;
 
   const recurrenceEmoji: Record<string, string> = {
@@ -121,7 +134,7 @@ export function RecurrencePicker({
     if (!isLoggedIn) {
       onGuestAction('updateRecurrence', { id: todoId, recurrence: next });
     }
-    fetcher.submit(
+    void fetcher.submit(
       { intent: 'updateRecurrence', id: todoId, recurrence: next },
       { method: 'post' },
     );
@@ -196,7 +209,11 @@ export function RecurrencePicker({
             />
             <select
               value={customUnit}
-              onChange={(e) => setCustomUnit(e.target.value as CustomRecurrenceUnit)}
+              onChange={(e) => {
+                if (isCustomRecurrenceUnit(e.target.value)) {
+                  setCustomUnit(e.target.value);
+                }
+              }}
               aria-label="Custom repeat unit"
               className="flex-1 rounded-md bg-slate-900 border border-white/[0.1] px-1.5 py-1 text-xs text-slate-200 focus:outline-none focus:ring-1 focus:ring-themeAccentRing/50"
             >
@@ -291,7 +308,7 @@ export function DurationPicker({
                 if (!isLoggedIn) {
                   onGuestAction('updateDuration', { id: todoId, durationMinutes: null });
                 }
-                fetcher.submit(
+                void fetcher.submit(
                   { intent: 'updateDuration', id: todoId, durationMinutes: '' },
                   { method: 'post' },
                 );
@@ -317,7 +334,7 @@ export function DurationPicker({
                 if (!isLoggedIn) {
                   onGuestAction('updateDuration', { id: todoId, durationMinutes: mins });
                 }
-                fetcher.submit(
+                void fetcher.submit(
                   { intent: 'updateDuration', id: todoId, durationMinutes: String(mins) },
                   { method: 'post' },
                 );

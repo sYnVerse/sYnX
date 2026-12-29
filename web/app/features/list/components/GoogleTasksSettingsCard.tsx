@@ -177,9 +177,9 @@ function useGoogleTasksChangeListener(
   loadStatus: () => Promise<void>,
 ): void {
   useEffect(() => {
-    if (!isOpen) return;
-    if (!isLoggedIn) return;
-    if (typeof window === 'undefined') return;
+    if (!isOpen) return undefined;
+    if (!isLoggedIn) return undefined;
+    if (typeof window === 'undefined') return undefined;
     const handleChanged = () => {
       void loadStatus();
     };
@@ -208,18 +208,18 @@ function useGoogleTasksSettingsState(
       const res = await fetch(API_ENDPOINTS.googleTasks.status().path, {
         credentials: 'same-origin',
       });
-      if (res.ok) setStatus((await res.json()) as GoogleTasksStatus);
+      if (res.ok) setStatus(await res.json<GoogleTasksStatus>());
     } finally {
       setLoading(false);
     }
   }, [isLoggedIn]);
 
   useEffect(() => {
-    if (!isOpen || !isLoggedIn) return;
+    if (!isOpen || !isLoggedIn) return undefined;
     let active = true;
     fetch(API_ENDPOINTS.googleTasks.status().path, { credentials: 'same-origin' })
       .then(async (res) => {
-        if (res.ok && active) setStatus((await res.json()) as GoogleTasksStatus);
+        if (res.ok && active) setStatus(await res.json<GoogleTasksStatus>());
       })
       .catch(() => {})
       .finally(() => {
@@ -245,7 +245,7 @@ function useGoogleTasksSettingsState(
         showToast('Failed to update Google Tasks setting');
         return;
       }
-      setStatus((await res.json()) as GoogleTasksStatus);
+      setStatus(await res.json<GoogleTasksStatus>());
       if (successToast) showToast(successToast);
     } finally {
       setBusy(false);
@@ -283,7 +283,7 @@ function useGoogleTasksSettingsState(
         setImportOpen(false);
         return;
       }
-      const data = (await res.json()) as { lists: GoogleTaskListSummary[] };
+      const data = await res.json<{ lists: GoogleTaskListSummary[] }>();
       setImportLists((data.lists ?? []).filter((l) => !l.alreadyLinked));
     } catch {
       showToast('Failed to load Google task lists');
@@ -307,7 +307,7 @@ function useGoogleTasksSettingsState(
         showToast('Failed to import selected Google task lists');
         return;
       }
-      const data = (await res.json()) as { importedListIds: string[]; importedTaskCount: number };
+      const data = await res.json<{ importedListIds: string[]; importedTaskCount: number }>();
       showToast(
         `Imported ${data.importedListIds.length} list(s) and ${data.importedTaskCount} task(s)`,
       );

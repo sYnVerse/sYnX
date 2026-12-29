@@ -98,6 +98,13 @@ function formatElapsedShort(startedAt: number, nowMs: number): string {
   return `${mins}:${String(rem).padStart(2, '0')}`;
 }
 
+function getSmartViewPriorityConfig(priority: string | undefined) {
+  if (priority === 'low' || priority === 'medium' || priority === 'high') {
+    return priorityConfig[priority];
+  }
+  return null;
+}
+
 export function SmartViewPanel({
   kind,
   tasks,
@@ -269,10 +276,7 @@ export function SmartViewPanel({
             const isOptimisticPending = isTempTodoId(task.id);
             const canEdit = task.canEdit !== false && !isOptimisticPending;
             const isSelected = Boolean(selectedIds?.has(task.id));
-            const prio =
-              task.priority && task.priority !== 'none'
-                ? priorityConfig[task.priority as keyof typeof priorityConfig]
-                : null;
+            const prio = getSmartViewPriorityConfig(task.priority);
             const isRunning = task.startedAt != null;
             const subtasks = subtasksByParentId?.[task.id] ?? [];
             const hasSubtasks = subtasks.length > 0;
@@ -311,20 +315,8 @@ export function SmartViewPanel({
                 <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3">
                   <div className="flex items-start gap-3 min-w-0 flex-1">
                     {isSelectionMode ? (
-                      <button
-                        type="button"
-                        role="checkbox"
-                        aria-checked={isSelected}
-                        aria-label={`Select "${task.text}"`}
-                        data-testid={`smart-view-select-checkbox-${task.id}`}
-                        disabled={!canEdit}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          if (!canEdit || !onToggleSelect) return;
-                          if (e.shiftKey) e.preventDefault();
-                          onToggleSelect(task.id, { shiftKey: e.shiftKey });
-                        }}
-                        className={`mt-0.5 w-5 h-5 rounded border-2 flex items-center justify-center shrink-0 transition-colors ${
+                      <label
+                        className={`relative mt-0.5 w-5 h-5 rounded border-2 flex items-center justify-center shrink-0 transition-colors focus-within:ring-2 focus-within:ring-themeAccentRing/50 ${
                           !canEdit
                             ? 'border-slate-700 bg-slate-800/40 opacity-40 cursor-not-allowed'
                             : isSelected
@@ -332,9 +324,24 @@ export function SmartViewPanel({
                               : 'border-slate-400 hover:border-themeAccentRing bg-slate-900/60 cursor-pointer'
                         }`}
                       >
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          aria-label={`Select "${task.text}"`}
+                          data-testid={`smart-view-select-checkbox-${task.id}`}
+                          disabled={!canEdit}
+                          onChange={() => {}}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (!canEdit || !onToggleSelect) return;
+                            if (e.shiftKey) e.preventDefault();
+                            onToggleSelect(task.id, { shiftKey: e.shiftKey });
+                          }}
+                          className="appearance-none absolute inset-0 w-full h-full opacity-0 cursor-pointer disabled:cursor-not-allowed"
+                        />
                         {isSelected && (
                           <svg
-                            className="w-3 h-3 text-white"
+                            className="w-3 h-3 text-white pointer-events-none"
                             fill="none"
                             viewBox="0 0 24 24"
                             stroke="currentColor"
@@ -343,7 +350,7 @@ export function SmartViewPanel({
                             <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
                           </svg>
                         )}
-                      </button>
+                      </label>
                     ) : (
                       <div className="relative mt-0.5 shrink-0">
                         <button

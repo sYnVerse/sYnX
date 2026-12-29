@@ -454,7 +454,7 @@ export function TodoItem({
     } else {
       pendingServerSubtaskSubmitRef.current = true;
     }
-    subtaskFetcher.submit(
+    void subtaskFetcher.submit(
       {
         intent: 'create',
         text: trimmed,
@@ -467,9 +467,7 @@ export function TodoItem({
     setShowAddSubtask(false);
   };
 
-  const cannotReopenUnderCompletedParent = Boolean(
-    isSubtask && parentCompleted && optimisticCompleted,
-  );
+  const cannotReopenUnderCompletedParent = isSubtask && parentCompleted && optimisticCompleted;
 
   const handleToggleAction = () => {
     if (!canEdit || (isRecurring && isToggling)) return;
@@ -546,9 +544,9 @@ export function TodoItem({
     }
   };
 
-  const handleToggleTimer = (nowMs: number) => {
+  const handleToggleTimer = (tickNowMs: number) => {
     if (!canEdit || optimisticCompleted) return;
-    onTimerTick?.(nowMs);
+    onTimerTick?.(tickNowMs);
     if (optimisticStartedAt != null) {
       if (!isLoggedIn) {
         onGuestAction('cancelStart', { id: todo.id });
@@ -560,12 +558,12 @@ export function TodoItem({
       });
     } else {
       if (!isLoggedIn) {
-        onGuestAction('start', { id: todo.id, startedAt: nowMs });
+        onGuestAction('start', { id: todo.id, startedAt: tickNowMs });
       }
-      void submitStartField(nowMs, {
+      void submitStartField(tickNowMs, {
         intent: 'start',
         id: todo.id,
-        startedAt: String(nowMs),
+        startedAt: String(tickNowMs),
       });
     }
   };
@@ -637,20 +635,8 @@ export function TodoItem({
           ${optimisticCompleted || flashComplete ? 'opacity-60' : isOptimisticPending ? 'opacity-75' : 'opacity-100'}`}
       >
         {isSelectionMode ? (
-          <button
-            type="button"
-            role="checkbox"
-            aria-checked={Boolean(isSelected)}
-            aria-label={`Select "${optimisticText}"`}
-            data-testid={`select-checkbox-${todo.id}`}
-            disabled={!canEdit}
-            onClick={(e) => {
-              e.stopPropagation();
-              if (!canEdit || !onToggleSelect) return;
-              if (e.shiftKey) e.preventDefault();
-              onToggleSelect(todo.id, { shiftKey: e.shiftKey });
-            }}
-            className={`flex-shrink-0 rounded border-2 flex items-center justify-center transition-all duration-150 ${
+          <label
+            className={`relative flex-shrink-0 rounded border-2 flex items-center justify-center transition-all duration-150 focus-within:ring-2 focus-within:ring-themeAccentRing/50 ${
               isSubtask ? 'w-4 h-4' : 'w-5 h-5'
             } ${
               !canEdit
@@ -660,9 +646,24 @@ export function TodoItem({
                   : 'border-slate-400 hover:border-themeAccentRing bg-slate-900/60 cursor-pointer'
             }`}
           >
+            <input
+              type="checkbox"
+              checked={isSelected}
+              aria-label={`Select "${optimisticText}"`}
+              data-testid={`select-checkbox-${todo.id}`}
+              disabled={!canEdit}
+              onChange={() => {}}
+              onClick={(e) => {
+                e.stopPropagation();
+                if (!canEdit || !onToggleSelect) return;
+                if (e.shiftKey) e.preventDefault();
+                onToggleSelect(todo.id, { shiftKey: e.shiftKey });
+              }}
+              className="appearance-none absolute inset-0 w-full h-full opacity-0 cursor-pointer disabled:cursor-not-allowed"
+            />
             {isSelected && (
               <svg
-                className={`text-white ${isSubtask ? 'w-2.5 h-2.5' : 'w-3 h-3'}`}
+                className={`text-white pointer-events-none ${isSubtask ? 'w-2.5 h-2.5' : 'w-3 h-3'}`}
                 fill="none"
                 viewBox="0 0 24 24"
                 stroke="currentColor"
@@ -671,7 +672,7 @@ export function TodoItem({
                 <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
               </svg>
             )}
-          </button>
+          </label>
         ) : (
           <div className="relative flex-shrink-0">
             <form
@@ -956,13 +957,12 @@ export function TodoItem({
           )}
 
           {isSlowPending && (
-            <span
-              role="status"
+            <output
               data-slow-pending="true"
-              className="text-[10px] text-amber-300/90 bg-amber-500/10 border border-amber-400/20 px-1.5 py-0.5 rounded font-medium animate-pulse"
+              className="inline-block text-[10px] text-amber-300/90 bg-amber-500/10 border border-amber-400/20 px-1.5 py-0.5 rounded font-medium animate-pulse"
             >
               Saving…
-            </span>
+            </output>
           )}
 
           {/* Add Subtask Button (only for parent tasks) */}
@@ -972,6 +972,7 @@ export function TodoItem({
               onClick={() => setShowAddSubtask(!showAddSubtask)}
               className="text-slate-500 hover:text-themeAccentText p-1 rounded-lg hover:bg-white/[0.04] transition-all cursor-pointer"
               title="Add Subtask"
+              aria-label="Add Subtask"
             >
               <svg
                 className="w-4 h-4"

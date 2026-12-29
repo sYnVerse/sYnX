@@ -135,6 +135,7 @@ export function WishlistItemCard<T extends WishlistItemView>({
                     type="button"
                     onClick={() => onEdit(todo)}
                     title="Edit gift"
+                    aria-label="Edit gift"
                     className="p-1.5 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-white/[0.08] transition-colors cursor-pointer"
                   >
                     <svg
@@ -157,6 +158,11 @@ export function WishlistItemCard<T extends WishlistItemView>({
                     type="button"
                     onClick={() => onDelete(todo)}
                     title={
+                      !isOwner && todo.canDeleteDirectly === false
+                        ? 'Request delete'
+                        : 'Remove gift'
+                    }
+                    aria-label={
                       !isOwner && todo.canDeleteDirectly === false
                         ? 'Request delete'
                         : 'Remove gift'
