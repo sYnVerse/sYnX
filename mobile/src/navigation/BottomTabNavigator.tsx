@@ -67,19 +67,17 @@ export interface BottomTabNavigatorProps {
   onNavigationReady?: () => void;
 }
 
+function getRecordProp(value: unknown, key: string): unknown {
+  return typeof value === 'object' && value !== null && key in value
+    ? Reflect.get(value, key)
+    : undefined;
+}
+
 function readTestLoginError(e: unknown): string {
-  if (typeof e !== 'object' || e === null) return 'Test sign in failed.';
-  if ('response' in e && typeof e.response === 'object' && e.response !== null) {
-    const resp = e.response;
-    if ('data' in resp && typeof resp.data === 'object' && resp.data !== null) {
-      if ('error' in resp.data && typeof resp.data.error === 'string' && resp.data.error) {
-        return resp.data.error;
-      }
-    }
-  }
-  if ('message' in e && typeof e.message === 'string' && e.message) {
-    return e.message;
-  }
+  const apiError = getRecordProp(getRecordProp(getRecordProp(e, 'response'), 'data'), 'error');
+  if (typeof apiError === 'string' && apiError) return apiError;
+  const message = getRecordProp(e, 'message');
+  if (typeof message === 'string' && message) return message;
   return 'Test sign in failed.';
 }
 
