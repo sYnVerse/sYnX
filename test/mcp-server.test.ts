@@ -148,6 +148,14 @@ async function toolCall(
   return { result, data };
 }
 
+function isHttpsUrl(value: unknown): boolean {
+  return typeof value === 'string' && new URL(value).protocol === 'https:';
+}
+
+function readRecordField(value: unknown, key: string): unknown {
+  return typeof value === 'object' && value !== null ? Reflect.get(value, key) : undefined;
+}
+
 describe('Remote Streamable HTTP MCP server (#497)', () => {
   let db: D1Database;
 
@@ -356,18 +364,24 @@ describe('Remote Streamable HTTP MCP server (#497)', () => {
     const init = await rpcCall(env, 'initialize', { protocolVersion: '2025-06-18' }, 'tok-owner');
     const serverInfo = init.json.result?.serverInfo;
     expect(serverInfo).toEqual(expectedMeta);
-    expect(new URL(expectedMeta.websiteUrl).protocol).toBe('https:');
-    expect(expectedMeta.icons.every((icon) => new URL(icon.src).protocol === 'https:')).toBe(true);
+    expect(isHttpsUrl(readRecordField(serverInfo, 'websiteUrl'))).toBe(true);
+    const icons = readRecordField(serverInfo, 'icons');
+    expect(Array.isArray(icons)).toBe(true);
+    expect(
+      Array.isArray(icons) && icons.every((icon) => isHttpsUrl(readRecordField(icon, 'src'))),
+    ).toBe(true);
 
     const card = await handleMcpServerCard(new Request(MCP_SERVER_CARD_URL), env).json<{
       serverInfo: unknown;
     }>();
     expect(card.serverInfo).toEqual(expectedMeta);
 
-    const manifest = await handleMcpManifest(new Request(MCP_MANIFEST_URL), env).json<
-      Record<string, unknown>
-    >();
+    const manifest = await handleMcpManifest(new Request(MCP_MANIFEST_URL), env).json<{
+      servers: unknown[];
+      [key: string]: unknown;
+    }>();
     expect(manifest).toMatchObject(expectedMeta);
+    expect(manifest.servers[0]).toMatchObject(expectedMeta);
 
     const prm = await handleOAuthProtectedResourceMetadata(
       new Request(MCP_RESOURCE_METADATA_URL),

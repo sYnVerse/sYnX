@@ -428,6 +428,11 @@ export function handleMcpManifest(request: Request, env: McpEnv | null | undefin
       servers: [
         {
           name: MCP_SERVER_INFO.name,
+          title: MCP_SERVER_INFO.title,
+          description: MCP_SERVER_INFO.description,
+          websiteUrl: MCP_SERVER_INFO.websiteUrl,
+          version: MCP_SERVER_INFO.version,
+          icons: MCP_SERVER_INFO.icons,
           url: MCP_RESOURCE_URL,
           transport: 'streamable-http',
           capabilities: {
