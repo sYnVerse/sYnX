@@ -1,5 +1,31 @@
 appId: io.christran.synx
 ---
+# Verify Switch List -> New list modal handoff (#610).
+- extendedWaitUntil:
+    visible:
+      id: 'tasks-list-picker-trigger'
+    timeout: 10000
+- tapOn:
+    id: 'tasks-list-picker-trigger'
+- extendedWaitUntil:
+    visible:
+      id: 'list-picker-new-list-btn'
+    timeout: 10000
+- tapOn:
+    id: 'list-picker-new-list-btn'
+- extendedWaitUntil:
+    visible: 'Create Categorized List'
+    timeout: 10000
+- assertNotVisible: 'Add task for selected date'
+- tapOn: 'Cancel'
+- extendedWaitUntil:
+    notVisible: 'Create Categorized List'
+    timeout: 10000
+- tapOn: 'Tasks'
+- extendedWaitUntil:
+    visible: 'List options for Maestro Smoke List'
+    timeout: 10000
+
 # Verify fire-and-close list edit and instant share-mode toggle (#303).
 - tapOn: 'List options for Maestro Smoke List'
 - extendedWaitUntil:

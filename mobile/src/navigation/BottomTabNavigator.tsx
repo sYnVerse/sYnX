@@ -568,8 +568,8 @@ const MainAppContent: React.FC<BottomTabNavigatorProps> = ({ onNavigationReady }
       clearNewListRequest: deepLinks.clearNewListRequest,
       onCreateNewList: () => {
         clearListsSubViews();
-        deepLinks.requestNewList();
         handleTabSwitch('lists');
+        deepLinks.requestNewListDeferred();
       },
       showArchivedRequestId: deepLinks.showArchivedRequestId,
       clearShowArchivedRequest: deepLinks.clearShowArchivedRequest,

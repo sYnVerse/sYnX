@@ -1,5 +1,13 @@
-import React, { useMemo, useState } from 'react';
-import { ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from 'react-native';
 import { Check, FolderKanban, Plus, Search, X } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { TodoList } from '../shared';
@@ -263,6 +271,62 @@ const PickerListBody: React.FC<PickerListBodyProps> = ({
   );
 };
 
+const ANDROID_DISMISS_DELAY_MS = 200;
+const IOS_DISMISS_FALLBACK_MS = 600;
+
+function useDeferredFooterAction(visible: boolean, onClose: () => void) {
+  const pendingActionRef = useRef<(() => void) | null>(null);
+  const pendingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const isClosingRef = useRef(false);
+
+  const clearPendingTimer = useCallback(() => {
+    if (pendingTimerRef.current !== null) {
+      clearTimeout(pendingTimerRef.current);
+      pendingTimerRef.current = null;
+    }
+  }, []);
+
+  const flushPendingAction = useCallback(() => {
+    clearPendingTimer();
+    const action = pendingActionRef.current;
+    pendingActionRef.current = null;
+    action?.();
+  }, [clearPendingTimer]);
+
+  useEffect(() => {
+    if (visible) {
+      isClosingRef.current = false;
+      pendingActionRef.current = null;
+      clearPendingTimer();
+      return;
+    }
+    if (!pendingActionRef.current || pendingTimerRef.current !== null) return;
+    const delayMs = Platform.OS === 'ios' ? IOS_DISMISS_FALLBACK_MS : ANDROID_DISMISS_DELAY_MS;
+    pendingTimerRef.current = setTimeout(flushPendingAction, delayMs);
+  }, [visible, clearPendingTimer, flushPendingAction]);
+
+  useEffect(() => {
+    return () => {
+      clearPendingTimer();
+      pendingActionRef.current = null;
+    };
+  }, [clearPendingTimer]);
+
+  const beginClose = (action?: () => void): boolean => {
+    if (isClosingRef.current || !visible) return false;
+    isClosingRef.current = true;
+    pendingActionRef.current = action ?? null;
+    onClose();
+    return true;
+  };
+
+  const handleModalDismiss = () => {
+    if (Platform.OS === 'ios') flushPendingAction();
+  };
+
+  return { beginClose, handleModalDismiss };
+}
+
 export const ListPickerSheet: React.FC<ListPickerSheetProps> = ({
   visible,
   onClose,
@@ -275,32 +339,29 @@ export const ListPickerSheet: React.FC<ListPickerSheetProps> = ({
   const { theme } = useTheme();
   const insets = useSafeAreaInsets();
   const [query, setQuery] = useState('');
+  const { beginClose, handleModalDismiss } = useDeferredFooterAction(visible, onClose);
 
   const { owned, shared } = useMemo(() => filterPickerLists(lists, query), [lists, query]);
 
-  if (!visible) return null;
-
   const handleClose = () => {
-    setQuery('');
-    onClose();
+    if (beginClose()) setQuery('');
   };
 
   const handleSelect = (listId: string) => {
+    if (!beginClose()) return;
     setQuery('');
     onSelectList(listId);
-    onClose();
   };
 
   const handleFooterAction = (action?: () => void) => {
-    setQuery('');
-    onClose();
-    action?.();
+    if (beginClose(action)) setQuery('');
   };
 
   return (
     <MobileModal
       visible={visible}
       onRequestClose={handleClose}
+      onDismiss={handleModalDismiss}
       dismissAccessibilityLabel="Dismiss list picker"
       contentStyle={[
         styles.sheet,
