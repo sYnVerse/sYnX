@@ -38,9 +38,13 @@ export const AppAlertContent: React.FC<AppAlertContentProps> = ({ alert }) => {
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
   const scrollViewRef = useRef<ScrollViewInstance>(null);
+  const lastAlertRef = useRef<AppAlertRequest | null>(null);
 
   useEffect(() => {
-    scrollViewRef.current?.scrollTo?.({ y: 0, animated: false });
+    if (lastAlertRef.current !== alert) {
+      lastAlertRef.current = alert;
+      scrollViewRef.current?.scrollTo?.({ y: 0, animated: false });
+    }
   }, [alert]);
 
   const layout = getCenteredModalLayout({

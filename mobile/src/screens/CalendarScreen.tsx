@@ -105,12 +105,17 @@ export const CalendarScreen: React.FC<{
   const { data: listMeta } = useQuery({
     queryKey: ['list_meta', listId],
     queryFn: async () => {
-      const res = await callMobileApi<{ list: TodoList }>(API_ENDPOINTS.lists.get(listId!));
-      return res.data.list as TodoList;
+      const res = await callMobileApi<{ list: TodoList }>(API_ENDPOINTS.lists.get(listId ?? ''));
+      return res.data.list;
     },
     enabled: !!listId,
     retry: (failureCount, error) => {
-      const status = (error as { response?: { status?: number } })?.response?.status;
+      const response =
+        typeof error === 'object' && error !== null && 'response' in error ? error.response : null;
+      const status =
+        typeof response === 'object' && response !== null && 'status' in response
+          ? response.status
+          : undefined;
       if (status === 403 || status === 404) return false;
       return failureCount < 2;
     },
@@ -130,8 +135,10 @@ export const CalendarScreen: React.FC<{
   } = useQuery({
     queryKey: ['todos', listId],
     queryFn: async () => {
-      const res = await callMobileApi<{ todos: TodoItem[] }>(API_ENDPOINTS.todos.list(listId!));
-      return res.data.todos as TodoItem[];
+      const res = await callMobileApi<{ todos: TodoItem[] }>(
+        API_ENDPOINTS.todos.list(listId ?? ''),
+      );
+      return res.data.todos;
     },
     enabled: !!listId && !!listMeta,
   });
@@ -147,7 +154,7 @@ export const CalendarScreen: React.FC<{
 
   useEffect(() => {
     if (listId && listMeta) {
-      refetch();
+      void refetch();
     }
   }, [listId, listMeta, refetch]);
 
@@ -183,7 +190,7 @@ export const CalendarScreen: React.FC<{
   });
 
   const renderTodoCard = (item: TodoItem) => {
-    const prio = (item.priority || 'none') as PriorityLevel;
+    const prio: PriorityLevel = item.priority || 'none';
     return (
       <View
         key={item.id}

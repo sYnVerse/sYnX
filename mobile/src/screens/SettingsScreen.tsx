@@ -243,7 +243,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   }
 
   useEffect(() => {
-    if (activeSection !== null) return;
+    if (activeSection !== null) return undefined;
     const subscription = AppState.addEventListener('change', (state) => {
       if (state === 'active') {
         void refreshHubPermissionSummaries(latestRemote.current);
@@ -357,7 +357,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
 
   // Android hardware back returns from any section sub-view to the Settings menu hub on phones.
   useEffect(() => {
-    if (isTwoPane || activeSection === null) return;
+    if (isTwoPane || activeSection === null) return undefined;
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
       requestReturnToHub();
       return true;

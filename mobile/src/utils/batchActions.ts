@@ -113,6 +113,10 @@ function buildChunkBody(
         action: 'delete',
         ids: chunkIds,
       };
+    default: {
+      const exhaustive: never = payload;
+      throw new Error(`Unhandled batch action: ${String(exhaustive)}`);
+    }
   }
 }
 
@@ -140,19 +144,23 @@ export function createEmptyAggregatedBatchResult(
   };
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
 function extractMobileBatchErrorMessage(error: unknown): string {
-  const err = error as {
-    response?: { status?: number; data?: { error?: string } };
-    message?: string;
-  };
-  if (err?.response?.data?.error && typeof err.response.data.error === 'string') {
-    return err.response.data.error;
-  }
-  if (typeof err?.response?.status === 'number') {
-    return `Request failed (${err.response.status})`;
-  }
-  if (err?.message && typeof err.message === 'string') {
-    return err.message;
+  if (isRecord(error)) {
+    const response = isRecord(error.response) ? error.response : null;
+    const data = response && isRecord(response.data) ? response.data : null;
+    if (data && typeof data.error === 'string' && data.error) {
+      return data.error;
+    }
+    if (response && typeof response.status === 'number') {
+      return `Request failed (${response.status})`;
+    }
+    if (typeof error.message === 'string' && error.message) {
+      return error.message;
+    }
   }
   return 'Network error';
 }
@@ -362,6 +370,10 @@ export function formatBatchResultToast(result: AggregatedMobileBatchResult): str
       }
       parts.push(...skipParts);
       return parts.length > 0 ? parts.join('; ') : 'No tasks deleted';
+    }
+    default: {
+      const exhaustive: never = result.action;
+      throw new Error(`Unhandled batch action: ${String(exhaustive)}`);
     }
   }
 }

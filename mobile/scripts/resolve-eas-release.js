@@ -51,17 +51,15 @@ function commitHashesMatch(a, b) {
 }
 
 function inferReleaseMode(env = process.env) {
-  const explicit = String(env.RELEASE_MODE || 'auto')
-    .trim()
-    .toLowerCase();
+  const explicit = (env.RELEASE_MODE || 'auto').trim().toLowerCase();
   if (explicit === 'ota' || explicit === 'apk') return explicit;
 
-  const updateId = String(env.UPDATE_ID || '').trim();
-  const buildId = String(env.BUILD_ID || '').trim();
+  const updateId = (env.UPDATE_ID || '').trim();
+  const buildId = (env.BUILD_ID || '').trim();
   if (updateId && !buildId) return 'ota';
   if (buildId && !updateId) return 'apk';
 
-  const context = String(env.STATUS_CONTEXT || '').trim();
+  const context = (env.STATUS_CONTEXT || '').trim();
   if (OTA_CONTEXT_RE.test(context)) return 'ota';
   if (APK_CONTEXT_RE.test(context)) return 'apk';
 
@@ -69,7 +67,7 @@ function inferReleaseMode(env = process.env) {
 }
 
 function getExpoToken(env = process.env) {
-  return String(env.EXPO_TOKEN || env.EXPO_ACCESS_TOKEN || '').trim();
+  return (env.EXPO_TOKEN || env.EXPO_ACCESS_TOKEN || '').trim();
 }
 
 async function expoGraphqlRequest(
@@ -363,7 +361,7 @@ function formatGithubOutput(outputs) {
 }
 
 function writeOutputs(outputs, env = process.env) {
-  const outputPath = String(env.GITHUB_OUTPUT || env.EAS_OUTPUT || '').trim();
+  const outputPath = (env.GITHUB_OUTPUT || env.EAS_OUTPUT || '').trim();
   if (!outputPath) return;
   fs.appendFileSync(outputPath, formatGithubOutput(outputs), 'utf8');
 }
@@ -376,14 +374,13 @@ async function main(env = process.env, fetchImpl = globalThis.fetch) {
     );
   }
 
-  const projectId = String(env.EXPO_PROJECT_ID || DEFAULT_PROJECT_ID).trim() || DEFAULT_PROJECT_ID;
-  const channel = String(env.UPDATE_CHANNEL || DEFAULT_CHANNEL).trim() || DEFAULT_CHANNEL;
-  const buildProfile =
-    String(env.BUILD_PROFILE || DEFAULT_BUILD_PROFILE).trim() || DEFAULT_BUILD_PROFILE;
-  const platform = String(env.PLATFORM || DEFAULT_PLATFORM).trim() || DEFAULT_PLATFORM;
-  const commitSha = String(env.COMMIT_SHA || env.GITHUB_SHA || '').trim();
-  const updateId = String(env.UPDATE_ID || '').trim();
-  const buildId = String(env.BUILD_ID || '').trim();
+  const projectId = (env.EXPO_PROJECT_ID || DEFAULT_PROJECT_ID).trim() || DEFAULT_PROJECT_ID;
+  const channel = (env.UPDATE_CHANNEL || DEFAULT_CHANNEL).trim() || DEFAULT_CHANNEL;
+  const buildProfile = (env.BUILD_PROFILE || DEFAULT_BUILD_PROFILE).trim() || DEFAULT_BUILD_PROFILE;
+  const platform = (env.PLATFORM || DEFAULT_PLATFORM).trim() || DEFAULT_PLATFORM;
+  const commitSha = (env.COMMIT_SHA || env.GITHUB_SHA || '').trim();
+  const updateId = (env.UPDATE_ID || '').trim();
+  const buildId = (env.BUILD_ID || '').trim();
   const mode = inferReleaseMode(env);
 
   if (!commitSha && !updateId && !buildId) {
@@ -423,6 +420,7 @@ async function main(env = process.env, fetchImpl = globalThis.fetch) {
       } catch (apkErr) {
         throw new Error(
           `Could not resolve EAS release in auto mode for commit ${commitSha}: OTA (${otaErr?.message || otaErr}); APK (${apkErr?.message || apkErr})`,
+          { cause: apkErr },
         );
       }
     }

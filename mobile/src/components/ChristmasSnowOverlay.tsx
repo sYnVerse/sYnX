@@ -42,7 +42,7 @@ const SnowflakeDot: React.FC<SnowflakeDotProps> = ({
   useEffect(() => {
     if (paused) {
       progress.stopAnimation();
-      return;
+      return undefined;
     }
 
     let cancelled = false;

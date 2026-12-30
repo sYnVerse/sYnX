@@ -51,11 +51,12 @@ export function PinnedListWidget(
     return 'transparent';
   };
 
-  const isRecurringTask = (task: WidgetTaskItem) =>
-    Boolean(task.recurrence && task.recurrence !== 'none');
+  const isRecurringTask = (task: WidgetTaskItem) => {
+    const recurrence: string | null | undefined = task.recurrence;
+    return Boolean(recurrence && recurrence !== 'none');
+  };
 
-  const isTaskDone = (task: WidgetTaskItem) =>
-    Boolean(task.pendingCompletedAt != null || task.completed);
+  const isTaskDone = (task: WidgetTaskItem) => task.pendingCompletedAt != null || task.completed;
 
   const renderTaskMeta = (task: WidgetTaskItem) => {
     if (!task.isRunning && !task.subtaskProgress && !task.reminderLabel) {
@@ -114,7 +115,8 @@ export function PinnedListWidget(
       return undefined;
     }
     const opId = `w_${taskId}_${now}_${Math.floor(Math.random() * 1e9).toString(36)}`;
-    const isRecurring = Boolean(currentTask.recurrence && currentTask.recurrence !== 'none');
+    const recurrence: string | null | undefined = currentTask.recurrence;
+    const isRecurring = Boolean(recurrence && recurrence !== 'none');
     const nextTasks = existingTasks.map((t) => {
       if (t.id !== taskId) return t;
       const restored: WidgetTaskItem = {
@@ -164,7 +166,8 @@ export function PinnedListWidget(
       return undefined;
     }
     const opId = `w_${taskId}_${now}_${Math.floor(Math.random() * 1e9).toString(36)}`;
-    const isRecurring = Boolean(currentTask.recurrence && currentTask.recurrence !== 'none');
+    const recurrence: string | null | undefined = currentTask.recurrence;
+    const isRecurring = Boolean(recurrence && recurrence !== 'none');
     const nextTasks = existingTasks.map((t) =>
       t.id === taskId ? { ...t, completed: true, pendingCompletedAt: now } : t,
     );
@@ -334,7 +337,7 @@ export function PinnedListWidget(
   };
 
   const renderUnpinnedState = () => {
-    const isUnpinnedSignedIn = Boolean(props?.isLoggedIn && !props?.listId);
+    const isUnpinnedSignedIn = props?.isLoggedIn && !props?.listId;
     const subtitle = isUnpinnedSignedIn
       ? 'Choose a list to pin here'
       : 'Pin a list in sYnX to view here';

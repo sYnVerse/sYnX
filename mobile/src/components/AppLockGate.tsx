@@ -76,7 +76,7 @@ export const AppLockGate: React.FC<AppLockGateProps> = ({ testState }) => {
   }, [testState]);
 
   useEffect(() => {
-    if (testState) return;
+    if (testState) return undefined;
     let active = true;
 
     getAppLockEnabled()
@@ -113,8 +113,8 @@ export const AppLockGate: React.FC<AppLockGateProps> = ({ testState }) => {
   }, [isAuthenticated, testState]);
 
   useEffect(() => {
-    if (testState) return;
-    if (!appLockLoaded || isLoading || coldLaunchHandledRef.current) return;
+    if (testState) return undefined;
+    if (!appLockLoaded || isLoading || coldLaunchHandledRef.current) return undefined;
     coldLaunchHandledRef.current = true;
 
     if (appLockEnabled && isAuthenticated && !isAppLockPaused()) {
@@ -128,10 +128,11 @@ export const AppLockGate: React.FC<AppLockGateProps> = ({ testState }) => {
         cancelled = true;
       };
     }
+    return undefined;
   }, [appLockEnabled, appLockLoaded, isAuthenticated, isLoading, promptUnlock, testState]);
 
   useEffect(() => {
-    if (testState) return;
+    if (testState) return undefined;
 
     const handleAppStateChange = (nextState: AppStateStatus) => {
       if (nextState === 'background') {

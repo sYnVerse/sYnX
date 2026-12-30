@@ -138,7 +138,7 @@ export function useActiveMobileModalHost(
   useEffect(() => {
     if (isAlertHost || !visible) {
       unregisterActiveModal(modalId);
-      return;
+      return undefined;
     }
     registerActiveModal(modalId);
     return () => {

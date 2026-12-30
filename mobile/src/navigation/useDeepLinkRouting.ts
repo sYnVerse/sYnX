@@ -368,24 +368,30 @@ function usePendingTimerEffect(opts: PendingResolutionOptions): void {
     toggleSmartTimerRef,
   } = opts;
   useEffect(() => {
-    if (!req || !opts.userId || opts.smartViewsLoading) return;
-    const targetTask = allSmartSourceTodos.find((t) => t.id === req.taskId);
-    if (
-      shouldWaitForPendingTask({
-        hasTarget: Boolean(targetTask),
-        allListsFetched,
-        hasAnyTodos: allSmartSourceTodos.length > 0,
-      })
-    ) {
-      return;
-    }
-    const timer = setTimeout(() => {
-      setPendingTimerTaskRequest((cur) => (cur?.id === req.id ? null : cur));
-      if (targetTask && shouldToggleTimerForAction(targetTask, req.action)) {
-        void toggleSmartTimerRef.current(targetTask);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const schedule = () => {
+      if (!req || !opts.userId || opts.smartViewsLoading) return;
+      const targetTask = allSmartSourceTodos.find((t) => t.id === req.taskId);
+      if (
+        shouldWaitForPendingTask({
+          hasTarget: Boolean(targetTask),
+          allListsFetched,
+          hasAnyTodos: allSmartSourceTodos.length > 0,
+        })
+      ) {
+        return;
       }
-    }, 0);
-    return () => clearTimeout(timer);
+      timer = setTimeout(() => {
+        setPendingTimerTaskRequest((cur) => (cur?.id === req.id ? null : cur));
+        if (targetTask && shouldToggleTimerForAction(targetTask, req.action)) {
+          void toggleSmartTimerRef.current(targetTask);
+        }
+      }, 0);
+    };
+    schedule();
+    return () => {
+      if (timer !== undefined) clearTimeout(timer);
+    };
   }, [
     allListsFetched,
     allSmartSourceTodos,
@@ -410,32 +416,38 @@ function usePendingTaskOnlyEffect(opts: PendingResolutionOptions): void {
     setOpenTaskRequest,
   } = opts;
   useEffect(() => {
-    if (!req || !opts.userId || opts.smartViewsLoading) return;
-    const targetTask = allSmartSourceTodos.find((t) => t.id === req.taskId);
-    if (
-      shouldWaitForPendingTask({
-        hasTarget: Boolean(targetTask),
-        allListsFetched,
-        hasAnyTodos: allSmartSourceTodos.length > 0,
-      })
-    ) {
-      return;
-    }
-    const timer = setTimeout(() => {
-      setPendingTaskOnlyRequest((cur) => (cur?.id === req.id ? null : cur));
-      if (!targetTask) return;
-      setActiveSmartView(null);
-      setActiveTimeInsights(false);
-      applyDeepLinkedList(targetTask.listId, { isColdStart: req.isColdStart });
-      setNewTaskRequest(null);
-      setOpenTaskRequest({
-        id: req.id,
-        listId: targetTask.listId,
-        taskId: targetTask.id,
-        ...(req.action === 'completeTask' ? { complete: true } : {}),
-      });
-    }, 0);
-    return () => clearTimeout(timer);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const schedule = () => {
+      if (!req || !opts.userId || opts.smartViewsLoading) return;
+      const targetTask = allSmartSourceTodos.find((t) => t.id === req.taskId);
+      if (
+        shouldWaitForPendingTask({
+          hasTarget: Boolean(targetTask),
+          allListsFetched,
+          hasAnyTodos: allSmartSourceTodos.length > 0,
+        })
+      ) {
+        return;
+      }
+      timer = setTimeout(() => {
+        setPendingTaskOnlyRequest((cur) => (cur?.id === req.id ? null : cur));
+        if (!targetTask) return;
+        setActiveSmartView(null);
+        setActiveTimeInsights(false);
+        applyDeepLinkedList(targetTask.listId, { isColdStart: req.isColdStart });
+        setNewTaskRequest(null);
+        setOpenTaskRequest({
+          id: req.id,
+          listId: targetTask.listId,
+          taskId: targetTask.id,
+          ...(req.action === 'completeTask' ? { complete: true } : {}),
+        });
+      }, 0);
+    };
+    schedule();
+    return () => {
+      if (timer !== undefined) clearTimeout(timer);
+    };
   }, [
     allListsFetched,
     allSmartSourceTodos,
@@ -461,16 +473,22 @@ function usePendingWishlistEffect(opts: PendingResolutionOptions): void {
     applyDeepLinkedList,
   } = opts;
   useEffect(() => {
-    if (!req || !opts.userId || !opts.allListsFetched) return;
-    const wishlist = findActiveWishlist(allListsData);
-    const timer = setTimeout(() => {
-      setPendingWishlistRequest((cur) => (cur?.id === req.id ? null : cur));
-      if (!wishlist) return;
-      setActiveSmartView(null);
-      setActiveTimeInsights(false);
-      applyDeepLinkedList(wishlist.id, { isColdStart: req.isColdStart });
-    }, 0);
-    return () => clearTimeout(timer);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const schedule = () => {
+      if (!req || !opts.userId || !opts.allListsFetched) return;
+      const wishlist = findActiveWishlist(allListsData);
+      timer = setTimeout(() => {
+        setPendingWishlistRequest((cur) => (cur?.id === req.id ? null : cur));
+        if (!wishlist) return;
+        setActiveSmartView(null);
+        setActiveTimeInsights(false);
+        applyDeepLinkedList(wishlist.id, { isColdStart: req.isColdStart });
+      }, 0);
+    };
+    schedule();
+    return () => {
+      if (timer !== undefined) clearTimeout(timer);
+    };
   }, [
     allListsData,
     applyDeepLinkedList,
@@ -514,7 +532,7 @@ function useDeepLinkSubscriptions(options: {
   }, [applyDeepLinkedList, setNewTaskRequest, setOpenTaskRequest]);
 
   useEffect(() => {
-    Linking.getInitialURL().then((url) => {
+    void Linking.getInitialURL().then((url) => {
       handleDeepLink(url, { isColdStart: true });
     });
     const subscription = Linking.addEventListener('url', (event) => {

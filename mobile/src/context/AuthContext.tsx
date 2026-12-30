@@ -169,7 +169,7 @@ async function fetchSessionUser(): Promise<(AuthUser & { displayName?: string | 
       return {
         userId: settings.userId || '',
         email: settings.email || '',
-        displayName: settings.displayNameSet ? String(settings.displayName || '') : null,
+        displayName: settings.displayNameSet ? settings.displayName || '' : null,
       };
     }
   } catch {
@@ -191,9 +191,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     userRef.current = user;
     tokenRef.current = token;
   }, [user, token]);
-  const appStateRef = useRef<AppStateStatus>(
-    (AppState.currentState as AppStateStatus | null) ?? 'active',
-  );
+  const initialAppState: AppStateStatus =
+    AppState.currentState === 'active' ||
+    AppState.currentState === 'background' ||
+    AppState.currentState === 'inactive' ||
+    AppState.currentState === 'extension' ||
+    AppState.currentState === 'unknown'
+      ? AppState.currentState
+      : 'active';
+  const appStateRef = useRef<AppStateStatus>(initialAppState);
   const activeAccountIdRef = useRef<string | null>(null);
   const silentRefreshInflight = useRef<{
     accountId: string | null;
@@ -255,7 +261,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const syncAccountToStore = useCallback(
     async (account: StoredMobileAccount): Promise<MobileAccountStore> => {
-      const nextStore = await mutateMobileAccountStore<MobileAccountStore>((existing) => {
+      const nextStore = await mutateMobileAccountStore((existing) => {
         const res = upsertMobileAccount(existing, account, MAX_MOBILE_ACCOUNTS);
         return { store: res.ok ? res.store : existing, result: res.ok ? res.store : existing };
       });
@@ -551,7 +557,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
         if (store.accounts.length === 0 && storedToken) {
           const decoded = tryDecodeJwtUser(storedToken);
-          store = await mutateMobileAccountStore<MobileAccountStore>((current) => {
+          store = await mutateMobileAccountStore((current) => {
             if (current.accounts.length > 0) {
               return { store: current, result: current };
             }
@@ -616,13 +622,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setIsLoading(false);
       }
     }
-    loadSession();
+    void loadSession();
   }, [applyAccessToken, silentRefresh]);
 
   // Load the user for each new access token. A response for a token that has
   // since changed (or been signed out) is ignored.
   useEffect(() => {
-    if (!token) return;
+    if (!token) return undefined;
     let cancelled = false;
     fetchSessionUser()
       .then(async (loaded) => {
@@ -667,6 +673,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           .then((ok) => {
             // Notices travel to another time zone while the app was in the background.
             if (ok) return checkHomeTimeZone();
+            return undefined;
           })
           .catch(() => {});
       }
@@ -938,7 +945,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const logoutAll = useCallback(async () => {
     try {
-      const store = await mutateMobileAccountStore<MobileAccountStore>((current) => ({
+      const store = await mutateMobileAccountStore((current) => ({
         store: clearAllMobileAccounts(),
         result: current,
       }));
@@ -1108,8 +1115,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (typeof testToken !== 'string' || !testToken) {
           throw new Error('Test login did not return a session token.');
         }
-        const userId = String(res.data?.userId || payload.userId || 'user_mobile_e2e');
-        const email = String(res.data?.email || payload.email || 'mobile-e2e@e2e.local');
+        const userId = res.data?.userId || payload.userId || 'user_mobile_e2e';
+        const email = res.data?.email || payload.email || 'mobile-e2e@e2e.local';
 
         await clearWidgetPreferences().catch(() => {});
         resetWidgetsLoggedOut();

@@ -70,7 +70,7 @@ export function useVoiceQuickAdd({
     const first = event.results?.[0];
     const transcript = first?.transcript?.trim();
     if (!transcript) return;
-    onTranscriptRef.current(transcript, Boolean(event.isFinal));
+    onTranscriptRef.current(transcript, event.isFinal);
   });
 
   useSpeechRecognitionEvent('error', (event) => {

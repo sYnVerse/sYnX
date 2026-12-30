@@ -143,7 +143,7 @@ export function AgendaWidget(
                   : task.priority === 'low'
                     ? '#3B82F6'
                     : 'transparent';
-            const isPendingComplete = Boolean(task.pendingCompletedAt != null || task.completed);
+            const isPendingComplete = task.pendingCompletedAt != null || task.completed;
 
             const listContextLabel = task.listTitle
               ? `${task.listEmoji ? `${task.listEmoji} ` : ''}${task.listTitle}`
@@ -335,15 +335,14 @@ export function AgendaWidget(
                               return undefined;
                             }
                             const opId = `w_${task.id}_${now}_${Math.floor(Math.random() * 1e9).toString(36)}`;
-                            const isRecurring = Boolean(
-                              currentTask.recurrence && currentTask.recurrence !== 'none',
-                            );
+                            const recurrence: string | null | undefined = currentTask.recurrence;
+                            const isRecurring = Boolean(recurrence && recurrence !== 'none');
                             const nextTasks = existingTasks.map((t) =>
                               t.id === task.id
                                 ? { ...t, completed: true, pendingCompletedAt: now }
                                 : t,
                             );
-                            const wasOverdue = Boolean(currentTask.isOverdue);
+                            const wasOverdue = currentTask.isOverdue;
                             const nextOverdue = wasOverdue
                               ? Math.max(0, (props.overdueCount || 0) - 1)
                               : props.overdueCount || 0;

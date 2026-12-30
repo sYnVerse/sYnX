@@ -308,10 +308,10 @@ export async function requestAndRegisterPush(): Promise<string | null> {
   await ensureAndroidReminderChannel();
 
   const existing = await Notifications.getPermissionsAsync();
-  let finalStatus = existing.status;
+  let finalStatus: string = existing.status;
 
-  if (existing.status !== 'granted') {
-    if (existing.canAskAgain === false) {
+  if (finalStatus !== 'granted') {
+    if (!existing.canAskAgain) {
       return null;
     }
     const requested = await Notifications.requestPermissionsAsync();
@@ -425,7 +425,7 @@ export async function shouldShowSoftAsk(options?: {
   // denied + cannot ask again → treat as blocked for policy
   if (status === 'denied') {
     const perms = await Notifications.getPermissionsAsync();
-    if (perms.canAskAgain === false) status = 'blocked';
+    if (!perms.canAskAgain) status = 'blocked';
   }
 
   const declinedAtRaw = await AsyncStorage.getItem(SOFT_ASK_DECLINED_AT_KEY);
@@ -504,24 +504,41 @@ export function resetNotificationActionDedupForTests(): void {
   handledActionKeys.clear();
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function getRecordProp(value: unknown, key: string): Record<string, unknown> | null {
+  if (!isRecord(value)) return null;
+  const nested = value[key];
+  return isRecord(nested) ? nested : null;
+}
+
+function readErrorInfo(err: unknown): {
+  status: number | undefined;
+  code: string | undefined;
+  openSubtaskCount: number | undefined;
+} {
+  const response = getRecordProp(err, 'response');
+  const data = getRecordProp(response, 'data');
+  return {
+    status: typeof response?.status === 'number' ? response.status : undefined,
+    code: typeof data?.code === 'string' ? data.code : undefined,
+    openSubtaskCount:
+      typeof data?.openSubtaskCount === 'number' ? data.openSubtaskCount : undefined,
+  };
+}
+
 function getActionDedupKey(
   rawEvent: unknown,
   notificationId: string,
   todoId: string,
   actionIdentifier: string,
 ): string {
-  const root =
-    rawEvent && typeof rawEvent === 'object' ? (rawEvent as Record<string, unknown>) : null;
+  const root = isRecord(rawEvent) ? rawEvent : null;
   const event =
-    root && typeof root.actionIdentifier === 'string'
-      ? root
-      : root?.data && typeof root.data === 'object'
-        ? (root.data as Record<string, unknown>)
-        : null;
-  const notification =
-    event?.notification && typeof event.notification === 'object'
-      ? (event.notification as Record<string, unknown>)
-      : null;
+    root && typeof root.actionIdentifier === 'string' ? root : getRecordProp(root, 'data');
+  const notification = getRecordProp(event, 'notification');
   const dateTag = typeof notification?.date === 'number' ? String(notification.date) : '';
   return `${notificationId || todoId}:${actionIdentifier}:${dateTag}`;
 }
@@ -607,12 +624,14 @@ async function findTodoInPersistedCache(
   try {
     const raw = await AsyncStorage.getItem(QUERY_CACHE_STORAGE_KEY);
     if (!raw) return undefined;
-    const parsed = JSON.parse(raw) as {
-      clientState?: { queries?: { queryKey?: unknown; state?: { data?: unknown } }[] };
-    };
-    const queries = parsed?.clientState?.queries ?? [];
+    const parsed: unknown = JSON.parse(raw);
+    const clientState = getRecordProp(parsed, 'clientState');
+    const queries = Array.isArray(clientState?.queries) ? clientState.queries : [];
     const todoLists = queries
-      .filter((q) => Array.isArray(q.queryKey) && q.queryKey[0] === 'todos')
+      .filter(
+        (q): q is Record<string, unknown> =>
+          isRecord(q) && Array.isArray(q.queryKey) && q.queryKey[0] === 'todos',
+      )
       .sort((a, b) => {
         // Prefer the reminder's own list.
         const aOwn = Array.isArray(a.queryKey) && a.queryKey[1] === listId ? 0 : 1;
@@ -620,10 +639,12 @@ async function findTodoInPersistedCache(
         return aOwn - bOwn;
       });
     for (const q of todoLists) {
-      const list = q.state?.data;
+      const state = getRecordProp(q, 'state');
+      const list = state?.data;
       if (!Array.isArray(list)) continue;
-      const todo = findTodoInList(list as TodoItem[], todoId);
-      if (todo) return { todo, listTodos: list as TodoItem[] };
+      const typedList: TodoItem[] = list.filter((item): item is TodoItem => isRecord(item));
+      const todo = findTodoInList(typedList, todoId);
+      if (todo) return { todo, listTodos: typedList };
     }
   } catch {
     // Missing or unreadable cache: treat the task as unknown.
@@ -683,10 +704,8 @@ async function fetchTodoFromServer(
     ]);
     const todos = res?.data?.todos;
     if (!Array.isArray(todos)) return { status: 'failed' };
-    const todo = findTodoInList(todos as TodoItem[], todoId);
-    return todo
-      ? { status: 'found', lookup: { todo, listTodos: todos as TodoItem[] } }
-      : { status: 'missing' };
+    const todo = findTodoInList(todos, todoId);
+    return todo ? { status: 'found', lookup: { todo, listTodos: todos } } : { status: 'missing' };
   } catch {
     return { status: 'failed' };
   } finally {
@@ -776,10 +795,10 @@ function invalidateTodoCaches(
 ): void {
   if (!queryClient) return;
   if (listId) {
-    queryClient.invalidateQueries({ queryKey: ['todos', listId], refetchType: 'all' });
-    queryClient.invalidateQueries({ queryKey: ['list_meta', listId], refetchType: 'all' });
+    void queryClient.invalidateQueries({ queryKey: ['todos', listId], refetchType: 'all' });
+    void queryClient.invalidateQueries({ queryKey: ['list_meta', listId], refetchType: 'all' });
   }
-  queryClient.invalidateQueries({ queryKey: ['lists'] });
+  void queryClient.invalidateQueries({ queryKey: ['lists'] });
 }
 
 async function dismissReminderUiAndScheduled(
@@ -941,9 +960,9 @@ export async function handleReminderNotificationAction(
           extra,
         ),
       );
-      const updatedTodo = res.data?.todo as TodoItem | undefined;
+      const updatedTodo = res.data?.todo;
       const updatedSubtasks = Array.isArray(res.data?.updatedSubtasks)
-        ? (res.data.updatedSubtasks as TodoItem[])
+        ? res.data.updatedSubtasks
         : [];
       if (!accountAuth.isNonActiveAccount) {
         for (const sub of updatedSubtasks) {
@@ -956,12 +975,8 @@ export async function handleReminderNotificationAction(
         await applySyncedTodoSideEffects(updatedTodo, effectiveListId, scopedQueryClient);
       }
     } catch (err: unknown) {
-      const responseData = (err as { response?: { status?: number; data?: { code?: string } } })
-        ?.response;
-      const classification = classifyOutboxReplayError(
-        responseData?.status,
-        responseData?.data?.code,
-      );
+      const { status, code } = readErrorInfo(err);
+      const classification = classifyOutboxReplayError(status, code);
       if (classification === 'retry') {
         await enqueueOfflineOutboxOp(
           fromPendingNotificationOp({
@@ -976,11 +991,11 @@ export async function handleReminderNotificationAction(
           }),
         );
       } else if (!accountAuth.isNonActiveAccount && scopedQueryClient && effectiveListId) {
-        scopedQueryClient.invalidateQueries({
+        void scopedQueryClient.invalidateQueries({
           queryKey: ['todos', effectiveListId],
           refetchType: 'all',
         });
-        scopedQueryClient.invalidateQueries({
+        void scopedQueryClient.invalidateQueries({
           queryKey: ['active_list_todos_preview', effectiveListId],
           refetchType: 'all',
         });
@@ -1037,7 +1052,7 @@ export async function handleReminderNotificationAction(
       return true;
     }
 
-    const isRepeat = Boolean(local && isRepeatingTaskRecurrence(local.todo.recurrence));
+    const isRepeat = local != null && isRepeatingTaskRecurrence(local.todo.recurrence);
     const expectedReminderAt = isRepeat ? (local?.todo.reminderAt ?? null) : undefined;
 
     await dismissReminderUiAndScheduled(payload.todoId, payload.notificationId);
@@ -1062,20 +1077,13 @@ export async function handleReminderNotificationAction(
           extra,
         ),
       );
-      const updatedTodo = res.data?.todo as TodoItem | undefined;
+      const updatedTodo = res.data?.todo;
       if (!accountAuth.isNonActiveAccount) {
         await applySyncedTodoSideEffects(updatedTodo, effectiveListId, scopedQueryClient);
       }
     } catch (err: unknown) {
-      const responseData = (
-        err as {
-          response?: { status?: number; data?: { code?: string; openSubtaskCount?: number } };
-        }
-      )?.response;
-      const classification = classifyOutboxReplayError(
-        responseData?.status,
-        responseData?.data?.code,
-      );
+      const { status, code, openSubtaskCount } = readErrorInfo(err);
+      const classification = classifyOutboxReplayError(status, code);
       if (classification === 'open_subtasks') {
         if (!accountAuth.isNonActiveAccount) {
           invalidateTodoCaches(scopedQueryClient, effectiveListId);
@@ -1086,10 +1094,7 @@ export async function handleReminderNotificationAction(
           listId: effectiveListId,
           accountUserId: payload.accountUserId,
           taskText: local?.todo.text ?? payload.title,
-          openCount:
-            typeof responseData?.data?.openSubtaskCount === 'number'
-              ? responseData.data.openSubtaskCount
-              : undefined,
+          openCount: openSubtaskCount,
         });
         return true;
       }
@@ -1162,12 +1167,12 @@ export async function handleReminderNotificationAction(
           extra,
         ),
       );
-      const updatedTodo = res.data?.todo as TodoItem | undefined;
+      const updatedTodo = res.data?.todo;
       if (!accountAuth.isNonActiveAccount) {
         await applySyncedTodoSideEffects(updatedTodo, payload.listId, scopedQueryClient);
       }
     } catch (err: unknown) {
-      const status = (err as { response?: { status?: number } })?.response?.status;
+      const { status } = readErrorInfo(err);
       if (classifyOutboxReplayError(status) === 'retry') {
         await enqueueOfflineOutboxOp(
           fromPendingNotificationOp({

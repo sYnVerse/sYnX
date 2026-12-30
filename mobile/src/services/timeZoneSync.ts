@@ -42,7 +42,7 @@ export async function setHomeTimeZone(zone: string): Promise<string | null> {
   const res = await callMobileApi<{ timeZone?: string }>(API_ENDPOINTS.settings.updateTimeZone(), {
     timeZone: zone,
   });
-  const stored = (res.data?.timeZone as string | undefined) ?? zone;
+  const stored = res.data?.timeZone ?? zone;
   setKnownHomeTimeZone(stored);
   await AsyncStorage.removeItem(KEPT_FOR_DEVICE_ZONE_KEY).catch(() => {});
   return stored;
@@ -124,7 +124,7 @@ export async function checkHomeTimeZone(homeFromServer?: string | null): Promise
           onlyIfUnset: true,
         },
       );
-      setKnownHomeTimeZone((res.data?.timeZone as string | undefined) ?? deviceZone);
+      setKnownHomeTimeZone(res.data?.timeZone ?? deviceZone);
       return;
     }
     if (home === deviceZone) {

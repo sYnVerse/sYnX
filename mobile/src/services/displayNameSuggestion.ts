@@ -48,7 +48,7 @@ export async function acceptDisplayNameSuggestion(): Promise<string | null> {
     action: 'accept',
   });
   const saved = res.data?.success === true && res.data?.displayNameSet === true;
-  const name = saved ? String(res.data.displayName || '') : null;
+  const name = saved ? res.data.displayName || '' : null;
   if (name) notify({ kind: 'accepted', displayName: name });
   else notify({ kind: 'dismissed' });
   return name;

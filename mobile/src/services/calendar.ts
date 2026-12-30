@@ -252,13 +252,14 @@ const UNAVAILABLE_PERMISSION: CalendarPermissionResult = {
 };
 
 function toPermissionResult(res: Calendar.PermissionResponse): CalendarPermissionResult {
-  const granted = res.granted === true || res.status === 'granted';
+  const statusStr: string = res.status;
+  const granted = res.granted || statusStr === 'granted';
   const status: CalendarPermissionStatus = granted
     ? 'granted'
-    : res.status === 'denied'
+    : statusStr === 'denied'
       ? 'denied'
       : 'undetermined';
-  return { granted, status, canAskAgain: res.canAskAgain !== false };
+  return { granted, status, canAskAgain: res.canAskAgain };
 }
 
 /**
@@ -328,7 +329,7 @@ export async function getAvailableCalendars(): Promise<AvailableCalendar[]> {
     const calendars = await Calendar.getCalendars(Calendar.EntityTypes.EVENT);
 
     const isWritable = (c: Calendar.ExpoCalendar) => {
-      if (c.allowsModifications !== false) return true;
+      if (c.allowsModifications) return true;
       const lvl = c.accessLevel;
       return (
         lvl === Calendar.CalendarAccessLevel.OWNER ||
@@ -455,8 +456,9 @@ function pickIosSource(calendars: Calendar.ExpoCalendar[]): Calendar.Source | un
   if (sources.length === 0) {
     sources = calendars.map((c) => c.source).filter((s): s is Calendar.Source => Boolean(s));
   }
+  const localSourceType: string = Calendar.SourceType.LOCAL;
   return (
-    sources.find((s) => s.type === Calendar.SourceType.LOCAL) ||
+    sources.find((s) => s.type === localSourceType) ||
     sources.find((s) => s.name === 'Default' || s.name === 'iCloud') ||
     sources[0]
   );
@@ -576,8 +578,8 @@ export async function resolveTargetCalendar(): Promise<string | null> {
     // to avoid the unmanaged "Non-Google accounts" issue out of the box
     if (Platform.OS === 'android') {
       const primaryWritable =
-        calendars.find((c) => c.isPrimary && c.allowsModifications !== false) ||
-        calendars.find((c) => c.source?.type === 'com.google' && c.allowsModifications !== false);
+        calendars.find((c) => c.isPrimary && c.allowsModifications) ||
+        calendars.find((c) => c.source?.type === 'com.google' && c.allowsModifications);
 
       if (primaryWritable) {
         await AsyncStorage.setItem(SYNX_CALENDAR_ID_KEY, primaryWritable.id);

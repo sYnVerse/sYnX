@@ -26,9 +26,16 @@ export interface UseResponsiveLayoutResult extends ResponsiveLayout {
   insets: EdgeInsets;
 }
 
-type ExpoHingeModule = Partial<Pick<typeof ExpoHinge, 'getHinge' | 'addHingeListener'>>;
+type ExpoHingeModule = {
+  getHinge?: () => unknown;
+  addHingeListener?: (listener: (event: unknown) => void) => { remove: () => void };
+};
 
 const VALID_HINGE_STATUSES = new Set<string>(['closed', 'partiallyOpen', 'fullyOpen', 'unknown']);
+
+function isHingeStatus(status: string): status is HingeStatus {
+  return VALID_HINGE_STATUSES.has(status);
+}
 
 /**
  * Normalizes both `{ hinge: { angle, status } }` (HingeChangeEvent) and
@@ -38,18 +45,42 @@ export function normalizeHingePayload(payload: unknown): HingeState | null {
   if (!payload || typeof payload !== 'object') {
     return null;
   }
-  const candidate = 'hinge' in payload ? (payload as { hinge?: unknown }).hinge : payload;
+  const candidate = 'hinge' in payload ? payload.hinge : payload;
   if (!candidate || typeof candidate !== 'object') {
     return null;
   }
-  const { angle, status } = candidate as { angle?: unknown; status?: unknown };
+  const angle = 'angle' in candidate ? candidate.angle : undefined;
+  const status = 'status' in candidate ? candidate.status : undefined;
   if (typeof angle !== 'number' || !Number.isFinite(angle) || typeof status !== 'string') {
     return null;
   }
-  if (!VALID_HINGE_STATUSES.has(status)) {
+  if (!isHingeStatus(status)) {
     return null;
   }
-  return { angle, status: status as HingeStatus };
+  return { angle, status };
+}
+
+function toExpoHingeModule(mod: unknown): ExpoHingeModule | null {
+  if (!mod || typeof mod !== 'object') {
+    return null;
+  }
+  const rawGetHinge: unknown = Reflect.get(mod, 'getHinge');
+  const rawAddHingeListener: unknown = Reflect.get(mod, 'addHingeListener');
+  const getHinge = typeof rawGetHinge === 'function' ? () => rawGetHinge.call(mod) : undefined;
+  const addHingeListener =
+    typeof rawAddHingeListener === 'function'
+      ? (listener: (event: unknown) => void): { remove: () => void } => {
+          const sub: unknown = rawAddHingeListener.call(mod, listener);
+          if (sub && typeof sub === 'object') {
+            const remove: unknown = Reflect.get(sub, 'remove');
+            if (typeof remove === 'function') {
+              return { remove: () => remove.call(sub) };
+            }
+          }
+          return { remove: () => {} };
+        }
+      : undefined;
+  return { getHinge, addHingeListener };
 }
 
 function loadExpoHinge(): ExpoHingeModule | null {
@@ -57,7 +88,8 @@ function loadExpoHinge(): ExpoHingeModule | null {
     return null;
   }
   try {
-    return require('expo-hinge') as ExpoHingeModule;
+    const mod: unknown = require('expo-hinge');
+    return toExpoHingeModule(mod);
   } catch {
     return null;
   }
@@ -111,7 +143,7 @@ export function useResponsiveLayout(deps?: {
   useEffect(() => {
     const mod = injectedHinge !== undefined ? injectedHinge : loadExpoHinge();
     if (!mod?.addHingeListener) {
-      return;
+      return undefined;
     }
 
     let subscription: { remove: () => void } | undefined;

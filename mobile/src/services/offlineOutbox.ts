@@ -267,7 +267,7 @@ async function fetchServerTodosForOutbox(
       timeout,
     ]);
     const todos = res?.data?.todos;
-    return Array.isArray(todos) ? (todos as TodoItem[]) : null;
+    return Array.isArray(todos) ? todos : null;
   } catch {
     return null;
   } finally {
@@ -283,6 +283,14 @@ async function fetchServerTodosForOutbox(
  *   completed, or its `reminderAt` already moved away from `op.expectedReminderAt`. Legacy
  *   queued snoozes without `expectedReminderAt` still replay when the task is open.
  */
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function isConflictTodo(value: unknown): value is TodoItem {
+  return isRecord(value) && typeof value.id === 'string';
+}
+
 export async function replayOutboxOp(op: OutboxOp): Promise<OutboxReplayOutcome> {
   try {
     const accountAuth = await resolveAccountRequestAuth(op.accountUserId);
@@ -328,7 +336,7 @@ export async function replayOutboxOp(op: OutboxOp): Promise<OutboxReplayOutcome>
           extra,
         ),
       );
-      return { op, status: 'applied', todo: res.data?.todo as TodoItem | undefined };
+      return { op, status: 'applied', todo: res.data?.todo };
     }
 
     // kind === "snooze"
@@ -357,7 +365,7 @@ export async function replayOutboxOp(op: OutboxOp): Promise<OutboxReplayOutcome>
     const res = await executeWithAccountAuth(accountAuth, (extra) =>
       callMobileApi<{ todo?: TodoItem }>(API_ENDPOINTS.todos.update(op.todoId), snoozeBody, extra),
     );
-    let todo = res.data?.todo as TodoItem | undefined;
+    let todo = res.data?.todo;
     if (op.payload.reminderAt <= Date.now()) {
       try {
         const marked = await executeWithAccountAuth(accountAuth, (extra) =>
@@ -368,7 +376,7 @@ export async function replayOutboxOp(op: OutboxOp): Promise<OutboxReplayOutcome>
           ),
         );
         if (marked.data?.todo) {
-          todo = marked.data.todo as TodoItem;
+          todo = marked.data.todo;
         }
       } catch {
         // Non-fatal: snooze update already landed on the server.
@@ -376,17 +384,13 @@ export async function replayOutboxOp(op: OutboxOp): Promise<OutboxReplayOutcome>
     }
     return { op, status: 'applied', todo };
   } catch (err: unknown) {
-    const responseData = (
-      err as {
-        response?: {
-          status?: number;
-          data?: { code?: string; openSubtaskCount?: number; todo?: TodoItem };
-        };
-      }
-    )?.response;
-    const status = classifyOutboxReplayError(responseData?.status, responseData?.data?.code);
+    const responseData = isRecord(err) && isRecord(err.response) ? err.response : undefined;
+    const dataObj = responseData && isRecord(responseData.data) ? responseData.data : undefined;
+    const errStatus = typeof responseData?.status === 'number' ? responseData.status : undefined;
+    const errCode = typeof dataObj?.code === 'string' ? dataObj.code : undefined;
+    const status = classifyOutboxReplayError(errStatus, errCode);
     if (status === 'open_subtasks') {
-      const countRaw = responseData?.data?.openSubtaskCount;
+      const countRaw = dataObj?.openSubtaskCount;
       return {
         op,
         status: 'open_subtasks',
@@ -394,10 +398,11 @@ export async function replayOutboxOp(op: OutboxOp): Promise<OutboxReplayOutcome>
       };
     }
     if (status === 'conflict') {
+      const conflictTodo = dataObj?.todo;
       return {
         op,
         status: 'conflict',
-        ...(responseData?.data?.todo ? { todo: responseData.data.todo } : {}),
+        ...(isConflictTodo(conflictTodo) ? { todo: conflictTodo } : {}),
       };
     }
     return { op, status };
@@ -459,7 +464,7 @@ export async function reconcileOutboxOutcomes(
         ...syncedTodo,
         subtasks: item.subtasks,
       }));
-      queryClient?.invalidateQueries({
+      void queryClient?.invalidateQueries({
         queryKey: ['todo-completions', syncedTodo.id],
         refetchType: 'all',
       });
@@ -468,10 +473,10 @@ export async function reconcileOutboxOutcomes(
 
   if (queryClient && listsToRefresh.size > 0) {
     for (const listId of listsToRefresh) {
-      queryClient.invalidateQueries({ queryKey: ['todos', listId], refetchType: 'all' });
-      queryClient.invalidateQueries({ queryKey: ['list_meta', listId], refetchType: 'all' });
+      void queryClient.invalidateQueries({ queryKey: ['todos', listId], refetchType: 'all' });
+      void queryClient.invalidateQueries({ queryKey: ['list_meta', listId], refetchType: 'all' });
     }
-    queryClient.invalidateQueries({ queryKey: ['lists'] });
+    void queryClient.invalidateQueries({ queryKey: ['lists'] });
   }
 
   if (calendarTodos.length > 0) {
