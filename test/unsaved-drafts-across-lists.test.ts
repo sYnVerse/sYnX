@@ -1,4 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
+import type { ReactNode } from 'react';
+import type { FetcherWithComponents } from 'react-router';
 import { findFirst, collectText } from './helpers/jsxTree';
 import {
   RECOVERED_DRAFT_TTL_MS,
@@ -28,28 +30,30 @@ const mocks = vi.hoisted(() => {
   const jsxRuntime = { jsx, jsxs: jsx, jsxDEV: jsx, Fragment: Symbol.for('react.fragment') };
   const react: Record<string, unknown> = {
     ...jsxRuntime,
-    useState: <T>(initial: T | (() => T)) => {
+    useState: (initial: unknown) => {
       const idx = hookIndex++;
       if (!(idx in hookStates)) {
-        hookStates[idx] = typeof initial === 'function' ? (initial as () => T)() : initial;
-      }
-      const setState = (next: T | ((prev: T) => T)) => {
         hookStates[idx] =
-          typeof next === 'function' ? (next as (prev: T) => T)(hookStates[idx] as T) : next;
+          typeof initial === 'function' ? Reflect.apply(initial, undefined, []) : initial;
+      }
+      const setState = (next: unknown) => {
+        hookStates[idx] =
+          typeof next === 'function' ? Reflect.apply(next, undefined, [hookStates[idx]]) : next;
       };
-      return [hookStates[idx] as T, setState] as const;
+      return [hookStates[idx], setState] as const;
     },
-    useRef: <T>(initial: T) => {
+    useRef: (initial: unknown) => {
       const idx = hookIndex++;
       if (!(idx in hookStates)) {
         hookStates[idx] = { current: initial };
       }
-      return hookStates[idx] as { current: T };
+      return hookStates[idx];
     },
     useMemo: <T>(factory: () => T) => factory(),
     useCallback: <T extends (...args: never[]) => unknown>(fn: T) => fn,
     useEffect: () => {},
-    useContext: (ctx: { _currentValue?: unknown }) => ctx?._currentValue,
+    useContext: (ctx: unknown) =>
+      typeof ctx === 'object' && ctx !== null ? Reflect.get(ctx, '_currentValue') : undefined,
     createContext: <T>(defaultValue: T) => ({
       _currentValue: defaultValue,
       Provider: ({ children }: { children?: unknown }) => children,
@@ -198,7 +202,9 @@ describe('unsaved drafts across lists (#340)', () => {
     );
     expect(badge).not.toBeNull();
     expect(collectText(badge)).toContain(UNSAVED_EDIT_BADGE_LABEL);
-    (badge!.props.onClick as () => void)();
+    if (typeof badge!.props.onClick === 'function') {
+      Reflect.apply(badge!.props.onClick, undefined, []);
+    }
     expect(onOpenDetails).toHaveBeenCalledWith(baseProps.todo);
 
     mocks.resetHooks();
@@ -210,18 +216,44 @@ describe('unsaved drafts across lists (#340)', () => {
   });
 
   it('renders unsaved draft count indicator in web Sidebar when draftCountsByList is non-zero', () => {
+    const settingsFetcher: FetcherWithComponents<unknown> = {
+      state: 'idle',
+      data: undefined,
+      Form: Object.assign(({ children }: { children?: ReactNode }) => children ?? null, {
+        $$typeof: Symbol.for('react.forward_ref'),
+        render: () => null,
+      }),
+      submit: vi.fn(),
+      load: vi.fn(),
+      formMethod: undefined,
+      formAction: undefined,
+      formEncType: undefined,
+      formData: undefined,
+      json: undefined,
+      text: undefined,
+      reset: vi.fn(),
+    };
     const baseSidebarProps = {
       isSidebarOpen: true,
       setIsSidebarOpen: vi.fn(),
       isCreatingList: false,
-      lists: [{ id: 'list-a', name: 'Work', shareMode: 'private', isOwner: true } as never],
+      lists: [
+        {
+          id: 'list-a',
+          name: 'Work',
+          share_mode: 'private',
+          owner_id: 'user-1',
+          created_at: 1_700_000_000_000,
+          todos: [],
+        },
+      ],
       activeListId: 'list-a',
       userId: 'user-1',
       pendingDeleteRequests: [],
       setListToDelete: vi.fn(),
       setListToRename: vi.fn(),
       setRenameInput: vi.fn(),
-      settingsFetcher: mocks.makeFetcher() as never,
+      settingsFetcher,
       setIsCreateListOpen: vi.fn(),
       isLoggedIn: true,
       profileLabel: { primary: 'Chris', secondary: 'chris@example.com', initials: 'C' },
@@ -251,7 +283,7 @@ describe('unsaved drafts across lists (#340)', () => {
         withoutDrafts,
         (el) =>
           typeof el.props['aria-label'] === 'string' &&
-          String(el.props['aria-label']).includes('unsaved edit'),
+          el.props['aria-label'].includes('unsaved edit'),
       ),
     ).toBeNull();
   });

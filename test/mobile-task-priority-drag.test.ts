@@ -145,10 +145,9 @@ describe('mobile drag-and-drop task priority helpers (#109)', () => {
     });
 
     const useRef = <T>(initial: T) => ({ current: initial });
-    const useState = <T>(init: T | (() => T)) => [
-      typeof init === 'function' ? (init as () => T)() : init,
-      vi.fn(),
-    ];
+    const isInitializer = <T>(value: T | (() => T)): value is () => T =>
+      typeof value === 'function';
+    const useState = <T>(init: T | (() => T)) => [isInitializer(init) ? init() : init, vi.fn()];
     const useMemo = <T>(factory: () => T) => factory();
     const useEffect = () => {};
     const useSyncExternalStore = <T>(
@@ -279,7 +278,7 @@ describe('mobile drag-and-drop task priority helpers (#109)', () => {
     const onPriorityDragEnd = vi.fn();
     const onPriorityDragCancel = vi.fn();
 
-    TaskRow({
+    void TaskRow({
       item: task,
       canEdit: true,
       isOwner: true,

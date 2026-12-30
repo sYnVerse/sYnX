@@ -1,29 +1,34 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { collectText, findAll, findFirst, type El } from './helpers/jsxTree';
+import { collectText, findAll, findFirst, invokeProp, isRecord } from './helpers/jsxTree';
 import type { TodoList } from '../shared';
 
 function expandJsxTree(node: unknown, hostTypes: ReadonlySet<unknown>): unknown {
   if (!node || typeof node !== 'object') return node;
   if (Array.isArray(node)) return node.map((child) => expandJsxTree(child, hostTypes));
-  const el = node as El;
-  if (typeof el.type === 'function' && !hostTypes.has(el.type)) {
-    const rendered = (el.type as (props: Record<string, unknown>) => unknown)(el.props ?? {});
+  if (!isRecord(node) || !('type' in node)) return node;
+  const props = isRecord(node.props) ? node.props : {};
+  if (typeof node.type === 'function' && !hostTypes.has(node.type)) {
+    const rendered = Reflect.apply(node.type, undefined, [props]);
     return expandJsxTree(rendered, hostTypes);
   }
-  if (el.props && 'children' in el.props) {
+  if ('children' in props) {
     return {
-      ...el,
-      props: { ...el.props, children: expandJsxTree(el.props.children, hostTypes) },
+      ...node,
+      props: { ...props, children: expandJsxTree(props.children, hostTypes) },
     };
   }
-  return el;
+  return node;
 }
 
 const mocks = vi.hoisted(() => {
-  const hookState: unknown[] = [];
+  const hookState: { value: unknown; deps?: unknown[] }[] = [];
+  const refs: unknown[] = [];
+  const states: unknown[] = [];
   const effects: { deps?: unknown[]; cleanup?: () => void; fn: () => void | (() => void) }[] = [];
   let pendingEffects: number[] = [];
   let hookIdx = 0;
+  let refIdx = 0;
+  let stateIdx = 0;
   let effectIdx = 0;
   const platform = { OS: 'android' as 'android' | 'ios' };
 
@@ -41,9 +46,9 @@ const mocks = vi.hoisted(() => {
   const jsxRuntime = { jsx, jsxs: jsx, jsxDEV: jsx, Fragment: Symbol.for('react.fragment') };
   const react: Record<string, unknown> = {
     ...jsxRuntime,
-    useMemo: <T>(fn: () => T, deps?: unknown[]) => {
+    useMemo: (fn: () => unknown, deps?: unknown[]) => {
       const idx = hookIdx++;
-      const prev = hookState[idx] as { value: T; deps?: unknown[] } | undefined;
+      const prev = hookState[idx];
       if (!prev || !isSameDeps(prev.deps, deps)) {
         const value = fn();
         hookState[idx] = { value, deps };
@@ -51,32 +56,33 @@ const mocks = vi.hoisted(() => {
       }
       return prev.value;
     },
-    useCallback: <T extends (...args: never[]) => unknown>(fn: T, deps?: unknown[]) => {
+    useCallback: (fn: unknown, deps?: unknown[]) => {
       const idx = hookIdx++;
-      const prev = hookState[idx] as { value: T; deps?: unknown[] } | undefined;
+      const prev = hookState[idx];
       if (!prev || !isSameDeps(prev.deps, deps)) {
         hookState[idx] = { value: fn, deps };
         return fn;
       }
       return prev.value;
     },
-    useRef: <T>(initial: T) => {
-      const idx = hookIdx++;
-      if (!(idx in hookState)) {
-        hookState[idx] = { current: initial };
+    useRef: (initial: unknown) => {
+      const idx = refIdx++;
+      if (!(idx in refs)) {
+        refs[idx] = { current: initial };
       }
-      return hookState[idx] as { current: T };
+      return refs[idx];
     },
     useState: (initial: unknown) => {
-      const idx = hookIdx++;
-      if (!(idx in hookState)) {
-        hookState[idx] = typeof initial === 'function' ? (initial as () => unknown)() : initial;
+      const idx = stateIdx++;
+      if (!(idx in states)) {
+        states[idx] =
+          typeof initial === 'function' ? Reflect.apply(initial, undefined, []) : initial;
       }
       const setState = (next: unknown) => {
-        hookState[idx] =
-          typeof next === 'function' ? (next as (prev: unknown) => unknown)(hookState[idx]) : next;
+        states[idx] =
+          typeof next === 'function' ? Reflect.apply(next, undefined, [states[idx]]) : next;
       };
-      return [hookState[idx], setState] as const;
+      return [states[idx], setState] as const;
     },
     useEffect: (fn: () => void | (() => void), deps?: unknown[]) => {
       const idx = effectIdx++;
@@ -127,11 +133,17 @@ const mocks = vi.hoisted(() => {
       effects.length = 0;
       pendingEffects = [];
       hookState.length = 0;
+      refs.length = 0;
+      states.length = 0;
       hookIdx = 0;
+      refIdx = 0;
+      stateIdx = 0;
       effectIdx = 0;
     },
     beginRender: () => {
       hookIdx = 0;
+      refIdx = 0;
+      stateIdx = 0;
       effectIdx = 0;
     },
     flushEffects: () => {
@@ -320,15 +332,15 @@ describe('Mobile Lists & Tasks hub picker (#578, #610)', () => {
 
     // Filter down to a nonexistent list -> empty message
     const searchInput = findFirst(tree, (el) => el.props.testID === 'list-picker-search')!;
-    (searchInput.props.onChangeText as (v: string) => void)('zzzz');
+    invokeProp(searchInput, 'onChangeText', 'zzzz');
     tree = renderSheet({ visible: true, onClose, onSelectList });
     expect(collectText(tree)).toContain('No matching lists found.');
 
     // Clear filter and select Work Sprint -> calls onSelectList and closes
-    (searchInput.props.onChangeText as (v: string) => void)('');
+    invokeProp(searchInput, 'onChangeText', '');
     tree = renderSheet({ visible: true, onClose, onSelectList });
     const workRow = findFirst(tree, (el) => el.props.testID === 'list-picker-item-l-2')!;
-    (workRow.props.onPress as () => void)();
+    invokeProp(workRow, 'onPress');
     expect(onSelectList).toHaveBeenCalledWith('l-2');
     expect(onClose).toHaveBeenCalledTimes(1);
   });
@@ -362,12 +374,12 @@ describe('Mobile Lists & Tasks hub picker (#578, #610)', () => {
       expect(btn.props.accessibilityLabel).toBe(a11y);
 
       // Tap footer action: closes immediately, does NOT run action synchronously
-      (btn.props.onPress as () => void)();
+      invokeProp(btn, 'onPress');
       expect(onClose).toHaveBeenCalledTimes(1);
       expect(expectedFn).not.toHaveBeenCalled();
 
       // Double-taps, tapping the other footer button, selecting a row, or closing again are ignored
-      (btn.props.onPress as () => void)();
+      invokeProp(btn, 'onPress');
       const otherBtn = findFirst(
         tree,
         (el) =>
@@ -376,11 +388,11 @@ describe('Mobile Lists & Tasks hub picker (#578, #610)', () => {
             ? 'list-picker-manage-btn'
             : 'list-picker-new-list-btn'),
       )!;
-      (otherBtn.props.onPress as () => void)();
+      invokeProp(otherBtn, 'onPress');
       const row = findFirst(tree, (el) => el.props.testID === 'list-picker-item-l-2')!;
-      (row.props.onPress as () => void)();
+      invokeProp(row, 'onPress');
       const modalBeforeClose = findFirst(tree, (el) => el.type === mocks.MobileModal)!;
-      (modalBeforeClose.props.onRequestClose as () => void)();
+      invokeProp(modalBeforeClose, 'onRequestClose');
       expect(onClose).toHaveBeenCalledTimes(1);
       expect(onSelectList).not.toHaveBeenCalled();
       expect(otherFn).not.toHaveBeenCalled();
@@ -394,7 +406,7 @@ describe('Mobile Lists & Tasks hub picker (#578, #610)', () => {
         onOpenListsManager,
       });
       const modalAfterClose = findFirst(closedTree, (el) => el.type === mocks.MobileModal)!;
-      (modalAfterClose.props.onDismiss as () => void)();
+      invokeProp(modalAfterClose, 'onDismiss');
       expect(expectedFn).not.toHaveBeenCalled();
 
       vi.advanceTimersByTime(199);
@@ -405,7 +417,7 @@ describe('Mobile Lists & Tasks hub picker (#578, #610)', () => {
       expect(otherFn).not.toHaveBeenCalled();
 
       // Subsequent timer advance or onDismiss does not double-fire
-      (modalAfterClose.props.onDismiss as () => void)();
+      invokeProp(modalAfterClose, 'onDismiss');
       vi.advanceTimersByTime(1000);
       expect(expectedFn).toHaveBeenCalledTimes(1);
     },
@@ -418,7 +430,7 @@ describe('Mobile Lists & Tasks hub picker (#578, #610)', () => {
     // Case 1: Unmount before timer finishes -> never invokes callback
     const tree = renderSheet({ visible: true, onClose, onCreateList });
     const btn = findFirst(tree, (el) => el.props.testID === 'list-picker-new-list-btn')!;
-    (btn.props.onPress as () => void)();
+    invokeProp(btn, 'onPress');
     renderSheet({ visible: false, onClose, onCreateList });
     mocks.unmount();
     vi.advanceTimersByTime(1000);
@@ -431,7 +443,7 @@ describe('Mobile Lists & Tasks hub picker (#578, #610)', () => {
       reopenTree,
       (el) => el.props.testID === 'list-picker-new-list-btn',
     )!;
-    (reopenBtn.props.onPress as () => void)();
+    invokeProp(reopenBtn, 'onPress');
     renderSheet({ visible: false, onClose, onCreateList });
     renderSheet({ visible: true, onClose, onCreateList });
     vi.advanceTimersByTime(1000);
@@ -445,17 +457,17 @@ describe('Mobile Lists & Tasks hub picker (#578, #610)', () => {
 
     const tree = renderSheet({ visible: true, onClose, onCreateList });
     const btn = findFirst(tree, (el) => el.props.testID === 'list-picker-new-list-btn')!;
-    (btn.props.onPress as () => void)();
+    invokeProp(btn, 'onPress');
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(onCreateList).not.toHaveBeenCalled();
 
     const closedTree = renderSheet({ visible: false, onClose, onCreateList });
     const modal = findFirst(closedTree, (el) => el.type === mocks.MobileModal)!;
-    (modal.props.onDismiss as () => void)();
+    invokeProp(modal, 'onDismiss');
     expect(onCreateList).toHaveBeenCalledTimes(1);
 
     // Fallback timer and duplicate onDismiss do not double-fire
-    (modal.props.onDismiss as () => void)();
+    invokeProp(modal, 'onDismiss');
     vi.advanceTimersByTime(1000);
     expect(onCreateList).toHaveBeenCalledTimes(1);
   });
@@ -467,7 +479,7 @@ describe('Mobile Lists & Tasks hub picker (#578, #610)', () => {
 
     const tree = renderSheet({ visible: true, onClose, onOpenListsManager });
     const btn = findFirst(tree, (el) => el.props.testID === 'list-picker-manage-btn')!;
-    (btn.props.onPress as () => void)();
+    invokeProp(btn, 'onPress');
 
     const closedTree = renderSheet({ visible: false, onClose, onOpenListsManager });
     const modal = findFirst(closedTree, (el) => el.type === mocks.MobileModal)!;
@@ -478,7 +490,7 @@ describe('Mobile Lists & Tasks hub picker (#578, #610)', () => {
     expect(onOpenListsManager).toHaveBeenCalledTimes(1);
 
     // Late onDismiss does not double-fire
-    (modal.props.onDismiss as () => void)();
+    invokeProp(modal, 'onDismiss');
     expect(onOpenListsManager).toHaveBeenCalledTimes(1);
   });
 
@@ -496,7 +508,7 @@ describe('Mobile Lists & Tasks hub picker (#578, #610)', () => {
     expect(phoneTitleText).not.toBeNull();
     expect(phoneTitleText!.props.numberOfLines).toBe(2);
     expect(phoneTitleText!.props.ellipsizeMode).toBe('tail');
-    (trigger!.props.onPress as () => void)();
+    invokeProp(trigger, 'onPress');
     expect(onPressPicker).toHaveBeenCalledTimes(1);
 
     const tabletTree = TasksHeaderTitle({

@@ -1,21 +1,39 @@
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { RouterContextProvider } from 'react-router';
-import { env as workerEnv } from 'cloudflare:test';
-import { API_ENDPOINTS, type ApiEndpoint } from '../shared/api-endpoints';
+import { createExecutionContext, env as workerEnv } from 'cloudflare:test';
+import { API_ENDPOINTS, type ApiEndpoint, type HttpMethod } from '../shared/api-endpoints';
 import { handleApiRequest } from '../backend/api/router';
 import { cloudflareContext } from '../backend/services/context.server';
 
+const HTTP_METHODS: ReadonlySet<string> = new Set<HttpMethod>([
+  'GET',
+  'POST',
+  'PUT',
+  'PATCH',
+  'DELETE',
+]);
+
+function isApiEndpoint(value: unknown): value is ApiEndpoint {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'method' in value &&
+    'path' in value &&
+    typeof value.method === 'string' &&
+    HTTP_METHODS.has(value.method) &&
+    typeof value.path === 'string'
+  );
+}
+
 function createProvider(): RouterContextProvider {
   const provider = new RouterContextProvider();
+  const testEnv = {
+    ...workerEnv,
+    ALLOW_DEV_TEST_AUTH: 'true',
+  };
   provider.set(cloudflareContext, {
-    env: {
-      DB: workerEnv.DB,
-      ALLOW_DEV_TEST_AUTH: 'true',
-    } as unknown as Env,
-    ctx: {
-      waitUntil: vi.fn(),
-      passThroughOnException: vi.fn(),
-    } as unknown as ExecutionContext,
+    env: testEnv,
+    ctx: createExecutionContext(),
   });
   return provider;
 }
@@ -24,6 +42,17 @@ function createProvider(): RouterContextProvider {
  * Collects every endpoint builder in `API_ENDPOINTS` so adding a new endpoint
  * automatically includes it in the router contract suite.
  */
+function invokeEndpointBuilder(name: string, fn: unknown, sampleId: string): ApiEndpoint {
+  if (typeof fn !== 'function') {
+    throw new Error(`Endpoint ${name} is not a function`);
+  }
+  const result: unknown = Reflect.apply(fn, undefined, [sampleId]);
+  if (!isApiEndpoint(result)) {
+    throw new Error(`Endpoint ${name} did not return an ApiEndpoint`);
+  }
+  return result;
+}
+
 function collectAllEndpoints(): Array<{ name: string; endpoint: ApiEndpoint }> {
   const sampleId = 'sample-id';
   const entries: Array<{ name: string; endpoint: ApiEndpoint }> = [];
@@ -46,8 +75,7 @@ function collectAllEndpoints(): Array<{ name: string; endpoint: ApiEndpoint }> {
       } else if (name === 'lists.activity') {
         entries.push({ name, endpoint: API_ENDPOINTS.lists.activity(sampleId, 'limit=20') });
       } else {
-        const builder = fn as (arg?: string) => ApiEndpoint;
-        entries.push({ name, endpoint: builder(sampleId) });
+        entries.push({ name, endpoint: invokeEndpointBuilder(name, fn, sampleId) });
       }
     }
   }

@@ -6,7 +6,7 @@ import { mintLocalTestToken } from '../backend/services/auth.server';
 import { REMINDER_NOTIFICATION_CATEGORY } from '../shared';
 
 async function makeTempServiceAccountJson(): Promise<string> {
-  const keyPair = (await crypto.subtle.generateKey(
+  const keyPair = await crypto.subtle.generateKey(
     {
       name: 'RSASSA-PKCS1-v1_5',
       modulusLength: 2048,
@@ -15,7 +15,7 @@ async function makeTempServiceAccountJson(): Promise<string> {
     },
     true,
     ['sign', 'verify'],
-  )) as CryptoKeyPair;
+  );
   const pkcs8 = new Uint8Array(await crypto.subtle.exportKey('pkcs8', keyPair.privateKey));
   let binary = '';
   for (let i = 0; i < pkcs8.byteLength; i++) {
@@ -56,7 +56,7 @@ describe('push token unregister', () => {
         }),
         context: { cloudflare: { env } },
         params: {},
-      } as any) as Promise<Response>;
+      });
 
     expect((await call({ token: 'fcm-token-a' })).status).toBe(204);
     expect((await call({ token: '' })).status).toBe(204);
@@ -104,12 +104,15 @@ describe('push token unregister', () => {
     const fetchSpy = vi
       .spyOn(globalThis, 'fetch')
       .mockImplementation(async (url: RequestInfo | URL, init?: RequestInit) => {
-        const targetUrl = new URL(typeof url === 'string' ? url : url.toString());
+        const targetUrl = new URL(
+          typeof url === 'string' ? url : url instanceof URL ? url.href : url.url,
+        );
         if (targetUrl.hostname === 'oauth2.googleapis.com' && targetUrl.pathname === '/token') {
           return new Response(JSON.stringify({ access_token: 'ya29.test' }), { status: 200 });
         }
         if (targetUrl.hostname === 'fcm.googleapis.com') {
-          sentPayloads.push(JSON.parse(String(init?.body)));
+          const bodyStr = typeof init?.body === 'string' ? init.body : '';
+          sentPayloads.push(JSON.parse(bodyStr));
           return new Response(JSON.stringify({ name: 'projects/synx-test/messages/1' }), {
             status: 200,
           });
@@ -164,7 +167,9 @@ describe('push token unregister', () => {
         { FIREBASE_SERVICE_ACCOUNT_JSON: serviceAccountJson },
       );
       expect(okWithAccount).toBe(true);
-      expect((sentPayloads[1] as any).message.data.accountUserId).toBe('user-b');
+      expect(sentPayloads[1]).toMatchObject({
+        message: { data: { accountUserId: 'user-b' } },
+      });
 
       const okWithoutCategory = await sendFCMPushNotification(
         'fcm-token-1',
@@ -214,9 +219,9 @@ describe('push token unregister', () => {
       });
       return devicesAction({
         request,
-        context: { cloudflare: { env: localEnv } } as any,
+        context: { cloudflare: { env: localEnv } },
         params: {},
-      } as any) as Promise<Response>;
+      });
     };
 
     expect((await registerFor(tokenA)).status).toBe(201);
@@ -240,7 +245,7 @@ describe('push token unregister', () => {
       }),
       context: { cloudflare: { env } },
       params: {},
-    } as any);
+    });
     expect(delA.status).toBe(204);
 
     const afterDelA = await db
@@ -259,7 +264,7 @@ describe('push token unregister', () => {
       }),
       context: { cloudflare: { env } },
       params: {},
-    } as any);
+    });
     expect(delAll.status).toBe(204);
 
     const afterDelAll = await db

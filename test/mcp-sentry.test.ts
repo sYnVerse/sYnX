@@ -64,7 +64,7 @@ function makeEnv(): McpEnv {
     DB: workerEnv.DB,
     GUEST_WRITE_LIMITER: {
       limit: async () => ({ success: true }),
-    } as unknown as RateLimit,
+    },
   };
 }
 

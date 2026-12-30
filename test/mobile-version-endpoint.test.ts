@@ -1,4 +1,7 @@
 import { describe, it, expect } from 'vitest';
+import { createExecutionContext, env as workerEnv } from 'cloudflare:test';
+import { RouterContextProvider } from 'react-router';
+import { cloudflareContext } from '../backend/services/context.server';
 import { loader as versionLoader } from '../backend/api/v1/mobile.version';
 import {
   headers as downloadHeaders,
@@ -11,14 +14,57 @@ import {
   maybeNativeUpgradeRequiredResponse,
 } from '../backend/services/worker-response.server';
 
-function createMockContext(env: Record<string, string | undefined> = {}) {
+function createMockContext(envOverrides: Record<string, string | undefined> = {}) {
   return {
     cloudflare: {
-      env,
-      ctx: {} as any,
+      env: { ...workerEnv, ...envOverrides },
+      ctx: createExecutionContext(),
     },
   };
 }
+
+function createDownloadContext(envOverrides: Record<string, string | undefined> = {}) {
+  const provider = new RouterContextProvider();
+  provider.set(cloudflareContext, {
+    env: { ...workerEnv, ...envOverrides },
+    ctx: createExecutionContext(),
+  });
+  return provider;
+}
+
+function expectDataWithInit(value: unknown): {
+  type: string;
+  data: unknown;
+  init: ResponseInit | null;
+} {
+  if (
+    value &&
+    typeof value === 'object' &&
+    'type' in value &&
+    typeof value.type === 'string' &&
+    'data' in value &&
+    'init' in value
+  ) {
+    return {
+      type: value.type,
+      data: value.data,
+      init: value.init instanceof Object ? value.init : null,
+    };
+  }
+  throw new Error('Expected DataWithResponseInit');
+}
+
+function expectResponse(value: unknown): Response {
+  if (!(value instanceof Response)) throw new Error('Expected Response');
+  return value;
+}
+
+type VersionPayload = {
+  updateRequired: boolean;
+  isBlocking: boolean;
+  reason: string | null;
+  downloadUrl?: string;
+};
 
 describe('mobile version API and download routes', () => {
   describe('GET /api/v1/mobile/version', () => {
@@ -30,11 +76,11 @@ describe('mobile version API and download routes', () => {
         request,
         context: createMockContext(),
         params: {},
-      } as any);
+      });
 
       expect(response.status).toBe(200);
       expect(response.headers.get('Cache-Control')).toBe('private, no-cache, no-store');
-      const data = (await response.json()) as any;
+      const data = await response.json<VersionPayload>();
       expect(data.updateRequired).toBe(false);
       expect(data.reason).toBeNull();
       expect(response.headers.get('X-sYnX-Native-Update-Required')).toBeNull();
@@ -53,10 +99,10 @@ describe('mobile version API and download routes', () => {
         request,
         context: createMockContext(),
         params: {},
-      } as any);
+      });
 
       expect(response.status).toBe(200);
-      const data = (await response.json()) as any;
+      const data = await response.json<VersionPayload>();
       expect(data.updateRequired).toBe(true);
       expect(data.isBlocking).toBe(true);
       expect(data.reason).toBe('version_below_minimum');
@@ -80,10 +126,10 @@ describe('mobile version API and download routes', () => {
         request,
         context,
         params: {},
-      } as any);
+      });
 
       expect(response.status).toBe(200);
-      const data = (await response.json()) as any;
+      const data = await response.json<VersionPayload>();
       expect(data.updateRequired).toBe(true);
       expect(data.reason).toBe('runtime_mismatch');
       expect(response.headers.get('X-sYnX-Native-Update-Required')).toBe('1');
@@ -102,9 +148,9 @@ describe('mobile version API and download routes', () => {
         request,
         context,
         params: {},
-      } as any);
+      });
 
-      const data = (await response.json()) as any;
+      const data = await response.json<VersionPayload>();
       expect(data.updateRequired).toBe(true);
       expect(data.isBlocking).toBe(true);
       expect(data.downloadUrl).toBe('https://custom.synx.io/apk');
@@ -123,10 +169,10 @@ describe('mobile version API and download routes', () => {
         request,
         context,
         params: {},
-      } as any);
+      });
 
       expect(response.status).toBe(200);
-      const data = (await response.json()) as any;
+      const data = await response.json<VersionPayload>();
       expect(data.updateRequired).toBe(true);
       expect(data.isBlocking).toBe(false);
       expect(data.reason).toBe('build_behind_latest');
@@ -139,11 +185,15 @@ describe('mobile version API and download routes', () => {
     it('returns unavailable 503 no-store loader data when ANDROID_DOWNLOAD_URL is unset, self-referencing, or non-https', async () => {
       const request = new Request('https://synx.christran.io/download/android');
 
-      const unsetResult = (await downloadLoader({
-        request,
-        context: createMockContext(),
-        params: {},
-      } as any)) as { type: string; data: unknown; init: ResponseInit | null };
+      const unsetResult = expectDataWithInit(
+        await downloadLoader({
+          request,
+          context: createDownloadContext(),
+          params: {},
+          url: new URL('https://synx.test/download/android'),
+          pattern: '/download/android',
+        }),
+      );
       expect(unsetResult.type).toBe('DataWithResponseInit');
       expect(unsetResult.data).toEqual({
         available: false,
@@ -155,32 +205,45 @@ describe('mobile version API and download routes', () => {
       expect(unsetResult.init?.status).toBe(503);
       expect(new Headers(unsetResult.init?.headers).get('Cache-Control')).toBe('no-store');
 
-      const selfRefResult = (await downloadLoader({
-        request,
-        context: createMockContext({
-          ANDROID_DOWNLOAD_URL: 'https://synx.christran.io/download/android',
+      const selfRefResult = expectDataWithInit(
+        await downloadLoader({
+          request,
+          context: createDownloadContext({
+            ANDROID_DOWNLOAD_URL: 'https://synx.christran.io/download/android',
+          }),
+          params: {},
+          url: new URL('https://synx.test/download/android'),
+          pattern: '/download/android',
         }),
-        params: {},
-      } as any)) as { data: { available: boolean }; init: ResponseInit | null };
-      expect(selfRefResult.data.available).toBe(false);
+      );
+      expect(selfRefResult.data).toMatchObject({ available: false });
       expect(selfRefResult.init?.status).toBe(503);
       expect(new Headers(selfRefResult.init?.headers).get('Cache-Control')).toBe('no-store');
 
-      const httpResult = (await downloadLoader({
-        request,
-        context: createMockContext({
-          ANDROID_DOWNLOAD_URL: 'http://apk.christran.io/synx/synx-5.7.0-41e83f9d.apk',
+      const httpResult = expectDataWithInit(
+        await downloadLoader({
+          request,
+          context: createDownloadContext({
+            ANDROID_DOWNLOAD_URL: 'http://apk.christran.io/synx/synx-5.7.0-41e83f9d.apk',
+          }),
+          params: {},
+          url: new URL('https://synx.test/download/android'),
+          pattern: '/download/android',
         }),
-        params: {},
-      } as any)) as { data: { available: boolean }; init: ResponseInit | null };
-      expect(httpResult.data.available).toBe(false);
+      );
+      expect(httpResult.data).toMatchObject({ available: false });
       expect(httpResult.init?.status).toBe(503);
       expect(new Headers(httpResult.init?.headers).get('Cache-Control')).toBe('no-store');
     });
 
     it('forwards loaderHeaders including Cache-Control: no-store from the headers export', () => {
       const loaderHeaders = new Headers({ 'Cache-Control': 'no-store' });
-      const forwarded = downloadHeaders({ loaderHeaders } as any);
+      const forwarded = downloadHeaders({
+        loaderHeaders,
+        actionHeaders: new Headers(),
+        parentHeaders: new Headers(),
+        errorHeaders: undefined,
+      });
       expect(new Headers(forwarded).get('Cache-Control')).toBe('no-store');
     });
 
@@ -188,9 +251,11 @@ describe('mobile version API and download routes', () => {
       const targetUrl = 'https://apk.christran.io/synx/synx-5.7.0-41e83f9d.apk';
       const data = await downloadLoader({
         request: new Request('https://synx.christran.io/download/android'),
-        context: createMockContext({ ANDROID_DOWNLOAD_URL: targetUrl }),
+        context: createDownloadContext({ ANDROID_DOWNLOAD_URL: targetUrl }),
         params: {},
-      } as any);
+        url: new URL('https://synx.test/download/android'),
+        pattern: '/download/android',
+      });
 
       expect(data).toEqual({
         available: true,
@@ -202,11 +267,13 @@ describe('mobile version API and download routes', () => {
 
       const autoFallbackData = await downloadLoader({
         request: new Request('https://synx.christran.io/download/android?auto=1'),
-        context: createMockContext({
+        context: createDownloadContext({
           ANDROID_DOWNLOAD_URL: 'https://apk.christran.io/synx/synx-latest.apk',
         }),
         params: {},
-      } as any);
+        url: new URL('https://synx.test/download/android'),
+        pattern: '/download/android',
+      });
 
       expect(autoFallbackData).toEqual({
         available: true,
@@ -220,35 +287,47 @@ describe('mobile version API and download routes', () => {
     it('returns 503 with Cache-Control: no-store on ?direct=1 when ANDROID_DOWNLOAD_URL is unavailable', async () => {
       const request = new Request('https://synx.christran.io/download/android?direct=1');
 
-      const unsetRes = (await downloadLoader({
-        request,
-        context: createMockContext(),
-        params: {},
-      } as any)) as Response;
+      const unsetRes = expectResponse(
+        await downloadLoader({
+          request,
+          context: createDownloadContext(),
+          params: {},
+          url: new URL('https://synx.test/download/android'),
+          pattern: '/download/android',
+        }),
+      );
       expect(unsetRes.status).toBe(503);
       expect(unsetRes.headers.get('Cache-Control')).toBe('no-store');
 
-      const httpRes = (await downloadLoader({
-        request,
-        context: createMockContext({
-          ANDROID_DOWNLOAD_URL: 'http://apk.christran.io/synx/synx-5.7.0-41e83f9d.apk',
+      const httpRes = expectResponse(
+        await downloadLoader({
+          request,
+          context: createDownloadContext({
+            ANDROID_DOWNLOAD_URL: 'http://apk.christran.io/synx/synx-5.7.0-41e83f9d.apk',
+          }),
+          params: {},
+          url: new URL('https://synx.test/download/android'),
+          pattern: '/download/android',
         }),
-        params: {},
-      } as any)) as Response;
+      );
       expect(httpRes.status).toBe(503);
       expect(httpRes.headers.get('Cache-Control')).toBe('no-store');
     });
 
     it('redirects to the configured latest APK URL on ?direct=1 when ANDROID_DOWNLOAD_URL is set', async () => {
       const request = new Request('https://synx.christran.io/download/android?direct=1');
-      const context = createMockContext({
+      const context = createDownloadContext({
         ANDROID_DOWNLOAD_URL: 'https://apk.christran.io/synx/synx-5.1.0-latest.apk',
       });
-      const response = (await downloadLoader({
-        request,
-        context,
-        params: {},
-      } as any)) as Response;
+      const response = expectResponse(
+        await downloadLoader({
+          request,
+          context,
+          params: {},
+          url: new URL('https://synx.test/download/android'),
+          pattern: '/download/android',
+        }),
+      );
 
       expect(response.status).toBe(302);
       expect(response.headers.get('Location')).toBe(
@@ -258,15 +337,42 @@ describe('mobile version API and download routes', () => {
     });
 
     it('exports Open Graph meta tags for link previews', () => {
-      const availableMeta = downloadMeta({
-        loaderData: {
-          available: true,
-          downloadUrl: 'https://apk.christran.io/synx/synx-5.7.0-41e83f9d.apk',
-          fileName: 'synx-5.7.0-41e83f9d.apk',
-          version: '5.7.0',
-          autoDownload: false,
+      const availableData = {
+        available: true,
+        downloadUrl: 'https://apk.christran.io/synx/synx-5.7.0-41e83f9d.apk',
+        fileName: 'synx-5.7.0-41e83f9d.apk',
+        version: '5.7.0',
+        autoDownload: false,
+      };
+      const unavailableData = {
+        available: false,
+        downloadUrl: null,
+        fileName: null,
+        version: MOBILE_APP_VERSION,
+        autoDownload: false,
+      };
+      const makeMatches = (
+        loaderData: typeof availableData | typeof unavailableData,
+      ): Parameters<typeof downloadMeta>[0]['matches'] => [
+        { id: 'root', params: {}, pathname: '/', meta: [], loaderData: undefined },
+        {
+          id: 'routes/download.android',
+          params: {},
+          pathname: '/download/android',
+          meta: [],
+          loaderData,
         },
-      } as any);
+      ];
+      const baseMetaArgs = {
+        params: {},
+        location: { pathname: '/download/android', search: '', hash: '', state: null, key: 'k' },
+        error: undefined,
+      };
+      const availableMeta = downloadMeta({
+        ...baseMetaArgs,
+        matches: makeMatches(availableData),
+        loaderData: availableData,
+      });
 
       expect(availableMeta).toContainEqual({ title: 'Download sYnX for Android (v5.7.0)' });
       expect(availableMeta).toContainEqual({
@@ -288,14 +394,10 @@ describe('mobile version API and download routes', () => {
       });
 
       const unavailableMeta = downloadMeta({
-        loaderData: {
-          available: false,
-          downloadUrl: null,
-          fileName: null,
-          version: MOBILE_APP_VERSION,
-          autoDownload: false,
-        },
-      } as any);
+        ...baseMetaArgs,
+        matches: makeMatches(unavailableData),
+        loaderData: unavailableData,
+      });
 
       expect(unavailableMeta).toContainEqual({
         property: 'og:title',
@@ -337,7 +439,7 @@ describe('mobile version API and download routes', () => {
         request,
         context: createMockContext(),
         params: {},
-      } as any);
+      });
       const finalized = finalizeWorkerResponse(request, versionResponse);
       expect(finalized.status).toBe(200);
       expect(finalized.headers.get('X-sYnX-Native-Update-Required')).toBe('1');
@@ -499,10 +601,10 @@ describe('mobile version API and download routes', () => {
         request: versionReq,
         context: createMockContext(),
         params: {},
-      } as any);
+      });
       expect(versionRes.status).toBe(200);
       expect(versionRes.headers.get('X-sYnX-Native-Update-Required')).toBeNull();
-      const body = (await versionRes.json()) as { updateRequired: boolean; isBlocking: boolean };
+      const body = await versionRes.json<{ updateRequired: boolean; isBlocking: boolean }>();
       expect(body.updateRequired).toBe(true);
       expect(body.isBlocking).toBe(false);
     });

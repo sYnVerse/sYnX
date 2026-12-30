@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { createElement, type ComponentProps } from 'react';
 import { env } from 'cloudflare:test';
 import type { ListRow } from '../backend/services/api-helpers.server';
+import { TodoManager } from '../backend/services/to-do-manager';
 import type { ListActionContext } from '../web/app/features/list/actions/context';
 
 type VNode = {
@@ -22,11 +24,19 @@ const mocks = vi.hoisted(() => {
     useCallback: <T extends (...args: never[]) => unknown>(fn: T): T => fn,
     useMemo: <T>(fn: () => T): T => fn(),
     useEffect: () => {},
-    useContext: (ctx: { _currentValue?: unknown }) => ctx?._currentValue,
-    createContext: <T>(defaultValue: T) => ({
-      _currentValue: defaultValue,
-      Provider: ({ children }: { children?: unknown }) => children,
-    }),
+    useContext: (ctx: unknown) =>
+      ctx && typeof ctx === 'object' ? Reflect.get(ctx, '_currentValue') : undefined,
+    createContext: (defaultValue: unknown) => {
+      const ctx = {
+        Provider: ({ children }: { children?: unknown }) => children,
+      };
+      Object.defineProperty(ctx, '_currentValue', {
+        value: defaultValue,
+        writable: true,
+        configurable: true,
+      });
+      return ctx;
+    },
     ...jsxRuntime,
   };
   return { react, jsxRuntime };
@@ -77,6 +87,17 @@ import { handleCreateList } from '../web/app/features/list/actions/lists.server'
 
 import { WebModal } from '~/components/WebModal';
 
+function isVNode(node: unknown): node is VNode {
+  return (
+    typeof node === 'object' &&
+    node !== null &&
+    'type' in node &&
+    'props' in node &&
+    typeof node.props === 'object' &&
+    node.props !== null
+  );
+}
+
 function findNodes(node: unknown, predicate: (n: VNode) => boolean): VNode[] {
   const results: VNode[] = [];
   if (!node || typeof node !== 'object') return results;
@@ -84,13 +105,13 @@ function findNodes(node: unknown, predicate: (n: VNode) => boolean): VNode[] {
     for (const child of node) results.push(...findNodes(child, predicate));
     return results;
   }
-  const vnode = node as VNode;
-  if (vnode.type === WebModal && !vnode.props.open) {
+  if (!isVNode(node)) return results;
+  if (node.type === WebModal && !node.props.open) {
     return results;
   }
-  if (predicate(vnode)) results.push(vnode);
-  if (vnode.props && 'children' in vnode.props) {
-    results.push(...findNodes(vnode.props.children, predicate));
+  if (predicate(node)) results.push(node);
+  if ('children' in node.props) {
+    results.push(...findNodes(node.props.children, predicate));
   }
   return results;
 }
@@ -98,10 +119,30 @@ function findNodes(node: unknown, predicate: (n: VNode) => boolean): VNode[] {
 function nodeText(node: unknown): string {
   if (typeof node === 'string' || typeof node === 'number') return String(node);
   if (Array.isArray(node)) return node.map(nodeText).join('');
-  if (node && typeof node === 'object' && 'props' in node) {
-    return nodeText((node as VNode).props?.children);
+  if (isVNode(node)) {
+    return nodeText(node.props.children);
   }
   return '';
+}
+
+function makeMockFetcher(): ComponentProps<typeof ListDialogs>['listFetcher'] {
+  return {
+    state: 'idle',
+    data: undefined,
+    formMethod: undefined,
+    formAction: undefined,
+    formEncType: undefined,
+    text: undefined,
+    formData: undefined,
+    json: undefined,
+    load: vi.fn(),
+    submit: vi.fn(),
+    Form: Object.assign(
+      ({ children, ...rest }: ComponentProps<'form'>) => createElement('form', rest, children),
+      { $$typeof: Symbol.for('react.forward_ref'), render: () => null },
+    ),
+    reset: vi.fn(),
+  };
 }
 
 function makeListDialogsProps(overrides: Record<string, any> = {}) {
@@ -121,7 +162,7 @@ function makeListDialogsProps(overrides: Record<string, any> = {}) {
     isLoggedIn: false,
     isSharedServerList: false,
     handleGuestAction: vi.fn(),
-    listFetcher: { submit: vi.fn(), state: 'idle', data: undefined } as any,
+    listFetcher: makeMockFetcher(),
 
     listToDelete: null,
     setListToDelete: vi.fn(),
@@ -454,8 +495,26 @@ describe('Create List dialog Enter-key submit and category persistence (#350)', 
       activeListId: undefined,
     });
 
+    const parseSavedLists = (raw: string): Array<{ id: string; category?: string }> => {
+      const parsed: unknown = JSON.parse(raw);
+      if (!Array.isArray(parsed)) {
+        throw new Error('Expected saved guest lists to be an array');
+      }
+      return parsed.map((item) => {
+        if (!item || typeof item !== 'object' || !('id' in item) || typeof item.id !== 'string') {
+          throw new Error('Expected guest list entry with string id');
+        }
+        return {
+          id: item.id,
+          ...('category' in item && typeof item.category === 'string'
+            ? { category: item.category }
+            : {}),
+        };
+      });
+    };
+
     handleGuestAction('createList', { id: 'list-preset', name: 'Work Tasks', category: 'Work' });
-    let saved = JSON.parse(storageState.raw!) as Array<{ id: string; category?: string }>;
+    let saved = parseSavedLists(storageState.raw!);
     expect(saved.find((l) => l.id === 'list-preset')?.category).toBe('Work');
 
     handleGuestAction('createList', {
@@ -463,11 +522,11 @@ describe('Create List dialog Enter-key submit and category persistence (#350)', 
       name: 'Alpha Tasks',
       category: '  Project Alpha  ',
     });
-    saved = JSON.parse(storageState.raw!) as Array<{ id: string; category?: string }>;
+    saved = parseSavedLists(storageState.raw!);
     expect(saved.find((l) => l.id === 'list-custom')?.category).toBe('Project Alpha');
 
     handleGuestAction('createList', { id: 'list-empty', name: 'Plain Tasks', category: '   ' });
-    saved = JSON.parse(storageState.raw!) as Array<{ id: string; category?: string }>;
+    saved = parseSavedLists(storageState.raw!);
     const emptyList = saved.find((l) => l.id === 'list-empty');
     expect(emptyList).toBeDefined();
     expect('category' in emptyList!).toBe(false);
@@ -486,8 +545,8 @@ describe('Create List dialog Enter-key submit and category persistence (#350)', 
       isCollaborative: false,
       activeShareMode: 'private',
       listOwnerId: 'user-350',
-      todoManager: null as any,
-      env: {} as any,
+      todoManager: new TodoManager(env.DB, ''),
+      env,
       scheduleActivityLog: () => {},
       request: new Request('http://localhost/'),
       waitUntil: () => {},

@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { env } from 'cloudflare:test';
+import { createExecutionContext, env } from 'cloudflare:test';
+import { RouterContextProvider } from 'react-router';
+import { cloudflareContext } from '../backend/services/context.server';
 import {
   TodoManager,
   VersionConflictError,
@@ -22,17 +24,14 @@ vi.mock('../backend/services/auth-context.server', () => ({
   getRequestApiAuth: mocks.getRequestApiAuth,
 }));
 
-function makeContext(db: D1Database) {
-  return {
-    cloudflare: {
-      env: { DB: db },
-      ctx: {
-        waitUntil: (p: Promise<unknown>) => {
-          void p;
-        },
-      },
-    },
-  } as any;
+function makeContext(db: D1Database): RouterContextProvider {
+  const ctx = createExecutionContext();
+  vi.spyOn(ctx, 'waitUntil').mockImplementation((p: Promise<unknown>) => {
+    void p;
+  });
+  const provider = new RouterContextProvider();
+  provider.set(cloudflareContext, { env: { ...env, DB: db }, ctx });
+  return provider;
 }
 
 describe('Stage 1b: #300 race fixes, subtask prompt, and review follow-ups', () => {
@@ -46,11 +45,11 @@ describe('Stage 1b: #300 race fixes, subtask prompt, and review follow-ups', () 
       .prepare('SELECT revision FROM lists WHERE id = ?')
       .bind(listId)
       .first<{ revision: number }>();
-    return Number(row?.revision ?? 0);
+    return row?.revision ?? 0;
   }
 
   beforeEach(async () => {
-    db = (env as unknown as { DB: D1Database }).DB;
+    db = env.DB;
     mocks.getRequestApiAuth.mockResolvedValue({ userId: ownerId, email: 'owner@example.com' });
     await db
       .prepare(
@@ -155,10 +154,10 @@ describe('Stage 1b: #300 race fixes, subtask prompt, and review follow-ups', () 
       context: ctx,
     });
     expect(res.status).toBe(200);
-    const body = (await res.json()) as {
+    const body = await res.json<{
       success: boolean;
       todos: Array<{ id: string; version?: number }>;
-    };
+    }>();
     expect(body.success).toBe(true);
     expect(body.todos.map((t) => t.id)).toEqual([c.id, a.id]);
     expect(body.todos.every((t) => t.version === 1)).toBe(true);
@@ -249,11 +248,11 @@ describe('Stage 1b: #300 race fixes, subtask prompt, and review follow-ups', () 
       context: ctx,
     });
     expect(res.status).toBe(409);
-    const body = (await res.json()) as {
+    const body = await res.json<{
       code: string;
       openSubtaskCount: number;
       pendingDeleteCount: number;
-    };
+    }>();
     expect(body.code).toBe('open_subtasks');
     expect(body.openSubtaskCount).toBe(2);
     expect(body.pendingDeleteCount).toBe(1);
@@ -361,11 +360,11 @@ describe('Stage 1b: #300 race fixes, subtask prompt, and review follow-ups', () 
       context: ctx,
     });
     expect(res.status).toBe(409);
-    const body = (await res.json()) as {
+    const body = await res.json<{
       code: string;
       conflictingFields: string[];
       todo: { reminderAt: number; startedAt?: number };
-    };
+    }>();
     expect(body.code).toBe('version_conflict');
     expect(body.conflictingFields).toEqual(['reminderAt']);
     expect(body.todo.reminderAt).toBe(tue);
@@ -429,10 +428,10 @@ describe('Stage 1b: #300 race fixes, subtask prompt, and review follow-ups', () 
       context: ctx,
     });
     expect(staleRepeatRes.status).toBe(200);
-    const staleRepeatBody = (await staleRepeatRes.json()) as {
+    const staleRepeatBody = await staleRepeatRes.json<{
       alreadyCompleted?: boolean;
       rescheduled?: boolean;
-    };
+    }>();
     expect(staleRepeatBody.alreadyCompleted).toBe(true);
     expect(staleRepeatBody.rescheduled).toBe(false);
     expect(await getListRevision()).toBe(revAfterRepeat);
@@ -466,11 +465,11 @@ describe('Stage 1b: #300 race fixes, subtask prompt, and review follow-ups', () 
       context: ctx,
     });
     expect(editConflictRes.status).toBe(409);
-    const editConflictBody = (await editConflictRes.json()) as {
+    const editConflictBody = await editConflictRes.json<{
       code: string;
       conflictingFields: string[];
       todo: { reminderAt: number };
-    };
+    }>();
     expect(editConflictBody.code).toBe('version_conflict');
     expect(editConflictBody.conflictingFields).toEqual(['reminderAt']);
     expect(editConflictBody.todo.reminderAt).toBe(editedReminderAt);
@@ -492,9 +491,9 @@ describe('Stage 1b: #300 race fixes, subtask prompt, and review follow-ups', () 
       context: ctx,
     });
     expect(completeWhileTimedRes.status).toBe(200);
-    const completeWhileTimedBody = (await completeWhileTimedRes.json()) as {
+    const completeWhileTimedBody = await completeWhileTimedRes.json<{
       todo: { completed: boolean; startedAt?: number };
-    };
+    }>();
     expect(completeWhileTimedBody.todo.completed).toBe(true);
     expect(completeWhileTimedBody.todo.startedAt).toBeUndefined();
 

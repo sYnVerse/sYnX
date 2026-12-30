@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { RouterContextProvider } from 'react-router';
-import { env } from 'cloudflare:test';
+import { createExecutionContext, env } from 'cloudflare:test';
 
 let currentApiUser: { userId: string; email: string; token: string } | null = null;
 vi.mock('../backend/services/auth-context.server', async (importOriginal) => {
@@ -44,12 +44,8 @@ function makeContext(dbOverride?: D1Database, envOverrides: Record<string, unkno
   };
   const ctx = new RouterContextProvider();
   ctx.set(cloudflareContext, {
-    env: {
-      ...env,
-      ...envOverrides,
-      DB: dbOverride ?? env.DB,
-    } as unknown as Env,
-    ctx: { waitUntil: () => {}, passThroughOnException: () => {} } as unknown as ExecutionContext,
+    env: Object.assign({}, env, envOverrides, { DB: dbOverride ?? env.DB }),
+    ctx: createExecutionContext(),
   });
   return ctx;
 }
@@ -72,60 +68,79 @@ function makeFailingWriteDb(
   secretMsg = 'D1_ERROR: SQLITE_BUSY: secret',
 ): D1Database {
   const shouldFailSql = (sql: string) => /^\s*(INSERT|UPDATE|DELETE)\b/i.test(sql);
-  return {
-    prepare(sql: string) {
-      if (shouldFailSql(sql)) {
-        const fail = async () => {
-          throw new Error(secretMsg);
-        };
-        const stmt = {
-          bind: () => stmt,
-          first: fail,
-          run: fail,
-          all: fail,
-          raw: fail,
-        };
-        return stmt as unknown as D1PreparedStatement;
-      }
-      return realDb.prepare(sql);
-    },
-    async batch() {
-      throw new Error(secretMsg);
-    },
-    async exec() {
-      throw new Error(secretMsg);
-    },
-    async dump() {
-      throw new Error(secretMsg);
-    },
-  } as unknown as D1Database;
-}
-
-function makeAlwaysFailingDb(secretMsg = 'D1_ERROR: SQLITE_BUSY: secret'): D1Database {
   const fail = async () => {
     throw new Error(secretMsg);
   };
-  const stmt = {
-    bind: () => stmt,
-    first: fail,
-    run: fail,
-    all: fail,
-    raw: fail,
+  function wrapFailingStmt(stmt: D1PreparedStatement): D1PreparedStatement {
+    return new Proxy(stmt, {
+      get(target, prop) {
+        if (prop === 'bind') {
+          return () => wrapFailingStmt(target);
+        }
+        if (prop === 'first' || prop === 'run' || prop === 'all' || prop === 'raw') {
+          return fail;
+        }
+        const value = Reflect.get(target, prop, target);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
+  }
+  return new Proxy(realDb, {
+    get(target, prop) {
+      if (prop === 'prepare') {
+        return (sql: string) =>
+          shouldFailSql(sql) ? wrapFailingStmt(target.prepare(sql)) : target.prepare(sql);
+      }
+      if (prop === 'batch' || prop === 'exec' || prop === 'dump') {
+        return fail;
+      }
+      const value = Reflect.get(target, prop, target);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
+}
+
+function makeAlwaysFailingDb(
+  realDb: D1Database,
+  secretMsg = 'D1_ERROR: SQLITE_BUSY: secret',
+): D1Database {
+  const fail = async () => {
+    throw new Error(secretMsg);
   };
-  return {
-    prepare: () => stmt as unknown as D1PreparedStatement,
-    batch: fail,
-    exec: fail,
-    dump: fail,
-  } as unknown as D1Database;
+  function wrapFailingStmt(stmt: D1PreparedStatement): D1PreparedStatement {
+    return new Proxy(stmt, {
+      get(target, prop) {
+        if (prop === 'bind') {
+          return () => wrapFailingStmt(target);
+        }
+        if (prop === 'first' || prop === 'run' || prop === 'all' || prop === 'raw') {
+          return fail;
+        }
+        const value = Reflect.get(target, prop, target);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
+  }
+  return new Proxy(realDb, {
+    get(target, prop) {
+      if (prop === 'prepare') {
+        return (sql: string) => wrapFailingStmt(target.prepare(sql));
+      }
+      if (prop === 'batch' || prop === 'exec' || prop === 'dump') {
+        return fail;
+      }
+      const value = Reflect.get(target, prop, target);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
 }
 
 async function expectValidation400(res: Response, expectedPath: string) {
   expect(res.status).toBe(400);
-  const body = (await res.json()) as {
+  const body = await res.json<{
     error: string;
     issues?: Array<{ path: string; message: string }>;
-  };
+  }>();
   expect(typeof body.error).toBe('string');
   expect(body.error.length).toBeGreaterThan(0);
   expect(Array.isArray(body.issues)).toBe(true);
@@ -311,10 +326,10 @@ describe('API v1 request-body validation and 500 error handling (#318)', () => {
       pattern: '/api/v1/todos/:id',
     });
     expect(conflictRes.status).toBe(409);
-    const conflictJson = (await conflictRes.json()) as {
+    const conflictJson = await conflictRes.json<{
       code: string;
       conflictingFields: string[];
-    };
+    }>();
     expect(conflictJson.code).toBe('version_conflict');
     expect(conflictJson.conflictingFields).toEqual(['text']);
 
@@ -330,7 +345,7 @@ describe('API v1 request-body validation and 500 error handling (#318)', () => {
       pattern: '/api/v1/todos/:id/completed',
     });
     expect(openSubRes.status).toBe(409);
-    expect(((await openSubRes.json()) as { code: string }).code).toBe('open_subtasks');
+    expect((await openSubRes.json<{ code: string }>()).code).toBe('open_subtasks');
 
     // POST /api/v1/todos/reorder: validation failure, malformed JSON, and preserved domain 400
     await expectMalformedJson400(
@@ -440,7 +455,7 @@ describe('API v1 request-body validation and 500 error handling (#318)', () => {
       pattern: '/api/v1/todos/:id/start',
     });
     expect(staleDelete.status).toBe(409);
-    expect(((await staleDelete.json()) as { code: string }).code).toBe('version_conflict');
+    expect((await staleDelete.json<{ code: string }>()).code).toBe('version_conflict');
 
     // DELETE start with empty body -> 200
     const cancelEmpty = await todoStartAction({
@@ -485,7 +500,7 @@ describe('API v1 request-body validation and 500 error handling (#318)', () => {
       pattern: '/api/v1/todos/:id/undo-repeat',
     });
     expect(undoEmpty.status).toBe(200);
-    expect(((await undoEmpty.json()) as { undone: boolean }).undone).toBe(true);
+    expect((await undoEmpty.json<{ undone: boolean }>()).undone).toBe(true);
   });
 
   it('validates settings, time-zone, display-name-suggestion, delete-requests, devices, and update-notify with Valibot', async () => {
@@ -680,7 +695,7 @@ describe('API v1 request-body validation and 500 error handling (#318)', () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const task = await manager.create('Will fail on write');
 
-    const alwaysFailCtx = makeContext(makeAlwaysFailingDb());
+    const alwaysFailCtx = makeContext(makeAlwaysFailingDb(db));
     const writeFailCtx = makeContext(makeFailingWriteDb(db));
 
     // Routes whose DB failure happens right after parseJsonBody
@@ -812,7 +827,7 @@ describe('API v1 request-body validation and 500 error handling (#318)', () => {
   it('validates sessions, sessions/revoke, and dev/test-login with allowEmpty and 500 D1 failure handling', async () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const ctx = makeContext();
-    const alwaysFailCtx = makeContext(makeAlwaysFailingDb());
+    const alwaysFailCtx = makeContext(makeAlwaysFailingDb(db));
 
     // POST /api/v1/sessions (empty body, valid body, malformed JSON, validation failure, 500 D1 failure)
     const sessionEmpty = await sessionsAction({
@@ -823,7 +838,7 @@ describe('API v1 request-body validation and 500 error handling (#318)', () => {
       pattern: '/api/v1/sessions',
     });
     expect(sessionEmpty.status).toBe(200);
-    const { sessionId } = (await sessionEmpty.json()) as { sessionId: string };
+    const { sessionId } = await sessionEmpty.json<{ sessionId: string }>();
     expect(typeof sessionId).toBe('string');
 
     const sessionValid = await sessionsAction({
@@ -916,7 +931,7 @@ describe('API v1 request-body validation and 500 error handling (#318)', () => {
 
     // POST /api/v1/dev/test-login (empty body, valid body, malformed JSON, validation failure, 500 D1 failure)
     const devCtx = makeContext(undefined, { ALLOW_DEV_TEST_AUTH: 'true' });
-    const devFailCtx = makeContext(makeAlwaysFailingDb(), { ALLOW_DEV_TEST_AUTH: 'true' });
+    const devFailCtx = makeContext(makeAlwaysFailingDb(db), { ALLOW_DEV_TEST_AUTH: 'true' });
 
     const devEmpty = await devTestLoginAction({
       request: new Request('http://127.0.0.1:8787/api/v1/dev/test-login', { method: 'POST' }),
@@ -926,7 +941,7 @@ describe('API v1 request-body validation and 500 error handling (#318)', () => {
       pattern: '/api/v1/dev/test-login',
     });
     expect(devEmpty.status).toBe(200);
-    expect((await devEmpty.json()) as { userId: string; email: string }).toMatchObject({
+    expect(await devEmpty.json<{ userId: string; email: string }>()).toMatchObject({
       userId: 'user_mobile_e2e',
       email: 'user_mobile_e2e@e2e.local',
     });
@@ -943,7 +958,7 @@ describe('API v1 request-body validation and 500 error handling (#318)', () => {
       pattern: '/api/v1/dev/test-login',
     });
     expect(devValid.status).toBe(200);
-    expect((await devValid.json()) as { userId: string; email: string }).toMatchObject({
+    expect(await devValid.json<{ userId: string; email: string }>()).toMatchObject({
       userId: 'qa_user',
       email: 'qa@example.com',
     });

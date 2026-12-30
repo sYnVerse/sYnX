@@ -46,7 +46,7 @@ describe('web task-fields.server cross-list move (#396)', () => {
       request: new Request('https://synx.christran.io/', { method: 'POST' }),
       formData,
       db: workerEnv.DB,
-      env: { DB: workerEnv.DB } as unknown as Env,
+      env: workerEnv,
       activeListId: sourceListId,
       isLoggedIn: true,
       userId,
@@ -75,7 +75,7 @@ describe('web task-fields.server cross-list move (#396)', () => {
 
     const res = await handleUpdateTodoFields(buildContext(fd));
     expect(res).not.toBeInstanceOf(Response);
-    expect((res as { success: boolean }).success).toBe(true);
+    expect(res).toMatchObject({ success: true });
 
     const srcTodos = await new TodoManager(workerEnv.DB, sourceListId).list();
     const destTodos = await new TodoManager(workerEnv.DB, destListId).list();
@@ -92,14 +92,16 @@ describe('web task-fields.server cross-list move (#396)', () => {
     missingFd.set('targetListId', 'does-not-exist');
     const missingRes = await handleUpdateTodoFields(buildContext(missingFd));
     expect(missingRes).toBeInstanceOf(Response);
-    expect((missingRes as Response).status).toBe(404);
+    if (!(missingRes instanceof Response)) throw new Error('Expected Response');
+    expect(missingRes.status).toBe(404);
 
     const deniedFd = new FormData();
     deniedFd.set('id', parent.id);
     deniedFd.set('targetListId', privateListId);
     const deniedRes = await handleUpdateTodoFields(buildContext(deniedFd));
     expect(deniedRes).toBeInstanceOf(Response);
-    expect((deniedRes as Response).status).toBe(403);
+    if (!(deniedRes instanceof Response)) throw new Error('Expected Response');
+    expect(deniedRes.status).toBe(403);
   });
 
   it('rejects moving a subtask independently', async () => {
@@ -113,6 +115,7 @@ describe('web task-fields.server cross-list move (#396)', () => {
 
     const res = await handleUpdateTodoFields(buildContext(fd));
     expect(res).toBeInstanceOf(Response);
-    expect((res as Response).status).toBe(400);
+    if (!(res instanceof Response)) throw new Error('Expected Response');
+    expect(res.status).toBe(400);
   });
 });

@@ -163,7 +163,7 @@ describe('list activity log', () => {
       .prepare('SELECT COUNT(*) AS c FROM list_activity WHERE list_id = ?')
       .bind('guest-nonexistent-list')
       .first<{ c: number }>();
-    expect(Number(row?.c || 0)).toBe(0);
+    expect(row?.c ?? 0).toBe(0);
   });
 
   it('logs task_completed when completing or rescheduling a recurring task', async () => {

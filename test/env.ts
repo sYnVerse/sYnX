@@ -16,4 +16,5 @@ declare module 'cloudflare:test' {
     migrations: D1Migration[],
     migrationsTableName?: string,
   ): Promise<void>;
+  export function createExecutionContext(): ExecutionContext;
 }

@@ -15,12 +15,10 @@ const mocks = vi.hoisted(() => {
     key: key ?? null,
   });
   const jsxRuntime = { jsx, jsxs: jsx, jsxDEV: jsx, Fragment: Symbol.for('react.fragment') };
+  const isZeroArgFn = (value: unknown): value is () => unknown => typeof value === 'function';
   const react: Record<string, unknown> = {
     ...jsxRuntime,
-    useState: <T>(initial: T | (() => T)) => [
-      typeof initial === 'function' ? (initial as () => T)() : initial,
-      vi.fn(),
-    ],
+    useState: (initial: unknown) => [isZeroArgFn(initial) ? initial() : initial, vi.fn()],
     useRef: <T>(initial: T) => ({ current: initial }),
     useMemo: <T>(factory: () => T) => factory(),
     useCallback: <T extends (...args: never[]) => unknown>(fn: T) => fn,
@@ -400,7 +398,7 @@ describe('mobile timeFormatPreferences service & wiring', () => {
     expect(listener).toHaveBeenCalledTimes(2);
 
     // Invalid runtime value falls back to auto.
-    await setTimeFormatPreference('invalid' as TimeFormatPreference);
+    await Reflect.apply(setTimeFormatPreference, undefined, ['invalid']);
     expect(getTimeFormatPreference()).toBe('auto');
     expect(mocks.storage.get(STORAGE_KEY_TIME_FORMAT)).toBe('auto');
     expect(listener).toHaveBeenCalledTimes(3);
@@ -435,7 +433,11 @@ describe('mobile timeFormatPreferences service & wiring', () => {
       (el) => el.type === mocks.TouchableOpacity && el.props.testID === 'settings-time-format-12h',
     );
     expect(opt12?.props.accessibilityState).toEqual({ selected: false });
-    (opt12!.props.onPress as () => void)();
+    const onPress = opt12?.props.onPress;
+    expect(typeof onPress).toBe('function');
+    if (typeof onPress === 'function') {
+      Reflect.apply(onPress, undefined, []);
+    }
     expect(triggerImpact).toHaveBeenCalledTimes(1);
     expect(mocks.setTimeFormat).toHaveBeenCalledWith('12h');
 
@@ -471,7 +473,11 @@ describe('mobile timeFormatPreferences service & wiring', () => {
     expect(pickerSwitch?.props.value).toBe(false);
     expect(pickerSwitch?.props.accessibilityLabel).toBe('Use 24-hour time picker');
 
-    (pickerSwitch!.props.onValueChange as (val: boolean) => void)(true);
+    const onValueChange = pickerSwitch?.props.onValueChange;
+    expect(typeof onValueChange).toBe('function');
+    if (typeof onValueChange === 'function') {
+      Reflect.apply(onValueChange, undefined, [true]);
+    }
     expect(triggerImpact).toHaveBeenCalledTimes(1);
     expect(mocks.setUse24HourPicker).toHaveBeenCalledWith(true);
 

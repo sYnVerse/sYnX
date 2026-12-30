@@ -6,7 +6,11 @@ import type { ReleaseNote } from '../mobile/src/shared/changelog';
 // inset responsiveness, pinned header/footer, and short/long ScrollView layout.
 
 const mocks = vi.hoisted(() => {
-  (globalThis as unknown as { __DEV__?: boolean }).__DEV__ = false;
+  Object.defineProperty(globalThis, '__DEV__', {
+    value: false,
+    writable: true,
+    configurable: true,
+  });
 
   const viewport = {
     windowHeight: 840,
@@ -154,6 +158,31 @@ const { View, TouchableOpacity, ScrollView, Modal } = mocks.reactNative;
 
 type El = { type: unknown; props: Record<string, unknown>; key: unknown };
 
+function isEl(node: unknown): node is El {
+  return (
+    typeof node === 'object' &&
+    node !== null &&
+    'type' in node &&
+    'props' in node &&
+    typeof node.props === 'object' &&
+    node.props !== null
+  );
+}
+
+function asEl(node: unknown, label = 'element'): El {
+  if (!isEl(node)) {
+    throw new Error(`Expected rendered ${label}`);
+  }
+  return node;
+}
+
+function asElArray(children: unknown): El[] {
+  if (!Array.isArray(children)) {
+    throw new Error('Expected children array');
+  }
+  return children.filter(isEl);
+}
+
 function walk(node: unknown, visit: (el: El) => void): void {
   if (
     node == null ||
@@ -167,8 +196,9 @@ function walk(node: unknown, visit: (el: El) => void): void {
     for (const child of node) walk(child, visit);
     return;
   }
-  visit(node as El);
-  walk((node as El).props?.children, visit);
+  if (!isEl(node)) return;
+  visit(node);
+  walk(node.props.children, visit);
 }
 
 function findAll(tree: unknown, pred: (el: El) => boolean): El[] {
@@ -182,22 +212,33 @@ function findAll(tree: unknown, pred: (el: El) => boolean): El[] {
 function collectText(node: unknown): string {
   if (typeof node === 'string' || typeof node === 'number') return String(node);
   if (Array.isArray(node)) return node.map(collectText).join('');
-  if (node && typeof node === 'object' && 'props' in node) {
-    return collectText((node as El).props?.children);
+  if (isEl(node)) {
+    return collectText(node.props.children);
   }
   return '';
 }
 
 function renderChangelogModal(props: Partial<ComponentProps<typeof ChangelogModal>> = {}) {
   const onClose = vi.fn();
-  const root = ChangelogModal({
-    visible: true,
-    onClose,
-    ...props,
-  }) as unknown as El;
+  const root = asEl(
+    ChangelogModal({
+      visible: true,
+      onClose,
+      ...props,
+    }),
+    'ChangelogModal root',
+  );
   const modalTree =
     root.type === MobileModal
-      ? (MobileModal(root.props as unknown as ComponentProps<typeof MobileModal>) as unknown as El)
+      ? asEl(
+          MobileModal({
+            visible: true,
+            onRequestClose: onClose,
+            children: null,
+            ...root.props,
+          }),
+          'MobileModal tree',
+        )
       : root;
   return { root, modalTree, onClose };
 }
@@ -300,7 +341,7 @@ describe('ChangelogModal layout and rendering (#351)', () => {
     // Usable height: 900 - 40 - 48 = 812 => 80% = 650
     expect(contentStyle.maxHeight).toBe(650);
 
-    const modalCard = root.props.children as El;
+    const modalCard = asEl(root.props.children, 'modalCard');
     expect(modalCard.type).toBe(View);
     const cardStyle = mocks.flattenStyle(modalCard.props.style);
     expect(cardStyle.maxHeight).toBe(650);
@@ -309,7 +350,7 @@ describe('ChangelogModal layout and rendering (#351)', () => {
     expect(cardStyle.flexShrink).toBe(1);
 
     // Header and footer sit outside ScrollView with flexShrink: 0 so they stay pinned.
-    const cardChildren = (modalCard.props.children as El[]).filter(Boolean);
+    const cardChildren = asElArray(modalCard.props.children);
     expect(cardChildren).toHaveLength(3);
     const [headerEl, scrollEl, footerEl] = cardChildren;
     expect(headerEl.type).toBe(View);
@@ -350,13 +391,13 @@ describe('ChangelogModal layout and rendering (#351)', () => {
     ];
 
     const { root } = renderChangelogModal({ releases: shortReleases });
-    const modalCard = root.props.children as El;
+    const modalCard = asEl(root.props.children, 'modalCard');
     const cardStyle = mocks.flattenStyle(modalCard.props.style);
     expect(cardStyle.height).toBeUndefined();
     expect(cardStyle.minHeight).toBeUndefined();
     expect(cardStyle.maxHeight).toBe(624);
 
-    const [, scrollEl] = (modalCard.props.children as El[]).filter(Boolean);
+    const [, scrollEl] = asElArray(modalCard.props.children);
     const scrollStyle = mocks.flattenStyle(scrollEl.props.style);
     expect(scrollStyle.flex).toBeUndefined();
     expect(scrollStyle.flexGrow).toBe(0);

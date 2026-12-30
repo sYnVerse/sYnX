@@ -150,16 +150,16 @@ describe('APNs direct HTTP/2 push service', () => {
     expect(fetchSpy).toHaveBeenCalledTimes(1);
     const [url, init] = fetchSpy.mock.calls[0];
     expect(url).toBe(`${APNS_SANDBOX_HOST}/3/device/abcdef1234567890`);
-    const headers = init?.headers as Record<string, string>;
-    expect(headers.authorization).toMatch(/^bearer /);
-    expect(headers['apns-topic']).toBe('io.christran.synx');
-    expect(headers['apns-push-type']).toBe('alert');
-    expect(headers['apns-priority']).toBe('10');
-    expect(new TextEncoder().encode(headers['apns-collapse-id']).byteLength).toBeLessThanOrEqual(
-      64,
-    );
+    const headers = new Headers(init?.headers);
+    expect(headers.get('authorization')).toMatch(/^bearer /);
+    expect(headers.get('apns-topic')).toBe('io.christran.synx');
+    expect(headers.get('apns-push-type')).toBe('alert');
+    expect(headers.get('apns-priority')).toBe('10');
+    expect(
+      new TextEncoder().encode(headers.get('apns-collapse-id') ?? '').byteLength,
+    ).toBeLessThanOrEqual(64);
 
-    const parsed = JSON.parse(String(init?.body));
+    const parsed = JSON.parse(typeof init?.body === 'string' ? init.body : '');
     expect(parsed.aps).toEqual({
       alert: { title: 'Errands', body: 'Buy milk' },
       sound: 'default',
@@ -187,11 +187,11 @@ describe('APNs direct HTTP/2 push service', () => {
     expect(ok).toBe(true);
     const [url, init] = fetchSpy.mock.calls[0];
     expect(url).toBe(`${APNS_PRODUCTION_HOST}/3/device/ios-tok-1`);
-    const headers = init?.headers as Record<string, string>;
-    expect(headers['apns-push-type']).toBe('background');
-    expect(headers['apns-priority']).toBe('5');
-    expect(headers['apns-collapse-id']).toBe('sync-l1');
-    expect(JSON.parse(String(init?.body))).toEqual({
+    const headers = new Headers(init?.headers);
+    expect(headers.get('apns-push-type')).toBe('background');
+    expect(headers.get('apns-priority')).toBe('5');
+    expect(headers.get('apns-collapse-id')).toBe('sync-l1');
+    expect(JSON.parse(typeof init?.body === 'string' ? init.body : '')).toEqual({
       aps: { 'content-available': 1 },
       type: 'sync_list',
       listId: 'l1',
@@ -373,7 +373,7 @@ describe('APNs direct HTTP/2 push service', () => {
     const resp = await updateNotifyAction({
       request: req,
       params: {},
-      context: mockContext as never,
+      context: mockContext,
     });
     expect(resp.status).toBe(200);
     expect(await resp.json()).toEqual({ targeted: 1, sent: 1, failed: 0 });

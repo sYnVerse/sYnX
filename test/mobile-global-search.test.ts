@@ -3,7 +3,11 @@ import { findFirst, collectText } from './helpers/jsxTree';
 import { searchCrossList } from '../shared/global-search';
 
 const mocks = vi.hoisted(() => {
-  (globalThis as Record<string, unknown>).__DEV__ = false;
+  Object.defineProperty(globalThis, '__DEV__', {
+    value: false,
+    configurable: true,
+    writable: true,
+  });
   const jsx = (type: unknown, props: Record<string, unknown> | null, key?: unknown) => ({
     type,
     props: props ?? {},
@@ -108,8 +112,10 @@ describe('mobile GlobalSearchResults (#395)', () => {
     expect(listBtn).toBeTruthy();
     expect(taskBtn).toBeTruthy();
 
-    (listBtn!.props.onPress as () => void)();
-    (taskBtn!.props.onPress as () => void)();
+    expect(typeof listBtn!.props.onPress).toBe('function');
+    expect(typeof taskBtn!.props.onPress).toBe('function');
+    if (typeof listBtn!.props.onPress === 'function') listBtn!.props.onPress();
+    if (typeof taskBtn!.props.onPress === 'function') taskBtn!.props.onPress();
     expect(onSelectList).toHaveBeenCalledWith({ id: 'l1', name: 'Groceries' });
     expect(onSelectTask).toHaveBeenCalledWith(expect.objectContaining({ id: 't1', listId: 'l1' }));
   });

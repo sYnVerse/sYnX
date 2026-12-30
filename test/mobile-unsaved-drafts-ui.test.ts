@@ -3,7 +3,7 @@ import { findFirst, collectText } from './helpers/jsxTree';
 import { UNSAVED_EDIT_BADGE_LABEL, type TodoItem, type TodoList } from '../shared';
 
 const mocks = vi.hoisted(() => {
-  let hookStates: unknown[] = [];
+  let hookStates: any[] = [];
   let hookIndex = 0;
 
   const resetHooks = () => {
@@ -25,27 +25,32 @@ const mocks = vi.hoisted(() => {
     useState: <T>(initial: T | (() => T)) => {
       const idx = hookIndex++;
       if (!(idx in hookStates)) {
-        hookStates[idx] = typeof initial === 'function' ? (initial as () => T)() : initial;
+        const isInitFn = (value: T | (() => T)): value is () => T => typeof value === 'function';
+        hookStates[idx] = isInitFn(initial) ? initOrVal(initial) : initial;
+      }
+      function initOrVal(fn: () => T): T {
+        return fn();
       }
       const setState = (next: T | ((prev: T) => T)) => {
-        hookStates[idx] =
-          typeof next === 'function' ? (next as (prev: T) => T)(hookStates[idx] as T) : next;
+        const isUpdater = (value: T | ((prev: T) => T)): value is (prev: T) => T =>
+          typeof value === 'function';
+        hookStates[idx] = isUpdater(next) ? next(hookStates[idx]) : next;
       };
-      return [hookStates[idx] as T, setState] as const;
+      return [hookStates[idx], setState] as const;
     },
-    useRef: <T>(initial: T) => {
+    useRef: <T>(initial: T): { current: T } => {
       const idx = hookIndex++;
       if (!(idx in hookStates)) {
         hookStates[idx] = { current: initial };
       }
-      return hookStates[idx] as { current: T };
+      return hookStates[idx];
     },
-    useId: () => {
+    useId: (): string => {
       const idx = hookIndex++;
       if (!(idx in hookStates)) {
         hookStates[idx] = `modal-id-${idx}`;
       }
-      return hookStates[idx] as string;
+      return hookStates[idx];
     },
     useSyncExternalStore: <T>(
       _subscribe: (onStoreChange: () => void) => () => void,
@@ -240,24 +245,37 @@ vi.mock('../mobile/src/hooks/useSetTodoCompleted', () => ({
 import { TaskRow } from '../mobile/src/components/TaskRow';
 import { ListRow } from '../mobile/src/components/ListRow';
 
+function isRenderedElement(
+  node: unknown,
+): node is { type: unknown; props: Record<string, unknown> } {
+  return (
+    typeof node === 'object' &&
+    node !== null &&
+    'type' in node &&
+    'props' in node &&
+    typeof node.props === 'object' &&
+    node.props !== null
+  );
+}
+
 function expandTree(node: unknown): unknown {
   if (node == null || typeof node !== 'object') return node;
   if (Array.isArray(node)) return node.map(expandTree);
-  const el = node as { type: unknown; props: Record<string, unknown> };
-  if (typeof el.type === 'function' && !mocks.primitives.has(el.type)) {
-    const rendered = (el.type as (props: Record<string, unknown>) => unknown)(el.props);
+  if (!isRenderedElement(node)) return node;
+  if (typeof node.type === 'function' && !mocks.primitives.has(node.type)) {
+    const rendered = Reflect.apply(node.type, undefined, [node.props]);
     return expandTree(rendered);
   }
-  if (el.props?.children !== undefined) {
+  if (node.props.children !== undefined) {
     return {
-      ...el,
+      ...node,
       props: {
-        ...el.props,
-        children: expandTree(el.props.children),
+        ...node.props,
+        children: expandTree(node.props.children),
       },
     };
   }
-  return el;
+  return node;
 }
 
 const sampleTask: TodoItem = {
@@ -341,7 +359,7 @@ describe('mobile unsaved draft UI indicators (#340)', () => {
         clean,
         (el) =>
           typeof el.props.accessibilityLabel === 'string' &&
-          String(el.props.accessibilityLabel).includes('unsaved edit'),
+          el.props.accessibilityLabel.includes('unsaved edit'),
       ),
     ).toBeNull();
   });

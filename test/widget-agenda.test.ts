@@ -210,19 +210,24 @@ type TreeNode = {
   props?: Record<string, unknown> & { children?: TreeNode | TreeNode[] };
 };
 
+function isCallableNode(
+  value: unknown,
+): value is { type: (p: Record<string, unknown>) => unknown; props: Record<string, unknown> } {
+  return (
+    value !== null &&
+    typeof value === 'object' &&
+    'type' in value &&
+    typeof value.type === 'function' &&
+    'props' in value &&
+    value.props !== null &&
+    typeof value.props === 'object'
+  );
+}
+
 function normalizeNode(node: unknown): unknown {
   let cur = node;
-  while (
-    cur &&
-    typeof cur === 'object' &&
-    'type' in cur &&
-    typeof (cur as { type?: unknown }).type === 'function'
-  ) {
-    const el = cur as {
-      type: (p: Record<string, unknown>) => unknown;
-      props: Record<string, unknown>;
-    };
-    cur = el.type(el.props);
+  while (isCallableNode(cur)) {
+    cur = cur.type(cur.props);
   }
   return cur;
 }
@@ -293,8 +298,11 @@ function makeTodo(overrides: Partial<TodoItem> & { id: string; text: string }): 
 function getOpenUrl(node: TreeNode): string | undefined {
   const mods = node.props?.modifiers;
   if (!Array.isArray(mods)) return undefined;
-  const mod = (mods as { $type?: string; url?: string }[]).find((m) => m.$type === 'openURL');
-  return mod?.url;
+  const mod = mods.find(
+    (m): m is { $type?: string; url?: string } =>
+      m !== null && typeof m === 'object' && '$type' in m && m.$type === 'openURL',
+  );
+  return typeof mod?.url === 'string' ? mod.url : undefined;
 }
 
 function makeAgendaFixture(now: number): AgendaWidgetSnapshot {
@@ -463,7 +471,7 @@ describe('AgendaWidget (#346)', () => {
     expect(collectText(emptyTree)).toContain('All caught up for today');
 
     const buttons = collectNodes(emptyTree, (n) => n.type === 'Button');
-    const targets = buttons.map((b) => String(b.props?.target ?? ''));
+    const targets = buttons.map((b) => (typeof b.props?.target === 'string' ? b.props.target : ''));
     const openUrls = buttons.map((b) => getOpenUrl(b)).filter((u): u is string => Boolean(u));
     expect(targets.some((t) => t.startsWith('open:'))).toBe(false);
     expect(openUrls).toContain(OPEN_CALENDAR_URL);
@@ -485,7 +493,10 @@ describe('AgendaWidget (#346)', () => {
     expect(countOpenUrlButtons(tree, 'synx://list/list-b?task=t-2')).toBe(1);
     expect(countOpenUrlButtons(tree, 'synx://list/list-a?task=t-1')).toBe(1);
 
-    const afterComplete = (completeBtn!.props!.onButtonPressed as () => AgendaWidgetSnapshot)();
+    const completePress = completeBtn!.props!.onButtonPressed;
+    expect(typeof completePress).toBe('function');
+    if (typeof completePress !== 'function') throw new Error('expected function');
+    const afterComplete: AgendaWidgetSnapshot = Reflect.apply(completePress, undefined, []);
     expect(afterComplete.overdueCount).toBe(0);
     expect(afterComplete.totalCount).toBe(1);
     expect(afterComplete.pendingOps).toHaveLength(1);
@@ -498,7 +509,10 @@ describe('AgendaWidget (#346)', () => {
       'undo:t-1',
     );
     expect(undoBtn).toBeDefined();
-    const afterUndo = (undoBtn!.props!.onButtonPressed as () => AgendaWidgetSnapshot)();
+    const undoPress = undoBtn!.props!.onButtonPressed;
+    expect(typeof undoPress).toBe('function');
+    if (typeof undoPress !== 'function') throw new Error('expected function');
+    const afterUndo: AgendaWidgetSnapshot = Reflect.apply(undoPress, undefined, []);
     expect(afterUndo.overdueCount).toBe(1);
     expect(afterUndo.totalCount).toBe(2);
     expect(afterUndo.pendingOps[1].completed).toBe(false);
@@ -519,7 +533,7 @@ describe('AgendaWidget (#346)', () => {
     expect(merged.overdueCount).toBe(0);
 
     // Replay drains AgendaWidget ops
-    mocks.widgetSnapshots.set('AgendaWidget', coldStartSnap as unknown as Record<string, unknown>);
+    mocks.widgetSnapshots.set('AgendaWidget', { ...coldStartSnap });
     await drainAndReplayPendingWidgetOps();
     expect(mocks.apiClient.post).toHaveBeenCalledWith(
       '/api/v1/todos/t-1/completed',
@@ -543,13 +557,15 @@ describe('AgendaWidget (#346)', () => {
     });
 
     await syncAgendaWidget(undefined, { now }, 'user-1');
-    const snap = mocks.widgetSnapshots.get('AgendaWidget') as unknown as AgendaWidgetSnapshot;
-    expect(snap.isLoggedIn).toBe(true);
-    expect(snap.tasks.map((t) => t.id)).toEqual(['t-today']);
+    const snap = mocks.widgetSnapshots.get('AgendaWidget');
+    expect(snap?.isLoggedIn).toBe(true);
+    expect(Array.isArray(snap?.tasks) ? snap.tasks.map((t: { id: string }) => t.id) : []).toEqual([
+      't-today',
+    ]);
 
     resetWidgetsLoggedOut();
-    const loggedOut = mocks.widgetSnapshots.get('AgendaWidget') as unknown as AgendaWidgetSnapshot;
-    expect(loggedOut.isLoggedIn).toBe(false);
-    expect(loggedOut.tasks).toEqual([]);
+    const loggedOut = mocks.widgetSnapshots.get('AgendaWidget');
+    expect(loggedOut?.isLoggedIn).toBe(false);
+    expect(loggedOut?.tasks).toEqual([]);
   });
 });

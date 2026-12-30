@@ -112,7 +112,7 @@ describe('Move tasks between lists API (#396)', () => {
 
     const res = await putTodo('todo-1', { listId: 'list-dest' });
     expect(res.status).toBe(200);
-    const json = (await res.json()) as {
+    const json = await res.json<{
       success: boolean;
       todo: {
         id: string;
@@ -121,7 +121,7 @@ describe('Move tasks between lists API (#396)', () => {
         durationMinutes: number;
         startedAt: number;
       };
-    };
+    }>();
     expect(json.success).toBe(true);
     expect(json.todo.listId).toBe('list-dest');
     expect(json.todo.priority).toBe('high');
@@ -189,8 +189,8 @@ describe('Move tasks between lists API (#396)', () => {
       .prepare("SELECT revision FROM lists WHERE id = 'list-dest'")
       .first<{ revision: number }>();
 
-    expect(Number(afterSrc?.revision)).toBe(Number(beforeSrc?.revision ?? 0) + 1);
-    expect(Number(afterDest?.revision)).toBe(Number(beforeDest?.revision ?? 0) + 1);
+    expect(afterSrc?.revision).toBe((beforeSrc?.revision ?? 0) + 1);
+    expect(afterDest?.revision).toBe((beforeDest?.revision ?? 0) + 1);
   });
 
   it('rejects moving a subtask independently (400) and leaves it in source list', async () => {

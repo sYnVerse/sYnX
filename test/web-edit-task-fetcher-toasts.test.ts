@@ -31,21 +31,25 @@ const harness = vi.hoisted(() => {
   const useState = <T>(initial: T | (() => T)) => {
     const idx = hookIdx++;
     if (!(idx in hookStates)) {
-      hookStates[idx] = typeof initial === 'function' ? (initial as () => T)() : initial;
+      hookStates[idx] =
+        typeof initial === 'function' ? Reflect.apply(initial, undefined, []) : initial;
     }
     const setState = (next: T | ((prev: T) => T)) => {
       hookStates[idx] =
-        typeof next === 'function' ? (next as (prev: T) => T)(hookStates[idx] as T) : next;
+        typeof next === 'function' ? Reflect.apply(next, undefined, [hookStates[idx]]) : next;
     };
-    return [hookStates[idx] as T, setState] as const;
+    return [hookStates[idx], setState] as const;
   };
 
-  const useRef = <T>(initial: T) => {
+  const useRef = (initial: unknown): { current: unknown } => {
     const idx = hookIdx++;
-    if (!(idx in hookStates)) {
-      hookStates[idx] = { current: initial };
+    const existing = hookStates[idx];
+    if (existing && typeof existing === 'object' && 'current' in existing) {
+      return existing;
     }
-    return hookStates[idx] as { current: T };
+    const ref = { current: initial };
+    hookStates[idx] = ref;
+    return ref;
   };
 
   const useEffect = (fn: () => void | (() => void), deps?: unknown[]) => {
@@ -64,7 +68,10 @@ const harness = vi.hoisted(() => {
     useEffect,
     useMemo: <T>(factory: () => T) => factory(),
     useCallback: <T extends (...args: never[]) => unknown>(fn: T) => fn,
-    useContext: (ctx: { _currentValue?: unknown }) => ctx?._currentValue,
+    useContext: (ctx: unknown) =>
+      ctx && typeof ctx === 'object'
+        ? Object.getOwnPropertyDescriptor(ctx, '_currentValue')?.value
+        : undefined,
     createContext: <T>(defaultValue: T) => ({
       _currentValue: defaultValue,
       Provider: ({ children }: { children?: unknown }) => children,
@@ -230,19 +237,18 @@ describe('EditTaskModal page-level error toast surfacing', () => {
   it('wires rendered EditTaskModal to keyed delete fetcher, onBatchSave, and onClose', () => {
     const onClose = vi.fn();
     const onBatchSave = vi.fn();
-    const props = {
+    const props: Parameters<typeof EditTaskModal>[0] = {
       todo: {
         id: 't-1',
-        list_id: 'list-1',
+        listId: 'list-1',
         text: 'Original task',
-        completed: 0,
-        created_at: 1_700_000_000_000,
-        priority: 'none' as const,
-        reminder_at: null,
-        reminder_sent: 0,
-        recurrence: 'none' as const,
-        is_owner: 1,
-      } as never,
+        completed: false,
+        createdAt: 1_700_000_000_000,
+        priority: 'none',
+        reminderAt: undefined,
+        reminderSent: false,
+        recurrence: 'none',
+      },
       onClose,
       onBatchSave,
     };
@@ -251,13 +257,23 @@ describe('EditTaskModal page-level error toast surfacing', () => {
     const tree = EditTaskModal(props);
     expect(harness.fetcherStates.has(EDIT_TASK_FETCHER_KEYS.delete)).toBe(true);
 
+    const invokeProp = (
+      node: { props: Record<string, unknown> },
+      name: string,
+      ...args: unknown[]
+    ) => {
+      const fn = node.props[name];
+      if (typeof fn !== 'function') throw new Error(`Expected ${name} to be a function`);
+      Reflect.apply(fn, undefined, args);
+    };
+
     // Edit title and click Save Changes -> calls onBatchSave and closes
     const titleInput = findFirst(
       tree,
       (el) => el.type === 'input' && el.props.value === 'Original task',
     );
     expect(titleInput).not.toBeNull();
-    (titleInput!.props.onChange as (e: { target: { value: string } }) => void)({
+    invokeProp(titleInput!, 'onChange', {
       target: { value: 'Updated task' },
     });
 
@@ -271,7 +287,7 @@ describe('EditTaskModal page-level error toast surfacing', () => {
     );
     expect(saveBtn).not.toBeNull();
     expect(saveBtn!.props.type).toBe('submit');
-    (form!.props.onSubmit as (e: { preventDefault: () => void }) => void)({
+    invokeProp(form!, 'onSubmit', {
       preventDefault: vi.fn(),
     });
     expect(onBatchSave).toHaveBeenCalledTimes(1);
@@ -283,7 +299,7 @@ describe('EditTaskModal page-level error toast surfacing', () => {
       (el) => el.type === 'button' && collectText(el).trim() === 'Delete',
     );
     expect(deleteBtn).not.toBeNull();
-    (deleteBtn!.props.onClick as () => void)();
+    invokeProp(deleteBtn!, 'onClick');
     expect(harness.getSubmit(EDIT_TASK_FETCHER_KEYS.delete)).toHaveBeenCalledWith(
       { intent: 'delete', id: 't-1' },
       { method: 'post' },

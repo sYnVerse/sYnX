@@ -29,7 +29,11 @@ const USER2_DRAFT_KEY = getRecoveredDraftStorageKey(
 );
 
 const mocks = vi.hoisted(() => {
-  (globalThis as unknown as { __DEV__?: boolean }).__DEV__ = false;
+  Object.defineProperty(globalThis, '__DEV__', {
+    value: false,
+    configurable: true,
+    writable: true,
+  });
   const asyncStore = new Map<string, string>();
   const asyncStorage = {
     default: {
@@ -138,6 +142,13 @@ const harness = vi.hoisted(() => {
 
   const ContextStack = new Map<symbol, any[]>();
 
+  function isInitializer<T>(value: T | (() => T)): value is () => T {
+    return typeof value === 'function';
+  }
+  function isUpdater<T>(value: T | ((prev: T) => T)): value is (prev: T) => T {
+    return typeof value === 'function';
+  }
+
   function createContext<T>(defaultValue: T) {
     const id = Symbol('Context');
     const Provider = ({ value, children }: { value: T; children?: any }) => ({
@@ -146,13 +157,13 @@ const harness = vi.hoisted(() => {
       value,
       children,
     });
-    return { id, _currentValue: defaultValue, Provider };
+    return { id, currentValue: defaultValue, Provider };
   }
 
-  function useContext<T>(ctx: any): T {
+  function useContext(ctx: any) {
     const stack = ContextStack.get(ctx.id);
     if (stack && stack.length > 0) return stack[stack.length - 1];
-    return ctx._currentValue;
+    return ctx.currentValue;
   }
 
   function useState<T>(initial: T | (() => T)): [T, (next: T | ((prev: T) => T)) => void] {
@@ -160,11 +171,11 @@ const harness = vi.hoisted(() => {
     const idx = hookIdx++;
     const inst = getInstance(path);
     if (!(idx in inst.hooks)) {
-      inst.hooks[idx] = typeof initial === 'function' ? (initial as () => T)() : initial;
+      inst.hooks[idx] = isInitializer(initial) ? initial() : initial;
     }
     const setState = (next: T | ((prev: T) => T)) => {
       const prev = inst.hooks[idx];
-      const val = typeof next === 'function' ? (next as (p: T) => T)(prev) : next;
+      const val = isUpdater(next) ? next(prev) : next;
       if (!Object.is(prev, val)) {
         inst.hooks[idx] = val;
         scheduleRender();
@@ -242,8 +253,8 @@ const harness = vi.hoisted(() => {
     };
   }
 
-  const reactMock = {
-    default: null as any,
+  const reactMock: Record<string, any> = {
+    default: null,
     Fragment,
     createContext,
     useContext,
@@ -1200,17 +1211,16 @@ describe('Mobile Stage 1c: TaskModal / SubtaskEditModal dirty save, AsyncStorage
     });
 
     // 3. Readable accessibility labels for reminderAt ("Reminder") and durationMinutes ("Duration")
-    const conflictDraft = {
-      version: 1 as const,
-      kind: 'modal' as const,
+    const conflictDraft: RecoveredTaskDraft = {
+      version: 1,
+      kind: 'modal',
       todoId: 'todo-1',
       listId: 'list-1',
-      userId: 'user-1',
-      dirtyFields: ['reminderAt' as const, 'durationMinutes' as const],
+      dirtyFields: ['reminderAt', 'durationMinutes'],
       draftValues: { reminderAt: 1800000000000, durationMinutes: 45 },
       baseFields: { reminderAt: null, durationMinutes: 15 },
       isConflict: true,
-      conflictingFields: ['reminderAt' as const, 'durationMinutes' as const],
+      conflictingFields: ['reminderAt', 'durationMinutes'],
       savedAt: Date.now(),
     };
     const conflictTree = harness.reactMock.createElement(
@@ -1225,7 +1235,7 @@ describe('Mobile Stage 1c: TaskModal / SubtaskEditModal dirty save, AsyncStorage
         initialRecurrence: 'none',
         initialDurationMinutes: 30,
         initialReminderAt: 1900000000000,
-        recoveredDraft: conflictDraft as any,
+        recoveredDraft: conflictDraft,
         onClose: () => {},
         onSave: () => {},
       }),
@@ -1702,7 +1712,7 @@ describe('Mobile Stage 1c: TaskModal / SubtaskEditModal dirty save, AsyncStorage
     await flushAsync();
     rerender();
     const initialToastCount = mocks.toasts.length;
-    const savedAt1 = recoveryApi.recoveredDrafts[task1.id]!.savedAt;
+    const savedAt1 = recoveryApi.recoveredDrafts[task1.id].savedAt;
     mocks.toasts[initialToastCount - 1]
       .options!.actions!.find((a) => a.label === 'Reopen')!
       .onPress();
@@ -1807,57 +1817,69 @@ describe('Mobile Stage 1c: TaskModal / SubtaskEditModal dirty save, AsyncStorage
       recurrence: 'weekly' as const,
       durationMinutes: 45,
     };
-    const appliedUndefined = applyRecoveredDraftToValues(serverValues, {
-      dirtyFields: ['reminderAt', 'durationMinutes', 'recurrence'],
-      draftValues: {
-        reminderAt: undefined,
-        durationMinutes: undefined,
-        recurrence: 'DAILY' as any,
+    const appliedUndefined = Reflect.apply(applyRecoveredDraftToValues, undefined, [
+      serverValues,
+      {
+        dirtyFields: ['reminderAt', 'durationMinutes', 'recurrence'],
+        draftValues: {
+          reminderAt: undefined,
+          durationMinutes: undefined,
+          recurrence: 'DAILY',
+        },
       },
-    });
+    ]);
     expect(appliedUndefined.reminderAt).toBe(1_800_000_000_000);
     expect(appliedUndefined.durationMinutes).toBe(45);
     expect(appliedUndefined.recurrence).toBe('daily');
 
     // Explicit null still clears reminderAt / durationMinutes, and empty recurrence canonicalizes to "none"
-    const appliedCleared = applyRecoveredDraftToValues(serverValues, {
-      dirtyFields: ['reminderAt', 'durationMinutes', 'recurrence'],
-      draftValues: {
-        reminderAt: null,
-        durationMinutes: null,
-        recurrence: '' as any,
+    const appliedCleared = Reflect.apply(applyRecoveredDraftToValues, undefined, [
+      serverValues,
+      {
+        dirtyFields: ['reminderAt', 'durationMinutes', 'recurrence'],
+        draftValues: {
+          reminderAt: null,
+          durationMinutes: null,
+          recurrence: '',
+        },
       },
-    });
+    ]);
     expect(appliedCleared.reminderAt).toBeNull();
     expect(appliedCleared.durationMinutes).toBeNull();
     expect(appliedCleared.recurrence).toBe('none');
 
     // resolveModalSaveBaseValues normalizes baseFields.recurrence symmetrically
-    const resolvedBase = resolveModalSaveBaseValues(serverValues, {
-      version: 1,
-      kind: 'modal',
-      todoId: 'todo-base-rec',
-      listId: 'list-1',
-      dirtyFields: ['recurrence'],
-      draftValues: { recurrence: 'weekly' },
-      baseFields: { recurrence: 'DAILY' as any },
-      isConflict: false,
-      conflictingFields: [],
-      savedAt: Date.now(),
-    });
+    const resolvedBase = Reflect.apply(resolveModalSaveBaseValues, undefined, [
+      serverValues,
+      {
+        version: 1,
+        kind: 'modal',
+        todoId: 'todo-base-rec',
+        listId: 'list-1',
+        dirtyFields: ['recurrence'],
+        draftValues: { recurrence: 'weekly' },
+        baseFields: { recurrence: 'DAILY' },
+        isConflict: false,
+        conflictingFields: [],
+        savedAt: Date.now(),
+      },
+    ]);
     expect(resolvedBase.recurrence).toBe('daily');
-    const resolvedEmptyBase = resolveModalSaveBaseValues(serverValues, {
-      version: 1,
-      kind: 'modal',
-      todoId: 'todo-base-rec-empty',
-      listId: 'list-1',
-      dirtyFields: ['recurrence'],
-      draftValues: { recurrence: 'weekly' },
-      baseFields: { recurrence: '' as any },
-      isConflict: false,
-      conflictingFields: [],
-      savedAt: Date.now(),
-    });
+    const resolvedEmptyBase = Reflect.apply(resolveModalSaveBaseValues, undefined, [
+      serverValues,
+      {
+        version: 1,
+        kind: 'modal',
+        todoId: 'todo-base-rec-empty',
+        listId: 'list-1',
+        dirtyFields: ['recurrence'],
+        draftValues: { recurrence: 'weekly' },
+        baseFields: { recurrence: '' },
+        isConflict: false,
+        conflictingFields: [],
+        savedAt: Date.now(),
+      },
+    ]);
     expect(resolvedEmptyBase.recurrence).toBe('none');
 
     // parseRecoveredTaskDraft normalizes recurrence and rejects array draftValues / baseFields

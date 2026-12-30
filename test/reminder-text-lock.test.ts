@@ -24,7 +24,7 @@ const LIST_ID = 'shared-reminder-list';
 
 function putTodo(userId: string, todoId: string, body: Record<string, unknown>): Promise<Response> {
   auth.userId = userId;
-  const args = {
+  return todoAction({
     request: new Request(`https://synx.test/api/v1/todos/${todoId}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json', Authorization: 'Bearer test-token' },
@@ -32,8 +32,7 @@ function putTodo(userId: string, todoId: string, body: Record<string, unknown>):
     }),
     params: { id: todoId },
     context: { cloudflare: { env } },
-  } as unknown as Parameters<typeof todoAction>[0];
-  return todoAction(args);
+  });
 }
 
 async function textOf(todoId: string): Promise<string | undefined> {

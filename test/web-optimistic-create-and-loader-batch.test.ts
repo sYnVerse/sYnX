@@ -18,7 +18,6 @@ import {
   useOptimisticCreates,
   type OptimisticCreateEntry,
   type OptimisticCreateResponse,
-  type PendingCreateSubmission,
 } from '../web/app/features/list/hooks/useOptimisticCreates';
 
 const reactHarness = vi.hoisted(() => {
@@ -56,38 +55,41 @@ const reactHarness = vi.hoisted(() => {
     rootRenderFn?.();
   }
 
-  function useState<T>(initial: T | (() => T)): [T, (next: T | ((prev: T) => T)) => void] {
+  function useState(initial: unknown): [unknown, (next: unknown) => void] {
     const path = currentPath;
     const idx = hookIdx++;
     const inst = getInstance(path);
     if (!(idx in inst.hooks)) {
-      inst.hooks[idx] = typeof initial === 'function' ? (initial as () => T)() : initial;
+      inst.hooks[idx] =
+        typeof initial === 'function' ? Reflect.apply(initial, undefined, []) : initial;
     }
-    const setState = (next: T | ((prev: T) => T)) => {
-      const prev = inst.hooks[idx] as T;
-      const val = typeof next === 'function' ? (next as (p: T) => T)(prev) : next;
+    const setState = (next: unknown) => {
+      const prev = inst.hooks[idx];
+      const val = typeof next === 'function' ? Reflect.apply(next, undefined, [prev]) : next;
       if (!Object.is(prev, val)) {
         inst.hooks[idx] = val;
         scheduleRender();
       }
     };
-    return [inst.hooks[idx] as T, setState];
+    return [inst.hooks[idx], setState];
   }
 
-  function useRef<T>(initial: T): { current: T } {
+  function useRef(initial: unknown): unknown {
     const idx = hookIdx++;
     const inst = getInstance(currentPath);
     if (!(idx in inst.hooks)) {
       inst.hooks[idx] = { current: initial };
     }
-    return inst.hooks[idx] as { current: T };
+    return inst.hooks[idx];
   }
 
-  function hookUseMemo<T>(factory: () => T, deps?: unknown[]): T {
+  function hookUseMemo(factory: () => unknown, deps?: unknown[]): unknown {
     const idx = hookIdx++;
     const inst = getInstance(currentPath);
-    const prev = inst.hooks[idx] as { value: T; deps?: unknown[] } | undefined;
-    if (!prev || !isSameDeps(prev.deps, deps)) {
+    const rawPrev = inst.hooks[idx];
+    const prev = rawPrev && typeof rawPrev === 'object' && 'value' in rawPrev ? rawPrev : undefined;
+    const prevDeps = prev && 'deps' in prev && Array.isArray(prev.deps) ? prev.deps : undefined;
+    if (!prev || !isSameDeps(prevDeps, deps)) {
       const value = factory();
       inst.hooks[idx] = { value, deps };
       return value;
@@ -95,7 +97,7 @@ const reactHarness = vi.hoisted(() => {
     return prev.value;
   }
 
-  function useCallback<T extends (...args: never[]) => unknown>(fn: T, deps: unknown[]): T {
+  function useCallback(fn: unknown, deps: unknown[]): unknown {
     return hookUseMemo(() => fn, deps);
   }
 
@@ -103,10 +105,18 @@ const reactHarness = vi.hoisted(() => {
     const path = currentPath;
     const idx = hookIdx++;
     const inst = getInstance(path);
-    const prev = inst.hooks[idx] as { deps?: unknown[]; cleanup?: () => void } | undefined;
-    if (!prev || !deps || !isSameDeps(prev.deps, deps)) {
+    const rawPrev = inst.hooks[idx];
+    const prev = rawPrev && typeof rawPrev === 'object' && 'deps' in rawPrev ? rawPrev : undefined;
+    const prevDeps = prev && Array.isArray(prev.deps) ? prev.deps : undefined;
+    const prevCleanup =
+      prev && 'cleanup' in prev && typeof prev.cleanup === 'function'
+        ? () => {
+            if (typeof prev.cleanup === 'function') prev.cleanup();
+          }
+        : undefined;
+    if (!prev || !deps || !isSameDeps(prevDeps, deps)) {
       inst.hooks[idx] = { deps };
-      inst.effects[idx] = { deps, cleanup: prev?.cleanup, fn };
+      inst.effects[idx] = { deps, cleanup: prevCleanup, fn };
       pendingEffects.push({ path, idx });
     }
   }
@@ -316,14 +326,17 @@ function createCountingD1(
           return (...values: unknown[]) => wrapStatement(target.bind(...values), sql);
         }
         if (countedMethods.has(prop)) {
-          const method = prop as 'all' | 'first' | 'run';
           return async (...args: unknown[]) => {
             stats.singleCalls++;
             stats.singleSqls.push(sql);
             if (shouldFail(sql)) {
               throw new Error(`Injected D1 failure for: ${sql}`);
             }
-            return (target[method] as (...a: unknown[]) => Promise<unknown>)(...args);
+            const methodFn = Reflect.get(target, prop, target);
+            if (typeof methodFn !== 'function') {
+              throw new Error(`Expected D1 method ${String(prop)}`);
+            }
+            return Reflect.apply(methodFn, target, args);
           };
         }
         const value = Reflect.get(target, prop, target);
@@ -407,6 +420,7 @@ describe('issue #575: handleCreateTask returns created todo', () => {
       return {
         request: new Request(`http://localhost/${listId}`, { method: 'POST' }),
         formData,
+        intent: fields.intent ?? 'create',
         isLoggedIn: true,
         db: env.DB,
         activeListId: listId,
@@ -418,55 +432,63 @@ describe('issue #575: handleCreateTask returns created todo', () => {
         activeShareMode: 'private' as const,
         scheduleActivityLog: () => {},
         waitUntil: () => {},
-        env: { DB: env.DB },
+        env,
         listOwnerId: userId,
         actorClientId: 'client-1',
         actorDeviceId: 'device-1',
       };
     };
 
-    const parentRes = (await handleCreateTask(
+    const parentRes = await handleCreateTask(
       makeCtx({
         intent: 'create',
         text: 'Prepare release notes',
         priority: 'high',
         durationMinutes: '30',
         recurrence: 'none',
-      }) as unknown as Parameters<typeof handleCreateTask>[0],
-    )) as { success: boolean; todo: Todo; unarchivedList: boolean };
+      }),
+    );
 
-    expect(parentRes.success).toBe(true);
-    expect(parentRes.unarchivedList).toBe(false);
-    expect(parentRes.todo.id).toBeTruthy();
-    expect(parentRes.todo.listId).toBe(listId);
-    expect(parentRes.todo.text).toBe('Prepare release notes');
-    expect(parentRes.todo.priority).toBe('high');
-    expect(parentRes.todo.durationMinutes).toBe(30);
-    expect(parentRes.todo.completed).toBe(false);
-    expect(parentRes.todo.version).toBe(1);
-    expect(parentRes.todo.createdBy).toBe(userId);
-    expect(parentRes.todo.canDeleteDirectly).toBe(true);
+    if (parentRes instanceof Response || !parentRes || typeof parentRes !== 'object') {
+      throw new Error('Expected create task object');
+    }
+    const parentObj: Record<string, any> = Object.assign({}, parentRes);
+    expect(parentObj.success).toBe(true);
+    expect(parentObj.unarchivedList).toBe(false);
+    expect(parentObj.todo.id).toBeTruthy();
+    expect(parentObj.todo.listId).toBe(listId);
+    expect(parentObj.todo.text).toBe('Prepare release notes');
+    expect(parentObj.todo.priority).toBe('high');
+    expect(parentObj.todo.durationMinutes).toBe(30);
+    expect(parentObj.todo.completed).toBe(false);
+    expect(parentObj.todo.version).toBe(1);
+    expect(parentObj.todo.createdBy).toBe(userId);
+    expect(parentObj.todo.canDeleteDirectly).toBe(true);
 
     const clientTodoId = crypto.randomUUID();
-    const subRes = (await handleCreateTask(
+    const subRes = await handleCreateTask(
       makeCtx({
         intent: 'create',
         text: 'Verify changelog order',
-        parentId: parentRes.todo.id,
+        parentId: parentObj.todo.id,
         priority: 'none',
         clientTodoId,
-      }) as unknown as Parameters<typeof handleCreateTask>[0],
-    )) as { success: boolean; todo: Todo; listRevision: number; unarchivedList: boolean };
+      }),
+    );
 
-    expect(subRes.success).toBe(true);
-    expect(subRes.todo.id).toBe(clientTodoId);
-    expect(subRes.listRevision).toBeGreaterThanOrEqual(1);
-    expect(subRes.todo.parentId).toBe(parentRes.todo.id);
-    expect(subRes.todo.text).toBe('Verify changelog order');
-    expect(subRes.todo.canDeleteDirectly).toBe(true);
+    if (subRes instanceof Response || !subRes || typeof subRes !== 'object') {
+      throw new Error('Expected subtask create object');
+    }
+    const subObj: Record<string, any> = Object.assign({}, subRes);
+    expect(subObj.success).toBe(true);
+    expect(subObj.todo.id).toBe(clientTodoId);
+    expect(subObj.listRevision).toBeGreaterThanOrEqual(1);
+    expect(subObj.todo.parentId).toBe(parentObj.todo.id);
+    expect(subObj.todo.text).toBe('Verify changelog order');
+    expect(subObj.todo.canDeleteDirectly).toBe(true);
 
     // Non-owner read-only user gets canDeleteDirectly: false (not hasOwnership || isLoggedIn)
-    const readOnlyRes = (await handleCreateTask({
+    const readOnlyRaw = await handleCreateTask({
       ...makeCtx({
         intent: 'create',
         text: 'Viewer task',
@@ -475,11 +497,11 @@ describe('issue #575: handleCreateTask returns created todo', () => {
       userId: 'viewer-user-1',
       hasOwnership: false,
       activeShareMode: 'public_read',
-    } as unknown as Parameters<typeof handleCreateTask>[0])) as {
-      success: boolean;
-      todo: Todo;
-      listRevision: number;
-    };
+    });
+    if (readOnlyRaw instanceof Response || !readOnlyRaw || typeof readOnlyRaw !== 'object') {
+      throw new Error('Expected read-only create object');
+    }
+    const readOnlyRes: Record<string, any> = Object.assign({}, readOnlyRaw);
     expect(readOnlyRes.todo.canDeleteDirectly).toBe(false);
   });
 });
@@ -631,21 +653,41 @@ describe('issue #575: optimistic create helpers and lifecycle', () => {
           showToast: (m) => toasts.push(m),
         }),
       );
+      const runRunnerChildren = (prefix: string, rawTree: unknown) => {
+        if (!rawTree || typeof rawTree !== 'object' || !('props' in rawTree)) return;
+        const treeProps = rawTree.props;
+        if (!treeProps || typeof treeProps !== 'object' || !('children' in treeProps)) return;
+        const firstChild = Array.isArray(treeProps.children) ? treeProps.children[0] : undefined;
+        if (!Array.isArray(firstChild)) return;
+        for (const child of firstChild) {
+          if (
+            child &&
+            typeof child === 'object' &&
+            'type' in child &&
+            typeof child.type === 'function' &&
+            'props' in child &&
+            child.props &&
+            typeof child.props === 'object' &&
+            'submission' in child.props &&
+            child.props.submission &&
+            typeof child.props.submission === 'object' &&
+            'seq' in child.props.submission
+          ) {
+            const runnerFn = child.type;
+            const runnerProps = child.props;
+            reactHarness.runRender(`${prefix}-${String(child.props.submission.seq)}`, () =>
+              Reflect.apply(runnerFn, undefined, [runnerProps]),
+            );
+          }
+        }
+      };
       const runnerTree = reactHarness.runRender('runners', () =>
         OptimisticCreateRunners({
           submissions: latestHook.pendingSubmissions,
           onSettled: latestHook.handleCreateSettled,
         }),
-      ) as {
-        props?: { children?: Array<Array<{ type: (p: unknown) => null; props: unknown }>> };
-      } | null;
-      const children = runnerTree?.props?.children?.[0];
-      if (Array.isArray(children)) {
-        for (const child of children) {
-          const props = child.props as { submission: PendingCreateSubmission };
-          reactHarness.runRender(`runner-${props.submission.seq}`, () => child.type(child.props));
-        }
-      }
+      );
+      runRunnerChildren('runner', runnerTree);
       reactHarness.flushEffects();
     };
 
@@ -817,18 +859,36 @@ describe('issue #575: optimistic create helpers and lifecycle', () => {
           submissions: hook.pendingSubmissions,
           onSettled: hook.handleCreateSettled,
         }),
-      ) as {
-        props?: { children?: Array<Array<{ type: (p: unknown) => null; props: unknown }>> };
-      } | null;
-      const children = runnerTree?.props?.children?.[0];
-      if (Array.isArray(children)) {
-        for (const child of children) {
-          const props = child.props as { submission: PendingCreateSubmission };
-          reactHarness.runRender(`rev-runner-${props.submission.seq}`, () =>
-            child.type(child.props),
-          );
+      );
+      const runRevChildren = (rawTree: unknown) => {
+        if (!rawTree || typeof rawTree !== 'object' || !('props' in rawTree)) return;
+        const treeProps = rawTree.props;
+        if (!treeProps || typeof treeProps !== 'object' || !('children' in treeProps)) return;
+        const firstChild = Array.isArray(treeProps.children) ? treeProps.children[0] : undefined;
+        if (!Array.isArray(firstChild)) return;
+        for (const child of firstChild) {
+          if (
+            child &&
+            typeof child === 'object' &&
+            'type' in child &&
+            typeof child.type === 'function' &&
+            'props' in child &&
+            child.props &&
+            typeof child.props === 'object' &&
+            'submission' in child.props &&
+            child.props.submission &&
+            typeof child.props.submission === 'object' &&
+            'seq' in child.props.submission
+          ) {
+            const runnerFn = child.type;
+            const runnerProps = child.props;
+            reactHarness.runRender(`rev-runner-${String(child.props.submission.seq)}`, () =>
+              Reflect.apply(runnerFn, undefined, [runnerProps]),
+            );
+          }
         }
-      }
+      };
+      runRevChildren(runnerTree);
       reactHarness.flushEffects();
     };
     reactHarness.setRootRender(render);
@@ -913,18 +973,36 @@ describe('issue #575: optimistic create helpers and lifecycle', () => {
           submissions: hook.pendingSubmissions,
           onSettled: hook.handleCreateSettled,
         }),
-      ) as {
-        props?: { children?: Array<Array<{ type: (p: unknown) => null; props: unknown }>> };
-      } | null;
-      const children = runnerTree?.props?.children?.[0];
-      if (Array.isArray(children)) {
-        for (const child of children) {
-          const props = child.props as { submission: PendingCreateSubmission };
-          reactHarness.runRender(`route-runner-${props.submission.seq}`, () =>
-            child.type(child.props),
-          );
+      );
+      const runRouteChildren = (rawTree: unknown) => {
+        if (!rawTree || typeof rawTree !== 'object' || !('props' in rawTree)) return;
+        const treeProps = rawTree.props;
+        if (!treeProps || typeof treeProps !== 'object' || !('children' in treeProps)) return;
+        const firstChild = Array.isArray(treeProps.children) ? treeProps.children[0] : undefined;
+        if (!Array.isArray(firstChild)) return;
+        for (const child of firstChild) {
+          if (
+            child &&
+            typeof child === 'object' &&
+            'type' in child &&
+            typeof child.type === 'function' &&
+            'props' in child &&
+            child.props &&
+            typeof child.props === 'object' &&
+            'submission' in child.props &&
+            child.props.submission &&
+            typeof child.props.submission === 'object' &&
+            'seq' in child.props.submission
+          ) {
+            const runnerFn = child.type;
+            const runnerProps = child.props;
+            reactHarness.runRender(`route-runner-${String(child.props.submission.seq)}`, () =>
+              Reflect.apply(runnerFn, undefined, [runnerProps]),
+            );
+          }
         }
-      }
+      };
+      runRouteChildren(runnerTree);
       reactHarness.flushEffects();
     };
     reactHarness.setRootRender(render);
@@ -1080,19 +1158,28 @@ describe('issue #575: batched listLoader', () => {
     const { db, stats } = createCountingD1(env.DB);
     const waitUntilPromises: Promise<unknown>[] = [];
 
+    const asPayload = (raw: unknown): Record<string, any> => {
+      if (raw && typeof raw === 'object' && !(raw instanceof Response)) {
+        return Object.assign({}, raw);
+      }
+      throw new Error('Expected loader payload object');
+    };
+
     const req = new Request(`http://localhost/${ownedListId}`, {
       headers: { Cookie: authCookie },
     });
-    const res = (await listLoader({
-      request: req,
-      params: { id: ownedListId },
-      context: {
-        cloudflare: {
-          env: { DB: db, ALLOW_DEV_TEST_AUTH: 'true' },
-          ctx: { waitUntil: (p: Promise<unknown>) => waitUntilPromises.push(p) },
+    const res = asPayload(
+      await listLoader({
+        request: req,
+        params: { id: ownedListId },
+        context: {
+          cloudflare: {
+            env: { DB: db, ALLOW_DEV_TEST_AUTH: 'true' },
+            ctx: { waitUntil: (p: Promise<unknown>) => waitUntilPromises.push(p) },
+          },
         },
-      },
-    } as unknown as Parameters<typeof listLoader>[0])) as Record<string, unknown>;
+      }),
+    );
 
     // Blocking critical-path reads execute in exactly 2 batch round trips:
     // batch 1 (bootstrap: 4 queries) and batch 2 (list details: 5 queries).
@@ -1129,37 +1216,42 @@ describe('issue #575: batched listLoader', () => {
     await res.listActivity;
 
     expect(res.isLoggedIn).toBe(true);
-    expect((res.settings as { displayName: string }).displayName).toBe('Owner Name');
-    expect((res.signedInAccounts as Array<{ userId: string }>).map((a) => a.userId)).toEqual([
-      ownerId,
-    ]);
-    const lists = res.lists as Array<{
+    expect(res.settings.displayName).toBe('Owner Name');
+    expect(res.signedInAccounts.map((a: { userId: string }) => a.userId)).toEqual([ownerId]);
+    const lists: Array<{
       id: string;
       owner_display_name: string;
       archived_at: number | null;
       todos: Todo[];
-    }>;
+    }> = res.lists;
     expect(lists.map((l) => l.id)).toEqual([ownedListId, archivedListId, sharedListId]);
     expect(lists.find((l) => l.id === sharedListId)?.owner_display_name).toBe('Shared Owner');
     expect(lists.find((l) => l.id === archivedListId)?.archived_at).not.toBeNull();
-    expect((res.todos as Todo[])[0].pendingDelete).toBe(true);
-    expect(
-      (res.completionStatsByTodoId as Record<string, { lastDurationSeconds: number }>)[
-        'todo-owned-1'
-      ]?.lastDurationSeconds,
-    ).toBe(900);
-    expect((res.pendingDeleteRequests as Array<{ id: string }>).map((r) => r.id)).toEqual([
-      'pdr-1',
-    ]);
+    expect(res.todos[0].pendingDelete).toBe(true);
+    expect(res.completionStatsByTodoId['todo-owned-1']?.lastDurationSeconds).toBe(900);
+    expect(res.pendingDeleteRequests.map((r: { id: string }) => r.id)).toEqual(['pdr-1']);
   });
 
   it('redirects when user has no lists or active list is missing', async () => {
+    const asPayload = (raw: unknown): Record<string, any> => {
+      if (raw && typeof raw === 'object' && !(raw instanceof Response)) {
+        return Object.assign({}, raw);
+      }
+      throw new Error('Expected loader payload object');
+    };
+    const asResponse = (raw: unknown): Response => {
+      if (raw instanceof Response) return raw;
+      throw new Error('Expected Response');
+    };
+
     const emptyUserCookie = 'synx_auth_session=e2e_test_session:user-empty-lists:empty@example.com';
-    const noListsRes = (await listLoader({
-      request: new Request('http://localhost/missing', { headers: { Cookie: emptyUserCookie } }),
-      params: { id: 'missing' },
-      context: { cloudflare: { env: { DB: env.DB, ALLOW_DEV_TEST_AUTH: 'true' } } },
-    } as unknown as Parameters<typeof listLoader>[0])) as Response;
+    const noListsRes = asResponse(
+      await listLoader({
+        request: new Request('http://localhost/missing', { headers: { Cookie: emptyUserCookie } }),
+        params: { id: 'missing' },
+        context: { cloudflare: { env: { DB: env.DB, ALLOW_DEV_TEST_AUTH: 'true' } } },
+      }),
+    );
 
     expect(noListsRes).toBeInstanceOf(Response);
     expect(noListsRes.status).toBe(302);
@@ -1168,11 +1260,15 @@ describe('issue #575: batched listLoader', () => {
     // Existing user opening a missing list redirects to first non-archived list
     // without running pending-delete or completion-stats reads.
     const { db: missingDb, stats: missingStats } = createCountingD1(env.DB);
-    const missingRes = (await listLoader({
-      request: new Request('http://localhost/does-not-exist', { headers: { Cookie: authCookie } }),
-      params: { id: 'does-not-exist' },
-      context: { cloudflare: { env: { DB: missingDb, ALLOW_DEV_TEST_AUTH: 'true' } } },
-    } as unknown as Parameters<typeof listLoader>[0])) as Response;
+    const missingRes = asResponse(
+      await listLoader({
+        request: new Request('http://localhost/does-not-exist', {
+          headers: { Cookie: authCookie },
+        }),
+        params: { id: 'does-not-exist' },
+        context: { cloudflare: { env: { DB: missingDb, ALLOW_DEV_TEST_AUTH: 'true' } } },
+      }),
+    );
 
     expect(missingRes).toBeInstanceOf(Response);
     expect(missingRes.status).toBe(302);
@@ -1205,42 +1301,48 @@ describe('issue #575: batched listLoader', () => {
       ),
     ]);
     const { db: freshDb, stats: freshStats } = createCountingD1(env.DB);
-    const freshRes = (await listLoader({
-      request: new Request(`http://localhost/${freshSharedListId}`, {
-        headers: { Cookie: authCookie },
+    const freshRes = asPayload(
+      await listLoader({
+        request: new Request(`http://localhost/${freshSharedListId}`, {
+          headers: { Cookie: authCookie },
+        }),
+        params: { id: freshSharedListId },
+        context: { cloudflare: { env: { DB: freshDb, ALLOW_DEV_TEST_AUTH: 'true' } } },
       }),
-      params: { id: freshSharedListId },
-      context: { cloudflare: { env: { DB: freshDb, ALLOW_DEV_TEST_AUTH: 'true' } } },
-    } as unknown as Parameters<typeof listLoader>[0])) as Record<string, unknown>;
-    expect((freshRes.todos as Todo[]).map((t) => t.id)).toEqual(['todo-fresh-1']);
+    );
+    expect(freshRes.todos.map((t: Todo) => t.id)).toEqual(['todo-fresh-1']);
     expect(freshStats.batchSqls[1].join(' | ')).toContain('FROM pending_delete_requests');
     expect(freshStats.batchSqls[1].join(' | ')).toContain('FROM task_completions');
   });
 
   it('isolates a single failing read during batch fallback instead of failing the page', async () => {
+    const asPayload = (raw: unknown): Record<string, any> => {
+      if (raw && typeof raw === 'object' && !(raw instanceof Response)) {
+        return Object.assign({}, raw);
+      }
+      throw new Error('Expected loader payload object');
+    };
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
       const { db } = createCountingD1(env.DB, {
         failSqlSubstrings: ['FROM task_completions'],
       });
-      const res = (await listLoader({
-        request: new Request(`http://localhost/${ownedListId}`, {
-          headers: { Cookie: authCookie },
+      const res = asPayload(
+        await listLoader({
+          request: new Request(`http://localhost/${ownedListId}`, {
+            headers: { Cookie: authCookie },
+          }),
+          params: { id: ownedListId },
+          context: { cloudflare: { env: { DB: db, ALLOW_DEV_TEST_AUTH: 'true' } } },
         }),
-        params: { id: ownedListId },
-        context: { cloudflare: { env: { DB: db, ALLOW_DEV_TEST_AUTH: 'true' } } },
-      } as unknown as Parameters<typeof listLoader>[0])) as Record<string, unknown>;
+      );
 
       // Failed completion stats fall back to {} while everything else still loads cleanly
       expect(res.completionStatsByTodoId).toEqual({});
-      expect((res.todos as Todo[]).map((t) => t.id)).toEqual(['todo-owned-1']);
-      expect((res.settings as { displayName: string }).displayName).toBe('Owner Name');
-      expect((res.pendingDeleteRequests as Array<{ id: string }>).map((r) => r.id)).toEqual([
-        'pdr-1',
-      ]);
-      expect((res.signedInAccounts as Array<{ userId: string }>).map((a) => a.userId)).toEqual([
-        ownerId,
-      ]);
+      expect(res.todos.map((t: Todo) => t.id)).toEqual(['todo-owned-1']);
+      expect(res.settings.displayName).toBe('Owner Name');
+      expect(res.pendingDeleteRequests.map((r: { id: string }) => r.id)).toEqual(['pdr-1']);
+      expect(res.signedInAccounts.map((a: { userId: string }) => a.userId)).toEqual([ownerId]);
       expect(errorSpy).toHaveBeenCalledWith(
         'Failed to load task completion stats:',
         expect.any(Error),
@@ -1251,22 +1353,30 @@ describe('issue #575: batched listLoader', () => {
   });
 
   it('isolates a failing read in batch 2 and keeps guest shared-list reads batched', async () => {
+    const asPayload = (raw: unknown): Record<string, any> => {
+      if (raw && typeof raw === 'object' && !(raw instanceof Response)) {
+        return Object.assign({}, raw);
+      }
+      throw new Error('Expected loader payload object');
+    };
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
       const { db } = createCountingD1(env.DB, {
         failSqlSubstrings: ['FROM list_archives'],
       });
-      const res = (await listLoader({
-        request: new Request(`http://localhost/${ownedListId}`, {
-          headers: { Cookie: authCookie },
+      const res = asPayload(
+        await listLoader({
+          request: new Request(`http://localhost/${ownedListId}`, {
+            headers: { Cookie: authCookie },
+          }),
+          params: { id: ownedListId },
+          context: { cloudflare: { env: { DB: db, ALLOW_DEV_TEST_AUTH: 'true' } } },
         }),
-        params: { id: ownedListId },
-        context: { cloudflare: { env: { DB: db, ALLOW_DEV_TEST_AUTH: 'true' } } },
-      } as unknown as Parameters<typeof listLoader>[0])) as Record<string, unknown>;
+      );
 
-      const lists = res.lists as Array<{ id: string; archived_at: number | null }>;
+      const lists: Array<{ id: string; archived_at: number | null }> = res.lists;
       expect(lists.find((l) => l.id === archivedListId)?.archived_at).toBeNull();
-      expect((res.todos as Todo[]).map((t) => t.id)).toEqual(['todo-owned-1']);
+      expect(res.todos.map((t: Todo) => t.id)).toEqual(['todo-owned-1']);
       expect(errorSpy).toHaveBeenCalledWith(
         'Failed to load archived list state:',
         expect.any(Error),
@@ -1276,16 +1386,17 @@ describe('issue #575: batched listLoader', () => {
     }
 
     const { db: guestDb, stats: guestStats } = createCountingD1(env.DB);
-    const guestRes = (await listLoader({
-      request: new Request(`http://localhost/${sharedListId}`),
-      params: { id: sharedListId },
-      context: { cloudflare: { env: { DB: guestDb } } },
-    } as unknown as Parameters<typeof listLoader>[0])) as {
-      data?: Record<string, unknown>;
-    } & Record<string, unknown>;
-    const guestPayload = guestRes.data ?? guestRes;
+    const guestRes = asPayload(
+      await listLoader({
+        request: new Request(`http://localhost/${sharedListId}`),
+        params: { id: sharedListId },
+        context: { cloudflare: { env: { DB: guestDb } } },
+      }),
+    );
+    const guestPayload: Record<string, any> =
+      guestRes.data && typeof guestRes.data === 'object' ? guestRes.data : guestRes;
     expect(guestPayload.isLoggedIn).toBe(false);
-    expect((guestPayload.todos as Todo[]).map((t) => t.id)).toEqual(['todo-shared-1']);
+    expect(guestPayload.todos.map((t: Todo) => t.id)).toEqual(['todo-shared-1']);
     expect(guestStats.singleCalls).toBe(1);
     expect(guestStats.batchCalls).toBe(1);
   });

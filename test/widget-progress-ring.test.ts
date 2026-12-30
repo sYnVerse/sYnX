@@ -9,7 +9,7 @@ import { findAll, collectText } from './helpers/jsxTree';
 const uiMocks = vi.hoisted(() => {
   const jsx = (type: unknown, props: Record<string, unknown> | null, key?: unknown) => {
     if (typeof type === 'function') {
-      return (type as (p: Record<string, unknown>) => unknown)(props ?? {});
+      return Reflect.apply(type, undefined, [props ?? {}]);
     }
     return { type, props: props ?? {}, key: key ?? null };
   };
@@ -203,8 +203,16 @@ describe('ListProgressWidget rendered tree', () => {
     expect(fullButtons.every((b) => b.props.target === undefined)).toBe(true);
     const fullUrls = fullButtons.flatMap((b) =>
       Array.isArray(b.props.modifiers)
-        ? (b.props.modifiers as { $type?: string; url?: string }[])
-            .filter((m) => m.$type === 'openURL')
+        ? b.props.modifiers
+            .filter(
+              (m): m is { $type: 'openURL'; url: string } =>
+                typeof m === 'object' &&
+                m !== null &&
+                '$type' in m &&
+                m.$type === 'openURL' &&
+                'url' in m &&
+                typeof m.url === 'string',
+            )
             .map((m) => m.url)
         : [],
     );

@@ -34,7 +34,7 @@ import mobileAppEntry from '../mobile/App.tsx?raw';
 import { MOBILE_APP_VERSION } from '../shared/mobile-version';
 
 const mocks = vi.hoisted(() => ({
-  platform: { OS: 'android' as 'android' | 'ios' | 'web' },
+  platform: { OS: 'android' },
   appStateListeners: [] as Array<(state: string) => void>,
   headlessTasks: new Map<string, () => () => Promise<void>>(),
   isWearBridgeAvailable: vi.fn(() => true),
@@ -46,8 +46,8 @@ const mocks = vi.hoisted(() => ({
   consumeWatchRefreshRequestedNative: vi.fn(async () => false),
   watchCompleteListener: null as ((e: { payload: string }) => void) | null,
   watchRefreshListener: null as ((e: { at: number }) => void) | null,
-  getAccessToken: vi.fn(async () => 'token-123' as string | null),
-  getActiveAccountId: vi.fn(async () => 'user-1' as string | null),
+  getAccessToken: vi.fn<() => Promise<string | null>>(async () => 'token-123'),
+  getActiveAccountId: vi.fn<() => Promise<string | null>>(async () => 'user-1'),
   getAgendaIncludeSharedLists: vi.fn(async () => true),
   callMobileApi: vi.fn(async () => ({
     data: { lists: [] as TodoList[], todos: [] as TodoItem[] },
@@ -635,8 +635,10 @@ describe('wearSync mobile service', () => {
   it('clears watch tasks on sign-out and no-ops outside Android', async () => {
     expect(await clearWearTasksLoggedOut(NOW)).toBe(true);
     const clearedRaw = mocks.clearTodayTasksOnWatch.mock.calls[0][0];
-    expect(typeof clearedRaw).toBe('string');
-    const cleared = JSON.parse(clearedRaw as string);
+    if (typeof clearedRaw !== 'string') {
+      throw new Error('Expected serialized JSON string passed to clearTodayTasksOnWatch');
+    }
+    const cleared = JSON.parse(clearedRaw);
     expect(cleared.isLoggedIn).toBe(false);
     expect(cleared.tasks).toEqual([]);
 

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { ReactNode } from 'react';
-import type { QueryClient } from '@tanstack/react-query';
+import { QueryClient } from '@tanstack/react-query';
 import { MOBILE_VERSION } from '../mobile/src/constants/version';
 
 const mocks = vi.hoisted(() => {
@@ -183,13 +183,18 @@ import {
 } from '../mobile/src/widgets/ListProgressWidget';
 
 function makeFakeQueryClient(cache: Record<string, unknown> = {}): QueryClient {
-  return {
-    getQueryData: (key: unknown[]) => cache[JSON.stringify(key)],
-    setQueryData: (key: unknown[], updater: unknown) => {
-      const k = JSON.stringify(key);
-      cache[k] = typeof updater === 'function' ? updater(cache[k]) : updater;
-    },
-  } as unknown as QueryClient;
+  const qc = new QueryClient();
+  vi.spyOn(qc, 'getQueryData').mockImplementation(
+    (key: readonly unknown[]) => cache[JSON.stringify(key)],
+  );
+  vi.spyOn(qc, 'setQueryData').mockImplementation((key: readonly unknown[], updater: unknown) => {
+    const k = JSON.stringify(key);
+    const next =
+      typeof updater === 'function' ? Reflect.apply(updater, undefined, [cache[k]]) : updater;
+    cache[k] = next;
+    return next;
+  });
+  return qc;
 }
 
 describe('refreshWidgetsWithDiagnostics', () => {
@@ -430,15 +435,12 @@ describe('refreshWidgetsWithDiagnostics', () => {
         return;
       }
       const el = node as { type?: unknown; props?: Record<string, unknown> };
+      const rawResolved: unknown =
+        typeof el.type === 'function' ? Reflect.apply(el.type, undefined, [el.props ?? {}]) : el;
       const resolved =
-        typeof el.type === 'function'
-          ? ((
-              el.type as (p: Record<string, unknown>) => {
-                type?: unknown;
-                props?: Record<string, unknown>;
-              }
-            )(el.props ?? {}) as { type?: unknown; props?: Record<string, unknown> })
-          : el;
+        rawResolved && typeof rawResolved === 'object'
+          ? (rawResolved as { type?: unknown; props?: Record<string, unknown> })
+          : undefined;
       if (resolved?.type === 'Button' && resolved.props) buttons.push({ props: resolved.props });
       if (resolved?.props?.children) visit(resolved.props.children);
     };
@@ -447,10 +449,12 @@ describe('refreshWidgetsWithDiagnostics', () => {
     const parentCheckbox = buttons.find(
       (b) =>
         Array.isArray(b.props.modifiers) &&
-        (b.props.modifiers as { $type?: string; url?: string }[]).some(
-          (m) =>
-            m.$type === 'openURL' &&
-            m.url === 'synx://list/list-1?task=parent-1&action=completeTask',
+        b.props.modifiers.some(
+          (m: unknown) =>
+            typeof m === 'object' &&
+            m !== null &&
+            Reflect.get(m, '$type') === 'openURL' &&
+            Reflect.get(m, 'url') === 'synx://list/list-1?task=parent-1&action=completeTask',
         ),
     );
     expect(parentCheckbox).toBeDefined();
@@ -467,6 +471,12 @@ describe('refreshWidgetsWithDiagnostics', () => {
   });
 
   it('emits valid synx:// openURL deep links across CurrentList, PinnedList, and ListProgress widgets', () => {
+    const extractOpenUrl = (mod: unknown): string | null => {
+      if (typeof mod !== 'object' || mod === null) return null;
+      if (Reflect.get(mod, '$type') !== 'openURL') return null;
+      const url: unknown = Reflect.get(mod, 'url');
+      return typeof url === 'string' ? url : null;
+    };
     const collectOpenUrls = (tree: unknown): string[] => {
       const urls: string[] = [];
       const visit = (node: unknown) => {
@@ -476,20 +486,17 @@ describe('refreshWidgetsWithDiagnostics', () => {
           return;
         }
         const el = node as { type?: unknown; props?: Record<string, unknown> };
+        const rawResolved: unknown =
+          typeof el.type === 'function' ? Reflect.apply(el.type, undefined, [el.props ?? {}]) : el;
         const resolved =
-          typeof el.type === 'function'
-            ? ((
-                el.type as (p: Record<string, unknown>) => {
-                  type?: unknown;
-                  props?: Record<string, unknown>;
-                }
-              )(el.props ?? {}) as { type?: unknown; props?: Record<string, unknown> })
-            : el;
-        if (Array.isArray(resolved?.props?.modifiers)) {
-          for (const mod of resolved.props.modifiers as { $type?: string; url?: string }[]) {
-            if (mod.$type === 'openURL' && typeof mod.url === 'string') {
-              urls.push(mod.url);
-            }
+          rawResolved && typeof rawResolved === 'object'
+            ? (rawResolved as { type?: unknown; props?: Record<string, unknown> })
+            : undefined;
+        const modifiers = resolved?.props?.modifiers;
+        if (Array.isArray(modifiers)) {
+          for (const mod of modifiers) {
+            const url = extractOpenUrl(mod);
+            if (url) urls.push(url);
           }
         }
         if (resolved?.props?.children) visit(resolved.props.children);

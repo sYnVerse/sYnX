@@ -10,10 +10,11 @@ const mocks = vi.hoisted(() => {
   });
   const jsxRuntime = { jsx, jsxs: jsx, jsxDEV: jsx, Fragment: Symbol.for('react.fragment') };
 
+  const isInitializer = <T>(value: T | (() => T)): value is () => T => typeof value === 'function';
   const react: Record<string, unknown> = {
     ...jsxRuntime,
     useState: <T>(initial: T | (() => T)) => [
-      typeof initial === 'function' ? (initial as () => T)() : initial,
+      isInitializer(initial) ? initial() : initial,
       vi.fn(),
     ],
     useEffect: () => {},
@@ -27,7 +28,7 @@ const mocks = vi.hoisted(() => {
   };
   react.default = react;
 
-  const setStringAsync = vi.fn().mockResolvedValue(true);
+  const setStringAsync = vi.fn<(text: string) => Promise<boolean>>().mockResolvedValue(true);
   const impactAsync = vi.fn().mockResolvedValue(undefined);
   const notificationAsync = vi.fn().mockResolvedValue(undefined);
   const showSuccess = vi.fn();
@@ -458,14 +459,28 @@ describe('Issue #373 mobile clipboard copy', () => {
   });
 
   describe('Component wiring', () => {
+    const callProp = (
+      el: { props: Record<string, unknown> } | null,
+      propName: string,
+      ...args: unknown[]
+    ): unknown => {
+      const fn = el?.props[propName];
+      expect(typeof fn, propName).toBe('function');
+      return typeof fn === 'function' ? Reflect.apply(fn, undefined, args) : undefined;
+    };
+
     it('ShareListModal copies public list link and shows Link copied toast', async () => {
       const tree = ShareListModal({
         visible: true,
         list: {
           id: 'list-99',
           name: 'Groceries',
+          ownerId: 'u-1',
+          createdAt: 1000,
           shareMode: 'public_read',
-        } as never,
+          isOwner: true,
+          canEdit: true,
+        },
         onClose: vi.fn(),
       });
 
@@ -473,7 +488,7 @@ describe('Issue #373 mobile clipboard copy', () => {
       expect(copyBtn).not.toBeNull();
       expect(collectText(copyBtn)).toContain('Copy Link');
 
-      await (copyBtn!.props.onPress as () => Promise<void>)();
+      await callProp(copyBtn, 'onPress');
 
       expect(mocks.setStringAsync).toHaveBeenCalledWith('https://synx.christran.io/list/list-99');
       expect(mocks.showSuccess).toHaveBeenCalledWith('Link copied');
@@ -503,7 +518,7 @@ describe('Issue #373 mobile clipboard copy', () => {
       );
       expect(copyBtn).not.toBeNull();
 
-      (copyBtn!.props.onPress as () => void)();
+      callProp(copyBtn, 'onPress');
       await Promise.resolve();
       await Promise.resolve();
 
@@ -558,12 +573,12 @@ describe('Issue #373 mobile clipboard copy', () => {
       expect(copyBtn).not.toBeNull();
       expect(collectText(copyBtn)).toContain('Copy Diagnostics');
 
-      (copyBtn!.props.onPress as () => void)();
+      callProp(copyBtn, 'onPress');
       await Promise.resolve();
       await Promise.resolve();
 
       expect(mocks.setStringAsync).toHaveBeenCalledTimes(1);
-      const copiedText = mocks.setStringAsync.mock.calls[0][0] as string;
+      const copiedText = mocks.setStringAsync.mock.calls[0][0];
       expect(copiedText).toContain('5.2.0');
       expect(copiedText).toContain('production');
       expect(copiedText).toContain('Google Pixel 8 (Android 14)');
@@ -580,8 +595,10 @@ describe('Issue #373 mobile clipboard copy', () => {
       const cleanups: Array<() => void> = [];
 
       try {
+        const isInitializer = <T>(value: T | (() => T)): value is () => T =>
+          typeof value === 'function';
         mocks.react.useState = <T>(initial: T | (() => T)) => [
-          typeof initial === 'function' ? (initial as () => T)() : initial,
+          isInitializer(initial) ? initial() : initial,
           setCopiedMock,
         ];
         mocks.react.useEffect = (fn: () => void | (() => void)) => {
@@ -589,7 +606,7 @@ describe('Issue #373 mobile clipboard copy', () => {
           if (typeof cleanup === 'function') cleanups.push(cleanup);
         };
         let refIdx = 0;
-        mocks.react.useRef = <T>(initial: T) => {
+        mocks.react.useRef = (initial: unknown) => {
           if (!refs[refIdx]) refs[refIdx] = { current: initial };
           return refs[refIdx++];
         };
@@ -602,30 +619,32 @@ describe('Issue #373 mobile clipboard copy', () => {
             }),
         );
 
+        const closeGuardList = {
+          id: 'list-close-guard',
+          name: 'Groceries',
+          ownerId: 'u-1',
+          createdAt: 1000,
+          shareMode: 'public_read' as const,
+          isOwner: true,
+          canEdit: true,
+        };
+
         const tree = ShareListModal({
           visible: true,
-          list: {
-            id: 'list-close-guard',
-            name: 'Groceries',
-            shareMode: 'public_read',
-          } as never,
+          list: closeGuardList,
           onClose: vi.fn(),
         });
 
         const copyBtn = findFirst(tree, (el) => el.props?.accessibilityLabel === 'Copy link');
         expect(copyBtn).not.toBeNull();
 
-        const pendingPress = (copyBtn!.props.onPress as () => Promise<void>)();
+        const pendingPress = Promise.resolve(callProp(copyBtn, 'onPress'));
 
         // Simulate modal closing and unmounting before Clipboard.setStringAsync resolves.
         refIdx = 0;
-        ShareListModal({
+        void ShareListModal({
           visible: false,
-          list: {
-            id: 'list-close-guard',
-            name: 'Groceries',
-            shareMode: 'public_read',
-          } as never,
+          list: closeGuardList,
           onClose: vi.fn(),
         });
         for (const cleanup of cleanups) cleanup();

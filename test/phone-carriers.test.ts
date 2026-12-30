@@ -12,6 +12,10 @@ import serverSource from '../backend/server.ts?raw';
 import * as mobileTheme from '../mobile/src/theme/theme';
 import { findAll, findFirst, collectText, expandJsxTree } from './helpers/jsxTree';
 
+const isZeroArgFn = (value: unknown): value is () => unknown => typeof value === 'function';
+const isChangeHandler = (value: unknown): value is (e: { target: { value: string } }) => void =>
+  typeof value === 'function';
+
 const webMocks = vi.hoisted(() => {
   const jsx = (type: unknown, props: Record<string, unknown> | null, key?: unknown) => ({
     type,
@@ -22,10 +26,7 @@ const webMocks = vi.hoisted(() => {
   const react: Record<string, unknown> = {
     ...jsxRuntime,
     Suspense: ({ children }: { children?: unknown }) => children,
-    useState: (initial: unknown) => [
-      typeof initial === 'function' ? (initial as () => unknown)() : initial,
-      () => {},
-    ],
+    useState: (initial: unknown) => [isZeroArgFn(initial) ? initial() : initial, () => {}],
     useEffect: () => {},
   };
   react.default = react;
@@ -183,9 +184,11 @@ describe('carrier list is not duplicated', () => {
       ['', '-- Mobile Carrier (Optional / Twilio) --'],
       ...PHONE_CARRIERS.map((c) => [c.id, c.label]),
     ]);
-    (carrierSelect!.props.onChange as (e: { target: { value: string } }) => void)({
-      target: { value: 'tmobile' },
-    });
+    const onChange = carrierSelect?.props.onChange;
+    expect(isChangeHandler(onChange)).toBe(true);
+    if (isChangeHandler(onChange)) {
+      onChange({ target: { value: 'tmobile' } });
+    }
     expect(setPhoneCarrier).toHaveBeenCalledWith('tmobile');
   });
 

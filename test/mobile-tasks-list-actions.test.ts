@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { invokeProp } from './helpers/jsxTree';
 
 type DeleteResult = { id: string; pendingApproval: boolean; message?: string };
 type CapturedListOptions = {
@@ -7,12 +8,23 @@ type CapturedListOptions = {
 };
 
 const mocks = vi.hoisted(() => {
-  (globalThis as Record<string, unknown>).__DEV__ = false;
+  Object.defineProperty(globalThis, '__DEV__', {
+    value: false,
+    configurable: true,
+    writable: true,
+  });
 
-  let hookStates: unknown[] = [];
+  let hookStates: any[] = [];
   let hookIndex = 0;
   let refIndex = 0;
-  const refs: { current: unknown }[] = [];
+  const refs: { current: any }[] = [];
+
+  function isInitializer<T>(value: T | (() => T)): value is () => T {
+    return typeof value === 'function';
+  }
+  function isUpdater<T>(value: T | ((prev: T) => T)): value is (prev: T) => T {
+    return typeof value === 'function';
+  }
 
   let effectCallbacks: (() => void)[] = [];
   let effectSlots: { deps?: readonly unknown[]; cleanup?: () => void }[] = [];
@@ -66,13 +78,13 @@ const mocks = vi.hoisted(() => {
     useState: <T>(init: T | (() => T)) => {
       const idx = hookIndex++;
       if (!(idx in hookStates)) {
-        hookStates[idx] = typeof init === 'function' ? (init as () => T)() : init;
+        hookStates[idx] = isInitializer(init) ? init() : init;
       }
       const setState = (next: T | ((prev: T) => T)) => {
-        hookStates[idx] =
-          typeof next === 'function' ? (next as (prev: T) => T)(hookStates[idx] as T) : next;
+        hookStates[idx] = isUpdater(next) ? next(hookStates[idx]) : next;
       };
-      return [hookStates[idx] as T, setState] as const;
+      const val: T = hookStates[idx];
+      return [val, setState] as const;
     },
     useMemo: <T>(factory: () => T) => factory(),
     useCallback: <T>(fn: T) => fn,
@@ -81,7 +93,8 @@ const mocks = vi.hoisted(() => {
       if (!(idx in refs)) {
         refs[idx] = { current: init };
       }
-      return refs[idx] as { current: T };
+      const ref: { current: T } = refs[idx];
+      return ref;
     },
     useEffect: (fn: () => void | (() => void), deps?: readonly unknown[]) => {
       const idx = effectIndex++;
@@ -420,7 +433,7 @@ describe('TasksScreen list archive and delete success callbacks', () => {
     const onGoToMyLists = vi.fn(async () => {});
     const onSwitchLists = vi.fn();
 
-    renderTasksScreen({ onGoToMyLists, onSwitchLists });
+    void renderTasksScreen({ onGoToMyLists, onSwitchLists });
     await mocks.captured.onArchiveSuccess?.('list-1');
 
     expect(onGoToMyLists).toHaveBeenCalledTimes(1);
@@ -430,7 +443,7 @@ describe('TasksScreen list archive and delete success callbacks', () => {
   it('falls back to onSwitchLists on archive success when onGoToMyLists is omitted', async () => {
     const onSwitchLists = vi.fn();
 
-    renderTasksScreen({ onSwitchLists });
+    void renderTasksScreen({ onSwitchLists });
     await mocks.captured.onArchiveSuccess?.('list-1');
 
     expect(onSwitchLists).toHaveBeenCalledTimes(1);
@@ -440,7 +453,7 @@ describe('TasksScreen list archive and delete success callbacks', () => {
     const onGoToMyLists = vi.fn(async () => {});
     const onSwitchLists = vi.fn();
 
-    renderTasksScreen({ onGoToMyLists, onSwitchLists });
+    void renderTasksScreen({ onGoToMyLists, onSwitchLists });
     await mocks.captured.onDeleteSuccess?.({ id: 'list-1', pendingApproval: false });
 
     expect(onGoToMyLists).toHaveBeenCalledTimes(1);
@@ -450,7 +463,7 @@ describe('TasksScreen list archive and delete success callbacks', () => {
   it('falls back to onSwitchLists on delete success when onGoToMyLists is omitted', async () => {
     const onSwitchLists = vi.fn();
 
-    renderTasksScreen({ onSwitchLists });
+    void renderTasksScreen({ onSwitchLists });
     await mocks.captured.onDeleteSuccess?.({ id: 'list-1', pendingApproval: false });
 
     expect(onSwitchLists).toHaveBeenCalledTimes(1);
@@ -484,8 +497,9 @@ describe('TasksScreen list archive and delete success callbacks', () => {
     const initial = renderTasksScreen({ listId: 'list-1' });
     const initialMenu = findFirst(initial, (el) => el.type === mocks.ListOptionsModal);
     expect(initialMenu).not.toBeNull();
-    expect(typeof initialMenu!.props.onReorderTasks).toBe('function');
-    (initialMenu!.props.onReorderTasks as () => void)();
+    const initialReorder = initialMenu?.props.onReorderTasks;
+    expect(typeof initialReorder).toBe('function');
+    if (typeof initialReorder === 'function') Reflect.apply(initialReorder, undefined, []);
 
     const reordered = renderTasksScreen({ listId: 'list-1' });
     expect(findFirst(reordered, (el) => el.props.testID === 'tasks-reorder-header')).not.toBeNull();
@@ -500,8 +514,9 @@ describe('TasksScreen list archive and delete success callbacks', () => {
 
     // Re-enter reorder mode, then make reorder unavailable (read-only): it must stay off when edit returns.
     const menuAgain = findFirst(backToOriginal, (el) => el.type === mocks.ListOptionsModal);
-    expect(typeof menuAgain!.props.onReorderTasks).toBe('function');
-    (menuAgain!.props.onReorderTasks as () => void)();
+    const reorderAgain = menuAgain?.props.onReorderTasks;
+    expect(typeof reorderAgain).toBe('function');
+    if (typeof reorderAgain === 'function') Reflect.apply(reorderAgain, undefined, []);
     expect(
       findFirst(
         renderTasksScreen({ listId: 'list-1' }),
@@ -552,7 +567,7 @@ describe('TasksScreen list archive and delete success callbacks', () => {
     const menu = findFirst(initial, (el) => el.type === mocks.ListOptionsModal);
     expect(typeof menu!.props.onSearchTasks).toBe('function');
     expect(typeof menu!.props.onSelectTasks).toBe('function');
-    (menu!.props.onSearchTasks as () => void)();
+    invokeProp(menu, 'onSearchTasks');
 
     const openTree = renderTasksScreen({ listId: 'list-1' });
     const searchInput = findFirst(
@@ -560,12 +575,12 @@ describe('TasksScreen list archive and delete success callbacks', () => {
       (el) => el.props.accessibilityLabel === 'Search tasks' && Boolean(el.props.placeholder),
     );
     expect(searchInput).not.toBeNull();
-    (searchInput!.props.onChangeText as (value: string) => void)('Alp');
+    invokeProp(searchInput, 'onChangeText', 'Alp');
 
     const typedTree = renderTasksScreen({ listId: 'list-1' });
     const clearBtn = findFirst(typedTree, (el) => el.props.accessibilityLabel === 'Clear search');
     expect(clearBtn).not.toBeNull();
-    (clearBtn!.props.onPress as () => void)();
+    invokeProp(clearBtn, 'onPress');
 
     // Clearing text keeps the search row open until Close is tapped.
     const clearedTree = renderTasksScreen({ listId: 'list-1' });
@@ -574,7 +589,7 @@ describe('TasksScreen list archive and delete success callbacks', () => {
     ).toBeNull();
     const closeBtn = findFirst(clearedTree, (el) => el.props.testID === 'tasks-search-close-btn');
     expect(closeBtn).not.toBeNull();
-    (closeBtn!.props.onPress as () => void)();
+    invokeProp(closeBtn, 'onPress');
 
     const closedTree = renderTasksScreen({ listId: 'list-1' });
     expect(findFirst(closedTree, (el) => el.props.testID === 'tasks-search-close-btn')).toBeNull();
@@ -599,18 +614,18 @@ describe('TasksScreen list archive and delete success callbacks', () => {
 
     const initial = renderTasksScreen({ listId: 'list-1' });
     const menu = findFirst(initial, (el) => el.type === mocks.ListOptionsModal);
-    (menu!.props.onSearchTasks as () => void)();
+    invokeProp(menu, 'onSearchTasks');
 
     const openTree = renderTasksScreen({ listId: 'list-1' });
     const input = findFirst(
       openTree,
       (el) => el.props.accessibilityLabel === 'Search tasks' && Boolean(el.props.placeholder),
     );
-    (input!.props.onChangeText as (value: string) => void)('Alp');
+    invokeProp(input, 'onChangeText', 'Alp');
     expect(renderTasksScreen({ listId: 'list-1' })).toBeTruthy();
 
     mocks.keyboardDismiss.mockClear();
-    renderTasksScreen({ listId: 'list-2' });
+    void renderTasksScreen({ listId: 'list-2' });
     expect(mocks.keyboardDismiss).toHaveBeenCalledTimes(1);
 
     const switchedTree = renderTasksScreen({ listId: 'list-2' });
@@ -620,7 +635,7 @@ describe('TasksScreen list archive and delete success callbacks', () => {
 
     // Reopening search on the new list starts with an empty query.
     const nextMenu = findFirst(switchedTree, (el) => el.type === mocks.ListOptionsModal);
-    (nextMenu!.props.onSearchTasks as () => void)();
+    invokeProp(nextMenu, 'onSearchTasks');
     const reopenedTree = renderTasksScreen({ listId: 'list-2' });
     const reopenedInput = findFirst(
       reopenedTree,
@@ -660,14 +675,14 @@ describe('TasksScreen list archive and delete success callbacks', () => {
     expect(mocks.backHandlers.size).toBe(0);
 
     const menu = findFirst(initial, (el) => el.type === mocks.ListOptionsModal);
-    (menu!.props.onSearchTasks as () => void)();
+    invokeProp(menu, 'onSearchTasks');
     const openTree = renderTasksScreen({ listId: 'list-1' });
     const input = findFirst(
       openTree,
       (el) => el.props.accessibilityLabel === 'Search tasks' && Boolean(el.props.placeholder),
     );
-    (input!.props.onChangeText as (value: string) => void)('Alp');
-    renderTasksScreen({ listId: 'list-1' });
+    invokeProp(input, 'onChangeText', 'Alp');
+    void renderTasksScreen({ listId: 'list-1' });
 
     expect(mocks.backHandlers.size).toBe(1);
     const searchBack = [...mocks.backHandlers][0];
@@ -681,8 +696,8 @@ describe('TasksScreen list archive and delete success callbacks', () => {
 
     // When reorder mode AND search are both active, Back exits reorder mode first.
     const menuAgain = findFirst(afterBack, (el) => el.type === mocks.ListOptionsModal);
-    (menuAgain!.props.onSearchTasks as () => void)();
-    (menuAgain!.props.onReorderTasks as () => void)();
+    invokeProp(menuAgain, 'onSearchTasks');
+    invokeProp(menuAgain, 'onReorderTasks');
     const bothTree = renderTasksScreen({ listId: 'list-1' });
     expect(findFirst(bothTree, (el) => el.props.testID === 'tasks-reorder-header')).not.toBeNull();
     const reorderBack = [...mocks.backHandlers][0];
@@ -730,31 +745,45 @@ describe('TasksScreen list archive and delete success callbacks', () => {
     };
     mocks.setMockTodos([task1, task2]);
 
-    const getRow1Props = (tree: ReturnType<typeof renderTasksScreen>) => {
+    const getRow1Props = (tree: ReturnType<typeof renderTasksScreen>): Record<string, unknown> => {
       const list = findFirst(
         tree,
         (el) => Array.isArray(el.props.data) && typeof el.props.renderItem === 'function',
       );
       expect(list).not.toBeNull();
-      const rows = list!.props.data as unknown[];
-      const rendered = (
-        list!.props.renderItem as (info: { item: unknown; index: number }) => unknown
-      )({ item: rows[0], index: 0 }) as { props: Record<string, unknown> };
-      return rendered.props;
+      const rows = Array.isArray(list!.props.data) ? list!.props.data : [];
+      const renderItem = list!.props.renderItem;
+      if (typeof renderItem !== 'function') throw new Error('expected renderItem');
+      const rendered: unknown = Reflect.apply(renderItem, undefined, [{ item: rows[0], index: 0 }]);
+      if (
+        rendered === null ||
+        typeof rendered !== 'object' ||
+        !('props' in rendered) ||
+        rendered.props === null ||
+        typeof rendered.props !== 'object'
+      ) {
+        throw new Error('expected rendered element');
+      }
+      return Object.fromEntries(Object.entries(rendered.props));
+    };
+
+    const callFn = (fn: unknown, ...args: unknown[]) => {
+      expect(typeof fn).toBe('function');
+      if (typeof fn !== 'function') throw new Error('expected function');
+      return Reflect.apply(fn, undefined, args);
     };
 
     const tree = renderTasksScreen({ listId: 'list-1' });
     const row1 = getRow1Props(tree);
-    const onRowLayout = row1.onRowLayout as (id: string, height: number) => void;
     // Measured heights already include marginBottom: 6 (50pt => midpoint is 25pt, not 28pt).
-    onRowLayout('t-1', 50);
-    onRowLayout('t-2', 50);
+    callFn(row1.onRowLayout, 't-1', 50);
+    callFn(row1.onRowLayout, 't-2', 50);
 
-    (row1.onReorderDragStart as (task: unknown) => void)(task1);
-    (row1.onReorderDragMove as (task: unknown, dy: number) => void)(task1, 24);
+    callFn(row1.onReorderDragStart, task1);
+    callFn(row1.onReorderDragMove, task1, 24);
     expect(getRow1Props(renderTasksScreen({ listId: 'list-1' })).dragPreviewLabel).toBeNull();
 
-    (row1.onReorderDragMove as (task: unknown, dy: number) => void)(task1, 26);
+    callFn(row1.onReorderDragMove, task1, 26);
     expect(getRow1Props(renderTasksScreen({ listId: 'list-1' })).dragPreviewLabel).toBe(
       'Position 2 of 2',
     );
@@ -780,14 +809,22 @@ describe('TasksScreen list archive and delete success callbacks', () => {
       tree,
       (el) => Array.isArray(el.props.data) && typeof el.props.renderItem === 'function',
     );
-    const rows = list!.props.data as unknown[];
-    const rowNode = (list!.props.renderItem as (info: { item: unknown; index: number }) => unknown)(
-      {
-        item: rows[0],
-        index: 0,
-      },
-    ) as { props: Record<string, unknown> };
-    (rowNode.props.onEdit as (t: unknown) => void)(task);
+    const rows = Array.isArray(list!.props.data) ? list!.props.data : [];
+    const renderItem = list!.props.renderItem;
+    if (typeof renderItem !== 'function') throw new Error('expected renderItem');
+    const rowNode: unknown = Reflect.apply(renderItem, undefined, [{ item: rows[0], index: 0 }]);
+    if (
+      rowNode === null ||
+      typeof rowNode !== 'object' ||
+      !('props' in rowNode) ||
+      rowNode.props === null ||
+      typeof rowNode.props !== 'object'
+    ) {
+      throw new Error('expected row node');
+    }
+    const onEdit = Reflect.get(rowNode.props, 'onEdit');
+    expect(typeof onEdit).toBe('function');
+    if (typeof onEdit === 'function') Reflect.apply(onEdit, undefined, [task]);
 
     const editingTree = renderTasksScreen({ listId: 'list-1' });
     const editModal = findFirst(
@@ -795,11 +832,14 @@ describe('TasksScreen list archive and delete success callbacks', () => {
       (el) => el.props.isEditing === true && typeof el.props.onSave === 'function',
     );
     expect(editModal).not.toBeNull();
-    const onSave = editModal!.props.onSave as (
+    const rawOnSave = editModal!.props.onSave;
+    expect(typeof rawOnSave).toBe('function');
+    if (typeof rawOnSave !== 'function') throw new Error('expected onSave');
+    const onSave = (
       updated: Record<string, unknown>,
       editMeta?: unknown,
       options?: { waitForSave?: boolean },
-    ) => void | Promise<void>;
+    ): unknown => Reflect.apply(rawOnSave, undefined, [updated, editMeta, options]);
 
     // Normal Save stays fire-and-close (returns undefined).
     expect(onSave({ text: 'Updated' })).toBeUndefined();
@@ -829,15 +869,15 @@ describe('TasksScreen list archive and delete success callbacks', () => {
 
   it('reloads pinned widget config when switching lists', () => {
     // Both the pinned-config effect (line 289) and widget sync effect (line 499) read config on listId change.
-    renderTasksScreen({ listId: 'list-1' });
+    void renderTasksScreen({ listId: 'list-1' });
     expect(mocks.getPinnedWidgetConfig).toHaveBeenCalledTimes(2);
 
     // Re-rendering the same listId does not re-run either effect.
-    renderTasksScreen({ listId: 'list-1' });
+    void renderTasksScreen({ listId: 'list-1' });
     expect(mocks.getPinnedWidgetConfig).toHaveBeenCalledTimes(2);
 
     // Switching listId re-runs both effects.
-    renderTasksScreen({ listId: 'list-2' });
+    void renderTasksScreen({ listId: 'list-2' });
     expect(mocks.getPinnedWidgetConfig).toHaveBeenCalledTimes(4);
   });
 });

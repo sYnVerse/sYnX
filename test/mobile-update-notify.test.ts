@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { env } from 'cloudflare:test';
+import { createExecutionContext, env } from 'cloudflare:test';
 import { RouterContextProvider } from 'react-router';
 import { action as devicesAction } from '../backend/api/v1/devices';
 import { action as updateNotifyAction } from '../backend/api/v1/mobile.update-notify';
@@ -26,7 +26,7 @@ import {
 } from '../mobile/scripts/notify-mobile-update.js';
 
 async function makeTempServiceAccountJson(): Promise<string> {
-  const keyPair = (await crypto.subtle.generateKey(
+  const keyPair = await crypto.subtle.generateKey(
     {
       name: 'RSASSA-PKCS1-v1_5',
       modulusLength: 2048,
@@ -35,7 +35,7 @@ async function makeTempServiceAccountJson(): Promise<string> {
     },
     true,
     ['sign', 'verify'],
-  )) as CryptoKeyPair;
+  );
   const pkcs8 = new Uint8Array(await crypto.subtle.exportKey('pkcs8', keyPair.privateKey));
   let binary = '';
   for (let i = 0; i < pkcs8.byteLength; i++) {
@@ -49,11 +49,28 @@ async function makeTempServiceAccountJson(): Promise<string> {
   });
 }
 
+function toUrlStr(url: RequestInfo | URL): string {
+  return typeof url === 'string' ? url : url instanceof URL ? url.href : url.url;
+}
+
+function parseJsonBody(body: BodyInit | null | undefined): any {
+  return JSON.parse(typeof body === 'string' ? body : '{}');
+}
+
+function makeCfCtx(envOverrides: Record<string, unknown> = {}) {
+  return {
+    cloudflare: {
+      env: { ...env, ...envOverrides },
+      ctx: createExecutionContext(),
+    },
+  };
+}
+
 function createProvider(envOverrides: Record<string, unknown> = {}): RouterContextProvider {
   const provider = new RouterContextProvider();
   provider.set(cloudflareContext, {
-    env: { DB: env.DB, ...envOverrides } as unknown as Env,
-    ctx: { waitUntil: vi.fn(), passThroughOnException: vi.fn() } as unknown as ExecutionContext,
+    env: { ...env, ...envOverrides },
+    ctx: createExecutionContext(),
   });
   return provider;
 }
@@ -62,17 +79,15 @@ async function postNotify(
   body: unknown,
   envOverrides: Record<string, unknown> = {},
 ): Promise<Response> {
-  return (await updateNotifyAction({
+  return await updateNotifyAction({
     request: new Request('https://synx.christran.io/api/v1/mobile/update-notify', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: 'Bearer secret-123' },
       body: JSON.stringify(body),
     }),
-    context: {
-      cloudflare: { env: { ...env, MOBILE_UPDATE_NOTIFY_SECRET: 'secret-123', ...envOverrides } },
-    } as any,
+    context: makeCfCtx({ MOBILE_UPDATE_NOTIFY_SECRET: 'secret-123', ...envOverrides }),
     params: {},
-  } as any)) as Response;
+  });
 }
 
 describe('OTA and native build push notifications', () => {
@@ -110,11 +125,11 @@ describe('OTA and native build push notifications', () => {
       },
       body: JSON.stringify({ token: 'tok-headers', platform: 'android' }),
     });
-    const res1 = (await devicesAction({
+    const res1 = await devicesAction({
       request: headerReq,
-      context: { cloudflare: { env: localEnv } } as any,
+      context: { cloudflare: { env: localEnv, ctx: createExecutionContext() } },
       params: {},
-    } as any)) as Response;
+    });
     expect(res1.status).toBe(201);
 
     const row1 = await env.DB.prepare(
@@ -152,11 +167,11 @@ describe('OTA and native build push notifications', () => {
     });
     expect(
       (
-        (await devicesAction({
+        await devicesAction({
           request: bodyReq,
-          context: { cloudflare: { env: localEnv } } as any,
+          context: { cloudflare: { env: localEnv, ctx: createExecutionContext() } },
           params: {},
-        } as any)) as Response
+        })
       ).status,
     ).toBe(201);
 
@@ -190,11 +205,9 @@ describe('OTA and native build push notifications', () => {
         headers: { 'Content-Type': 'application/json', Authorization: 'Bearer wrong' },
         body: JSON.stringify({ kind: 'ota', channel: 'preview', runtimeVersion: 'fp-1' }),
       }),
-      context: {
-        cloudflare: { env: { ...env, MOBILE_UPDATE_NOTIFY_SECRET: 'top-secret' } },
-      } as any,
+      context: makeCfCtx({ MOBILE_UPDATE_NOTIFY_SECRET: 'top-secret' }),
       params: {},
-    } as any);
+    });
     expect(badAuthRes.status).toBe(401);
 
     const missingRuntimeRes = await updateNotifyAction({
@@ -203,11 +216,9 @@ describe('OTA and native build push notifications', () => {
         headers: { 'Content-Type': 'application/json', Authorization: 'Bearer top-secret' },
         body: JSON.stringify({ kind: 'ota', channel: 'preview' }),
       }),
-      context: {
-        cloudflare: { env: { ...env, MOBILE_UPDATE_NOTIFY_SECRET: 'top-secret' } },
-      } as any,
+      context: makeCfCtx({ MOBILE_UPDATE_NOTIFY_SECRET: 'top-secret' }),
       params: {},
-    } as any);
+    });
     expect(missingRuntimeRes.status).toBe(400);
 
     const wrongMethodRes = await updateNotifyAction({
@@ -216,11 +227,9 @@ describe('OTA and native build push notifications', () => {
         headers: { 'Content-Type': 'application/json', Authorization: 'Bearer top-secret' },
         body: JSON.stringify({ kind: 'ota', channel: 'preview', runtimeVersion: 'fp-1' }),
       }),
-      context: {
-        cloudflare: { env: { ...env, MOBILE_UPDATE_NOTIFY_SECRET: 'top-secret' } },
-      } as any,
+      context: makeCfCtx({ MOBILE_UPDATE_NOTIFY_SECRET: 'top-secret' }),
       params: {},
-    } as any);
+    });
     expect(wrongMethodRes.status).toBe(405);
 
     const badUrlRes = await updateNotifyAction({
@@ -234,11 +243,9 @@ describe('OTA and native build push notifications', () => {
           downloadUrl: 'intent://malicious.example/#Intent;end',
         }),
       }),
-      context: {
-        cloudflare: { env: { ...env, MOBILE_UPDATE_NOTIFY_SECRET: 'top-secret' } },
-      } as any,
+      context: makeCfCtx({ MOBILE_UPDATE_NOTIFY_SECRET: 'top-secret' }),
       params: {},
-    } as any);
+    });
     expect(badUrlRes.status).toBe(400);
   });
 
@@ -270,12 +277,12 @@ describe('OTA and native build push notifications', () => {
       .run();
 
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
-      const target = new URL(typeof url === 'string' ? url : url.toString());
+      const target = new URL(toUrlStr(url));
       if (target.hostname === 'oauth2.googleapis.com') {
         return new Response(JSON.stringify({ access_token: 'ya29.test' }), { status: 200 });
       }
       if (target.hostname === 'fcm.googleapis.com') {
-        sentPayloads.push(JSON.parse(String(init?.body)));
+        sentPayloads.push(parseJsonBody(init?.body));
         return new Response(JSON.stringify({ name: 'msg/1' }), { status: 200 });
       }
       throw new Error(`Unexpected URL: ${target.toString()}`);
@@ -293,17 +300,12 @@ describe('OTA and native build push notifications', () => {
           updateId: 'upd-grp-99',
         }),
       }),
-      context: {
-        cloudflare: {
-          env: {
-            ...env,
-            MOBILE_UPDATE_NOTIFY_SECRET: 'secret-123',
-            FIREBASE_SERVICE_ACCOUNT_JSON: serviceAccountJson,
-          },
-        },
-      } as any,
+      context: makeCfCtx({
+        MOBILE_UPDATE_NOTIFY_SECRET: 'secret-123',
+        FIREBASE_SERVICE_ACCOUNT_JSON: serviceAccountJson,
+      }),
       params: {},
-    } as any);
+    });
 
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ targeted: 1, sent: 1, failed: 0 });
@@ -358,12 +360,12 @@ describe('OTA and native build push notifications', () => {
       .run();
 
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
-      const target = new URL(typeof url === 'string' ? url : url.toString());
+      const target = new URL(toUrlStr(url));
       if (target.hostname === 'oauth2.googleapis.com') {
         return new Response(JSON.stringify({ access_token: 'ya29.test' }), { status: 200 });
       }
       if (target.hostname === 'fcm.googleapis.com') {
-        const parsed = JSON.parse(String(init?.body));
+        const parsed = parseJsonBody(init?.body);
         sentTokens.push(parsed.message.token);
         sentPayloads.push(parsed);
         return new Response(JSON.stringify({ name: 'msg/2' }), { status: 200 });
@@ -385,17 +387,12 @@ describe('OTA and native build push notifications', () => {
           downloadUrl: 'https://apk.christran.io/synx/synx-4.2.0-bld32.apk',
         }),
       }),
-      context: {
-        cloudflare: {
-          env: {
-            ...env,
-            MOBILE_UPDATE_NOTIFY_SECRET: 'secret-123',
-            FIREBASE_SERVICE_ACCOUNT_JSON: serviceAccountJson,
-          },
-        },
-      } as any,
+      context: makeCfCtx({
+        MOBILE_UPDATE_NOTIFY_SECRET: 'secret-123',
+        FIREBASE_SERVICE_ACCOUNT_JSON: serviceAccountJson,
+      }),
       params: {},
-    } as any);
+    });
 
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ targeted: 2, sent: 2, failed: 0 });
@@ -433,12 +430,12 @@ describe('OTA and native build push notifications', () => {
     const sentTokens: string[] = [];
     const serviceAccountJson = await makeTempServiceAccountJson();
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
-      const target = new URL(typeof url === 'string' ? url : url.toString());
+      const target = new URL(toUrlStr(url));
       if (target.hostname === 'oauth2.googleapis.com') {
         return new Response(JSON.stringify({ access_token: 'ya29.test' }), { status: 200 });
       }
       if (target.hostname === 'fcm.googleapis.com') {
-        sentTokens.push(JSON.parse(String(init?.body)).message.token);
+        sentTokens.push(parseJsonBody(init?.body).message.token);
         return new Response(JSON.stringify({ name: 'msg/3' }), { status: 200 });
       }
       throw new Error(`Unexpected URL: ${target.toString()}`);
@@ -475,12 +472,12 @@ describe('OTA and native build push notifications', () => {
     const sent: { token: string; kind: string }[] = [];
     const serviceAccountJson = await makeTempServiceAccountJson();
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
-      const target = new URL(typeof url === 'string' ? url : url.toString());
+      const target = new URL(toUrlStr(url));
       if (target.hostname === 'oauth2.googleapis.com') {
         return new Response(JSON.stringify({ access_token: 'ya29.test' }), { status: 200 });
       }
       if (target.hostname === 'fcm.googleapis.com') {
-        const message = JSON.parse(String(init?.body)).message;
+        const message = parseJsonBody(init?.body).message;
         sent.push({ token: message.token, kind: message.data.kind });
         return new Response(JSON.stringify({ name: 'msg/4' }), { status: 200 });
       }
@@ -715,10 +712,10 @@ describe('OTA and native build push notifications', () => {
     ]);
 
     const posted: any[] = [];
-    const fetchMock = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
-      posted.push(JSON.parse(String(init?.body)));
+    const fetchMock = async (_input: RequestInfo | URL, init?: RequestInit) => {
+      posted.push(parseJsonBody(init?.body));
       return new Response(JSON.stringify({ targeted: 1, sent: 1, failed: 0 }), { status: 200 });
-    }) as unknown as typeof fetch;
+    };
     const result = await notifyMain(runEnv, fetchMock);
     expect(result.skipped).toBe(false);
     expect(posted).toEqual([expectedOta, expectedNative]);
@@ -726,11 +723,11 @@ describe('OTA and native build push notifications', () => {
 
     // One failing notification must not stop the other from being sent.
     const failingOta = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
-      const body = JSON.parse(String(init?.body));
+      const body = parseJsonBody(init?.body);
       return body.kind === 'ota'
         ? new Response('boom', { status: 500 })
         : new Response(JSON.stringify({ targeted: 1, sent: 1, failed: 0 }), { status: 200 });
-    }) as unknown as typeof fetch;
+    });
     await expect(notifyMain(runEnv, failingOta)).rejects.toThrow(/HTTP 500/);
     expect(failingOta).toHaveBeenCalledTimes(2);
   });
@@ -739,8 +736,8 @@ describe('OTA and native build push notifications', () => {
     vi.spyOn(console, 'log').mockImplementation(() => {});
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     const bodies: any[] = [];
-    const fetchMock = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
-      const body = JSON.parse(String(init?.body));
+    const fetchMock = async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const body = parseJsonBody(init?.body);
       bodies.push(body);
       if (new URL(body.downloadUrl).hostname !== 'synx.christran.io') {
         return new Response('downloadUrl must be an https:// URL on an allowed download host', {
@@ -748,7 +745,7 @@ describe('OTA and native build push notifications', () => {
         });
       }
       return new Response(JSON.stringify({ targeted: 3, sent: 3, failed: 0 }), { status: 200 });
-    }) as unknown as typeof fetch;
+    };
 
     const res = await notifyMain(
       {
@@ -781,7 +778,7 @@ describe('OTA and native build push notifications', () => {
       .run();
 
     const register = async (headers: Record<string, string>) =>
-      (await devicesAction({
+      await devicesAction({
         request: new Request('http://127.0.0.1:8787/api/v1/devices', {
           method: 'POST',
           headers: {
@@ -791,9 +788,9 @@ describe('OTA and native build push notifications', () => {
           },
           body: JSON.stringify({ token: 'tok-legacy', platform: 'android' }),
         }),
-        context: { cloudflare: { env: localEnv } } as any,
+        context: { cloudflare: { env: localEnv, ctx: createExecutionContext() } },
         params: {},
-      } as any)) as Response;
+      });
     const readRow = () =>
       env.DB.prepare(
         'SELECT channel, runtime_version, app_version, build_version FROM device_tokens WHERE token = ?',
@@ -848,7 +845,7 @@ describe('OTA and native build push notifications', () => {
     // Now the token is targetable.
     const serviceAccountJson = await makeTempServiceAccountJson();
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
-      const target = new URL(typeof url === 'string' ? url : url.toString());
+      const target = new URL(toUrlStr(url));
       if (target.hostname === 'oauth2.googleapis.com') {
         return new Response(JSON.stringify({ access_token: 'ya29.test' }), { status: 200 });
       }
@@ -882,13 +879,13 @@ describe('OTA and native build push notifications', () => {
       updateId: 'upd-100',
     });
 
-    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input);
+    const fetchMock = async (input: RequestInfo | URL) => {
+      const url = toUrlStr(input);
       if (url === 'https://synx.christran.io/api/v1/mobile/update-notify') {
         return new Response(JSON.stringify({ targeted: 2, sent: 2, failed: 0 }), { status: 200 });
       }
       throw new Error(`Unexpected fetch URL: ${url}`);
-    }) as unknown as typeof fetch;
+    };
 
     const nativeRes = await notifyMain(
       {

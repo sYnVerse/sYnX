@@ -1,10 +1,14 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { findFirst, collectText, flattenStyle } from './helpers/jsxTree';
+import { findFirst, collectText, flattenStyle, invokeProp } from './helpers/jsxTree';
 import { priorityColor, formatReminderPillLabel } from '../mobile/src/utils/format';
 import type { TodoItem, TodoList } from '../shared';
 
 const mocks = vi.hoisted(() => {
-  (globalThis as unknown as { __DEV__?: boolean }).__DEV__ = false;
+  Object.defineProperty(globalThis, '__DEV__', {
+    value: false,
+    configurable: true,
+    writable: true,
+  });
 
   let hookStates: unknown[] = [];
   let hookIndex = 0;
@@ -38,23 +42,24 @@ const mocks = vi.hoisted(() => {
       },
       key: props?.key ?? null,
     }),
-    useState: <T>(initial: T | (() => T)) => {
+    useState: (initial: unknown) => {
       const idx = hookIndex++;
       if (!(idx in hookStates)) {
-        hookStates[idx] = typeof initial === 'function' ? (initial as () => T)() : initial;
-      }
-      const setState = (next: T | ((prev: T) => T)) => {
         hookStates[idx] =
-          typeof next === 'function' ? (next as (prev: T) => T)(hookStates[idx] as T) : next;
+          typeof initial === 'function' ? Reflect.apply(initial, undefined, []) : initial;
+      }
+      const setState = (next: unknown) => {
+        hookStates[idx] =
+          typeof next === 'function' ? Reflect.apply(next, undefined, [hookStates[idx]]) : next;
       };
-      return [hookStates[idx] as T, setState] as const;
+      return [hookStates[idx], setState] as const;
     },
-    useRef: <T>(initial: T) => {
+    useRef: (initial: unknown) => {
       const idx = hookIndex++;
       if (!(idx in hookStates)) {
         hookStates[idx] = { current: initial };
       }
-      return hookStates[idx] as { current: T };
+      return hookStates[idx];
     },
     useMemo: <T>(factory: () => T) => factory(),
     useCallback: <T extends (...args: never[]) => unknown>(fn: T) => fn,
@@ -449,7 +454,7 @@ describe('mobile UX rendered component checks', () => {
           el.type === mocks.TouchableOpacity &&
           el.props.accessibilityLabel === 'Edit task Buy groceries',
       );
-      (card!.props.onPress as () => void)();
+      invokeProp(card, 'onPress');
       expect(onEdit).toHaveBeenCalledWith(itemWithSubtasks);
 
       expect(findFirst(tree, (el) => el.type === mocks.Pencil)).toBeNull();
@@ -471,7 +476,7 @@ describe('mobile UX rendered component checks', () => {
           el.props.accessibilityLabel === 'Expand 1 of 2 subtasks for Buy groceries',
       );
       expect(chip).not.toBeNull();
-      (chip!.props.onPress as () => void)();
+      invokeProp(chip, 'onPress');
       expect(onOpenSubtasks).toHaveBeenCalledTimes(1);
     });
 
@@ -536,7 +541,7 @@ describe('mobile UX rendered component checks', () => {
       expect(deleteBtn).not.toBeNull();
       expect(collectText(deleteBtn)).toContain('Delete Task');
       expect(findFirst(deleteBtn, (el) => el.type === mocks.Trash2)).not.toBeNull();
-      (deleteBtn!.props.onPress as () => void)();
+      invokeProp(deleteBtn, 'onPress');
       expect(onDelete).toHaveBeenCalledTimes(1);
 
       mocks.resetHooks();
@@ -690,7 +695,7 @@ describe('mobile UX rendered component checks', () => {
         (el) => el.type === mocks.TouchableOpacity && collectText(el).includes('Save Subtask'),
       );
       expect(saveBtn).not.toBeNull();
-      (saveBtn!.props.onPress as () => void)();
+      invokeProp(saveBtn, 'onPress');
       expect(onSave).toHaveBeenCalledWith(
         expect.objectContaining({
           text: 'Pack passport',
@@ -723,7 +728,7 @@ describe('mobile UX rendered component checks', () => {
       expect(input!.props.submitBehavior).toBe('blurAndSubmit');
 
       // Trailing newline is dropped cleanly; embedded newline becomes a single space.
-      (input!.props.onChangeText as (v: string) => void)('Buy milk\n');
+      invokeProp(input, 'onChangeText', 'Buy milk\n');
       mocks.beginRender();
       const afterTrailing = TaskModal({
         visible: true,
@@ -737,7 +742,7 @@ describe('mobile UX rendered component checks', () => {
           .value,
       ).toBe('Buy milk');
 
-      (input!.props.onChangeText as (v: string) => void)('Buy\nmilk');
+      invokeProp(input, 'onChangeText', 'Buy\nmilk');
       mocks.beginRender();
       const afterEmbedded = TaskModal({
         visible: true,
@@ -766,7 +771,7 @@ describe('mobile UX rendered component checks', () => {
         dirtyInitialTree,
         (el) => el.type === mocks.TouchableOpacity && collectText(el).includes('Save Task'),
       );
-      (saveBtn!.props.onPress as () => void)();
+      invokeProp(saveBtn, 'onPress');
       expect(onSave).toHaveBeenCalledWith(
         expect.objectContaining({ text: 'Line one Line two' }),
         expect.any(Object),
@@ -793,7 +798,7 @@ describe('mobile UX rendered component checks', () => {
         cleanTree,
         (el) => el.props.testID === 'task-modal-add-subtask-btn',
       );
-      (cleanAddBtn!.props.onPress as () => void)();
+      invokeProp(cleanAddBtn, 'onPress');
       expect(cleanSave).not.toHaveBeenCalled();
       expect(cleanClose).toHaveBeenCalledTimes(1);
       expect(cleanAddSub).toHaveBeenCalledTimes(1);
@@ -824,7 +829,7 @@ describe('mobile UX rendered component checks', () => {
         initialEditTree,
         (el) => el.props.testID === 'task-modal-title-display',
       );
-      (titleDisplay!.props.onPress as () => void)();
+      invokeProp(titleDisplay, 'onPress');
       mocks.beginRender();
       const editingTree = TaskModal({
         visible: true,
@@ -839,7 +844,7 @@ describe('mobile UX rendered component checks', () => {
         editingTree,
         (el) => el.props.accessibilityLabel === 'Task description',
       );
-      (titleInput!.props.onChangeText as (v: string) => void)('Renamed task');
+      invokeProp(titleInput, 'onChangeText', 'Renamed task');
       mocks.beginRender();
       const readyTree = TaskModal({
         visible: true,
@@ -854,7 +859,7 @@ describe('mobile UX rendered component checks', () => {
         readyTree,
         (el) => el.props.testID === 'task-modal-add-subtask-btn',
       );
-      (dirtyAddBtn!.props.onPress as () => void)();
+      invokeProp(dirtyAddBtn, 'onPress');
       expect(dirtySave).toHaveBeenCalledWith(
         expect.objectContaining({ text: 'Renamed task' }),
         expect.any(Object),
@@ -889,7 +894,7 @@ describe('mobile UX rendered component checks', () => {
         (el) => el.props.testID === 'task-move-list-selector',
       );
       expect(moveSelector).not.toBeNull();
-      (moveSelector!.props.onPress as () => void)();
+      invokeProp(moveSelector, 'onPress');
       mocks.beginRender();
       const moveSheetTree = TaskModal({
         visible: true,
@@ -907,7 +912,7 @@ describe('mobile UX rendered component checks', () => {
         (el) => el.props.testID === 'task-move-list-list-2',
       );
       expect(targetListOption).not.toBeNull();
-      (targetListOption!.props.onPress as () => void)();
+      invokeProp(targetListOption, 'onPress');
       mocks.beginRender();
       const movedTree = TaskModal({
         visible: true,
@@ -924,7 +929,7 @@ describe('mobile UX rendered component checks', () => {
         movedTree,
         (el) => el.props.testID === 'task-modal-add-subtask-btn',
       );
-      (movedAddBtn!.props.onPress as () => void)();
+      invokeProp(movedAddBtn, 'onPress');
       expect(moveSave).not.toHaveBeenCalled();
       expect(moveClose).not.toHaveBeenCalled();
       expect(moveAddSub).not.toHaveBeenCalled();
@@ -934,7 +939,7 @@ describe('mobile UX rendered component checks', () => {
       const invalidSave = vi.fn();
       const invalidClose = vi.fn();
       const invalidAddSub = vi.fn();
-      (titleInput!.props.onChangeText as (v: string) => void)('   ');
+      invokeProp(titleInput, 'onChangeText', '   ');
       mocks.beginRender();
       const invalidTree = TaskModal({
         visible: true,
@@ -949,7 +954,7 @@ describe('mobile UX rendered component checks', () => {
         invalidTree,
         (el) => el.props.testID === 'task-modal-add-subtask-btn',
       );
-      (invalidAddBtn!.props.onPress as () => void)();
+      invokeProp(invalidAddBtn, 'onPress');
       expect(invalidSave).not.toHaveBeenCalled();
       expect(invalidClose).not.toHaveBeenCalled();
       expect(invalidAddSub).not.toHaveBeenCalled();
@@ -971,10 +976,10 @@ describe('mobile UX rendered component checks', () => {
         onClose: failingClose,
         onSave: failingSave,
       });
-      (
-        findFirst(failInitTree, (el) => el.props.testID === 'task-modal-title-display')!.props
-          .onPress as () => void
-      )();
+      invokeProp(
+        findFirst(failInitTree, (el) => el.props.testID === 'task-modal-title-display'),
+        'onPress',
+      );
       mocks.beginRender();
       const failEditTree = TaskModal({
         visible: true,
@@ -985,10 +990,11 @@ describe('mobile UX rendered component checks', () => {
         onClose: failingClose,
         onSave: failingSave,
       });
-      (
-        findFirst(failEditTree, (el) => el.props.accessibilityLabel === 'Task description')!.props
-          .onChangeText as (v: string) => void
-      )('After');
+      invokeProp(
+        findFirst(failEditTree, (el) => el.props.accessibilityLabel === 'Task description'),
+        'onChangeText',
+        'After',
+      );
       mocks.beginRender();
       const failReadyTree = TaskModal({
         visible: true,
@@ -999,10 +1005,10 @@ describe('mobile UX rendered component checks', () => {
         onClose: failingClose,
         onSave: failingSave,
       });
-      (
-        findFirst(failReadyTree, (el) => el.props.testID === 'task-modal-add-subtask-btn')!.props
-          .onPress as () => void
-      )();
+      invokeProp(
+        findFirst(failReadyTree, (el) => el.props.testID === 'task-modal-add-subtask-btn'),
+        'onPress',
+      );
       await Promise.resolve();
       await Promise.resolve();
       expect(failingSave).toHaveBeenCalledTimes(1);
@@ -1075,7 +1081,7 @@ describe('mobile UX rendered component checks', () => {
         expect(collectText(tree)).toContain(tc.summary);
 
         const saveBtn = findFirst(tree, (el) => el.props.accessibilityLabel === 'Save task');
-        (saveBtn!.props.onPress as () => void)();
+        invokeProp(saveBtn, 'onPress');
         expect(onSave).toHaveBeenCalledWith(
           expect.objectContaining({ recurrence: tc.recurrence }),
           expect.objectContaining({ dirtyFields: [] }),
@@ -1116,7 +1122,7 @@ describe('mobile UX rendered component checks', () => {
         ),
       ).toBeNull();
 
-      (deadlineBtn!.props.onPress as () => void)();
+      invokeProp(deadlineBtn, 'onPress');
       const openTree = renderEdit();
       const modal = findFirst(openTree, (el) => el.props.testID === 'task-quick-reminders-modal');
       expect(modal).not.toBeNull();
@@ -1139,7 +1145,7 @@ describe('mobile UX rendered component checks', () => {
         openTree,
         (el) => el.props.accessibilityLabel === 'Push reminder back 15 minutes',
       );
-      (plus15!.props.onPress as () => void)();
+      invokeProp(plus15, 'onPress');
       const selectedTree = renderEdit();
       expect(
         findFirst(
@@ -1153,13 +1159,13 @@ describe('mobile UX rendered component checks', () => {
         selectedTree,
         (el) => el.props.accessibilityLabel === 'Push reminder back 15 minutes',
       );
-      (plus15Again!.props.onPress as () => void)();
+      invokeProp(plus15Again, 'onPress');
       const restoredTree = renderEdit();
       const doneBtn = findFirst(
         restoredTree,
         (el) => el.props.testID === 'quick-reminders-done-btn',
       );
-      (doneBtn!.props.onPress as () => void)();
+      invokeProp(doneBtn, 'onPress');
 
       const afterClose = renderEdit();
       expect(
@@ -1236,10 +1242,10 @@ describe('mobile UX rendered component checks', () => {
       expect(editBtn).not.toBeNull();
       expect(deleteBtn).not.toBeNull();
 
-      (pinBtn!.props.onPress as () => void)();
-      (shareBtn!.props.onPress as () => void)();
-      (editBtn!.props.onPress as () => void)();
-      (deleteBtn!.props.onPress as () => void)();
+      invokeProp(pinBtn, 'onPress');
+      invokeProp(shareBtn, 'onPress');
+      invokeProp(editBtn, 'onPress');
+      invokeProp(deleteBtn, 'onPress');
       expect(onClose).toHaveBeenCalledTimes(4);
 
       expect(onTogglePin).not.toHaveBeenCalled();
@@ -1299,9 +1305,9 @@ describe('mobile UX rendered component checks', () => {
       expect(selectBtn).not.toBeNull();
       expect(reorderBtn).not.toBeNull();
 
-      (searchBtn!.props.onPress as () => void)();
-      (selectBtn!.props.onPress as () => void)();
-      (reorderBtn!.props.onPress as () => void)();
+      invokeProp(searchBtn, 'onPress');
+      invokeProp(selectBtn, 'onPress');
+      invokeProp(reorderBtn, 'onPress');
       expect(onClose).toHaveBeenCalledTimes(3);
       expect(onSearchTasks).not.toHaveBeenCalled();
       expect(onSelectTasks).not.toHaveBeenCalled();
@@ -1388,9 +1394,9 @@ describe('mobile UX rendered component checks', () => {
       expect(turnOffBtn).not.toBeNull();
       expect(notNowBtn).not.toBeNull();
 
-      (turnOnBtn!.props.onPress as () => void)();
-      (turnOffBtn!.props.onPress as () => void)();
-      (notNowBtn!.props.onPress as () => void)();
+      invokeProp(turnOnBtn, 'onPress');
+      invokeProp(turnOffBtn, 'onPress');
+      invokeProp(notNowBtn, 'onPress');
       expect(onTurnOn).toHaveBeenCalledTimes(1);
       expect(onTurnOffSync).toHaveBeenCalledTimes(1);
       expect(onNotNow).toHaveBeenCalledTimes(1);

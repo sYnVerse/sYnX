@@ -319,10 +319,9 @@ describe('shared/native-update', () => {
         androidPackageId: 'io.christran.synx',
       });
       expect(action.type).toBe('open_urls');
-      if (action.type === 'open_urls') {
-        expect(action.urls[0]).toBe('market://details?id=io.christran.synx');
-        expect(action.urls[1]).toContain('play.google.com');
-      }
+      const urls = action.type === 'open_urls' ? action.urls : [];
+      expect(urls[0]).toBe('market://details?id=io.christran.synx');
+      expect(urls[1]).toContain('play.google.com');
     });
 
     it('opens itms-apps:// with https App Store fallback for production iOS when App Store ID is configured', () => {
@@ -372,9 +371,8 @@ describe('shared/native-update', () => {
         downloadUrl: 'https://synx.christran.io/download/android',
       });
       expect(withoutUrl.type).toBe('message');
-      if (withoutUrl.type === 'message') {
-        expect(withoutUrl.message).not.toMatch(/download\/android/i);
-      }
+      const message = withoutUrl.type === 'message' ? withoutUrl.message : '';
+      expect(message).not.toMatch(/download\/android/i);
     });
   });
 

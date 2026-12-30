@@ -79,11 +79,10 @@ describe('mobile multi-account session store (#270)', () => {
 
     const switched = switchMobileAccount(store, 'u-1', 4000);
     expect(switched.ok).toBe(true);
-    if (switched.ok) {
-      store = switched.store;
-      expect(store.activeUserId).toBe('u-1');
-      expect(store.accounts[0].userId).toBe('u-1');
-    }
+    if (!switched.ok) throw new Error('Expected switchMobileAccount to succeed');
+    store = switched.store;
+    expect(store.activeUserId).toBe('u-1');
+    expect(store.accounts[0].userId).toBe('u-1');
 
     const withPatchedTok = updateMobileAccountTokens(store, 'u-1', {
       accessToken: 'tok-1-rotated',
@@ -112,11 +111,10 @@ describe('mobile multi-account session store (#270)', () => {
     // 3 accounts -> remove u-c -> 2 remain -> select_account prompt
     const afterC = removeMobileAccountOnSignOut(store, 'u-c');
     expect(afterC.outcome).toBe('select_account');
-    if (afterC.outcome === 'select_account') {
-      expect(afterC.store.activeUserId).toBeNull();
-      expect(afterC.remainingAccounts.map((a) => a.userId)).toEqual(['u-a', 'u-b']);
-      store = afterC.store;
-    }
+    if (afterC.outcome !== 'select_account') throw new Error('Expected select_account outcome');
+    expect(afterC.store.activeUserId).toBeNull();
+    expect(afterC.remainingAccounts.map((a) => a.userId)).toEqual(['u-a', 'u-b']);
+    store = afterC.store;
 
     // Pick u-a, then sign out u-a -> 1 remains -> auto_switched directly to u-b
     const pickedA = switchMobileAccount(store, 'u-a', 2000);
@@ -125,11 +123,10 @@ describe('mobile multi-account session store (#270)', () => {
 
     const afterA = removeMobileAccountOnSignOut(store, 'u-a');
     expect(afterA.outcome).toBe('auto_switched');
-    if (afterA.outcome === 'auto_switched') {
-      expect(afterA.nextAccount.userId).toBe('u-b');
-      expect(afterA.store.activeUserId).toBe('u-b');
-      store = afterA.store;
-    }
+    if (afterA.outcome !== 'auto_switched') throw new Error('Expected auto_switched outcome');
+    expect(afterA.nextAccount.userId).toBe('u-b');
+    expect(afterA.store.activeUserId).toBe('u-b');
+    store = afterA.store;
 
     // Sign out last account u-b -> 0 remain -> signed_out
     const afterB = removeMobileAccountOnSignOut(store, 'u-b');

@@ -34,19 +34,17 @@ describe('parseJsonBody', () => {
     const res = await parseJsonBody(req, SampleSchema);
 
     expect(res.ok).toBe(true);
-    if (res.ok) {
-      expect(res.data).toEqual({ title: 'Buy milk', nested: { count: 2 } });
-    }
+    if (!res.ok) throw new Error('Expected ok result');
+    expect(res.data).toEqual({ title: 'Buy milk', nested: { count: 2 } });
   });
 
   it("returns 400 with { error: 'Invalid JSON body' } for malformed JSON or empty body by default", async () => {
     for (const raw of ['{bad json', '', '   ']) {
       const res = await parseJsonBody(makeJsonRequest(raw), SampleSchema);
       expect(res.ok).toBe(false);
-      if (!res.ok) {
-        expect(res.response.status).toBe(400);
-        expect(await res.response.json()).toEqual({ error: 'Invalid JSON body' });
-      }
+      if (res.ok) throw new Error('Expected error result');
+      expect(res.response.status).toBe(400);
+      expect(await res.response.json()).toEqual({ error: 'Invalid JSON body' });
     }
   });
 
@@ -61,19 +59,18 @@ describe('parseJsonBody', () => {
     const res = await parseJsonBody(req, SampleSchema);
 
     expect(res.ok).toBe(false);
-    if (!res.ok) {
-      expect(res.response.status).toBe(400);
-      const body = (await res.response.json()) as {
-        error: string;
-        issues: Array<{ path: string; message: string }>;
-      };
-      expect(body.error).toBe('Title is required');
-      expect(body.issues).toEqual([
-        { path: 'title', message: 'Title is required' },
-        { path: 'nested.count', message: 'Count must be at least 1' },
-        { path: 'tags.1', message: 'Tag cannot be empty' },
-      ]);
-    }
+    if (res.ok) throw new Error('Expected error result');
+    expect(res.response.status).toBe(400);
+    const body = await res.response.json<{
+      error: string;
+      issues: Array<{ path: string; message: string }>;
+    }>();
+    expect(body.error).toBe('Title is required');
+    expect(body.issues).toEqual([
+      { path: 'title', message: 'Title is required' },
+      { path: 'nested.count', message: 'Count must be at least 1' },
+      { path: 'tags.1', message: 'Tag cannot be empty' },
+    ]);
   });
 
   it('uses empty string path for root-level validation issues and rejects arrays for all object schema variants', async () => {
@@ -90,17 +87,16 @@ describe('parseJsonBody', () => {
         const res = await parseJsonBody(req, schema);
 
         expect(res.ok).toBe(false);
-        if (!res.ok) {
-          expect(res.response.status).toBe(400);
-          const body = (await res.response.json()) as {
-            error: string;
-            issues: Array<{ path: string; message: string }>;
-          };
-          expect(typeof body.error).toBe('string');
-          expect(body.error.length).toBeGreaterThan(0);
-          expect(body.issues).toHaveLength(1);
-          expect(body.issues[0].path).toBe('');
-        }
+        if (res.ok) throw new Error('Expected error result');
+        expect(res.response.status).toBe(400);
+        const body = await res.response.json<{
+          error: string;
+          issues: Array<{ path: string; message: string }>;
+        }>();
+        expect(typeof body.error).toBe('string');
+        expect(body.error.length).toBeGreaterThan(0);
+        expect(body.issues).toHaveLength(1);
+        expect(body.issues[0].path).toBe('');
       }
     }
   });
@@ -109,37 +105,33 @@ describe('parseJsonBody', () => {
     const emptyReq = makeJsonRequest(undefined);
     const emptyRes = await parseJsonBody(emptyReq, OptionalSchema, { allowEmpty: true });
     expect(emptyRes.ok).toBe(true);
-    if (emptyRes.ok) {
-      expect(emptyRes.data).toEqual({});
-    }
+    if (!emptyRes.ok) throw new Error('Expected ok result');
+    expect(emptyRes.data).toEqual({});
 
     const whitespaceReq = makeJsonRequest('  \n\t ');
     const whitespaceRes = await parseJsonBody(whitespaceReq, OptionalSchema, { allowEmpty: true });
     expect(whitespaceRes.ok).toBe(true);
-    if (whitespaceRes.ok) {
-      expect(whitespaceRes.data).toEqual({});
-    }
+    if (!whitespaceRes.ok) throw new Error('Expected ok result');
+    expect(whitespaceRes.data).toEqual({});
 
     const requiredWithEmpty = await parseJsonBody(makeJsonRequest(''), SampleSchema, {
       allowEmpty: true,
     });
     expect(requiredWithEmpty.ok).toBe(false);
-    if (!requiredWithEmpty.ok) {
-      expect(requiredWithEmpty.response.status).toBe(400);
-      const payload = (await requiredWithEmpty.response.json()) as {
-        error: string;
-        issues: Array<{ path: string; message: string }>;
-      };
-      expect(payload.issues[0]?.path).toBe('title');
-    }
+    if (requiredWithEmpty.ok) throw new Error('Expected error result');
+    expect(requiredWithEmpty.response.status).toBe(400);
+    const payload = await requiredWithEmpty.response.json<{
+      error: string;
+      issues: Array<{ path: string; message: string }>;
+    }>();
+    expect(payload.issues[0]?.path).toBe('title');
 
     const malformedReq = makeJsonRequest('{not-json');
     const malformedRes = await parseJsonBody(malformedReq, OptionalSchema, { allowEmpty: true });
     expect(malformedRes.ok).toBe(false);
-    if (!malformedRes.ok) {
-      expect(malformedRes.response.status).toBe(400);
-      expect(await malformedRes.response.json()).toEqual({ error: 'Invalid JSON body' });
-    }
+    if (malformedRes.ok) throw new Error('Expected error result');
+    expect(malformedRes.response.status).toBe(400);
+    expect(await malformedRes.response.json()).toEqual({ error: 'Invalid JSON body' });
 
     const validNonEmpty = await parseJsonBody(
       makeJsonRequest(JSON.stringify({ note: 'hello' })),
@@ -147,9 +139,8 @@ describe('parseJsonBody', () => {
       { allowEmpty: true },
     );
     expect(validNonEmpty.ok).toBe(true);
-    if (validNonEmpty.ok) {
-      expect(validNonEmpty.data).toEqual({ note: 'hello' });
-    }
+    if (!validNonEmpty.ok) throw new Error('Expected ok result');
+    expect(validNonEmpty.data).toEqual({ note: 'hello' });
   });
 
   it('logs unexpected errors in internalServerError and returns generic 500', async () => {

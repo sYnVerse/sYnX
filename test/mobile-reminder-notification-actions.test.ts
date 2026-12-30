@@ -31,7 +31,18 @@ const mocks = vi.hoisted(() => {
     setNotificationChannelAsync: vi.fn(async () => ({})),
     setNotificationCategoryAsync: vi.fn(async () => ({})),
     getPermissionsAsync: vi.fn(async () => ({ status: 'granted', canAskAgain: true })),
-    scheduleNotificationAsync: vi.fn(async () => 'notif-id'),
+    scheduleNotificationAsync: vi.fn<
+      (input: {
+        identifier: string;
+        content: {
+          title: string;
+          body: string;
+          data: Record<string, unknown>;
+          categoryIdentifier?: string;
+        };
+        trigger: unknown;
+      }) => Promise<string>
+    >(async () => 'notif-id'),
     cancelScheduledNotificationAsync: vi.fn(async () => {}),
     dismissNotificationAsync: vi.fn(async () => {}),
     getLastNotificationResponse: vi.fn((): unknown => null),
@@ -100,14 +111,20 @@ const mocks = vi.hoisted(() => {
       const raw = await secureStore.getItemAsync('synx_accounts_store');
       if (!raw) return { isNonActiveAccount: false, accountUserId };
       try {
-        const store = JSON.parse(raw) as {
-          activeUserId?: string | null;
-          accounts?: { userId: string; accessToken?: string }[];
-        };
-        if (!store.activeUserId || store.activeUserId === accountUserId) {
+        const parsed: unknown = JSON.parse(raw);
+        if (typeof parsed !== 'object' || parsed === null) {
           return { isNonActiveAccount: false, accountUserId };
         }
-        const match = store.accounts?.find((a) => a.userId === accountUserId);
+        const activeUserId = 'activeUserId' in parsed ? parsed.activeUserId : undefined;
+        const accounts =
+          'accounts' in parsed && Array.isArray(parsed.accounts) ? parsed.accounts : [];
+        if (typeof activeUserId !== 'string' || activeUserId === accountUserId) {
+          return { isNonActiveAccount: false, accountUserId };
+        }
+        const match = accounts.find(
+          (a): a is { userId: string; accessToken?: string } =>
+            typeof a === 'object' && a !== null && 'userId' in a && a.userId === accountUserId,
+        );
         if (!match?.accessToken) {
           return { isNonActiveAccount: true, accountUserId };
         }
@@ -961,18 +978,7 @@ describe('reminder Complete on a task with open subtasks asks in the app first (
     expect(mocks.notifications.cancelScheduledNotificationAsync).not.toHaveBeenCalled();
 
     expect(mocks.notifications.scheduleNotificationAsync).toHaveBeenCalledTimes(1);
-    const scheduled = (
-      mocks.notifications.scheduleNotificationAsync.mock.calls[0] as unknown[]
-    )[0] as {
-      identifier: string;
-      content: {
-        title: string;
-        body: string;
-        data: Record<string, unknown>;
-        categoryIdentifier?: string;
-      };
-      trigger: unknown;
-    };
+    const scheduled = mocks.notifications.scheduleNotificationAsync.mock.calls[0][0];
     expect(scheduled.identifier).toBe(subtaskPromptNotificationIdentifier('parent-1'));
     expect(scheduled.content.title).toBe('Finish "Pack for trip"?');
     expect(scheduled.content.body).toBe(
@@ -1154,12 +1160,7 @@ describe('reminder Complete on a task with open subtasks asks in the app first (
       );
       expect(mocks.notifications.cancelScheduledNotificationAsync).not.toHaveBeenCalled();
       expect(mocks.notifications.scheduleNotificationAsync).toHaveBeenCalledTimes(1);
-      const scheduled = (
-        mocks.notifications.scheduleNotificationAsync.mock.calls[0] as unknown[]
-      )[0] as {
-        identifier: string;
-        content: { title: string; body: string; data: Record<string, unknown> };
-      };
+      const scheduled = mocks.notifications.scheduleNotificationAsync.mock.calls[0][0];
       expect(scheduled.identifier).toBe(subtaskPromptNotificationIdentifier('parent-1'));
       expect(scheduled.content.title).toBe('Finish "Pack for trip"?');
       expect(scheduled.content.body).toBe(
@@ -1227,11 +1228,7 @@ describe('reminder Complete on a task with open subtasks asks in the app first (
       expect(mocks.client.apiClient.get).toHaveBeenCalledTimes(1);
       expect(mocks.client.apiClient.post).not.toHaveBeenCalled();
       expect(mocks.notifications.scheduleNotificationAsync).toHaveBeenCalledTimes(1);
-      const scheduled = (
-        mocks.notifications.scheduleNotificationAsync.mock.calls[0] as unknown[]
-      )[0] as {
-        identifier: string;
-      };
+      const scheduled = mocks.notifications.scheduleNotificationAsync.mock.calls[0][0];
       expect(scheduled.identifier).toBe(subtaskPromptNotificationIdentifier('parent-1'));
     });
 
@@ -1305,12 +1302,7 @@ describe('reminder Complete on a task with open subtasks asks in the app first (
       // Later reminders stay scheduled.
       expect(mocks.notifications.cancelScheduledNotificationAsync).not.toHaveBeenCalled();
       expect(mocks.notifications.scheduleNotificationAsync).toHaveBeenCalledTimes(1);
-      const scheduled = (
-        mocks.notifications.scheduleNotificationAsync.mock.calls[0] as unknown[]
-      )[0] as {
-        identifier: string;
-        content: { title: string; body: string; data: Record<string, unknown> };
-      };
+      const scheduled = mocks.notifications.scheduleNotificationAsync.mock.calls[0][0];
       expect(scheduled.identifier).toBe(subtaskPromptNotificationIdentifier('parent-1'));
       expect(scheduled.content.title).toBe('Finish this task?');
       expect(scheduled.content.body).toBe(
@@ -1340,11 +1332,7 @@ describe('reminder Complete on a task with open subtasks asks in the app first (
         expect(mocks.client.apiClient.post).not.toHaveBeenCalled();
         expect(mocks.storage.has(SYNX_PENDING_NOTIFICATION_OPS_KEY)).toBe(false);
         expect(mocks.notifications.scheduleNotificationAsync).toHaveBeenCalledTimes(1);
-        const scheduled = (
-          mocks.notifications.scheduleNotificationAsync.mock.calls[0] as unknown[]
-        )[0] as {
-          identifier: string;
-        };
+        const scheduled = mocks.notifications.scheduleNotificationAsync.mock.calls[0][0];
         expect(scheduled.identifier).toBe(subtaskPromptNotificationIdentifier('parent-1'));
       } finally {
         vi.useRealTimers();
@@ -1453,7 +1441,7 @@ describe('reminder Complete on a task with open subtasks asks in the app first (
   });
 
   describe('inline subtask prompt notification actions (#284)', () => {
-    const parent: TodoItem = {
+    const promptParent: TodoItem = {
       id: 'parent-1',
       listId: 'list-1',
       text: 'Pack bags',
@@ -1561,11 +1549,11 @@ describe('reminder Complete on a task with open subtasks asks in the app first (
 
     it('completes parent and open subtasks in background when Complete all is tapped', async () => {
       const qc = new QueryClient();
-      qc.setQueryData<TodoItem[]>(['todos', 'list-1'], [parent]);
+      qc.setQueryData<TodoItem[]>(['todos', 'list-1'], [promptParent]);
       mocks.client.apiClient.post.mockResolvedValueOnce({
         data: {
-          todo: { ...parent, completed: true },
-          updatedSubtasks: [{ ...parent.subtasks![0], completed: true }],
+          todo: { ...promptParent, completed: true },
+          updatedSubtasks: [{ ...promptParent.subtasks![0], completed: true }],
         },
       });
 
@@ -1588,9 +1576,9 @@ describe('reminder Complete on a task with open subtasks asks in the app first (
 
     it('completes only the parent in background when Parent only is tapped', async () => {
       const qc = new QueryClient();
-      qc.setQueryData<TodoItem[]>(['todos', 'list-1'], [parent]);
+      qc.setQueryData<TodoItem[]>(['todos', 'list-1'], [promptParent]);
       mocks.client.apiClient.post.mockResolvedValueOnce({
-        data: { todo: { ...parent, completed: true } },
+        data: { todo: { ...promptParent, completed: true } },
       });
 
       const handled = await handleReminderNotificationAction(
@@ -1612,7 +1600,7 @@ describe('reminder Complete on a task with open subtasks asks in the app first (
 
     it('queues Complete all offline and replays it with subtaskAction complete', async () => {
       const qc = new QueryClient();
-      qc.setQueryData<TodoItem[]>(['todos', 'list-1'], [parent]);
+      qc.setQueryData<TodoItem[]>(['todos', 'list-1'], [promptParent]);
       mocks.client.apiClient.post.mockRejectedValueOnce(new Error('Network Error'));
 
       const handled = await handleReminderNotificationAction(
@@ -1623,10 +1611,10 @@ describe('reminder Complete on a task with open subtasks asks in the app first (
       expect(mocks.storage.has(SYNX_OFFLINE_OUTBOX_KEY)).toBe(true);
 
       mocks.client.apiClient.get.mockResolvedValueOnce({
-        data: { todos: [parent] },
+        data: { todos: [promptParent] },
       });
       mocks.client.apiClient.post.mockResolvedValueOnce({
-        data: { todo: { ...parent, completed: true } },
+        data: { todo: { ...promptParent, completed: true } },
       });
 
       await drainAndReplayPendingNotificationOps(qc);
@@ -1643,7 +1631,7 @@ describe('reminder Complete on a task with open subtasks asks in the app first (
 
     it('invalidates cached todos without queueing an outbox op on non-retry errors (e.g. 403)', async () => {
       const qc = new QueryClient();
-      qc.setQueryData<TodoItem[]>(['todos', 'list-1'], [parent]);
+      qc.setQueryData<TodoItem[]>(['todos', 'list-1'], [promptParent]);
       const invalidateSpy = vi.spyOn(qc, 'invalidateQueries');
       mocks.client.apiClient.post.mockRejectedValueOnce({ response: { status: 403 } });
 

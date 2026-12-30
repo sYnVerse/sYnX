@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { RouterContextProvider } from 'react-router';
-import { env as workerEnv } from 'cloudflare:test';
+import {
+  RouterContextProvider,
+  type ActionFunctionArgs,
+  type LoaderFunctionArgs,
+} from 'react-router';
+import { createExecutionContext, env as workerEnv } from 'cloudflare:test';
 import {
   canArchiveList,
   clearArchivePromptDismissed,
@@ -43,11 +47,11 @@ let currentApiUser: { userId: string; email: string; token: string } | null = {
   token: 'token-owner',
 };
 
-function makeContext(envOverrides: Record<string, unknown> = {}): RouterContextProvider {
+function makeContext(envOverrides: Partial<Env> = {}): RouterContextProvider {
   const provider = new RouterContextProvider();
   provider.set(cloudflareContext, {
-    env: { DB: workerEnv.DB, ...envOverrides } as unknown as Env,
-    ctx: { waitUntil: vi.fn(), passThroughOnException: vi.fn() } as unknown as ExecutionContext,
+    env: { ...workerEnv, ...envOverrides },
+    ctx: createExecutionContext(),
   });
   return provider;
 }
@@ -226,9 +230,9 @@ describe('Issue #230 list archives D1 API, reminders cron, settings & web action
       makeContext(),
     );
     expect(archRead?.status).toBe(200);
-    const archReadJson = (await archRead?.json()) as { archived: boolean; archivedAt: number };
-    expect(archReadJson.archived).toBe(true);
-    expect(archReadJson.archivedAt).toBeGreaterThan(0);
+    const archReadJson = await archRead?.json<{ archived: boolean; archivedAt: number }>();
+    expect(archReadJson?.archived).toBe(true);
+    expect(archReadJson?.archivedAt).toBeGreaterThan(0);
 
     // Collaborator has shared_list_access recorded so archived=only lists include shared-read-1
     const collabArchivedRes = await handleApiRequest(
@@ -236,19 +240,19 @@ describe('Issue #230 list archives D1 API, reminders cron, settings & web action
       makeContext(),
     );
     expect(collabArchivedRes?.status).toBe(200);
-    const collabArchivedJson = (await collabArchivedRes?.json()) as {
+    const collabArchivedJson = await collabArchivedRes?.json<{
       lists: Array<{ id: string; isArchived?: boolean }>;
-    };
-    expect(collabArchivedJson.lists.map((l) => l.id)).toEqual(['shared-read-1']);
-    expect(collabArchivedJson.lists[0].isArchived).toBe(true);
+    }>();
+    expect(collabArchivedJson?.lists.map((l) => l.id)).toEqual(['shared-read-1']);
+    expect(collabArchivedJson?.lists[0].isArchived).toBe(true);
 
     // Active lists for collaborator exclude shared-read-1
     const collabActiveRes = await handleApiRequest(
       new Request('https://synx.test/api/v1/lists?scope=all'),
       makeContext(),
     );
-    const collabActiveJson = (await collabActiveRes?.json()) as { lists: Array<{ id: string }> };
-    expect(collabActiveJson.lists.map((l) => l.id)).not.toContain('shared-read-1');
+    const collabActiveJson = await collabActiveRes?.json<{ lists: Array<{ id: string }> }>();
+    expect(collabActiveJson?.lists.map((l) => l.id)).not.toContain('shared-read-1');
 
     // Owner STILL sees shared-read-1 as active because archive state is per-user!
     currentApiUser = { userId: OWNER.userId, email: OWNER.email, token: 'token-owner' };
@@ -256,10 +260,10 @@ describe('Issue #230 list archives D1 API, reminders cron, settings & web action
       new Request('https://synx.test/api/v1/lists?scope=all'),
       makeContext(),
     );
-    const ownerActiveJson = (await ownerActiveRes?.json()) as {
+    const ownerActiveJson = await ownerActiveRes?.json<{
       lists: Array<{ id: string; isArchived?: boolean }>;
-    };
-    const sharedForOwner = ownerActiveJson.lists.find((l) => l.id === 'shared-read-1');
+    }>();
+    const sharedForOwner = ownerActiveJson?.lists.find((l) => l.id === 'shared-read-1');
     expect(sharedForOwner).toBeDefined();
     expect(sharedForOwner?.isArchived).toBe(false);
   });
@@ -286,13 +290,13 @@ describe('Issue #230 list archives D1 API, reminders cron, settings & web action
       new Request('https://synx.test/api/v1/lists?scope=all'),
       makeContext(),
     );
-    const summaryJson = (await summaryRes?.json()) as {
+    const summaryJson = await summaryRes?.json<{
       lists: Array<{ id: string; totalTaskCount: number; allTasksCompleted: boolean }>;
-    };
-    const l1Summary = summaryJson.lists.find((l) => l.id === 'l1');
+    }>();
+    const l1Summary = summaryJson?.lists.find((l) => l.id === 'l1');
     expect(l1Summary?.totalTaskCount).toBe(1);
     expect(l1Summary?.allTasksCompleted).toBe(true);
-    const l2Summary = summaryJson.lists.find((l) => l.id === 'l2');
+    const l2Summary = summaryJson?.lists.find((l) => l.id === 'l2');
     expect(l2Summary?.totalTaskCount).toBe(0);
     expect(l2Summary?.allTasksCompleted).toBe(false);
 
@@ -317,8 +321,8 @@ describe('Issue #230 list archives D1 API, reminders cron, settings & web action
       new Request('https://synx.test/api/v1/lists?archived=only'),
       makeContext(),
     );
-    const archivedOnlyJson = (await archivedOnlyRes?.json()) as { lists: Array<{ id: string }> };
-    expect(archivedOnlyJson.lists.map((l) => l.id)).toEqual(['l2', 'l1']);
+    const archivedOnlyJson = await archivedOnlyRes?.json<{ lists: Array<{ id: string }> }>();
+    expect(archivedOnlyJson?.lists.map((l) => l.id)).toEqual(['l2', 'l1']);
 
     // Adding a task to l1 by OWNER auto-unarchives l1 for OWNER, logs activity, leaves COLLAB archived!
     const addTaskRes = await handleApiRequest(
@@ -330,8 +334,8 @@ describe('Issue #230 list archives D1 API, reminders cron, settings & web action
       makeContext(),
     );
     expect(addTaskRes?.status).toBe(201);
-    const addTaskJson = (await addTaskRes?.json()) as { unarchivedList?: boolean };
-    expect(addTaskJson.unarchivedList).toBe(true);
+    const addTaskJson = await addTaskRes?.json<{ unarchivedList?: boolean }>();
+    expect(addTaskJson?.unarchivedList).toBe(true);
 
     const ownerRow = await workerEnv.DB.prepare(
       'SELECT 1 FROM list_archives WHERE user_id = ? AND list_id = ?',
@@ -459,11 +463,11 @@ describe('Issue #230 list archives D1 API, reminders cron, settings & web action
       makeContext(),
     );
     expect(putPref?.status).toBe(200);
-    const putPrefJson = (await putPref?.json()) as {
+    const putPrefJson = await putPref?.json<{
       settings: { emailEnabled: boolean; archiveSuggestionsEnabled: boolean };
-    };
-    expect(putPrefJson.settings.emailEnabled).toBe(true);
-    expect(putPrefJson.settings.archiveSuggestionsEnabled).toBe(false);
+    }>();
+    expect(putPrefJson?.settings.emailEnabled).toBe(true);
+    expect(putPrefJson?.settings.archiveSuggestionsEnabled).toBe(false);
 
     // Notification-only PUT afterward must NOT reset archive_suggestions_enabled to true
     const putNotif2 = await handleApiRequest(
@@ -486,11 +490,11 @@ describe('Issue #230 list archives D1 API, reminders cron, settings & web action
       new Request('https://synx.test/api/v1/settings'),
       makeContext(),
     );
-    const getJson = (await getRes?.json()) as {
+    const getJson = await getRes?.json<{
       settings: { emailEnabled: boolean; archiveSuggestionsEnabled: boolean };
-    };
-    expect(getJson.settings.emailEnabled).toBe(false);
-    expect(getJson.settings.archiveSuggestionsEnabled).toBe(false);
+    }>();
+    expect(getJson?.settings.emailEnabled).toBe(false);
+    expect(getJson?.settings.archiveSuggestionsEnabled).toBe(false);
   });
 
   it('handles web loader archived_at, setArchiveSuggestions, archiveList redirect, and create auto-unarchive', async () => {
@@ -510,50 +514,66 @@ describe('Issue #230 list archives D1 API, reminders cron, settings & web action
     const toggleForm = new FormData();
     toggleForm.set('intent', 'setArchiveSuggestions');
     toggleForm.set('enabled', 'false');
-    const toggleRes = await listAction({
+    const toggleArgs: ActionFunctionArgs = {
+      url: new URL('https://synx.test/web-2'),
+      pattern: '/:id',
       request: new Request('https://synx.test/web-2', { method: 'POST', body: toggleForm }),
       params: { id: 'web-2' },
       context: makeContext(),
-    } as unknown as Parameters<typeof listAction>[0]);
-    expect((toggleRes as Response).status).toBe(200);
+    };
+    const toggleRes = await listAction(toggleArgs);
+    expect(toggleRes).toBeInstanceOf(Response);
+    if (!(toggleRes instanceof Response)) return;
+    expect(toggleRes.status).toBe(200);
 
     // Archive active web-2 -> redirects to non-archived web-1
     const archForm = new FormData();
     archForm.set('intent', 'archiveList');
     archForm.set('listId', 'web-2');
-    const archRes = (await listAction({
+    const archArgs: ActionFunctionArgs = {
+      url: new URL('https://synx.test/web-2'),
+      pattern: '/:id',
       request: new Request('https://synx.test/web-2', { method: 'POST', body: archForm }),
       params: { id: 'web-2' },
       context: makeContext(),
-    } as unknown as Parameters<typeof listAction>[0])) as Response;
+    };
+    const archRes = await listAction(archArgs);
+    expect(archRes).toBeInstanceOf(Response);
+    if (!(archRes instanceof Response)) return;
     expect(archRes.status).toBe(302);
     expect(archRes.headers.get('Location')).toBe('/web-1');
 
     // Loader returns archived_at and archiveSuggestionsEnabled=false
-    const loaded = (await listLoader({
+    const loaderArgs: LoaderFunctionArgs = {
+      url: new URL('https://synx.test/web-2'),
+      pattern: '/:id',
       request: new Request('https://synx.test/web-2'),
       params: { id: 'web-2' },
       context: makeContext(),
-    } as unknown as Parameters<typeof listLoader>[0])) as {
-      settings: { archiveSuggestionsEnabled: boolean };
-      lists: Array<{ id: string; archived_at?: number | null }>;
     };
-    expect(loaded.settings.archiveSuggestionsEnabled).toBe(false);
-    expect(loaded.lists.find((l) => l.id === 'web-2')?.archived_at).toBeTruthy();
+    const loaded: unknown = await listLoader(loaderArgs);
+    expect(loaded).toMatchObject({
+      settings: { archiveSuggestionsEnabled: false },
+      lists: expect.arrayContaining([
+        expect.objectContaining({ id: 'web-2', archived_at: expect.any(Number) }),
+      ]),
+    });
 
     // Creating a task on archived web-2 auto-unarchives it
     const createForm = new FormData();
     createForm.set('intent', 'create');
     createForm.set('text', 'Unarchive via web task');
-    const createResult = (await listAction({
+    const createArgs: ActionFunctionArgs = {
+      url: new URL('https://synx.test/web-2'),
+      pattern: '/:id',
       request: new Request('https://synx.test/web-2', { method: 'POST', body: createForm }),
       params: { id: 'web-2' },
       context: makeContext(),
-    } as unknown as Parameters<typeof listAction>[0])) as {
-      success: boolean;
-      unarchivedList: boolean;
     };
-    expect(createResult.success).toBe(true);
-    expect(createResult.unarchivedList).toBe(true);
+    const createResult: unknown = await listAction(createArgs);
+    expect(createResult).toMatchObject({
+      success: true,
+      unarchivedList: true,
+    });
   });
 });

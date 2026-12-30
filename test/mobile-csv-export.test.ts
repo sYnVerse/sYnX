@@ -2,7 +2,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { findFirst } from './helpers/jsxTree';
 
 const mocks = vi.hoisted(() => {
-  (globalThis as Record<string, unknown>).__DEV__ = false;
+  Object.defineProperty(globalThis, '__DEV__', {
+    value: false,
+    configurable: true,
+    writable: true,
+  });
   const jsx = (type: unknown, props: Record<string, unknown> | null, key?: unknown) => ({
     type,
     props: props ?? {},
@@ -10,10 +14,14 @@ const mocks = vi.hoisted(() => {
   });
   const jsxRuntime = { jsx, jsxs: jsx, jsxDEV: jsx, Fragment: Symbol.for('react.fragment') };
 
+  function isInitializer<T>(value: T | (() => T)): value is () => T {
+    return typeof value === 'function';
+  }
+
   const react: Record<string, unknown> = {
     ...jsxRuntime,
     useState: <T>(initial: T | (() => T)) => [
-      typeof initial === 'function' ? (initial as () => T)() : initial,
+      isInitializer(initial) ? initial() : initial,
       vi.fn(),
     ],
     useEffect: () => {},
@@ -34,7 +42,8 @@ const mocks = vi.hoisted(() => {
   class MockFile {
     uri: string;
     constructor(...args: unknown[]) {
-      const name = String(args[args.length - 1] ?? 'file.csv');
+      const lastArg = args[args.length - 1];
+      const name = typeof lastArg === 'string' ? lastArg : 'file.csv';
       this.uri = `file:///cache/${name}`;
       constructedFiles.push({ args, uri: this.uri });
     }
@@ -293,7 +302,8 @@ describe('mobile CSV completion log export (#400)', () => {
     );
 
     expect(btn).toBeTruthy();
-    (btn!.props.onPress as () => void)();
+    expect(typeof btn!.props.onPress).toBe('function');
+    if (typeof btn!.props.onPress === 'function') btn!.props.onPress();
     await vi.waitFor(() => {
       expect(mocks.shareAsync).toHaveBeenCalledTimes(1);
     });
