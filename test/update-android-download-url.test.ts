@@ -11,16 +11,15 @@ import {
   uploadApkFromUrlToR2,
 } from '../mobile/scripts/r2-apk-storage.js';
 import { loader as downloadAndroidLoader } from '../web/app/routes/download.android';
+import { createExecutionContext, env as workerEnv } from 'cloudflare:test';
 import { RouterContextProvider } from 'react-router';
 import { cloudflareContext } from '../backend/services/context.server';
 
 function makeJsonResponse(data: unknown, ok = true, status = 200, text = ''): Response {
-  return {
-    ok,
-    status,
-    json: async () => data,
-    text: async () => text,
-  } as Response;
+  return new Response(ok ? JSON.stringify(data) : text || JSON.stringify(data), {
+    status: ok ? status : status === 200 ? 500 : status,
+    headers: { 'Content-Type': 'application/json' },
+  });
 }
 
 function makeExpoBuildResponse(overrides: Record<string, unknown> = {}) {
@@ -38,10 +37,7 @@ function makeExpoBuildResponse(overrides: Record<string, unknown> = {}) {
 }
 
 function makeApkBytesResponse(bytes = [1, 2, 3, 4]): Response {
-  return {
-    ok: true,
-    arrayBuffer: async () => new Uint8Array(bytes).buffer,
-  } as unknown as Response;
+  return new Response(new Uint8Array(bytes), { status: 200 });
 }
 
 function makeR2ObjectsResponse(
@@ -51,16 +47,29 @@ function makeR2ObjectsResponse(
   return makeJsonResponse(resultInfo ? { result, result_info: resultInfo } : { result });
 }
 
+function toHeaderRecord(headers?: HeadersInit): Record<string, string> | undefined {
+  if (!headers) return undefined;
+  if (headers instanceof Headers) return Object.fromEntries(headers.entries());
+  if (Array.isArray(headers)) return Object.fromEntries(headers);
+  return headers;
+}
+
+function toUrlString(input: RequestInfo | URL): string {
+  if (typeof input === 'string') return input;
+  if (input instanceof URL) return input.href;
+  return input.url;
+}
+
 function makeMockFetch(opts: {
   expoBuild?: () => Response;
   r2?: (method: string, url: string, init?: RequestInit) => Response;
   secret?: (url: string, init?: RequestInit) => Response;
   onCall?: (call: { method: string; url: string; headers?: Record<string, string> }) => void;
 }) {
-  return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = String(input);
+  return async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const url = toUrlString(input);
     const method = init?.method || 'GET';
-    opts.onCall?.({ method, url, headers: init?.headers as Record<string, string> | undefined });
+    opts.onCall?.({ method, url, headers: toHeaderRecord(init?.headers) });
     const parsed = new URL(url);
 
     if (parsed.hostname === 'api.expo.dev' && opts.expoBuild) return opts.expoBuild();
@@ -74,12 +83,13 @@ function makeMockFetch(opts: {
       return opts.secret(url, init);
     }
     throw new Error(`Unexpected fetch: ${method} ${url}`);
-  });
+  };
 }
 
 function createSecretRecorder(writes: Array<{ name: string; text: string }>, failName?: string) {
   return (_url: string, init?: RequestInit) => {
-    const payload = JSON.parse(String(init?.body || '{}'));
+    const rawBody = typeof init?.body === 'string' ? init.body : '{}';
+    const payload = JSON.parse(rawBody);
     if (failName && payload.name === failName) {
       return makeJsonResponse({}, false, 500, 'transient metadata error');
     }
@@ -143,7 +153,7 @@ describe('update-android-download-url script', () => {
         CLOUDFLARE_API_TOKEN: 'cf-token',
         CLOUDFLARE_ACCOUNT_ID: 'acct-1',
       },
-      fetchImpl as any,
+      fetchImpl,
     );
 
     expect(result.skipped).toBe(false);
@@ -196,7 +206,7 @@ describe('update-android-download-url script', () => {
           CLOUDFLARE_API_TOKEN: 'cf-token',
           CLOUDFLARE_ACCOUNT_ID: 'acct-1',
         },
-        fetchImpl as any,
+        fetchImpl,
       ),
     ).rejects.toThrow(/Cloudflare R2 upload HTTP 502/);
     expect(secretWriteSpy).not.toHaveBeenCalled();
@@ -219,7 +229,7 @@ describe('update-android-download-url script', () => {
           CLOUDFLARE_API_TOKEN: 'cf-token',
           CLOUDFLARE_ACCOUNT_ID: 'acct-1',
         },
-        fetchImpl as any,
+        fetchImpl,
       ),
     ).rejects.toThrow(/Cloudflare secrets API HTTP 500/);
   });
@@ -249,7 +259,7 @@ describe('update-android-download-url script', () => {
       keepCount: 2,
       accountId: 'acct-1',
       apiToken: 'cf-tok',
-      fetchImpl: pruneFetch as any,
+      fetchImpl: pruneFetch,
     });
     expect(res.kept).toEqual(['synx/synx-5.1.0-newest.apk', 'synx/synx-5.0.1-middle.apk']);
     expect(res.deleted).toEqual(['synx/synx-5.0.0-oldest.apk']);
@@ -261,7 +271,7 @@ describe('update-android-download-url script', () => {
     const putHeaders: Record<string, string>[] = [];
     const fetchImpl = makeMockFetch({
       r2: (_method, _url, init) => {
-        putHeaders.push((init?.headers || {}) as Record<string, string>);
+        putHeaders.push(toHeaderRecord(init?.headers) ?? {});
         return makeJsonResponse({});
       },
     });
@@ -271,7 +281,7 @@ describe('update-android-download-url script', () => {
       objectKey: 'synx/my "app" (5.7.0).apk',
       accountId: 'acct-1',
       apiToken: 'cf-token',
-      fetchImpl: fetchImpl as any,
+      fetchImpl: fetchImpl,
     });
 
     for (const objectKey of ['synx/', 'synx/..', 'synx/.']) {
@@ -280,7 +290,7 @@ describe('update-android-download-url script', () => {
         objectKey,
         accountId: 'acct-1',
         apiToken: 'cf-token',
-        fetchImpl: fetchImpl as any,
+        fetchImpl: fetchImpl,
       });
     }
 
@@ -302,37 +312,53 @@ describe('update-android-download-url script', () => {
     const makeCtx = (envVars: Record<string, string | undefined>) => {
       const ctx = new RouterContextProvider();
       ctx.set(cloudflareContext, {
-        env: envVars as unknown as Env,
-        ctx: {
-          waitUntil: () => {},
-          passThroughOnException: () => {},
-        } as unknown as ExecutionContext,
+        env: { ...workerEnv, ...envVars },
+        ctx: createExecutionContext(),
       });
       return ctx;
     };
     const directRequest = new Request('https://synx.christran.io/download/android?direct=1');
+    const expectResponse = (res: unknown): Response => {
+      if (!(res instanceof Response)) throw new Error('Expected Response');
+      return res;
+    };
 
-    const okRes = (await downloadAndroidLoader({
-      request: directRequest,
-      context: makeCtx({
-        ANDROID_DOWNLOAD_URL: 'https://apk.christran.io/synx/synx-5.1.0-12345678.apk',
+    const okRes = expectResponse(
+      await downloadAndroidLoader({
+        request: directRequest,
+        context: makeCtx({
+          ANDROID_DOWNLOAD_URL: 'https://apk.christran.io/synx/synx-5.1.0-12345678.apk',
+        }),
+        params: {},
+        url: new URL('https://synx.test/download/android'),
+        pattern: '/download/android',
       }),
-    } as any)) as Response;
+    );
     expect(okRes.status).toBe(302);
     expect(okRes.headers.get('Location')).toBe(
       'https://apk.christran.io/synx/synx-5.1.0-12345678.apk',
     );
 
-    const unsetRes = (await downloadAndroidLoader({
-      request: directRequest,
-      context: makeCtx({}),
-    } as any)) as Response;
+    const unsetRes = expectResponse(
+      await downloadAndroidLoader({
+        request: directRequest,
+        context: makeCtx({}),
+        params: {},
+        url: new URL('https://synx.test/download/android'),
+        pattern: '/download/android',
+      }),
+    );
     expect(unsetRes.status).toBe(503);
 
-    const selfRefRes = (await downloadAndroidLoader({
-      request: directRequest,
-      context: makeCtx({ ANDROID_DOWNLOAD_URL: 'https://synx.christran.io/download/android' }),
-    } as any)) as Response;
+    const selfRefRes = expectResponse(
+      await downloadAndroidLoader({
+        request: directRequest,
+        context: makeCtx({ ANDROID_DOWNLOAD_URL: 'https://synx.christran.io/download/android' }),
+        params: {},
+        url: new URL('https://synx.test/download/android'),
+        pattern: '/download/android',
+      }),
+    );
     expect(selfRefRes.status).toBe(503);
   });
 
@@ -346,7 +372,7 @@ describe('update-android-download-url script', () => {
     );
 
     await expect(
-      resolveDownloadUrl({ BUILD_ID: 'build-old', EXPO_TOKEN: 'expo-token' }, expiredFetch as any),
+      resolveDownloadUrl({ BUILD_ID: 'build-old', EXPO_TOKEN: 'expo-token' }, expiredFetch),
     ).rejects.toThrow(/expired/);
 
     const unfinishedFetch = vi.fn(async () =>
@@ -357,10 +383,7 @@ describe('update-android-download-url script', () => {
     );
 
     await expect(
-      resolveDownloadUrl(
-        { BUILD_ID: 'build-running', EXPO_TOKEN: 'expo-token' },
-        unfinishedFetch as any,
-      ),
+      resolveDownloadUrl({ BUILD_ID: 'build-running', EXPO_TOKEN: 'expo-token' }, unfinishedFetch),
     ).rejects.toThrow(/IN_PROGRESS/);
   });
 
@@ -376,7 +399,7 @@ describe('update-android-download-url script', () => {
       accountId: 'acct-1',
       apiToken: 'cf-token',
       keepCount: 2,
-      fetchImpl: listFetch as any,
+      fetchImpl: listFetch,
     });
 
     expect(listFetch).toHaveBeenCalledTimes(1);
@@ -399,7 +422,7 @@ describe('update-android-download-url script', () => {
         CLOUDFLARE_API_TOKEN: 'cf-token',
         CLOUDFLARE_ACCOUNT_ID: 'acct-1',
       },
-      fetchImpl as any,
+      fetchImpl,
     );
 
     expect(result.skipped).toBe(false);
@@ -429,7 +452,7 @@ describe('update-android-download-url script', () => {
         CLOUDFLARE_API_TOKEN: 'cf-token',
         CLOUDFLARE_ACCOUNT_ID: 'acct-1',
       },
-      fetchImpl as any,
+      fetchImpl,
     );
 
     expect(secretWrites).toEqual([
@@ -463,17 +486,15 @@ describe('update-android-download-url script', () => {
           CLOUDFLARE_API_TOKEN: 'cf-token',
           CLOUDFLARE_ACCOUNT_ID: 'acct-1',
         },
-        fetchImpl as any,
+        fetchImpl,
       );
 
       expect(result.skipped).toBe(false);
-      if ('updatedSecrets' in result) {
-        expect(result.updatedSecrets).toEqual([
-          'ANDROID_DOWNLOAD_URL',
-          'MOBILE_LATEST_APP_VERSION',
-          'MOBILE_LATEST_RUNTIME_VERSION',
-        ]);
-      }
+      expect('updatedSecrets' in result ? result.updatedSecrets : []).toEqual([
+        'ANDROID_DOWNLOAD_URL',
+        'MOBILE_LATEST_APP_VERSION',
+        'MOBILE_LATEST_RUNTIME_VERSION',
+      ]);
       expect(fs.readFileSync(easOutputFile, 'utf8')).toContain(
         'download_url=https://apk.christran.io/synx/synx-5.2.0-build-52.apk',
       );

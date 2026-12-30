@@ -1,6 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { env } from 'cloudflare:test';
-import type { ActionFunctionArgs } from 'react-router';
 import type { Todo } from '../backend/services/to-do-manager';
 import {
   ROLLBACK_ERROR_MESSAGE,
@@ -42,18 +41,25 @@ const harness = vi.hoisted(() => {
 
   const contextValues = new Map<symbol, any>();
 
+  function isInitializer<T>(value: T | (() => T)): value is () => T {
+    return typeof value === 'function';
+  }
+  function isUpdater<T>(value: T | ((prev: T) => T)): value is (prev: T) => T {
+    return typeof value === 'function';
+  }
+
   function createContext<T>(defaultValue: T) {
     const id = Symbol('Context');
     return {
       id,
-      _currentValue: defaultValue,
+      currentValue: defaultValue,
       Provider: ({ value, children }: { value: T; children?: any }) => ({ value, children }),
     };
   }
 
-  function useContext<T>(ctx: any): T {
+  function useContext(ctx: any) {
     if (contextValues.has(ctx.id)) return contextValues.get(ctx.id);
-    return ctx._currentValue;
+    return ctx.currentValue;
   }
 
   function useState<T>(initial: T | (() => T)): [T, (next: T | ((prev: T) => T)) => void] {
@@ -61,11 +67,11 @@ const harness = vi.hoisted(() => {
     const idx = hookIdx++;
     const inst = getInstance(path);
     if (!(idx in inst.hooks)) {
-      inst.hooks[idx] = typeof initial === 'function' ? (initial as () => T)() : initial;
+      inst.hooks[idx] = isInitializer(initial) ? initial() : initial;
     }
     const setState = (next: T | ((prev: T) => T)) => {
       const prev = inst.hooks[idx];
-      const val = typeof next === 'function' ? (next as (p: T) => T)(prev) : next;
+      const val = isUpdater(next) ? next(prev) : next;
       if (!Object.is(prev, val)) {
         inst.hooks[idx] = val;
         scheduleRender();
@@ -139,8 +145,8 @@ const harness = vi.hoisted(() => {
     activeTransitions++;
     try {
       const result = scope();
-      if (result && typeof (result as Promise<void>).then === 'function') {
-        (result as Promise<void>).finally(() => {
+      if (result && typeof result.then === 'function') {
+        void result.finally(() => {
           activeTransitions = Math.max(0, activeTransitions - 1);
           scheduleRender();
         });
@@ -404,7 +410,8 @@ describe('web optimistic mutations (#170)', () => {
 
   function mountTodoItem(initialTodo: Todo = baseTodo) {
     serverTodo = { ...initialTodo };
-    harness.contextValues.set((GuestContext as any).id, {
+    const ctxId = Reflect.get(GuestContext, 'id');
+    harness.contextValues.set(ctxId, {
       isLoggedIn: true,
       canSetReminders: true,
       currentUserId: 'user-1',
@@ -425,7 +432,8 @@ describe('web optimistic mutations (#170)', () => {
 
   function mountPriorityPicker(initialPriority: Todo['priority'] = 'none') {
     serverTodo = { ...baseTodo, priority: initialPriority };
-    harness.contextValues.set((GuestContext as any).id, {
+    const ctxId = Reflect.get(GuestContext, 'id');
+    harness.contextValues.set(ctxId, {
       isLoggedIn: true,
       canSetReminders: true,
       currentUserId: 'user-1',
@@ -737,11 +745,13 @@ describe('server idempotency and D1 error safeguards (#170)', () => {
         },
         body: formData,
       });
-      const res = await listAction({
-        request: req,
-        params: { id: listId },
-        context: { cloudflare: { env: { ...env, ALLOW_DEV_TEST_AUTH: 'true' } } },
-      } as unknown as ActionFunctionArgs);
+      const res: unknown = await Reflect.apply(listAction, undefined, [
+        {
+          request: req,
+          params: { id: listId },
+          context: { cloudflare: { env: { ...env, ALLOW_DEV_TEST_AUTH: 'true' } } },
+        },
+      ]);
       if (res instanceof Response) {
         return { status: res.status, data: await res.json() };
       }
@@ -753,18 +763,18 @@ describe('server idempotency and D1 error safeguards (#170)', () => {
     const r2 = await postIntent({ intent: 'setCompleted', id: created.id, completed: 'true' });
     expect(r1.status).toBe(200);
     expect(r2.status).toBe(200);
-    expect((r2.data as { todo: Todo }).todo.completed).toBe(true);
+    expect(r2.data).toMatchObject({ todo: { completed: true } });
 
     // Duplicate priority & rename
     const p1 = await postIntent({ intent: 'updatePriority', id: created.id, priority: 'high' });
     const p2 = await postIntent({ intent: 'updatePriority', id: created.id, priority: 'high' });
-    expect((p1.data as { success: boolean }).success).toBe(true);
-    expect((p2.data as { todo: Todo }).todo.priority).toBe('high');
+    expect(p1.data).toMatchObject({ success: true });
+    expect(p2.data).toMatchObject({ todo: { priority: 'high' } });
 
     const t1 = await postIntent({ intent: 'updateText', id: created.id, text: 'Updated title' });
     const t2 = await postIntent({ intent: 'updateText', id: created.id, text: 'Updated title' });
-    expect((t1.data as { success: boolean }).success).toBe(true);
-    expect((t2.data as { todo: Todo }).todo.text).toBe('Updated title');
+    expect(t1.data).toMatchObject({ success: true });
+    expect(t2.data).toMatchObject({ todo: { text: 'Updated title' } });
   });
 
   it('returns an error status and never reports success when D1 fails', async () => {
@@ -818,20 +828,22 @@ describe('server idempotency and D1 error safeguards (#170)', () => {
       body: formData,
     });
 
-    const res = await listAction({
-      request: req,
-      params: { id: 'list-err-1' },
-      context: {
-        cloudflare: {
-          env: { DB: failingDb, ALLOW_DEV_TEST_AUTH: 'true' },
+    const res: unknown = await Reflect.apply(listAction, undefined, [
+      {
+        request: req,
+        params: { id: 'list-err-1' },
+        context: {
+          cloudflare: {
+            env: { DB: failingDb, ALLOW_DEV_TEST_AUTH: 'true' },
+          },
         },
       },
-    } as unknown as ActionFunctionArgs);
+    ]);
 
     expect(res).toBeInstanceOf(Response);
-    const response = res as Response;
-    expect(response.status).toBe(500);
-    const data = (await response.json()) as { success?: boolean; error?: string };
+    if (!(res instanceof Response)) throw new Error('expected Response');
+    expect(res.status).toBe(500);
+    const data = await res.json<{ success?: boolean; error?: string }>();
     expect(data.success).not.toBe(true);
     expect(data.error).toBe(ROLLBACK_ERROR_MESSAGE);
   });

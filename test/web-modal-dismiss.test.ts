@@ -1,6 +1,6 @@
 import type { ComponentProps, ReactNode } from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { type El, findFirst, findAll, collectText } from './helpers/jsxTree';
+import { type El, findFirst, findAll, collectText, invokeProp, isRecord } from './helpers/jsxTree';
 
 // Covers the shared web dialog shell (WebModal) and the explicit-choice
 // UnsavedChangesModal: ordinary dialogs close on an outside click and on Escape,
@@ -38,29 +38,31 @@ const mocks = vi.hoisted(() => {
     ...jsxRuntime,
     useEffect,
     useEffectEvent: <T extends (...args: never[]) => unknown>(fn: T) => fn,
-    useState: <T>(initial: T | (() => T)) => {
+    useState: (initial: unknown) => {
       const idx = hookIndex++;
       if (!(idx in hookStates)) {
-        hookStates[idx] = typeof initial === 'function' ? (initial as () => T)() : initial;
-      }
-      const setState = (next: T | ((prev: T) => T)) => {
         hookStates[idx] =
-          typeof next === 'function' ? (next as (prev: T) => T)(hookStates[idx] as T) : next;
+          typeof initial === 'function' ? Reflect.apply(initial, undefined, []) : initial;
+      }
+      const setState = (next: unknown) => {
+        hookStates[idx] =
+          typeof next === 'function' ? Reflect.apply(next, undefined, [hookStates[idx]]) : next;
       };
-      return [hookStates[idx] as T, setState] as const;
+      return [hookStates[idx], setState] as const;
     },
-    useRef: <T>(initial: T) => {
+    useRef: (initial: unknown) => {
       const idx = hookIndex++;
       if (!(idx in hookStates)) {
         hookStates[idx] = { current: initial };
       }
-      return hookStates[idx] as { current: T };
+      return hookStates[idx];
     },
     useCallback: <T extends (...args: never[]) => unknown>(fn: T) => fn,
     useMemo: <T>(factory: () => T) => factory(),
     useOptimistic: <T>(passthrough: T) => [passthrough, () => {}] as const,
-    useContext: (ctx: { _currentValue?: unknown }) => ctx?._currentValue,
-    createContext: <T>(defaultValue: T) => ({
+    useContext: (ctx: unknown) =>
+      typeof ctx === 'object' && ctx !== null ? Reflect.get(ctx, '_currentValue') : undefined,
+    createContext: (defaultValue: unknown) => ({
       _currentValue: defaultValue,
       Provider: ({ children }: { children?: ReactNode }) => children,
     }),
@@ -114,12 +116,13 @@ type KeyListener = (event: { key: string; preventDefault: () => void }) => void;
 function expandTree(node: unknown, stopAt: Set<unknown> = new Set()): unknown {
   if (node == null || typeof node !== 'object') return node;
   if (Array.isArray(node)) return node.map((child) => expandTree(child, stopAt));
-  const el = node as El;
+  if (!isRecord(node) || !('type' in node) || !isRecord(node.props)) return node;
+  const el: El = { type: node.type, props: node.props, key: node.key };
   if (typeof el.type === 'function' && !stopAt.has(el.type)) {
-    const rendered = (el.type as (props: Record<string, unknown>) => unknown)(el.props);
+    const rendered: unknown = Reflect.apply(el.type, undefined, [el.props]);
     return expandTree(rendered, stopAt);
   }
-  if (el.props?.children !== undefined) {
+  if (el.props.children !== undefined) {
     return {
       ...el,
       props: {
@@ -183,7 +186,7 @@ function renderDialog(props: Partial<ComponentProps<typeof WebModal>> = {}) {
   const tree = WebModal({
     open: true,
     onRequestClose,
-    children: marker as unknown as ReactNode,
+    children: marker,
     ...props,
   });
   return { tree, onRequestClose, marker };
@@ -213,7 +216,7 @@ describe('WebModal', () => {
     const backdrop = dismissButton(tree);
     expect(backdrop).toBeDefined();
     expect(backdrop!.props['aria-label']).toBe('Dismiss');
-    (backdrop!.props.onClick as () => void)();
+    invokeProp(backdrop, 'onClick');
     expect(onRequestClose).toHaveBeenCalledTimes(1);
   });
 
@@ -260,7 +263,7 @@ describe('WebModal', () => {
     expect(panel).toBeDefined();
     expect(panel.props['aria-modal']).toBe('true');
     expect(panel.props['aria-labelledby']).toBe('dlg-title');
-    expect(findAll(panel, (el) => el === (marker as unknown as El))).toHaveLength(1);
+    expect(findAll(panel, (el) => Object.is(el, marker))).toHaveLength(1);
   });
 });
 
@@ -284,10 +287,10 @@ describe('UnsavedChangesModal', () => {
 
   it('keeps editing on Cancel and discards only on Discard', () => {
     const { tree, onCancel, onDiscard } = renderPrompt();
-    (buttonLabelled(tree, 'Cancel')!.props.onClick as () => void)();
+    invokeProp(buttonLabelled(tree, 'Cancel'), 'onClick');
     expect(onCancel).toHaveBeenCalledTimes(1);
     expect(onDiscard).not.toHaveBeenCalled();
-    (buttonLabelled(tree, 'Discard')!.props.onClick as () => void)();
+    invokeProp(buttonLabelled(tree, 'Discard'), 'onClick');
     expect(onDiscard).toHaveBeenCalledTimes(1);
     expect(onCancel).toHaveBeenCalledTimes(1);
   });
@@ -296,7 +299,7 @@ describe('UnsavedChangesModal', () => {
     expect(buttonLabelled(renderPrompt().tree, 'Save Changes')).toBeUndefined();
     const onSave = vi.fn();
     const { tree } = renderPrompt({ onSave });
-    (buttonLabelled(tree, 'Save Changes')!.props.onClick as () => void)();
+    invokeProp(buttonLabelled(tree, 'Save Changes'), 'onClick');
     expect(onSave).toHaveBeenCalledTimes(1);
   });
 
@@ -322,7 +325,17 @@ describe('web modal wiring', () => {
     const subTree = expandTree(
       SubtaskCompletionModal({
         prompt: {
-          todo: { id: 't-1', text: 'Pack' } as never,
+          todo: {
+            id: 't-1',
+            listId: 'list-1',
+            text: 'Pack',
+            completed: false,
+            createdAt: 1_700_000_000_000,
+            priority: 'none',
+            reminderAt: undefined,
+            reminderSent: false,
+            recurrence: 'none',
+          },
           incompleteCount: 2,
           pendingDeleteCount: 0,
         },
@@ -338,6 +351,23 @@ describe('web modal wiring', () => {
 
     mocks.resetHooks();
     mocks.beginRender();
+    const listFetcher: Parameters<typeof ListDialogs>[0]['listFetcher'] = {
+      state: 'idle',
+      data: undefined,
+      formMethod: undefined,
+      formAction: undefined,
+      formEncType: undefined,
+      formData: undefined,
+      json: undefined,
+      text: undefined,
+      submit: vi.fn(),
+      load: vi.fn(),
+      reset: vi.fn(),
+      Form: Object.assign(() => null, {
+        $$typeof: Symbol.for('react.forward_ref'),
+        render: () => null,
+      }),
+    };
     const dialogsTree = expandTree(
       ListDialogs({
         showUnsavedPrompt: false,
@@ -353,10 +383,19 @@ describe('web modal wiring', () => {
         isLoggedIn: true,
         isSharedServerList: false,
         handleGuestAction: vi.fn(),
-        listFetcher: mocks.makeFetcher() as never,
+        listFetcher,
         listToDelete: { id: 'list-1', name: 'Work' },
         setListToDelete: vi.fn(),
-        lists: [{ id: 'list-1', name: 'Work', owner_id: 'user-1' } as never],
+        lists: [
+          {
+            id: 'list-1',
+            name: 'Work',
+            owner_id: 'user-1',
+            created_at: 1_700_000_000_000,
+            share_mode: 'private',
+            todos: [],
+          },
+        ],
         userId: 'user-1',
         guestLists: [],
         navigate: vi.fn(),
@@ -391,26 +430,26 @@ describe('web modal wiring', () => {
     const onEditClose = vi.fn();
     mocks.resetHooks();
     mocks.beginRender();
-    const editProps = {
+    const editProps: ComponentProps<typeof EditTaskModal> = {
       todo: {
         id: 't-1',
-        list_id: 'list-1',
+        listId: 'list-1',
         text: 'Initial title',
-        completed: 0,
-        created_at: 1_700_000_000_000,
-        priority: 'none' as const,
-        reminder_at: null,
-        reminder_sent: 0,
-        recurrence: 'none' as const,
-        is_owner: 1,
-      } as never,
+        completed: false,
+        createdAt: 1_700_000_000_000,
+        priority: 'none',
+        reminderAt: undefined,
+        reminderSent: false,
+        recurrence: 'none',
+      },
+      canEdit: true,
       onClose: onEditClose,
     };
 
     const cleanEditTree = expandTree(EditTaskModal(editProps), stopAtShell);
     const cleanEditShell = findFirst(cleanEditTree, (el) => el.type === WebModal);
     expect(cleanEditShell).not.toBeNull();
-    (cleanEditShell!.props.onRequestClose as () => void)();
+    invokeProp(cleanEditShell, 'onRequestClose');
     expect(onEditClose).toHaveBeenCalledTimes(1);
 
     const editInput = findFirst(
@@ -418,14 +457,14 @@ describe('web modal wiring', () => {
       (el) => el.type === 'input' && el.props.value === 'Initial title',
     );
     expect(editInput).not.toBeNull();
-    (editInput!.props.onChange as (e: { target: { value: string } }) => void)({
+    invokeProp(editInput, 'onChange', {
       target: { value: 'Edited title' },
     });
 
     mocks.beginRender();
     const dirtyEditTree = expandTree(EditTaskModal(editProps), stopAtShell);
     const dirtyEditShell = findFirst(dirtyEditTree, (el) => el.type === WebModal);
-    (dirtyEditShell!.props.onRequestClose as () => void)();
+    invokeProp(dirtyEditShell, 'onRequestClose');
 
     mocks.beginRender();
     const promptedEditTree = expandTree(EditTaskModal(editProps), stopAtShell);
@@ -447,19 +486,19 @@ describe('web modal wiring', () => {
     const cleanQuickTree = expandTree(QuickAddTaskModal(quickProps), stopAtShell);
     const cleanQuickShell = findFirst(cleanQuickTree, (el) => el.type === WebModal);
     expect(cleanQuickShell).not.toBeNull();
-    (cleanQuickShell!.props.onRequestClose as () => void)();
+    invokeProp(cleanQuickShell, 'onRequestClose');
     expect(onQuickClose).toHaveBeenCalledTimes(1);
 
     const quickInput = findFirst(cleanQuickTree, (el) => el.type === 'input');
     expect(quickInput).not.toBeNull();
-    (quickInput!.props.onChange as (e: { target: { value: string } }) => void)({
+    invokeProp(quickInput, 'onChange', {
       target: { value: 'Draft quick task' },
     });
 
     mocks.beginRender();
     const dirtyQuickTree = expandTree(QuickAddTaskModal(quickProps), stopAtShell);
     const dirtyQuickShell = findFirst(dirtyQuickTree, (el) => el.type === WebModal);
-    (dirtyQuickShell!.props.onRequestClose as () => void)();
+    invokeProp(dirtyQuickShell, 'onRequestClose');
 
     mocks.beginRender();
     const promptedQuickTree = expandTree(QuickAddTaskModal(quickProps), stopAtShell);

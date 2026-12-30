@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RouterContextProvider } from 'react-router';
-import { env as workerEnv } from 'cloudflare:test';
+import { createExecutionContext, env as workerEnv } from 'cloudflare:test';
 import { BATCH_TODO_MAX_IDS, type BatchTodoResponse } from '@synx/shared';
 import { MAX_TASKS_PER_LIST } from '@synx/shared/write-limits';
 import { handleApiRequest } from '../backend/api/router';
@@ -11,8 +11,8 @@ import * as broadcastServer from '../backend/services/list-sync-broadcast.server
 function createProvider(): RouterContextProvider {
   const provider = new RouterContextProvider();
   provider.set(cloudflareContext, {
-    env: { DB: workerEnv.DB } as unknown as Env,
-    ctx: { waitUntil: vi.fn(), passThroughOnException: vi.fn() } as unknown as ExecutionContext,
+    env: workerEnv,
+    ctx: createExecutionContext(),
   });
   return provider;
 }
@@ -130,7 +130,7 @@ describe('POST /api/v1/todos/batch & GET /api/v1/todos?scope=all (#397, #447)', 
       ids: ['nonexistent-id'],
     });
     expect(res.status).toBe(200);
-    const payload = (await res.json()) as BatchTodoResponse;
+    const payload = await res.json<BatchTodoResponse>();
     expect(payload).toEqual({
       success: true,
       action: 'delete',
@@ -176,7 +176,7 @@ describe('POST /api/v1/todos/batch & GET /api/v1/todos?scope=all (#397, #447)', 
         ids: ['normal-1', 'recur-1'],
       });
       expect(res.status).toBe(200);
-      const payload = (await res.json()) as BatchTodoResponse;
+      const payload = await res.json<BatchTodoResponse>();
       expect(payload.success).toBe(true);
       expect(payload.action).toBe('complete');
       expect(payload.completedIds).toEqual(['normal-1']);
@@ -238,7 +238,7 @@ describe('POST /api/v1/todos/batch & GET /api/v1/todos?scope=all (#397, #447)', 
         ids: ['parent-1', 'plain-1'],
       });
       expect(conflictRes.status).toBe(200);
-      const conflictPayload = (await conflictRes.json()) as BatchTodoResponse;
+      const conflictPayload = await conflictRes.json<BatchTodoResponse>();
       expect(conflictPayload.completedIds).toEqual(['plain-1']);
       expect(conflictPayload.openSubtasksConflicts).toEqual([
         {
@@ -256,7 +256,7 @@ describe('POST /api/v1/todos/batch & GET /api/v1/todos?scope=all (#397, #447)', 
         subtaskAction: 'complete',
       });
       expect(completeRes.status).toBe(200);
-      const completePayload = (await completeRes.json()) as BatchTodoResponse;
+      const completePayload = await completeRes.json<BatchTodoResponse>();
       expect(completePayload.completedIds).toEqual(['parent-1']);
       expect(completePayload.openSubtasksConflicts).toBeUndefined();
 
@@ -286,7 +286,7 @@ describe('POST /api/v1/todos/batch & GET /api/v1/todos?scope=all (#397, #447)', 
         subtaskAction: 'promote',
       });
       expect(promoteRes.status).toBe(200);
-      const promotePayload = (await promoteRes.json()) as BatchTodoResponse;
+      const promotePayload = await promoteRes.json<BatchTodoResponse>();
       expect(promotePayload.completedIds).toEqual(['parent-2']);
 
       const sub2Row = await db
@@ -328,7 +328,7 @@ describe('POST /api/v1/todos/batch & GET /api/v1/todos?scope=all (#397, #447)', 
         reminderAt: newReminder,
       });
       expect(res1.status).toBe(200);
-      const payload1 = (await res1.json()) as BatchTodoResponse;
+      const payload1 = await res1.json<BatchTodoResponse>();
       expect(payload1.rescheduledIds).toEqual(['r1']);
       expect(payload1.updatedListIds).toEqual(['list-resched']);
 
@@ -425,7 +425,7 @@ describe('POST /api/v1/todos/batch & GET /api/v1/todos?scope=all (#397, #447)', 
         targetListId: 'dest-list',
       });
       expect(res.status).toBe(200);
-      const payload = (await res.json()) as BatchTodoResponse;
+      const payload = await res.json<BatchTodoResponse>();
       expect(payload.movedIds).toEqual(['p1']);
       expect(payload.updatedListIds).toEqual(['src-list', 'dest-list']);
       expect(payload.skipped).toEqual([
@@ -518,7 +518,7 @@ describe('POST /api/v1/todos/batch & GET /api/v1/todos?scope=all (#397, #447)', 
         targetListId: 'full-dest',
       });
       expect(fullRes.status).toBe(200);
-      const fullPayload = (await fullRes.json()) as BatchTodoResponse;
+      const fullPayload = await fullRes.json<BatchTodoResponse>();
       expect(fullPayload.movedIds).toEqual([]);
       expect(fullPayload.skipped).toEqual([{ id: 'm1', reason: 'destination_list_full' }]);
 
@@ -544,7 +544,7 @@ describe('POST /api/v1/todos/batch & GET /api/v1/todos?scope=all (#397, #447)', 
         targetListId: 'full-dest',
       });
       expect(fullParentSubRes.status).toBe(200);
-      const fullParentSubPayload = (await fullParentSubRes.json()) as BatchTodoResponse;
+      const fullParentSubPayload = await fullParentSubRes.json<BatchTodoResponse>();
       expect(fullParentSubPayload.movedIds).toEqual([]);
       expect(fullParentSubPayload.skipped).toEqual([
         { id: 'm1', reason: 'destination_list_full' },
@@ -591,7 +591,7 @@ describe('POST /api/v1/todos/batch & GET /api/v1/todos?scope=all (#397, #447)', 
         reminderAt: null,
       });
       expect(noopRes.status).toBe(200);
-      const noopPayload = (await noopRes.json()) as BatchTodoResponse;
+      const noopPayload = await noopRes.json<BatchTodoResponse>();
       expect(noopPayload.rescheduledIds).toEqual([]);
       expect(noopPayload.updatedListIds).toEqual([]);
       expect(noopPayload.skipped).toEqual([
@@ -658,7 +658,7 @@ describe('POST /api/v1/todos/batch & GET /api/v1/todos?scope=all (#397, #447)', 
         ids,
       });
       expect(res.status).toBe(200);
-      const payload = (await res.json()) as BatchTodoResponse;
+      const payload = await res.json<BatchTodoResponse>();
       expect(payload.completedIds).toHaveLength(55);
       expect(payload.skipped).toEqual([]);
       expect(payload.updatedListIds).toEqual(['list-chunk']);
@@ -709,7 +709,7 @@ describe('POST /api/v1/todos/batch & GET /api/v1/todos?scope=all (#397, #447)', 
         ids: ['own-t', 'collab-own-t', 'other-t'],
       });
       expect(res1.status).toBe(200);
-      const payload1 = (await res1.json()) as BatchTodoResponse;
+      const payload1 = await res1.json<BatchTodoResponse>();
       expect(payload1.deletedIds).toEqual(['own-t', 'collab-own-t']);
       expect(payload1.requestedIds).toEqual(['other-t']);
       expect(payload1.alreadyRequestedIds).toEqual([]);
@@ -722,7 +722,7 @@ describe('POST /api/v1/todos/batch & GET /api/v1/todos?scope=all (#397, #447)', 
         ids: ['other-t'],
       });
       expect(res2.status).toBe(200);
-      const payload2 = (await res2.json()) as BatchTodoResponse;
+      const payload2 = await res2.json<BatchTodoResponse>();
       expect(payload2.deletedIds).toEqual([]);
       expect(payload2.requestedIds).toEqual([]);
       expect(payload2.alreadyRequestedIds).toEqual(['other-t']);
@@ -755,7 +755,7 @@ describe('POST /api/v1/todos/batch & GET /api/v1/todos?scope=all (#397, #447)', 
         ids: ['del-parent', 'del-sub'],
       });
       expect(parentSubDelRes.status).toBe(200);
-      const parentSubDelPayload = (await parentSubDelRes.json()) as BatchTodoResponse;
+      const parentSubDelPayload = await parentSubDelRes.json<BatchTodoResponse>();
       expect(parentSubDelPayload.success).toBe(true);
       expect(parentSubDelPayload.deletedIds).toContain('del-parent');
     });
@@ -805,7 +805,7 @@ describe('POST /api/v1/todos/batch & GET /api/v1/todos?scope=all (#397, #447)', 
         ids: ['t-edit', 't-ro', 't-arch', 't-missing'],
       });
       expect(res.status).toBe(200);
-      const payload = (await res.json()) as BatchTodoResponse;
+      const payload = await res.json<BatchTodoResponse>();
       expect(payload.completedIds).toEqual(['t-edit']);
       expect(payload.updatedListIds).toEqual(['edit-l']);
       expect(payload.skipped).toEqual([
@@ -881,14 +881,14 @@ describe('POST /api/v1/todos/batch & GET /api/v1/todos?scope=all (#397, #447)', 
 
       const res = await callScopeAll();
       expect(res.status).toBe(200);
-      const data = (await res.json()) as {
+      const data = await res.json<{
         success: boolean;
         todos: Array<{
           id: string;
           pendingDelete?: boolean;
           canDeleteDirectly?: boolean;
         }>;
-      };
+      }>();
       expect(data.success).toBe(true);
       const byId = new Map(data.todos.map((t) => [t.id, t]));
 
@@ -933,7 +933,7 @@ describe('POST /api/v1/todos/batch & GET /api/v1/todos?scope=all (#397, #447)', 
         completed: true,
       });
       expect(completeRes.status).toBe(200);
-      const completePayload = (await completeRes.json()) as BatchTodoResponse;
+      const completePayload = await completeRes.json<BatchTodoResponse>();
       expect(completePayload.openSubtasksConflicts).toBeUndefined();
       expect(completePayload.completedIds).toEqual(['s-order', 'p-order']);
 
@@ -944,7 +944,7 @@ describe('POST /api/v1/todos/batch & GET /api/v1/todos?scope=all (#397, #447)', 
         completed: false,
       });
       expect(uncompleteRes.status).toBe(200);
-      const uncompletePayload = (await uncompleteRes.json()) as BatchTodoResponse;
+      const uncompletePayload = await uncompleteRes.json<BatchTodoResponse>();
       expect(uncompletePayload.skipped).toEqual([]);
       expect(uncompletePayload.completedIds).toEqual(['p-order', 's-order']);
     });
@@ -976,7 +976,7 @@ describe('POST /api/v1/todos/batch & GET /api/v1/todos?scope=all (#397, #447)', 
         ids: ['s-own', 'p-own'],
       });
       expect(ownRes.status).toBe(200);
-      const ownPayload = (await ownRes.json()) as BatchTodoResponse;
+      const ownPayload = await ownRes.json<BatchTodoResponse>();
       expect(ownPayload.deletedIds).toEqual(['p-own']);
       expect(ownPayload.skipped).toEqual([]);
 
@@ -1009,7 +1009,7 @@ describe('POST /api/v1/todos/batch & GET /api/v1/todos?scope=all (#397, #447)', 
         ids: ['p-theirs', 's-mine'],
       });
       expect(sharedRes.status).toBe(200);
-      const sharedPayload = (await sharedRes.json()) as BatchTodoResponse;
+      const sharedPayload = await sharedRes.json<BatchTodoResponse>();
       expect(sharedPayload.requestedIds).toEqual(['p-theirs']);
       expect(sharedPayload.deletedIds).toEqual(['s-mine']);
       expect(sharedPayload.skipped).toEqual([]);
@@ -1061,7 +1061,7 @@ describe('POST /api/v1/todos/batch & GET /api/v1/todos?scope=all (#397, #447)', 
         completed: false,
       });
       expect(res.status).toBe(200);
-      const payload = (await res.json()) as BatchTodoResponse;
+      const payload = await res.json<BatchTodoResponse>();
       expect(payload.completedIds).toEqual(['t-mine-done']);
       expect(payload.updatedListIds).toEqual(['l-attr']);
       expect(payload.skipped).toEqual([{ id: 't-owner-done', reason: 'forbidden' }]);
@@ -1096,7 +1096,7 @@ describe('POST /api/v1/todos/batch & GET /api/v1/todos?scope=all (#397, #447)', 
         completed: false,
       });
       expect(subRes.status).toBe(200);
-      const subPayload = (await subRes.json()) as BatchTodoResponse;
+      const subPayload = await subRes.json<BatchTodoResponse>();
       expect(subPayload.completedIds).toEqual(['t-other-done']);
       expect(subPayload.updatedListIds).toEqual(['l-sub-err']);
       expect(subPayload.skipped).toEqual([{ id: 's-done', reason: 'bad_request' }]);

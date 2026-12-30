@@ -1,5 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { env } from 'cloudflare:test';
+import { createExecutionContext, env } from 'cloudflare:test';
+import { RouterContextProvider } from 'react-router';
+import { cloudflareContext } from '../backend/services/context.server';
 import { action as updateNotifyAction } from '../backend/api/v1/mobile.update-notify';
 import {
   buildUpdateNotifyIdempotencyKey,
@@ -26,7 +28,7 @@ const EVENING_PST = Date.UTC(2026, 11, 27, 3, 15, 0); // 19:15:00 PST (outside)
 const NEXT_MORNING_OPEN_PST = Date.UTC(2026, 11, 27, 17, 0, 0); // 2026-12-27 09:00:00 PST
 
 async function makeTempServiceAccountJson(): Promise<string> {
-  const keyPair = (await crypto.subtle.generateKey(
+  const keyPair = await crypto.subtle.generateKey(
     {
       name: 'RSASSA-PKCS1-v1_5',
       modulusLength: 2048,
@@ -35,7 +37,7 @@ async function makeTempServiceAccountJson(): Promise<string> {
     },
     true,
     ['sign', 'verify'],
-  )) as CryptoKeyPair;
+  );
   const pkcs8 = new Uint8Array(await crypto.subtle.exportKey('pkcs8', keyPair.privateKey));
   let binary = '';
   for (let i = 0; i < pkcs8.byteLength; i++) {
@@ -50,10 +52,10 @@ async function makeTempServiceAccountJson(): Promise<string> {
 }
 
 async function makeTempApnsEnv(): Promise<Record<string, string>> {
-  const keyPair = (await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, [
+  const keyPair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, [
     'sign',
     'verify',
-  ])) as CryptoKeyPair;
+  ]);
   const pkcs8 = new Uint8Array(await crypto.subtle.exportKey('pkcs8', keyPair.privateKey));
   let binary = '';
   for (let i = 0; i < pkcs8.byteLength; i++) {
@@ -70,12 +72,13 @@ async function makeTempApnsEnv(): Promise<Record<string, string>> {
 
 function mockFcmFetch(sentTokens: string[]) {
   return vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
-    const target = new URL(typeof url === 'string' ? url : url.toString());
+    const target = new URL(typeof url === 'string' ? url : url instanceof URL ? url.href : url.url);
     if (target.hostname === 'oauth2.googleapis.com') {
       return new Response(JSON.stringify({ access_token: 'ya29.test' }), { status: 200 });
     }
     if (target.hostname === 'fcm.googleapis.com') {
-      sentTokens.push(JSON.parse(String(init?.body)).message.token);
+      const bodyStr = typeof init?.body === 'string' ? init.body : '';
+      sentTokens.push(JSON.parse(bodyStr).message.token);
       return new Response(JSON.stringify({ name: 'msg/1' }), { status: 200 });
     }
     throw new Error(`Unexpected URL: ${target.toString()}`);
@@ -112,19 +115,21 @@ async function postNotify(
   body: unknown,
   envOverrides: Record<string, unknown> = {},
 ): Promise<Response> {
-  return (await updateNotifyAction({
+  const context = new RouterContextProvider();
+  const testEnv = { ...env, MOBILE_UPDATE_NOTIFY_SECRET: 'secret-123', ...envOverrides };
+  context.set(cloudflareContext, {
+    env: testEnv,
+    ctx: createExecutionContext(),
+  });
+  return updateNotifyAction({
     request: new Request('https://synx.christran.io/api/v1/mobile/update-notify', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: 'Bearer secret-123' },
       body: JSON.stringify(body),
     }),
-    context: {
-      cloudflare: {
-        env: { ...env, MOBILE_UPDATE_NOTIFY_SECRET: 'secret-123', ...envOverrides },
-      },
-    } as never,
+    context,
     params: {},
-  } as never)) as Response;
+  });
 }
 
 describe('update notification quiet hours and deferral (#546)', () => {
@@ -375,7 +380,7 @@ describe('update notification quiet hours and deferral (#546)', () => {
 
     const res1 = await postNotify(body, { FIREBASE_SERVICE_ACCOUNT_JSON: serviceAccountJson });
     expect(res1.status).toBe(202);
-    const json1 = (await res1.json()) as Record<string, unknown>;
+    const json1 = await res1.json<Record<string, unknown>>();
     expect(json1).toMatchObject({
       deferred: true,
       duplicate: false,
@@ -390,7 +395,7 @@ describe('update notification quiet hours and deferral (#546)', () => {
     // Duplicate enqueue outside window returns the same notification id without creating a second row.
     const res2 = await postNotify(body, { FIREBASE_SERVICE_ACCOUNT_JSON: serviceAccountJson });
     expect(res2.status).toBe(200);
-    const json2 = (await res2.json()) as Record<string, unknown>;
+    const json2 = await res2.json<Record<string, unknown>>();
     expect(json2).toMatchObject({
       deferred: true,
       duplicate: true,
@@ -493,12 +498,15 @@ describe('update notification quiet hours and deferral (#546)', () => {
     const fcmTokens: string[] = [];
     const apnsUrls: string[] = [];
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
-      const target = new URL(typeof url === 'string' ? url : url.toString());
+      const target = new URL(
+        typeof url === 'string' ? url : url instanceof URL ? url.href : url.url,
+      );
       if (target.hostname === 'oauth2.googleapis.com') {
         return new Response(JSON.stringify({ access_token: 'ya29.test' }), { status: 200 });
       }
       if (target.hostname === 'fcm.googleapis.com') {
-        fcmTokens.push(JSON.parse(String(init?.body)).message.token);
+        const bodyStr = typeof init?.body === 'string' ? init.body : '';
+        fcmTokens.push(JSON.parse(bodyStr).message.token);
         return new Response(JSON.stringify({ name: 'msg/1' }), { status: 200 });
       }
       if (target.origin === APNS_PRODUCTION_HOST) {
@@ -654,7 +662,7 @@ describe('update notification quiet hours and deferral (#546)', () => {
     });
     expect(defaultPayloads[0]).not.toHaveProperty('urgent');
 
-    const deferredFetch = vi.fn(async () => {
+    const deferredFetch = vi.fn<typeof fetch>(async () => {
       return new Response(
         JSON.stringify({
           deferred: true,
@@ -667,7 +675,7 @@ describe('update notification quiet hours and deferral (#546)', () => {
         }),
         { status: 202 },
       );
-    }) as unknown as typeof fetch;
+    });
 
     const deferredRes = await notifyMain(
       {
@@ -683,11 +691,11 @@ describe('update notification quiet hours and deferral (#546)', () => {
       expect.stringContaining('Deferred ota notification until 2026-12-26T17:00:00.000Z.'),
     );
 
-    const dupFetch = vi.fn(async () => {
+    const dupFetch = vi.fn<typeof fetch>(async () => {
       return new Response(JSON.stringify({ deferred: true, duplicate: true, status: 'pending' }), {
         status: 200,
       });
-    }) as unknown as typeof fetch;
+    });
     await notifyMain(
       {
         MOBILE_UPDATE_NOTIFY_SECRET: 'sec-1',

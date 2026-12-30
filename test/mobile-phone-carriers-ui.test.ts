@@ -9,10 +9,11 @@ const mocks = vi.hoisted(() => {
     key: key ?? null,
   });
   const jsxRuntime = { jsx, jsxs: jsx, jsxDEV: jsx, Fragment: Symbol.for('react.fragment') };
+  const isInitializer = <T>(value: T | (() => T)): value is () => T => typeof value === 'function';
   const react: Record<string, unknown> = {
     ...jsxRuntime,
     useState: <T>(initial: T | (() => T)) => [
-      typeof initial === 'function' ? (initial as () => T)() : initial,
+      isInitializer(initial) ? initial() : initial,
       vi.fn(),
     ],
     useRef: <T>(initial: T) => ({ current: initial }),
@@ -195,7 +196,11 @@ describe('mobile phone carrier UI', () => {
         el.props.accessibilityLabel === 'T-Mobile',
     );
     expect(tmobileBtn).not.toBeNull();
-    (tmobileBtn!.props.onPress as () => void)();
+    const onSelectPress = tmobileBtn?.props.onPress;
+    expect(typeof onSelectPress).toBe('function');
+    if (typeof onSelectPress === 'function') {
+      onSelectPress();
+    }
     expect(onSelectCarrier).toHaveBeenCalledWith('tmobile');
   });
 
@@ -222,7 +227,11 @@ describe('mobile phone carrier UI', () => {
     );
     expect(triggerBtn).not.toBeNull();
     expect(collectText(triggerBtn)).toContain('Verizon');
-    (triggerBtn!.props.onPress as () => void)();
+    const onTriggerPress = triggerBtn?.props.onPress;
+    expect(typeof onTriggerPress).toBe('function');
+    if (typeof onTriggerPress === 'function') {
+      onTriggerPress();
+    }
     expect(triggerImpact).toHaveBeenCalledTimes(1);
     expect(mocks.setShowCarrierPicker).toHaveBeenCalledWith(true);
 

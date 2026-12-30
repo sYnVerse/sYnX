@@ -2,14 +2,18 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { findFirst } from './helpers/jsxTree';
 
 const mocks = vi.hoisted(() => {
-  (globalThis as Record<string, unknown>).__DEV__ = false;
+  Object.defineProperty(globalThis, '__DEV__', {
+    value: false,
+    writable: true,
+    configurable: true,
+  });
 
   let hookStates: unknown[] = [];
   let hookIndex = 0;
   let refIndex = 0;
   let effectIndex = 0;
   let effectDeps: (unknown[] | undefined)[] = [];
-  const refs: { current: unknown }[] = [];
+  const refs: unknown[] = [];
 
   const isSameDeps = (a?: unknown[], b?: unknown[]) => {
     if (!a || !b) return false;
@@ -42,22 +46,22 @@ const mocks = vi.hoisted(() => {
     useState: <T>(init: T | (() => T)) => {
       const idx = hookIndex++;
       if (!(idx in hookStates)) {
-        hookStates[idx] = typeof init === 'function' ? (init as () => T)() : init;
+        hookStates[idx] = typeof init === 'function' ? Reflect.apply(init, undefined, []) : init;
       }
       const setState = (next: T | ((prev: T) => T)) => {
         hookStates[idx] =
-          typeof next === 'function' ? (next as (prev: T) => T)(hookStates[idx] as T) : next;
+          typeof next === 'function' ? Reflect.apply(next, undefined, [hookStates[idx]]) : next;
       };
-      return [hookStates[idx] as T, setState] as const;
+      return [hookStates[idx], setState] as const;
     },
     useMemo: <T>(factory: () => T) => factory(),
     useCallback: <T>(fn: T) => fn,
-    useRef: <T>(init: T) => {
+    useRef: (init: unknown) => {
       const idx = refIndex++;
       if (!(idx in refs)) {
         refs[idx] = { current: init };
       }
-      return refs[idx] as { current: T };
+      return refs[idx];
     },
     useEffect: (fn: () => void | (() => void), deps?: unknown[]) => {
       const idx = effectIndex++;
@@ -209,25 +213,31 @@ vi.mock('../mobile/src/hooks/useResponsiveLayout', () => ({
 
 import { CalendarScreen } from '../mobile/src/screens/CalendarScreen';
 
-function renderCalendarScreen(listId: string = 'list-1') {
-  mocks.resetCursor();
-  return CalendarScreen({ listId }) as {
-    type: unknown;
-    props: Record<string, unknown>;
-    key: unknown;
-  };
+function isObjectRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
 }
 
-function getRefreshControlProps(tree: {
-  type: unknown;
-  props: Record<string, unknown>;
-  key: unknown;
-}) {
-  const flatList = findFirst(tree, (n) => n.type === mocks.FlatList)!;
-  const control = flatList.props.refreshControl as {
-    props: { refreshing: boolean; onRefresh: () => void };
+function renderCalendarScreen(listId: string = 'list-1'): unknown {
+  mocks.resetCursor();
+  return CalendarScreen({ listId });
+}
+
+function getRefreshControlProps(tree: unknown): { refreshing: boolean; onRefresh: () => void } {
+  const flatList = findFirst(tree, (n) => n.type === mocks.FlatList);
+  const control = flatList?.props.refreshControl;
+  if (!isObjectRecord(control) || !isObjectRecord(control.props)) {
+    throw new Error('Expected FlatList refreshControl with props');
+  }
+  const { refreshing, onRefresh } = control.props;
+  if (typeof refreshing !== 'boolean' || typeof onRefresh !== 'function') {
+    throw new Error('Expected refreshControl refreshing boolean and onRefresh callback');
+  }
+  return {
+    refreshing,
+    onRefresh: () => {
+      Reflect.apply(onRefresh, undefined, []);
+    },
   };
-  return control.props;
 }
 
 describe('CalendarScreen RefreshControl (#562)', () => {
@@ -293,8 +303,6 @@ function toLocalDateKey(date: Date): string {
   return `${y}-${m}-${d}`;
 }
 
-type TestNode = { type: unknown; props: Record<string, unknown>; key: unknown };
-
 function seedCompletedFilterTodos() {
   const now = new Date();
   const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 9, 0, 0);
@@ -321,19 +329,50 @@ function seedCompletedFilterTodos() {
   return { todayKey: toLocalDateKey(now), tomorrowKey: toLocalDateKey(tomorrow) };
 }
 
-function getFooterToggle(tree: TestNode) {
-  const flatList = findFirst(tree, (n) => n.type === mocks.FlatList)!;
-  const footer = flatList.props.ListFooterComponent as TestNode;
-  const toggle = findFirst(footer, (n) => n.props?.testID === 'calendar-completed-toggle')!;
+function getFooterToggle(tree: unknown) {
+  const flatList = findFirst(tree, (n) => n.type === mocks.FlatList);
+  if (!flatList) throw new Error('Expected FlatList in CalendarScreen');
+  const footer = flatList.props.ListFooterComponent;
+  const toggle = findFirst(footer, (n) => n.props.testID === 'calendar-completed-toggle');
+  if (!toggle) throw new Error('Expected calendar-completed-toggle in footer');
   return { flatList, footer, toggle };
 }
 
-function getMarkedDates(tree: TestNode) {
-  const calendar = findFirst(
-    tree,
-    (n) => typeof n.props?.markedDates === 'object' && n.props?.markedDates !== null,
-  )!;
-  return calendar.props.markedDates as Record<string, { marked?: boolean; selected?: boolean }>;
+function getMarkedDates(tree: unknown): Record<string, { marked?: boolean; selected?: boolean }> {
+  const calendar = findFirst(tree, (n) => isObjectRecord(n.props.markedDates));
+  if (!calendar || !isObjectRecord(calendar.props.markedDates)) {
+    throw new Error('Expected Calendar with markedDates');
+  }
+  const result: Record<string, { marked?: boolean; selected?: boolean }> = {};
+  for (const [key, val] of Object.entries(calendar.props.markedDates)) {
+    if (isObjectRecord(val)) {
+      result[key] = {
+        marked: typeof val.marked === 'boolean' ? val.marked : undefined,
+        selected: typeof val.selected === 'boolean' ? val.selected : undefined,
+      };
+    }
+  }
+  return result;
+}
+
+function invokeNoArg(fn: unknown): void {
+  if (typeof fn !== 'function') throw new Error('Expected callback function');
+  Reflect.apply(fn, undefined, []);
+}
+
+function invokeOneArg(fn: unknown, arg: unknown): void {
+  if (typeof fn !== 'function') throw new Error('Expected callback function');
+  Reflect.apply(fn, undefined, [arg]);
+}
+
+function readRowIds(data: unknown): string[] {
+  if (!Array.isArray(data)) throw new Error('Expected FlatList data array');
+  return data.map((item) => {
+    if (!isObjectRecord(item) || typeof item.id !== 'string') {
+      throw new Error('Expected row item with string id');
+    }
+    return item.id;
+  });
 }
 
 describe('CalendarScreen completed task filtering (#602)', () => {
@@ -352,29 +391,29 @@ describe('CalendarScreen completed task filtering (#602)', () => {
     expect(markedDates[todayKey]?.selected).toBe(true);
 
     const { flatList, footer, toggle } = getFooterToggle(tree);
-    const activeIds = (flatList.props.data as Array<{ id: string }>).map((t) => t.id);
+    const activeIds = readRowIds(flatList.props.data);
     expect(activeIds).toEqual(['t-active', 't-undated-active']);
     expect(toggle.props.accessibilityState).toEqual({ expanded: false });
     expect(toggle.props.accessibilityLabel).toBe('Completed tasks, 1');
-    expect(findFirst(footer, (n) => n.props?.children === 'Done dated')).toBeNull();
+    expect(findFirst(footer, (n) => n.props.children === 'Done dated')).toBeNull();
   });
 
   it('expands Completed (N) on tap to reveal only completed tasks for the selected date', () => {
     seedCompletedFilterTodos();
     const initial = getFooterToggle(renderCalendarScreen());
-    (initial.toggle.props.onPress as () => void)();
+    invokeNoArg(initial.toggle.props.onPress);
 
     const expanded = getFooterToggle(renderCalendarScreen());
     expect(expanded.toggle.props.accessibilityState).toEqual({ expanded: true });
-    expect(findFirst(expanded.footer, (n) => n.props?.children === 'Done dated')).toBeTruthy();
-    expect(findFirst(expanded.footer, (n) => n.props?.children === 'Done undated')).toBeNull();
-    expect(findFirst(expanded.footer, (n) => n.props?.children === 'Done tomorrow')).toBeNull();
+    expect(findFirst(expanded.footer, (n) => n.props.children === 'Done dated')).toBeTruthy();
+    expect(findFirst(expanded.footer, (n) => n.props.children === 'Done undated')).toBeNull();
+    expect(findFirst(expanded.footer, (n) => n.props.children === 'Done tomorrow')).toBeNull();
   });
 
   it('collapses Completed (N) when switching selectedDate or listId', () => {
     const { tomorrowKey } = seedCompletedFilterTodos();
     const initial = getFooterToggle(renderCalendarScreen('list-1'));
-    (initial.toggle.props.onPress as () => void)();
+    invokeNoArg(initial.toggle.props.onPress);
     expect(getFooterToggle(renderCalendarScreen('list-1')).toggle.props.accessibilityState).toEqual(
       { expanded: true },
     );
@@ -382,17 +421,16 @@ describe('CalendarScreen completed task filtering (#602)', () => {
     // Switching selectedDate collapses Completed (N) on the same render
     const calendar = findFirst(
       renderCalendarScreen('list-1'),
-      (n) => typeof n.props?.onDayPress === 'function',
-    )!;
-    (calendar.props.onDayPress as (day: { dateString: string }) => void)({
-      dateString: tomorrowKey,
-    });
+      (n) => typeof n.props.onDayPress === 'function',
+    );
+    if (!calendar) throw new Error('Expected Calendar with onDayPress');
+    invokeOneArg(calendar.props.onDayPress, { dateString: tomorrowKey });
     expect(getFooterToggle(renderCalendarScreen('list-1')).toggle.props.accessibilityState).toEqual(
       { expanded: false },
     );
 
     // Re-expand, then switching listId collapses Completed (N) on the same render
-    (getFooterToggle(renderCalendarScreen('list-1')).toggle.props.onPress as () => void)();
+    invokeNoArg(getFooterToggle(renderCalendarScreen('list-1')).toggle.props.onPress);
     expect(getFooterToggle(renderCalendarScreen('list-1')).toggle.props.accessibilityState).toEqual(
       { expanded: true },
     );

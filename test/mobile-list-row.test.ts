@@ -140,10 +140,13 @@ describe('ListRow rendered component checks (#143 & #131)', () => {
       onOpenActions,
     });
 
-    const card = tree as unknown as { props: Record<string, unknown> };
-    expect(card.props.accessibilityRole).toBe('button');
-    expect(card.props.accessibilityState).toEqual({ selected: true });
-    expect(card.props.accessibilityLabel).toContain('List Supermarket Run, Pinned, Active');
+    const isRecord = (value: unknown): value is Record<string, unknown> =>
+      typeof value === 'object' && value !== null;
+    const card = isRecord(tree) && isRecord(tree.props) ? { props: tree.props } : null;
+    expect(card).not.toBeNull();
+    expect(card?.props.accessibilityRole).toBe('button');
+    expect(card?.props.accessibilityState).toEqual({ selected: true });
+    expect(card?.props.accessibilityLabel).toContain('List Supermarket Run, Pinned, Active');
 
     const oneLineTexts = findAll(
       tree,
@@ -178,24 +181,34 @@ describe('ListRow rendered component checks (#143 & #131)', () => {
     expect(moreStyle.width).toBe(44);
     expect(moreStyle.height).toBe(44);
 
-    (moreBtn!.props.onPress as () => void)();
+    const moreOnPress = moreBtn?.props.onPress;
+    expect(typeof moreOnPress).toBe('function');
+    if (typeof moreOnPress === 'function') Reflect.apply(moreOnPress, undefined, []);
     expect(onOpenActions).toHaveBeenCalledWith(sampleList);
 
-    (card.props.onLongPress as () => void)();
+    const cardOnLongPress = card?.props.onLongPress;
+    expect(typeof cardOnLongPress).toBe('function');
+    if (typeof cardOnLongPress === 'function') Reflect.apply(cardOnLongPress, undefined, []);
     expect(onOpenActions).toHaveBeenCalledTimes(2);
     expect(onOpenActions).toHaveBeenLastCalledWith(sampleList);
 
-    expect(card.props.accessibilityActions).toEqual([
+    expect(card?.props.accessibilityActions).toEqual([
       { name: 'activate', label: 'Open list' },
       { name: 'longpress', label: 'Actions for 🛒 Supermarket Run' },
     ]);
-    (card.props.onAccessibilityAction as (e: { nativeEvent: { actionName: string } }) => void)({
-      nativeEvent: { actionName: 'longpress' },
-    });
+    const onAccessibilityAction = card?.props.onAccessibilityAction;
+    expect(typeof onAccessibilityAction).toBe('function');
+    if (typeof onAccessibilityAction === 'function') {
+      Reflect.apply(onAccessibilityAction, undefined, [
+        { nativeEvent: { actionName: 'longpress' } },
+      ]);
+    }
     expect(onOpenActions).toHaveBeenCalledTimes(3);
     expect(onOpenActions).toHaveBeenLastCalledWith(sampleList);
 
-    (card.props.onPress as () => void)();
+    const cardOnPress = card?.props.onPress;
+    expect(typeof cardOnPress).toBe('function');
+    if (typeof cardOnPress === 'function') Reflect.apply(cardOnPress, undefined, []);
     expect(onPress).toHaveBeenCalledWith(sampleList);
   });
 
@@ -213,14 +226,19 @@ describe('ListRow rendered component checks (#143 & #131)', () => {
       onOpenActions,
     });
 
-    const card = tree as unknown as { props: Record<string, unknown> };
-    expect(card.props.accessibilityLabel).toBe('Show 🛒 Supermarket Run on the widget');
+    const isRecord = (value: unknown): value is Record<string, unknown> =>
+      typeof value === 'object' && value !== null;
+    const card = isRecord(tree) && isRecord(tree.props) ? { props: tree.props } : null;
+    expect(card).not.toBeNull();
+    expect(card?.props.accessibilityLabel).toBe('Show 🛒 Supermarket Run on the widget');
     expect(findFirst(tree, (el) => el.type === uiMocks.MoreHorizontal)).toBeNull();
     expect(
       findFirst(tree, (el) => el.props.accessibilityLabel === 'All tasks completed'),
     ).toBeNull();
 
-    (card.props.onLongPress as () => void)();
+    const cardOnLongPress = card?.props.onLongPress;
+    expect(typeof cardOnLongPress).toBe('function');
+    if (typeof cardOnLongPress === 'function') Reflect.apply(cardOnLongPress, undefined, []);
     expect(onOpenActions).not.toHaveBeenCalled();
   });
 

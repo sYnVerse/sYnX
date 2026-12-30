@@ -276,9 +276,9 @@ describe('Stage 3B Mobile: silentSync, banner suppression, #110 snooze survival,
       .spyOn(clientModule.apiClient, 'get')
       .mockImplementation(async (url: string) => {
         if (url.startsWith('/api/v1/lists/')) {
-          return { data: { list: { id: 'list-1', name: 'Inbox' } } } as any;
+          return { data: { list: { id: 'list-1', name: 'Inbox' } } };
         }
-        return { data: { todos: [] } } as any;
+        return { data: { todos: [] } };
       });
 
     const taskOutcome = await taskFn!({
@@ -340,9 +340,9 @@ describe('Stage 3B Mobile: silentSync, banner suppression, #110 snooze survival,
     // 1. Silent sync arrives while repeating task still has the same server reminderAt -> snooze SURVIVES
     vi.spyOn(clientModule.apiClient, 'get').mockImplementation(async (url: string) => {
       if (url.startsWith('/api/v1/lists/')) {
-        return { data: { list: { id: 'list-1', name: 'Daily' } } } as any;
+        return { data: { list: { id: 'list-1', name: 'Daily' } } };
       }
-      return { data: { todos: [repeatTodo] } } as any;
+      return { data: { todos: [repeatTodo] } };
     });
 
     await handleSilentSyncPing(
@@ -370,13 +370,13 @@ describe('Stage 3B Mobile: silentSync, banner suppression, #110 snooze survival,
 
     vi.spyOn(clientModule.apiClient, 'get').mockImplementation(async (url: string) => {
       if (url.startsWith('/api/v1/lists/')) {
-        return { data: { list: { id: 'list-1', name: 'Daily' } } } as any;
+        return { data: { list: { id: 'list-1', name: 'Daily' } } };
       }
       return {
         data: {
           todos: [{ ...repeatTodo, reminderAt: nextDueAt, reminderSent: false }],
         },
-      } as any;
+      };
     });
 
     await handleSilentSyncPing(
@@ -464,7 +464,7 @@ describe('Stage 3B Mobile: silentSync, banner suppression, #110 snooze survival,
     });
     vi.spyOn(clientModule.apiClient, 'get').mockImplementation(async (url: string) => {
       if (url.startsWith('/api/v1/lists/')) {
-        return { data: { list: { id: 'list-404', name: 'Deleted' } } } as any;
+        return { data: { list: { id: 'list-404', name: 'Deleted' } } };
       }
       throw { response: { status: 404 } };
     });
@@ -626,7 +626,7 @@ describe('Stage 3B Mobile: silentSync, banner suppression, #110 snooze survival,
         }
         expect(authHeader).toBe('Bearer tok-bg-fresh');
         if (url.startsWith('/api/v1/lists/')) {
-          return { data: { list: { id: 'list-bg', name: 'BG List' } } } as any;
+          return { data: { list: { id: 'list-bg', name: 'BG List' } } };
         }
         return {
           data: {
@@ -642,7 +642,7 @@ describe('Stage 3B Mobile: silentSync, banner suppression, #110 snooze survival,
               },
             ],
           },
-        } as any;
+        };
       },
     );
 
@@ -654,7 +654,12 @@ describe('Stage 3B Mobile: silentSync, banner suppression, #110 snooze survival,
 
     // Refreshed with non-active account's own refresh token, active tokens untouched
     expect(fetchSpy).toHaveBeenCalledTimes(1);
-    expect(String(fetchSpy.mock.calls[0]?.[1]?.body)).toContain('refresh_token=rt-bg-valid');
+    const refreshBody = fetchSpy.mock.calls[0]?.[1]?.body;
+    expect(
+      typeof refreshBody === 'string' || refreshBody instanceof URLSearchParams
+        ? refreshBody.toString()
+        : '',
+    ).toContain('refresh_token=rt-bg-valid');
     expect(mocks.secureMap.get(MOBILE_ACCESS_TOKEN_KEY)).toBe('tok-active');
 
     // Stale notifications for non-active account were dismissed/cancelled
@@ -717,7 +722,7 @@ describe('Stage 3B Mobile: silentSync, banner suppression, #110 snooze survival,
 
     getSpy.mockImplementation(async (url: string) => {
       if (url.startsWith('/api/v1/lists/')) {
-        return { data: { list: { id: 'list-nr', name: 'NR' } } } as any;
+        return { data: { list: { id: 'list-nr', name: 'NR' } } };
       }
       return {
         data: {
@@ -734,7 +739,7 @@ describe('Stage 3B Mobile: silentSync, banner suppression, #110 snooze survival,
             },
           ],
         },
-      } as any;
+      };
     });
 
     const qc = new QueryClient();
@@ -749,7 +754,7 @@ describe('Stage 3B Mobile: silentSync, banner suppression, #110 snooze survival,
     // Another device reschedules the non-repeating reminder -> cancel local snooze
     getSpy.mockImplementation(async (url: string) => {
       if (url.startsWith('/api/v1/lists/')) {
-        return { data: { list: { id: 'list-nr', name: 'NR' } } } as any;
+        return { data: { list: { id: 'list-nr', name: 'NR' } } };
       }
       return {
         data: {
@@ -766,7 +771,7 @@ describe('Stage 3B Mobile: silentSync, banner suppression, #110 snooze survival,
             },
           ],
         },
-      } as any;
+      };
     });
     await handleSilentSyncPing(
       { type: 'sync_list', listId: 'list-nr', revision: '3', accountUserId: 'user-active' },
@@ -810,9 +815,9 @@ describe('Stage 3B Mobile: silentSync, banner suppression, #110 snooze survival,
     ];
     getSpy.mockImplementation(async (url: string) => {
       if (url.startsWith('/api/v1/lists/')) {
-        return { data: { list: { id: 'list-fg', name: 'FG' } } } as any;
+        return { data: { list: { id: 'list-fg', name: 'FG' } } };
       }
-      return { data: { todos: updatedTodos } } as any;
+      return { data: { todos: updatedTodos } };
     });
 
     mocks.receivedListeners[0]({
@@ -873,9 +878,9 @@ describe('Stage 3B Mobile: silentSync, banner suppression, #110 snooze survival,
       if (url.startsWith('/api/v1/lists/list-race')) {
         if (todosCallCount === 0) {
           await rev10Gate;
-          return { data: { list: { id: 'list-race', name: 'Race v10' } } } as any;
+          return { data: { list: { id: 'list-race', name: 'Race v10' } } };
         }
-        return { data: { list: { id: 'list-race', name: 'Race v11' } } } as any;
+        return { data: { list: { id: 'list-race', name: 'Race v11' } } };
       }
       todosCallCount += 1;
       const n = todosCallCount;
@@ -894,7 +899,7 @@ describe('Stage 3B Mobile: silentSync, banner suppression, #110 snooze survival,
             },
           ],
         },
-      } as any;
+      };
     });
 
     const p10a = handleSilentSyncPing(
@@ -915,7 +920,7 @@ describe('Stage 3B Mobile: silentSync, banner suppression, #110 snooze survival,
 
     await expect(Promise.all([p10a, p10b, p11])).resolves.toEqual([true, true, true]);
     expect(todosCallCount).toBe(2);
-    expect((qc.getQueryData(['todos', 'list-race']) as TodoItem[])[0].text).toBe('Fresh v11');
+    expect(qc.getQueryData<TodoItem[]>(['todos', 'list-race'])?.[0]?.text).toBe('Fresh v11');
 
     // 3. Archived list (isArchived: true) dismisses tray banners & cancels snoozes while preserving calendar
     vi.clearAllMocks();
@@ -945,7 +950,7 @@ describe('Stage 3B Mobile: silentSync, banner suppression, #110 snooze survival,
       if (url.startsWith('/api/v1/lists/list-arch')) {
         return {
           data: { list: { id: 'list-arch', name: 'Archived List', isArchived: true } },
-        } as any;
+        };
       }
       return {
         data: {
@@ -963,7 +968,7 @@ describe('Stage 3B Mobile: silentSync, banner suppression, #110 snooze survival,
             },
           ],
         },
-      } as any;
+      };
     });
 
     await handleSilentSyncPing(
@@ -976,7 +981,9 @@ describe('Stage 3B Mobile: silentSync, banner suppression, #110 snooze survival,
     );
     expect(mocks.calendarEvents.get('evt-arch')?.delete).not.toHaveBeenCalled();
     expect(qc.getQueryData(['lists', 'all'])).toEqual([keepMeta]);
-    expect((qc.getQueryData(['list_meta', 'list-arch']) as any)?.isArchived).toBe(true);
+    expect(qc.getQueryData<{ isArchived?: boolean }>(['list_meta', 'list-arch'])?.isArchived).toBe(
+      true,
+    );
     expect(mocks.widgetSync.syncAllWidgets).toHaveBeenCalledTimes(1);
 
     // 4. Non-active account push skips un-attributed notifications even when listRemoved is true
@@ -1077,9 +1084,9 @@ describe('Stage 3B Mobile: silentSync, banner suppression, #110 snooze survival,
       .mockImplementation(async (url: string) => {
         if (url.startsWith('/api/v1/lists/list-hl')) {
           await fetchGate;
-          return { data: { list: { id: 'list-hl', name: 'Updated Name' } } } as any;
+          return { data: { list: { id: 'list-hl', name: 'Updated Name' } } };
         }
-        return { data: { todos: [syncedTodo] } } as any;
+        return { data: { todos: [syncedTodo] } };
       });
 
     // 1. Headless run starts first (queryClient === undefined), then foreground arrives for same/lower rev
@@ -1128,9 +1135,9 @@ describe('Stage 3B Mobile: silentSync, banner suppression, #110 snooze survival,
     });
     getSpy.mockImplementation(async (url: string) => {
       if (url.startsWith('/api/v1/lists/list-hl-late')) {
-        return { data: { list: { id: 'list-hl-late', name: 'Late Upgrade' } } } as any;
+        return { data: { list: { id: 'list-hl-late', name: 'Late Upgrade' } } };
       }
-      return { data: { todos: [{ ...syncedTodo, listId: 'list-hl-late' }] } } as any;
+      return { data: { todos: [{ ...syncedTodo, listId: 'list-hl-late' }] } };
     });
 
     const lateHeadless = handleSilentSyncPing({
@@ -1172,7 +1179,7 @@ describe('Stage 3B Mobile: silentSync, banner suppression, #110 snooze survival,
         } else if (callSeq === 2) {
           await secondGate;
         }
-        return { data: { list: { id: 'list-rev-order', name: `Pass ${callSeq}` } } } as any;
+        return { data: { list: { id: 'list-rev-order', name: `Pass ${callSeq}` } } };
       }
       return {
         data: {
@@ -1189,7 +1196,7 @@ describe('Stage 3B Mobile: silentSync, banner suppression, #110 snooze survival,
             },
           ],
         },
-      } as any;
+      };
     });
 
     // Case A: active=5, pending=6, incoming unversioned=0 -> keeps pending at 6 (so later rev=6 coalesces!)
@@ -1219,7 +1226,7 @@ describe('Stage 3B Mobile: silentSync, banner suppression, #110 snooze survival,
       true,
     ]);
     expect(callSeq).toBe(2);
-    expect((qc.getQueryData(['todos', 'list-rev-order']) as TodoItem[])[0].text).toBe('Pass 2');
+    expect(qc.getQueryData<TodoItem[]>(['todos', 'list-rev-order'])?.[0]?.text).toBe('Pass 2');
 
     // Case B: active=5, pending=0 (forced refresh), stale incoming=3 -> ignores stale 3, pending rev 0 still runs!
     callSeq = 0;
@@ -1233,7 +1240,7 @@ describe('Stage 3B Mobile: silentSync, banner suppression, #110 snooze survival,
         if (callSeq === 1) {
           await b1Gate;
         }
-        return { data: { list: { id: 'list-rev-stale', name: `B-${callSeq}` } } } as any;
+        return { data: { list: { id: 'list-rev-stale', name: `B-${callSeq}` } } };
       }
       return {
         data: {
@@ -1250,7 +1257,7 @@ describe('Stage 3B Mobile: silentSync, banner suppression, #110 snooze survival,
             },
           ],
         },
-      } as any;
+      };
     });
 
     const pb5 = handleSilentSyncPing(
@@ -1270,7 +1277,7 @@ describe('Stage 3B Mobile: silentSync, banner suppression, #110 snooze survival,
 
     await expect(Promise.all([pb5, pb0, pbStale3])).resolves.toEqual([true, true, true]);
     expect(callSeq).toBe(2);
-    expect((qc.getQueryData(['todos', 'list-rev-stale']) as TodoItem[])[0].text).toBe(
+    expect(qc.getQueryData<TodoItem[]>(['todos', 'list-rev-stale'])?.[0]?.text).toBe(
       'Forced rev 0 refresh',
     );
   });
@@ -1362,9 +1369,9 @@ describe('Stage 3B Mobile: silentSync, banner suppression, #110 snooze survival,
 
     vi.spyOn(clientModule.apiClient, 'get').mockImplementation(async (url: string) => {
       if (url.startsWith('/api/v1/lists/list-outbox')) {
-        return { data: { list: { id: 'list-outbox', name: 'Outbox List' } } } as any;
+        return { data: { list: { id: 'list-outbox', name: 'Outbox List' } } };
       }
-      return { data: { todos: serverTodos } } as any;
+      return { data: { todos: serverTodos } };
     });
 
     const ok = await handleSilentSyncPing(

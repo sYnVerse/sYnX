@@ -1,6 +1,6 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { RouterContextProvider } from 'react-router';
-import { env as workerEnv } from 'cloudflare:test';
+import { createExecutionContext, env as workerEnv } from 'cloudflare:test';
 import wranglerRaw from '../backend/wrangler.jsonc?raw';
 import previewRaw from '../backend/wrangler.preview-migrations.jsonc?raw';
 import { cloudflareContext } from '../backend/services/context.server';
@@ -23,8 +23,8 @@ import {
 function makeTestLoginArgs(request: Request, envOverrides: Record<string, unknown> = {}) {
   const provider = new RouterContextProvider();
   provider.set(cloudflareContext, {
-    env: { ...workerEnv, ...envOverrides } as unknown as Env,
-    ctx: { waitUntil: vi.fn(), passThroughOnException: vi.fn() } as unknown as ExecutionContext,
+    env: Object.assign({}, workerEnv, envOverrides),
+    ctx: createExecutionContext(),
   });
   return {
     request,
@@ -323,7 +323,7 @@ describe('E2E Test Auth Guard & Tokens', () => {
         ),
       );
       expect(res.status).toBe(200);
-      const data = (await res.json()) as { token: string; userId: string; email: string };
+      const data = await res.json<{ token: string; userId: string; email: string }>();
       expect(data.userId).toBe('user_mobile_e2e');
       expect(data.email).toBe('user_mobile_e2e@e2e.local');
       expect(isLocalTestToken(data.token)).toBe(true);

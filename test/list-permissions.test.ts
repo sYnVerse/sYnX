@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { env } from 'cloudflare:test';
+import { createExecutionContext, env } from 'cloudflare:test';
 import { RouterContextProvider } from 'react-router';
 import { cloudflareContext } from '../backend/services/context.server';
 import { loader as listByIdLoader } from '../backend/api/v1/lists.$id';
@@ -177,8 +177,8 @@ describe('GET /api/v1/lists/:id private list auth responses (#355)', () => {
   function makeContext() {
     const ctx = new RouterContextProvider();
     ctx.set(cloudflareContext, {
-      env: env as unknown as Env,
-      ctx: { waitUntil: () => {}, passThroughOnException: () => {} } as unknown as ExecutionContext,
+      env,
+      ctx: createExecutionContext(),
     });
     return ctx;
   }

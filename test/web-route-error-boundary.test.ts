@@ -203,18 +203,20 @@ describe('route ErrorBoundary components (#169)', () => {
       { routeId: 'root', mod: rootRoute, expectedTitle: 'Something went wrong' },
     ] as const;
 
+    const callErrorBoundary = (
+      fn: (...args: never[]) => ReturnType<typeof createElement>,
+      props: Record<string, unknown>,
+    ) => createElement(() => Reflect.apply(fn, undefined, [props]));
+
     for (const { routeId, mod, expectedTitle } of routes) {
       expect(typeof mod.ErrorBoundary, `${routeId} must export ErrorBoundary`).toBe('function');
       const html = renderToStaticMarkup(
-        createElement(
-          mod.ErrorBoundary as (props: Record<string, unknown>) => ReturnType<typeof createElement>,
-          {
-            params: { id: 'list-1' },
-            loaderData: undefined,
-            actionData: undefined,
-            error: new Error('Boom'),
-          },
-        ),
+        callErrorBoundary(mod.ErrorBoundary, {
+          params: { id: 'list-1' },
+          loaderData: undefined,
+          actionData: undefined,
+          error: new Error('Boom'),
+        }),
       );
       expect(html).toContain('data-testid="route-error-boundary"');
       expect(html).toContain(`data-route-id="${routeId}"`);

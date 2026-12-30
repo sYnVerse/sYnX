@@ -121,7 +121,7 @@ describe('Global cross-list search (#395)', () => {
   it('GET /api/v1/todos?scope=all returns owned and shared non-archived todos with metadata', async () => {
     const res = await fetchAllTodos();
     expect(res.status).toBe(200);
-    const data = (await res.json()) as {
+    const data = await res.json<{
       success: boolean;
       todos: Array<{
         id: string;
@@ -131,7 +131,7 @@ describe('Global cross-list search (#395)', () => {
         isOwner: boolean;
         shareMode: string;
       }>;
-    };
+    }>();
 
     expect(data.success).toBe(true);
     const ids = data.todos.map((t) => t.id).sort();
@@ -159,7 +159,7 @@ describe('Global cross-list search (#395)', () => {
   it('GET /api/v1/todos?scope=all&q=... filters case-insensitively', async () => {
     const res = await fetchAllTodos('COFFEE');
     expect(res.status).toBe(200);
-    const data = (await res.json()) as { todos: Array<{ id: string }> };
+    const data = await res.json<{ todos: Array<{ id: string }> }>();
     expect(data.todos.map((t) => t.id).sort()).toEqual(['t-own', 't-sub']);
   });
 
@@ -214,7 +214,7 @@ describe('Global cross-list search (#395)', () => {
         ctrlKey: true,
         metaKey: false,
         altKey: false,
-        target: { tagName: 'INPUT' } as unknown as EventTarget,
+        target: Object.assign(new EventTarget(), { tagName: 'INPUT' }),
       }),
     ).toBe('toggle_global_search');
 
@@ -225,7 +225,7 @@ describe('Global cross-list search (#395)', () => {
           ctrlKey: false,
           metaKey: true,
           altKey: false,
-          target: { tagName: 'BODY' } as unknown as EventTarget,
+          target: Object.assign(new EventTarget(), { tagName: 'BODY' }),
         },
         { isModalOpen: true, isGlobalSearchOpen: false },
       ),

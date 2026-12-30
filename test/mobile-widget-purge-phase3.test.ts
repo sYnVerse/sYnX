@@ -7,7 +7,11 @@ import {
 } from '../mobile/src/services/widgetPreferences';
 
 const mocks = vi.hoisted(() => {
-  (globalThis as unknown as { __DEV__?: boolean }).__DEV__ = false;
+  Object.defineProperty(globalThis, '__DEV__', {
+    value: false,
+    writable: true,
+    configurable: true,
+  });
   const asyncMap = new Map<string, string>();
   const widgetSnapshots = new Map<string, Record<string, unknown>>();
 
@@ -147,9 +151,15 @@ vi.mock('../mobile/src/services/offlineOutbox', () => ({
   replayOutboxOp: vi.fn(async (op: unknown) => ({ op, status: 'applied' })),
 }));
 
-import currentListWidgetHandle from '../mobile/src/widgets/CurrentListWidget';
-import pinnedListWidgetHandle from '../mobile/src/widgets/PinnedListWidget';
-import listProgressWidgetHandle from '../mobile/src/widgets/ListProgressWidget';
+import currentListWidgetHandle, {
+  initialSnapshot as initialCurrentListSnapshot,
+} from '../mobile/src/widgets/CurrentListWidget';
+import pinnedListWidgetHandle, {
+  initialSnapshot as initialPinnedListSnapshot,
+} from '../mobile/src/widgets/PinnedListWidget';
+import listProgressWidgetHandle, {
+  initialProgressSnapshot as initialListProgressSnapshot,
+} from '../mobile/src/widgets/ListProgressWidget';
 import { syncAllWidgets } from '../mobile/src/services/widgetSync';
 
 describe('Stage 3B Mobile: widgetSync 404/403 purge vs transient error preservation', () => {
@@ -158,16 +168,37 @@ describe('Stage 3B Mobile: widgetSync 404/403 purge vs transient error preservat
     mocks.activeUserId.value = 'user-a';
     vi.clearAllMocks();
     currentListWidgetHandle.updateSnapshot({
+      ...initialCurrentListSnapshot,
       listId: 'list-gone',
-      listName: 'Gone',
-      tasks: [{ id: 't1' }],
-    } as any);
+      tasks: [
+        {
+          id: 't1',
+          text: 'Task 1',
+          completed: false,
+          priority: 'none',
+          recurrence: 'none',
+          isOverdue: false,
+        },
+      ],
+    });
     pinnedListWidgetHandle.updateSnapshot({
+      ...initialPinnedListSnapshot,
       listId: 'list-pinned-gone',
-      listName: 'Pinned Gone',
-      tasks: [{ id: 't2' }],
-    } as any);
-    listProgressWidgetHandle.updateSnapshot({ listId: 'list-gone', listName: 'Gone' } as any);
+      tasks: [
+        {
+          id: 't2',
+          text: 'Task 2',
+          completed: false,
+          priority: 'none',
+          recurrence: 'none',
+          isOverdue: false,
+        },
+      ],
+    });
+    listProgressWidgetHandle.updateSnapshot({
+      ...initialListProgressSnapshot,
+      listId: 'list-gone',
+    });
   });
 
   afterEach(() => {
@@ -201,9 +232,9 @@ describe('Stage 3B Mobile: widgetSync 404/403 purge vs transient error preservat
       PINNED_WIDGET_UNPINNED_SENTINEL,
     );
     expect(mocks.asyncMap.has(STORAGE_KEY_PINNED_WIDGET_CONFIG)).toBe(false);
-    expect((currentListWidgetHandle.getSnapshot() as any)?.listId).toBe('');
-    expect((pinnedListWidgetHandle.getSnapshot() as any)?.listId).toBe('');
-    expect((listProgressWidgetHandle.getSnapshot() as any)?.listId).toBe('');
+    expect(currentListWidgetHandle.getSnapshot()?.listId).toBe('');
+    expect(pinnedListWidgetHandle.getSnapshot()?.listId).toBe('');
+    expect(listProgressWidgetHandle.getSnapshot()?.listId).toBe('');
   });
 
   it('falls back active list widgets to another active list on 404/403 when one exists', async () => {
@@ -251,8 +282,8 @@ describe('Stage 3B Mobile: widgetSync 404/403 purge vs transient error preservat
     await syncAllWidgets();
 
     expect(mocks.asyncMap.get(STORAGE_KEY_LAST_ACTIVE_LIST_ID)).toBe('list-fallback');
-    expect((currentListWidgetHandle.getSnapshot() as any)?.listId).toBe('list-fallback');
-    expect((listProgressWidgetHandle.getSnapshot() as any)?.listId).toBe('list-fallback');
+    expect(currentListWidgetHandle.getSnapshot()?.listId).toBe('list-fallback');
+    expect(listProgressWidgetHandle.getSnapshot()?.listId).toBe('list-fallback');
   });
 
   it('preserves widget snapshots and preferences on transient 500 or network errors', async () => {
@@ -266,8 +297,8 @@ describe('Stage 3B Mobile: widgetSync 404/403 purge vs transient error preservat
 
     expect(mocks.asyncMap.get(STORAGE_KEY_LAST_ACTIVE_LIST_ID)).toBe('list-gone');
     expect(mocks.asyncMap.get(`${STORAGE_KEY_PINNED_WIDGET_CONFIG}:user-a`)).toBe(pinnedRaw);
-    expect((currentListWidgetHandle.getSnapshot() as any)?.listId).toBe('list-gone');
-    expect((pinnedListWidgetHandle.getSnapshot() as any)?.listId).toBe('list-pinned-gone');
+    expect(currentListWidgetHandle.getSnapshot()?.listId).toBe('list-gone');
+    expect(pinnedListWidgetHandle.getSnapshot()?.listId).toBe('list-pinned-gone');
   });
 
   it("does not purge an auth-expired 403 or another account's pin", async () => {
@@ -317,9 +348,9 @@ describe('Stage 3B Mobile: widgetSync 404/403 purge vs transient error preservat
     });
 
     await syncAllWidgets(undefined, undefined, 'user-a');
-    expect((pinnedListWidgetHandle.getSnapshot() as any)?.listId).toBe('list-pinned-gone');
+    expect(pinnedListWidgetHandle.getSnapshot()?.listId).toBe('list-pinned-gone');
 
     await syncAllWidgets(undefined, { isAccountSwitch: true }, 'user-b');
-    expect((pinnedListWidgetHandle.getSnapshot() as any)?.listId).toBe('');
+    expect(pinnedListWidgetHandle.getSnapshot()?.listId).toBe('');
   });
 });

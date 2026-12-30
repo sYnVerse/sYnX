@@ -231,7 +231,7 @@ describe('Stage 1b: shared offline outbox, migration, #300 items 2 & 3, and per-
     const openTask = makeTodo({ id: 'legacy-snooze', reminderAt: Date.now() - 10_000 });
     const getSpy = vi.spyOn(apiClient, 'get').mockResolvedValueOnce({
       data: { todos: [openTask] },
-    } as any);
+    });
     const putSpy = vi.spyOn(apiClient, 'put').mockResolvedValueOnce({
       data: {
         todo: {
@@ -239,7 +239,7 @@ describe('Stage 1b: shared offline outbox, migration, #300 items 2 & 3, and per-
           reminderAt: migrated[0].kind === 'snooze' ? migrated[0].payload.reminderAt : 0,
         },
       },
-    } as any);
+    });
 
     const qc = new QueryClient();
     const syncWidgets = vi.fn(async () => {});
@@ -269,13 +269,13 @@ describe('Stage 1b: shared offline outbox, migration, #300 items 2 & 3, and per-
     const putSpy = vi.spyOn(apiClient, 'put');
 
     // 1. Deleted on server -> rejected without PUT
-    vi.spyOn(apiClient, 'get').mockResolvedValueOnce({ data: { todos: [] } } as any);
+    vi.spyOn(apiClient, 'get').mockResolvedValueOnce({ data: { todos: [] } });
     expect((await replayOutboxOp(makeSnoozeOp('t-deleted'))).status).toBe('rejected');
 
     // 2. Completed on server -> rejected without PUT
     vi.spyOn(apiClient, 'get').mockResolvedValueOnce({
       data: { todos: [makeTodo({ id: 't-done', completed: true, reminderAt: originalReminder })] },
-    } as any);
+    });
     expect((await replayOutboxOp(makeSnoozeOp('t-done'))).status).toBe('rejected');
 
     // 3. Rescheduled on server (reminderAt moved) -> rejected without PUT
@@ -285,7 +285,7 @@ describe('Stage 1b: shared offline outbox, migration, #300 items 2 & 3, and per-
           makeTodo({ id: 't-moved', completed: false, reminderAt: originalReminder + 3_600_000 }),
         ],
       },
-    } as any);
+    });
     expect((await replayOutboxOp(makeSnoozeOp('t-moved'))).status).toBe('rejected');
 
     expect(putSpy).not.toHaveBeenCalled();
@@ -295,10 +295,10 @@ describe('Stage 1b: shared offline outbox, migration, #300 items 2 & 3, and per-
       data: {
         todos: [makeTodo({ id: 't-fresh', completed: false, reminderAt: originalReminder })],
       },
-    } as any);
+    });
     putSpy.mockResolvedValueOnce({
       data: { todo: makeTodo({ id: 't-fresh', reminderAt: snoozeTarget }) },
-    } as any);
+    });
     const freshOutcome = await replayOutboxOp(makeSnoozeOp('t-fresh'));
     expect(freshOutcome.status).toBe('applied');
     expect(putSpy).toHaveBeenCalledTimes(1);
@@ -450,24 +450,28 @@ describe('Stage 1b: shared offline outbox, migration, #300 items 2 & 3, and per-
     // Even if /api/v1/sessions would return a new sessionId, background refresh must NOT call it
     const sessionPostSpy = vi.spyOn(apiClient, 'post').mockResolvedValue({
       data: { ok: true, sessionId: 'session-for-bg-B' },
-    } as any);
+    });
 
     const auth = await resolveAccountRequestAuth('user-bg');
     expect(auth.isNonActiveAccount).toBe(true);
     expect(auth.headers?.Authorization).toBe('Bearer expired-bg-token');
 
     let attempt = 0;
+    const seenAuthHeaders: Array<string | undefined> = [];
     const result = await executeWithAccountAuth(auth, async (cfg) => {
       attempt += 1;
+      seenAuthHeaders.push(
+        typeof cfg?.headers?.Authorization === 'string' ? cfg.headers.Authorization : undefined,
+      );
       if (attempt === 1) {
-        expect(cfg?.headers?.Authorization).toBe('Bearer expired-bg-token');
         const err: any = new Error('Unauthorized');
         err.response = { status: 401 };
         throw err;
       }
-      expect(cfg?.headers?.Authorization).toBe('Bearer fresh-bg-token');
       return 'ok-after-refresh';
     });
+
+    expect(seenAuthHeaders).toEqual(['Bearer expired-bg-token', 'Bearer fresh-bg-token']);
 
     expect(result).toBe('ok-after-refresh');
     expect(attempt).toBe(2);
@@ -613,20 +617,20 @@ describe('Stage 1b: shared offline outbox, migration, #300 items 2 & 3, and per-
       .spyOn(apiClient, 'get')
       .mockResolvedValueOnce({
         data: { todos: [makeTodo({ id: 't-drain-snooze', reminderAt: serverT0 })] },
-      } as any)
+      })
       .mockResolvedValueOnce({
         data: { todos: [makeTodo({ id: 't-drain-snooze', reminderAt: snoozeT1 })] },
-      } as any);
+      });
 
     const putSpy = vi
       .spyOn(apiClient, 'put')
       .mockImplementationOnce(() => {
         notifyFirstPutStarted();
-        return firstPutPromise as any;
+        return firstPutPromise;
       })
       .mockResolvedValueOnce({
         data: { todo: makeTodo({ id: 't-drain-snooze', reminderAt: snoozeT2 }) },
-      } as any);
+      });
 
     const drainPromise = drainOfflineOutbox(new QueryClient());
     let outcomes: Awaited<ReturnType<typeof drainOfflineOutbox>> = [];
@@ -698,10 +702,10 @@ describe('Stage 1b: shared offline outbox, migration, #300 items 2 & 3, and per-
     expect(queued[0].kind === 'snooze' ? queued[0].payload.reminderAt : null).toBe(snoozeT2);
 
     const serverTask = makeTodo({ id: 't-double', reminderAt: serverT0 });
-    vi.spyOn(apiClient, 'get').mockResolvedValueOnce({ data: { todos: [serverTask] } } as any);
+    vi.spyOn(apiClient, 'get').mockResolvedValueOnce({ data: { todos: [serverTask] } });
     const putSpy = vi.spyOn(apiClient, 'put').mockResolvedValueOnce({
       data: { todo: { ...serverTask, reminderAt: snoozeT2 } },
-    } as any);
+    });
 
     const outcomes = await drainOfflineOutbox(new QueryClient());
     expect(outcomes).toHaveLength(1);
@@ -721,7 +725,7 @@ describe('Stage 1b: shared offline outbox, migration, #300 items 2 & 3, and per-
     // Pre-flight GET sees t0, then server moves reminderAt before PUT lands -> server returns 409
     vi.spyOn(apiClient, 'get').mockResolvedValueOnce({
       data: { todos: [makeTodo({ id: 't-race', reminderAt: t0 })] },
-    } as any);
+    });
     const conflictErr: any = new Error('Conflict');
     conflictErr.response = {
       status: 409,
@@ -748,9 +752,8 @@ describe('Stage 1b: shared offline outbox, migration, #300 items 2 & 3, and per-
       baseFields: { reminderAt: t0 },
     });
     expect(outcome.status).toBe('conflict');
-    if (outcome.status === 'conflict') {
-      expect(outcome.todo).toEqual(serverMovedTodo);
-    }
+    expect(outcome.status).toBe('conflict');
+    expect(outcome.status === 'conflict' ? outcome.todo : null).toEqual(serverMovedTodo);
   });
 
   it('returns retry when account auth lookup throws during replayOutboxOp', async () => {
@@ -887,7 +890,9 @@ describe('Stage 1b: shared offline outbox, migration, #300 items 2 & 3, and per-
       ['snooze', 's-2'],
     ]);
     expect(
-      (reconciledCompleteFirst[1] as Extract<OutboxOp, { kind: 'snooze' }>).expectedReminderAt,
+      reconciledCompleteFirst[1].kind === 'snooze'
+        ? reconciledCompleteFirst[1].expectedReminderAt
+        : undefined,
     ).toBe(5000);
 
     // snooze -> complete preserves both in causal order too
@@ -953,10 +958,10 @@ describe('Stage 1b: shared offline outbox, migration, #300 items 2 & 3, and per-
       reminderAt: 5000,
       recurrence: 'daily',
     });
-    vi.spyOn(apiClient, 'get').mockResolvedValue({ data: { todos: [openRepeating] } } as any);
+    vi.spyOn(apiClient, 'get').mockResolvedValue({ data: { todos: [openRepeating] } });
     vi.spyOn(apiClient, 'post').mockResolvedValueOnce({
       data: { todo: { ...openRepeating, reminderAt: 95000 } },
-    } as any);
+    });
     vi.spyOn(apiClient, 'put').mockRejectedValueOnce({ response: { status: 500 } });
 
     const outcomes = await drainOfflineOutbox();

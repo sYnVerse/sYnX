@@ -7,11 +7,15 @@ import bottomTabNavigatorRaw from '../mobile/src/navigation/BottomTabNavigator.t
 import mobilePkgJson from '../mobile/package.json';
 
 const mocks = vi.hoisted(() => {
-  (globalThis as unknown as { __DEV__?: boolean }).__DEV__ = false;
+  Object.defineProperty(globalThis, '__DEV__', {
+    value: false,
+    writable: true,
+    configurable: true,
+  });
 
   type EffectEntry = { fn: () => void | (() => void); cleanup?: void | (() => void) };
   const effects: EffectEntry[] = [];
-  let hookStates: unknown[] = [];
+  let hookStates: any[] = [];
   let hookIndex = 0;
 
   const resetHooks = () => {
@@ -182,27 +186,42 @@ const mocks = vi.hoisted(() => {
   });
   const jsxRuntime = { jsx, jsxs: jsx, jsxDEV: jsx, Fragment: Symbol.for('react.fragment') };
   const createContext = <T>(defaultValue: T) => {
-    const ctx = {
-      _currentValue: defaultValue,
+    const ctx: {
+      Provider: ({ value, children }: { value?: T; children?: ReactNode }) => unknown;
+    } = {
       Provider: ({ value, children }: { value?: T; children?: ReactNode }) => {
-        if (value !== undefined) ctx._currentValue = value;
+        if (value !== undefined) {
+          Object.defineProperty(ctx, '_currentValue', {
+            value,
+            writable: true,
+            configurable: true,
+          });
+        }
         return { type: 'Provider', props: { value, children }, key: null };
       },
     };
+    Object.defineProperty(ctx, '_currentValue', {
+      value: defaultValue,
+      writable: true,
+      configurable: true,
+    });
     return ctx;
   };
+  const isInitializer = <T>(value: T | (() => T)): value is () => T => typeof value === 'function';
+  const isUpdater = <T>(value: T | ((prev: T) => T)): value is (prev: T) => T =>
+    typeof value === 'function';
   const react: Record<string, unknown> = {
     ...jsxRuntime,
     useState: <T>(initial: T | (() => T)) => {
       const idx = hookIndex++;
       if (!(idx in hookStates)) {
-        hookStates[idx] = typeof initial === 'function' ? (initial as () => T)() : initial;
+        hookStates[idx] = isInitializer(initial) ? initial() : initial;
       }
       const setState = (next: T | ((prev: T) => T)) => {
-        hookStates[idx] =
-          typeof next === 'function' ? (next as (prev: T) => T)(hookStates[idx] as T) : next;
+        const prev: T = hookStates[idx];
+        hookStates[idx] = isUpdater(next) ? next(prev) : next;
       };
-      return [hookStates[idx] as T, setState] as const;
+      return [hookStates[idx], setState] as const;
     },
     useEffect: (fn: () => void | (() => void)) => {
       const idx = hookIndex++;
@@ -214,7 +233,8 @@ const mocks = vi.hoisted(() => {
     },
     useMemo: <T>(factory: () => T) => factory(),
     useCallback: <T extends (...args: never[]) => unknown>(fn: T) => fn,
-    useContext: (ctx: { _currentValue?: unknown }) => ctx?._currentValue,
+    useContext: (ctx: unknown) =>
+      typeof ctx === 'object' && ctx !== null ? Reflect.get(ctx, '_currentValue') : undefined,
     useSyncExternalStore: <T>(
       _subscribe: (onStoreChange: () => void) => () => void,
       getSnapshot: () => T,
@@ -382,18 +402,23 @@ describe("Mobile Christmas ('Winter Night') theme (#467)", () => {
     >('../mobile/src/context/ThemeContext');
     expect(DEFAULT_THEME_MODE).toBe('christmas');
 
+    const isRecord = (v: unknown): v is Record<string, unknown> =>
+      typeof v === 'object' && v !== null;
+    const getProviderValue = (tree: unknown): Record<string, unknown> => {
+      if (!isRecord(tree) || !isRecord(tree.props) || !isRecord(tree.props.value)) {
+        throw new Error('Expected ThemeProvider to return an element with props.value');
+      }
+      return tree.props.value;
+    };
+    const callFn = (obj: Record<string, unknown>, key: string, ...args: unknown[]) => {
+      const fn = obj[key];
+      if (typeof fn !== 'function') throw new Error(`Expected ${key} to be a function`);
+      return Reflect.apply(fn, obj, args);
+    };
+
     const renderProvider = () => {
       mocks.beginRender();
-      const tree = ThemeProvider({ children: null }) as unknown as {
-        props: {
-          value: {
-            themeMode: string;
-            isChristmasTheme: boolean;
-            setThemeMode: (m: 'dark' | 'light' | 'system' | 'christmas') => Promise<void> | void;
-          };
-        };
-      };
-      return tree.props.value;
+      return getProviderValue(ThemeProvider({ children: null }));
     };
 
     let ctx = renderProvider();
@@ -407,7 +432,7 @@ describe("Mobile Christmas ('Winter Night') theme (#467)", () => {
     expect(ctx.isChristmasTheme).toBe(true);
 
     // Switching away persists cleanly
-    await ctx.setThemeMode('light');
+    await callFn(ctx, 'setThemeMode', 'light');
     expect(mocks.storage.get('SYNX_THEME_MODE')).toBe('light');
     ctx = renderProvider();
     expect(ctx.themeMode).toBe('light');
@@ -437,25 +462,23 @@ describe("Mobile Christmas ('Winter Night') theme (#467)", () => {
       typeof import('../mobile/src/context/ThemeContext')
     >('../mobile/src/context/ThemeContext');
 
+    const isRecord = (v: unknown): v is Record<string, unknown> =>
+      typeof v === 'object' && v !== null;
+    const getProviderValue = (tree: unknown): Record<string, unknown> => {
+      if (!isRecord(tree) || !isRecord(tree.props) || !isRecord(tree.props.value)) {
+        throw new Error('Expected ThemeProvider to return an element with props.value');
+      }
+      return tree.props.value;
+    };
+    const callFn = (obj: Record<string, unknown>, key: string, ...args: unknown[]) => {
+      const fn = obj[key];
+      if (typeof fn !== 'function') throw new Error(`Expected ${key} to be a function`);
+      return Reflect.apply(fn, obj, args);
+    };
+
     const renderProvider = () => {
       mocks.beginRender();
-      const tree = ThemeProvider({ children: null }) as unknown as {
-        props: {
-          value: {
-            themeMode: string;
-            isChristmasTheme: boolean;
-            festiveAnimationsEnabled: boolean;
-            setThemeMode: (m: 'dark' | 'light' | 'system' | 'christmas') => Promise<void> | void;
-            setFestiveAnimationsEnabled: (enabled: boolean) => Promise<void> | void;
-            reduceMotionEnabled: boolean;
-            festiveAnimationsActive: boolean;
-            isAppActive: boolean;
-            taskCompletedSeq: number;
-            notifyTaskCompleted: () => void;
-          };
-        };
-      };
-      return tree.props.value;
+      return getProviderValue(ThemeProvider({ children: null }));
     };
 
     renderProvider();
@@ -469,7 +492,7 @@ describe("Mobile Christmas ('Winter Night') theme (#467)", () => {
     expect(ctx.festiveAnimationsEnabled).toBe(false);
     expect(ctx.festiveAnimationsActive).toBe(false);
 
-    await ctx.setFestiveAnimationsEnabled(true);
+    await callFn(ctx, 'setFestiveAnimationsEnabled', true);
     expect(mocks.storage.get('SYNX_FESTIVE_ANIMATIONS')).toBe('true');
     ctx = renderProvider();
     expect(ctx.festiveAnimationsActive).toBe(true);
@@ -485,7 +508,7 @@ describe("Mobile Christmas ('Winter Night') theme (#467)", () => {
     expect(ctx.festiveAnimationsActive).toBe(true);
 
     // notifyTaskCompleted increments taskCompletedSeq when active
-    ctx.notifyTaskCompleted();
+    callFn(ctx, 'notifyTaskCompleted');
     ctx = renderProvider();
     expect(ctx.taskCompletedSeq).toBe(1);
 
@@ -494,7 +517,7 @@ describe("Mobile Christmas ('Winter Night') theme (#467)", () => {
     ctx = renderProvider();
     expect(ctx.isAppActive).toBe(false);
 
-    await ctx.setThemeMode('dark');
+    await callFn(ctx, 'setThemeMode', 'dark');
     expect(mocks.storage.get('SYNX_THEME_MODE')).toBe('dark');
     ctx = renderProvider();
     expect(ctx.isChristmasTheme).toBe(false);
@@ -513,12 +536,19 @@ describe("Mobile Christmas ('Winter Night') theme (#467)", () => {
     expect(overlay).toBeDefined();
     expect(overlay.props.pointerEvents).toBe('none');
     expect(MOBILE_SNOWFLAKES).toHaveLength(24);
-    const flakeNodes = overlay.props.children as Array<{
-      type: (p: Record<string, unknown>) => unknown;
-      props: Record<string, unknown>;
-    }>;
+    const flakeNodes = Array.isArray(overlay.props.children) ? overlay.props.children : [];
     expect(flakeNodes).toHaveLength(24);
-    flakeNodes[0].type(flakeNodes[0].props);
+    const firstFlake: unknown = flakeNodes[0];
+    if (
+      typeof firstFlake !== 'object' ||
+      firstFlake === null ||
+      !('type' in firstFlake) ||
+      typeof firstFlake.type !== 'function' ||
+      !('props' in firstFlake)
+    ) {
+      throw new Error('Expected flake element with function type and props');
+    }
+    Reflect.apply(firstFlake.type, undefined, [firstFlake.props]);
     expect(mocks.timingMock).toHaveBeenCalled();
     expect((mocks.timingMock.mock.calls[0] as unknown[])[1]).toMatchObject({
       useNativeDriver: true,
@@ -527,16 +557,25 @@ describe("Mobile Christmas ('Winter Night') theme (#467)", () => {
     // Pause when backgrounded
     mocks.stopAnimationMock.mockClear();
     mocks.resetHooks();
-    const pausedTree = ChristmasSnowOverlay({ active: true, paused: true }) as unknown as {
-      props: {
-        children: Array<{
-          type: (p: Record<string, unknown>) => unknown;
-          props: Record<string, unknown>;
-        }>;
-      };
-    };
-    const pausedFlakes = pausedTree.props.children;
-    pausedFlakes[0].type(pausedFlakes[0].props);
+    const pausedTree = ChristmasSnowOverlay({ active: true, paused: true });
+    const pausedOverlay = findFirst(
+      pausedTree,
+      (el) => el.props.testID === 'christmas-snow-overlay',
+    )!;
+    const pausedFlakes = Array.isArray(pausedOverlay.props.children)
+      ? pausedOverlay.props.children
+      : [];
+    const firstPausedFlake: unknown = pausedFlakes[0];
+    if (
+      typeof firstPausedFlake !== 'object' ||
+      firstPausedFlake === null ||
+      !('type' in firstPausedFlake) ||
+      typeof firstPausedFlake.type !== 'function' ||
+      !('props' in firstPausedFlake)
+    ) {
+      throw new Error('Expected paused flake element with function type and props');
+    }
+    Reflect.apply(firstPausedFlake.type, undefined, [firstPausedFlake.props]);
     expect(mocks.stopAnimationMock).toHaveBeenCalled();
   });
 
@@ -550,7 +589,7 @@ describe("Mobile Christmas ('Winter Night') theme (#467)", () => {
 
     // Snowman does not bounce when animate is false
     mocks.sequenceMock.mockClear();
-    ChristmasSnowman({ bounceSeq: 1, animate: false });
+    void ChristmasSnowman({ bounceSeq: 1, animate: false });
     expect(mocks.sequenceMock).not.toHaveBeenCalled();
 
     // Snowman bounces with useNativeDriver: true when animate is true and bounceSeq > 0
@@ -571,7 +610,7 @@ describe("Mobile Christmas ('Winter Night') theme (#467)", () => {
     const container = findFirst(tree, (el) => el.props.testID === 'christmas-sparkle-burst')!;
     expect(container).toBeDefined();
     expect(container.props.pointerEvents).toBe('none');
-    expect(container.props.children as unknown[]).toHaveLength(4);
+    expect(container.props.children).toHaveLength(4);
   });
 
   it('renders frosted BlurView + frost trim + sleigh + snowman in FloatingTabBar when Christmas is active', () => {
@@ -608,7 +647,10 @@ describe("Mobile Christmas ('Winter Night') theme (#467)", () => {
       findFirst(defaultTree, (el) => el.props.testID === 'festive-animations-switch'),
     ).toBeNull();
 
-    (christmasRadio.props.onPress as () => void)();
+    expect(typeof christmasRadio.props.onPress).toBe('function');
+    if (typeof christmasRadio.props.onPress === 'function') {
+      Reflect.apply(christmasRadio.props.onPress, undefined, []);
+    }
     expect(mocks.themeState.setThemeMode).toHaveBeenCalledWith('christmas');
 
     mocks.themeState.themeMode = 'christmas';
@@ -625,7 +667,10 @@ describe("Mobile Christmas ('Winter Night') theme (#467)", () => {
     expect(festiveSwitch.props.value).toBe(true);
     expect(collectText(christmasTree)).toContain('OS Reduce Motion is enabled');
 
-    (festiveSwitch.props.onValueChange as (val: boolean) => void)(false);
+    expect(typeof festiveSwitch.props.onValueChange).toBe('function');
+    if (typeof festiveSwitch.props.onValueChange === 'function') {
+      Reflect.apply(festiveSwitch.props.onValueChange, undefined, [false]);
+    }
     expect(mocks.themeState.setFestiveAnimationsEnabled).toHaveBeenCalledWith(false);
   });
 
@@ -640,7 +685,10 @@ describe("Mobile Christmas ('Winter Night') theme (#467)", () => {
     )!;
     expect(enableBtn).toBeDefined();
     expect(collectText(enableBtn)).toContain('Enable Christmas Theme');
-    (enableBtn.props.onPress as () => void)();
+    expect(typeof enableBtn.props.onPress).toBe('function');
+    if (typeof enableBtn.props.onPress === 'function') {
+      Reflect.apply(enableBtn.props.onPress, undefined, []);
+    }
     expect(mocks.themeState.setThemeMode).toHaveBeenCalledWith('christmas');
 
     mocks.themeState.isChristmasTheme = true;

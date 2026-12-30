@@ -4,7 +4,11 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 // with real TanStack Query cache against mocked React Native & Expo APIs.
 
 const harness = vi.hoisted(() => {
-  (globalThis as unknown as { __DEV__?: boolean }).__DEV__ = false;
+  Object.defineProperty(globalThis, '__DEV__', {
+    value: false,
+    writable: true,
+    configurable: true,
+  });
   type HookState = {
     hooks: any[];
     effects: { deps?: any[]; cleanup?: () => void; fn: () => void | (() => void) }[];
@@ -48,13 +52,13 @@ const harness = vi.hoisted(() => {
       value,
       children,
     });
-    return { id, _currentValue: defaultValue, Provider };
+    return { id, defaultValue, Provider };
   }
 
-  function useContext<T>(ctx: any): T {
+  function useContext(ctx: any) {
     const stack = ContextStack.get(ctx.id);
     if (stack && stack.length > 0) return stack[stack.length - 1];
-    return ctx._currentValue;
+    return ctx.defaultValue;
   }
 
   function useState<T>(initial: T | (() => T)): [T, (next: T | ((prev: T) => T)) => void] {
@@ -62,11 +66,14 @@ const harness = vi.hoisted(() => {
     const idx = hookIdx++;
     const inst = getInstance(path);
     if (!(idx in inst.hooks)) {
-      inst.hooks[idx] = typeof initial === 'function' ? (initial as () => T)() : initial;
+      const isInitFn = (value: T | (() => T)): value is () => T => typeof value === 'function';
+      inst.hooks[idx] = isInitFn(initial) ? initial() : initial;
     }
     const setState = (next: T | ((prev: T) => T)) => {
       const prev = inst.hooks[idx];
-      const val = typeof next === 'function' ? (next as (p: T) => T)(prev) : next;
+      const isUpdater = (value: T | ((p: T) => T)): value is (p: T) => T =>
+        typeof value === 'function';
+      const val = isUpdater(next) ? next(prev) : next;
       if (!Object.is(prev, val)) {
         inst.hooks[idx] = val;
         scheduleRender();
@@ -122,10 +129,10 @@ const harness = vi.hoisted(() => {
     }
   }
 
-  function useEffectEvent<T extends (...args: any[]) => any>(fn: T): T {
+  function useEffectEvent(fn: (...args: any[]) => any): (...args: any[]) => any {
     const ref = useRef(fn);
     ref.current = fn;
-    return useCallback(((...args: any[]) => ref.current(...args)) as T, []);
+    return useCallback((...args: any[]) => ref.current(...args), [ref]);
   }
 
   function useId(): string {
@@ -171,8 +178,8 @@ const harness = vi.hoisted(() => {
     };
   }
 
-  const reactMock = {
-    default: null as any,
+  const reactMock: Record<string, any> = {
+    default: null,
     Fragment,
     forwardRef: (fn: any) => fn,
     createContext,
@@ -377,9 +384,11 @@ const mocks = vi.hoisted(() => {
   const linkingListeners: ((e: { url: string }) => void)[] = [];
 
   const makeComp = (name: string) => {
-    const C = ({ children, ...props }: any) =>
-      harness.reactMock.createElement(name, props, children);
-    (C as any).displayName = name;
+    const C: { ({ children, ...props }: any): any; displayName?: string } = ({
+      children,
+      ...props
+    }: any) => harness.reactMock.createElement(name, props, children);
+    C.displayName = name;
     return C;
   };
 
@@ -651,8 +660,16 @@ vi.mock('react', () => harness.reactMock);
 vi.mock('../node_modules/react', () => harness.reactMock);
 vi.mock('../node_modules/react/index.js', () => harness.reactMock);
 vi.mock('@react-navigation/native', () => {
-  const navRef = {
-    current: null as any,
+  const navRef: {
+    current: unknown;
+    isReady: () => boolean;
+    getCurrentRoute: () => { name: string };
+    navigate: () => void;
+    resetRoot: () => void;
+    goBack: () => void;
+    canGoBack: () => boolean;
+  } = {
+    current: null,
     isReady: () => true,
     getCurrentRoute: () => ({ name: 'tasks' }),
     navigate: () => {},

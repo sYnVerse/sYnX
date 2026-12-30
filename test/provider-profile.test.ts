@@ -12,12 +12,20 @@ import { getSharedNameNotice, isMakingListPublic } from '../shared';
 
 const ISSUER = 'https://auth.example.test';
 
+function mockFetch(fn: (...args: Parameters<typeof fetch>) => Promise<Response>): typeof fetch {
+  return Object.assign(fn, {
+    preconnect: () => {},
+  });
+}
+
 function jsonFetch(status: number, body: unknown): typeof fetch {
-  return (async () =>
-    new Response(JSON.stringify(body), {
-      status,
-      headers: { 'content-type': 'application/json' },
-    })) as unknown as typeof fetch;
+  return mockFetch(
+    async () =>
+      new Response(JSON.stringify(body), {
+        status,
+        headers: { 'content-type': 'application/json' },
+      }),
+  );
 }
 
 async function settingsRow(userId: string) {
@@ -56,9 +64,9 @@ describe('fetchProviderProfile', () => {
     expect(
       await fetchProviderProfile(ISSUER, 't', jsonFetch(404, { error: 'not_found' })),
     ).toBeNull();
-    const failing = (async () => {
+    const failing = mockFetch(async () => {
       throw new Error('network down');
-    }) as unknown as typeof fetch;
+    });
     expect(await fetchProviderProfile(ISSUER, 't', failing)).toBeNull();
   });
 });
@@ -122,10 +130,10 @@ describe('syncProviderProfile and the display name suggestion', () => {
   it('skips the network inside the throttle window', async () => {
     const userId = 'provider-user-4';
     let calls = 0;
-    const counting = (async () => {
+    const counting = mockFetch(async () => {
       calls += 1;
       return new Response('{}', { status: 404 });
-    }) as unknown as typeof fetch;
+    });
     const base = {
       userId,
       email: 'p4@example.com',

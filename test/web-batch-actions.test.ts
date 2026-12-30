@@ -5,6 +5,7 @@ import {
   executeBatchTodoAction,
   formatBatchResultToast,
   getBulkReschedulePresets,
+  type BatchApiFetcher,
 } from '../web/app/features/list/batch-actions';
 import { applyGuestBatchAction, type GuestList } from '../web/app/features/list/guest-lists';
 
@@ -98,17 +99,23 @@ describe('web batch-actions (#397, #447)', () => {
     expect(chunkBatchIds(ids).map((c) => c.length)).toEqual([100, 100, 30]);
 
     const calls: string[][] = [];
-    const mockFetcher = vi.fn(async (_endpoint, opts) => {
-      const body = opts?.body as { ids: string[] };
-      calls.push(body.ids);
+    const mockFetcher = vi.fn<BatchApiFetcher>(async (_endpoint, opts) => {
+      const idsInBody =
+        opts?.body &&
+        typeof opts.body === 'object' &&
+        'ids' in opts.body &&
+        Array.isArray(opts.body.ids)
+          ? opts.body.ids.filter((id): id is string => typeof id === 'string')
+          : [];
+      calls.push(idsInBody);
       const chunkIdx = calls.length;
       return new Response(
         JSON.stringify({
           success: true,
           action: 'complete',
           updatedListIds: [`list-${chunkIdx}`, 'list-shared'],
-          completedIds: body.ids.slice(0, body.ids.length - 1),
-          rescheduledIds: [body.ids[body.ids.length - 1]],
+          completedIds: idsInBody.slice(0, idsInBody.length - 1),
+          rescheduledIds: [idsInBody[idsInBody.length - 1]],
           alreadyCompletedIds: [],
           openSubtasksConflicts: [],
           skipped: chunkIdx === 3 ? [{ id: 'task-230', reason: 'forbidden' }] : [],
@@ -136,16 +143,22 @@ describe('web batch-actions (#397, #447)', () => {
   it('stops on the first failed HTTP chunk and reports partial progress', async () => {
     const ids = Array.from({ length: 125 }, (_, i) => `task-${i + 1}`);
     let attempt = 0;
-    const mockFetcher = vi.fn(async (_endpoint, opts) => {
+    const mockFetcher = vi.fn<BatchApiFetcher>(async (_endpoint, opts) => {
       attempt += 1;
-      const body = opts?.body as { ids: string[] };
+      const idsInBody =
+        opts?.body &&
+        typeof opts.body === 'object' &&
+        'ids' in opts.body &&
+        Array.isArray(opts.body.ids)
+          ? opts.body.ids.filter((id): id is string => typeof id === 'string')
+          : [];
       if (attempt === 1) {
         return new Response(
           JSON.stringify({
             success: true,
             action: 'complete',
             updatedListIds: ['list-a'],
-            completedIds: body.ids,
+            completedIds: idsInBody,
             skipped: [],
           }),
           { status: 200, headers: { 'Content-Type': 'application/json' } },

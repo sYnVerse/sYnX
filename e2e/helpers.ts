@@ -73,7 +73,10 @@ export async function addTask(page: Page, text: string): Promise<void> {
     .waitFor({ state: 'visible' });
   // Wait until input has been reset after submission
   await page.waitForFunction(
-    () => (document.querySelector("input[name='text']") as HTMLInputElement)?.value === '',
+    () => {
+      const input = document.querySelector("input[name='text']");
+      return input instanceof HTMLInputElement && input.value === '';
+    },
     null,
     { timeout: 5000 },
   );

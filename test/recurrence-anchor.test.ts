@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RouterContextProvider } from 'react-router';
-import { env as workerEnv } from 'cloudflare:test';
+import { createExecutionContext, env as workerEnv } from 'cloudflare:test';
 import { TodoManager } from '../backend/services/to-do-manager';
 import { handleApiRequest } from '../backend/api/router';
 import { cloudflareContext } from '../backend/services/context.server';
@@ -24,8 +24,8 @@ function wall(ms: number, timeZone = LA): string {
 function createProvider(): RouterContextProvider {
   const provider = new RouterContextProvider();
   provider.set(cloudflareContext, {
-    env: { DB: workerEnv.DB } as unknown as Env,
-    ctx: { waitUntil: vi.fn(), passThroughOnException: vi.fn() } as unknown as ExecutionContext,
+    env: workerEnv,
+    ctx: createExecutionContext(),
   });
   return provider;
 }
@@ -47,13 +47,13 @@ describe('recurrence anchor shared math', () => {
       dec16,
     );
     expect(first.rescheduled).toBe(true);
-    expect(wall(first.todo.reminderAt!)).toBe('Jan 1, 2027, 09:00');
+    expect(wall(first.todo.reminderAt)).toBe('Jan 1, 2027, 09:00');
     expect(first.todo.recurrenceAnchorAt).toBe(dec1);
 
-    const jan1 = first.todo.reminderAt!;
+    const jan1 = first.todo.reminderAt;
     const second = applySetCompletedLocal(first.todo, true, LA, jan1);
     expect(second.rescheduled).toBe(true);
-    expect(wall(second.todo.reminderAt!)).toBe('Feb 1, 2027, 09:00');
+    expect(wall(second.todo.reminderAt)).toBe('Feb 1, 2027, 09:00');
     expect(second.todo.recurrenceAnchorAt).toBe(dec1);
   });
 
@@ -238,9 +238,9 @@ describe('recurrence anchor backend integration', () => {
       createProvider(),
     );
     expect(resOneOff?.status).toBe(200);
-    const bodyOneOff = (await resOneOff!.json()) as {
+    const bodyOneOff = await resOneOff!.json<{
       todo: { reminderAt: number; recurrenceAnchorAt: number };
-    };
+    }>();
     expect(bodyOneOff.todo.reminderAt).toBe(dec16);
     expect(bodyOneOff.todo.recurrenceAnchorAt).toBe(dec1);
 
@@ -265,9 +265,9 @@ describe('recurrence anchor backend integration', () => {
       createProvider(),
     );
     expect(undoRes?.status).toBe(200);
-    const undoBody = (await undoRes!.json()) as {
+    const undoBody = await undoRes!.json<{
       todo: { reminderAt: number; recurrenceAnchorAt: number };
-    };
+    }>();
     expect(undoBody.todo.reminderAt).toBe(dec16);
     expect(undoBody.todo.recurrenceAnchorAt).toBe(dec1);
 
@@ -284,9 +284,9 @@ describe('recurrence anchor backend integration', () => {
       createProvider(),
     );
     expect(resSchedule?.status).toBe(200);
-    const bodySchedule = (await resSchedule!.json()) as {
+    const bodySchedule = await resSchedule!.json<{
       todo: { reminderAt: number; recurrenceAnchorAt: number };
-    };
+    }>();
     expect(bodySchedule.todo.reminderAt).toBe(dec20);
     expect(bodySchedule.todo.recurrenceAnchorAt).toBe(dec20);
   });

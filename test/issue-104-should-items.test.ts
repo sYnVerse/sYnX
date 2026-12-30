@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { env } from 'cloudflare:test';
+import { createExecutionContext, env } from 'cloudflare:test';
+import { RouterContextProvider, type ActionFunctionArgs } from 'react-router';
+import { cloudflareContext } from '../backend/services/context.server';
 import { formatCompletionsCsv, type CompletionExportRow } from '../shared';
 import {
   TodoManager,
@@ -37,11 +39,10 @@ vi.mock('../backend/services/auth-context.server', () => ({
   getRequestApiAuth: vi.fn(async () => currentApiUser),
 }));
 
-function makeExecutionContext() {
-  return {
-    waitUntil: vi.fn(),
-    passThroughOnException: vi.fn(),
-  } as unknown as ExecutionContext;
+function makeRouterContext(): RouterContextProvider {
+  const provider = new RouterContextProvider();
+  provider.set(cloudflareContext, { env, ctx: createExecutionContext() });
+  return provider;
 }
 
 async function seedListRow(listId: string, name: string, shareMode: string, createdAt: number) {
@@ -60,8 +61,8 @@ function postUndoRepeat(todoId: string, completionId: string) {
       body: JSON.stringify({ completionId }),
     }),
     params: { id: todoId },
-    context: { cloudflare: { env, ctx: makeExecutionContext() } },
-  } as unknown as Parameters<typeof undoRepeatApiAction>[0]);
+    context: makeRouterContext(),
+  });
 }
 
 function postCompletionDuration(completionId: string, durationMinutes: number) {
@@ -72,8 +73,8 @@ function postCompletionDuration(completionId: string, durationMinutes: number) {
       body: JSON.stringify({ durationMinutes }),
     }),
     params: { id: completionId },
-    context: { cloudflare: { env } },
-  } as unknown as Parameters<typeof durationApiAction>[0]);
+    context: makeRouterContext(),
+  });
 }
 
 function postWebListIntent(listId: string, fields: Record<string, string>) {
@@ -81,19 +82,22 @@ function postWebListIntent(listId: string, fields: Record<string, string>) {
   for (const [key, value] of Object.entries(fields)) {
     form.set(key, value);
   }
-  return listAction({
+  const args: ActionFunctionArgs = {
+    url: new URL(`https://synx.christran.io/${listId}`),
+    pattern: '/:id',
     request: new Request(`https://synx.christran.io/${listId}`, { method: 'POST', body: form }),
     params: { id: listId },
-    context: { cloudflare: { env, ctx: makeExecutionContext() } },
-  } as unknown as Parameters<typeof listAction>[0]);
+    context: makeRouterContext(),
+  };
+  return listAction(args);
 }
 
 function fetchCompletionsExport() {
   return completionsExportLoader({
     request: new Request('http://localhost/api/v1/completions/export'),
     params: {},
-    context: { cloudflare: { env } },
-  } as unknown as Parameters<typeof completionsExportLoader>[0]);
+    context: makeRouterContext(),
+  });
 }
 
 async function insertLegacyCompletion(opts: {
@@ -237,11 +241,11 @@ describe('Issue #104 Should items — repeat undo, quick-pick duration, and CSV 
     // Undo via mobile/API POST /api/v1/todos/:id/undo-repeat
     const undoRes = await postUndoRepeat(created.id, completed.completion!.id);
     expect(undoRes.status).toBe(200);
-    const undoJson = (await undoRes.json()) as {
+    const undoJson = await undoRes.json<{
       success: boolean;
       undone: boolean;
       todo: { reminderAt?: number; reminderSent?: boolean; startedAt?: number };
-    };
+    }>();
     expect(undoJson.undone).toBe(true);
     expect(undoJson.todo.reminderAt).toBe(originalReminder);
     expect(undoJson.todo.reminderSent).toBe(true);
@@ -252,9 +256,9 @@ describe('Issue #104 Should items — repeat undo, quick-pick duration, and CSV 
     expect(dueAfterUndo.some((r) => r.id === created.id)).toBe(false);
 
     // Double undo with same completionId is a safe idempotent no-op
-    const secondJson = (await (
+    const secondJson = await (
       await postUndoRepeat(created.id, completed.completion!.id)
-    ).json()) as { undone: boolean };
+    ).json<{ undone: boolean }>();
     expect(secondJson.undone).toBe(false);
 
     // Legacy log row missing previous_reminder_sent: past reminder -> 1, future reminder -> 0
@@ -306,12 +310,11 @@ describe('Issue #104 Should items — repeat undo, quick-pick duration, and CSV 
 
     // Web action intent=undoRepeat works as well
     await manager.setCompleted(futureTask.id, true, { userId: USER_A.userId, source: 'web' });
-    const webUndo = (await postWebListIntent(listId, {
+    const webUndo: unknown = await postWebListIntent(listId, {
       intent: 'undoRepeat',
       id: futureTask.id,
-    })) as { success: boolean; undone: boolean };
-    expect(webUndo.success).toBe(true);
-    expect(webUndo.undone).toBe(true);
+    });
+    expect(webUndo).toMatchObject({ success: true, undone: true });
   });
 
   it('logs quick-pick duration for untimed completions and exports user-scoped CSV', async () => {
@@ -360,10 +363,10 @@ describe('Issue #104 Should items — repeat undo, quick-pick duration, and CSV 
     // Quick pick via API route POST /api/v1/completions/:id/duration (30m)
     const durRes = await postCompletionDuration(cUntimed.completion!.id, 30);
     expect(durRes.status).toBe(200);
-    const durJson = (await durRes.json()) as {
+    const durJson = await durRes.json<{
       success: boolean;
       completion: { durationSeconds: number };
-    };
+    }>();
     expect(durJson.completion.durationSeconds).toBe(1800);
 
     // Already timed -> second quick-pick is rejected (404)
@@ -389,15 +392,11 @@ describe('Issue #104 Should items — repeat undo, quick-pick duration, and CSV 
       completionId: cFormula.completion!.id,
       durationMinutes: '15',
     });
-    const webDurJson =
-      webDurRes instanceof Response
-        ? ((await webDurRes.json()) as {
-            success: boolean;
-            completion: { durationSeconds: number };
-          })
-        : (webDurRes as { success: boolean; completion: { durationSeconds: number } });
-    expect(webDurJson.success).toBe(true);
-    expect(webDurJson.completion.durationSeconds).toBe(900);
+    const webDurJson: unknown = webDurRes instanceof Response ? await webDurRes.json() : webDurRes;
+    expect(webDurJson).toMatchObject({
+      success: true,
+      completion: { durationSeconds: 900 },
+    });
 
     // Voided task completion rejected
     await manager.setCompleted(tFormula.id, false, { userId: USER_A.userId, source: 'web' });

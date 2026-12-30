@@ -101,13 +101,15 @@ describe('/mobile/callback route and Android Intent fallback (#457)', () => {
       `https://synx.christran.io/mobile/callback?code=${secretCode}&state=${secretState}`,
     );
 
-    const response = await loader({
-      request,
-      params: {},
-      context: {} as never,
-      url: new URL(request.url),
-      pattern: '/mobile/callback',
-    });
+    const response: Response = await Reflect.apply(loader, undefined, [
+      {
+        request,
+        params: {},
+        context: {},
+        url: new URL(request.url),
+        pattern: '/mobile/callback',
+      },
+    ]);
 
     expect(response.status).toBe(200);
     expect(response.headers.get('Cache-Control')).toBe('no-store');
@@ -125,7 +127,9 @@ describe('/mobile/callback route and Android Intent fallback (#457)', () => {
   });
 
   it('sets no-referrer meta and never serializes intent URL or auth code into SSR HTML', () => {
-    expect(meta({} as never)).toEqual([{ name: 'referrer', content: 'no-referrer' }]);
+    expect(Reflect.apply(meta, undefined, [{}])).toEqual([
+      { name: 'referrer', content: 'no-referrer' },
+    ]);
 
     const html = renderToStaticMarkup(createElement(MobileCallback));
     expect(html).toContain('Sign-in handoff complete.');

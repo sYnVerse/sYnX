@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RouterContextProvider } from 'react-router';
-import { env as workerEnv } from 'cloudflare:test';
+import { createExecutionContext, env as workerEnv } from 'cloudflare:test';
 import { handleApiRequest } from '../backend/api/router';
 import { cloudflareContext } from '../backend/services/context.server';
 import * as authContext from '../backend/services/auth-context.server';
@@ -15,8 +15,8 @@ import { fromWallClock } from '../shared/time-zone';
 function createProvider(): RouterContextProvider {
   const provider = new RouterContextProvider();
   provider.set(cloudflareContext, {
-    env: { DB: workerEnv.DB } as unknown as Env,
-    ctx: { waitUntil: vi.fn(), passThroughOnException: vi.fn() } as unknown as ExecutionContext,
+    env: workerEnv,
+    ctx: createExecutionContext(),
   });
   return provider;
 }
@@ -191,7 +191,7 @@ describe('Time Tracking & Focus Insights (#393)', () => {
         createProvider(),
       );
       expect(res?.status).toBe(200);
-      const body = (await res!.json()) as TimeStatsResponse & { success: boolean };
+      const body = await res!.json<TimeStatsResponse & { success: boolean }>();
       expect(body.success).toBe(true);
       expect(body.summary.totalSeconds).toBe(2700);
       expect(body.summary.timedCount).toBe(2);

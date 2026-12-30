@@ -1,7 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const harness = vi.hoisted(() => {
-  (globalThis as unknown as { __DEV__?: boolean }).__DEV__ = false;
+  Object.defineProperty(globalThis, '__DEV__', {
+    value: false,
+    configurable: true,
+    writable: true,
+  });
   type HookState = {
     hooks: any[];
     effects: { deps?: any[]; cleanup?: () => void; fn: () => void | (() => void) }[];
@@ -50,24 +54,24 @@ const harness = vi.hoisted(() => {
       value,
       children,
     });
-    return { id, _currentValue: defaultValue, Provider };
+    return { id, defaultValue, Provider };
   }
 
-  function useContext<T>(ctx: { id: symbol; _currentValue: T }): T {
+  function useContext<T>(ctx: { id: symbol; defaultValue: T }): T {
     const stack = ContextStack.get(ctx.id);
     if (stack && stack.length > 0) return stack[stack.length - 1];
-    return ctx._currentValue;
+    return ctx.defaultValue;
   }
 
   function useState<T>(init: T | (() => T)): [T, (next: T | ((prev: T) => T)) => void] {
     const inst = getInstance(currentPath);
     const idx = hookIdx++;
     if (!(idx in inst.hooks)) {
-      inst.hooks[idx] = typeof init === 'function' ? (init as () => T)() : init;
+      inst.hooks[idx] = typeof init === 'function' ? Reflect.apply(init, undefined, []) : init;
     }
     const setState = (next: T | ((prev: T) => T)) => {
       const prev = inst.hooks[idx];
-      const resolved = typeof next === 'function' ? (next as (p: T) => T)(prev) : next;
+      const resolved = typeof next === 'function' ? Reflect.apply(next, undefined, [prev]) : next;
       if (!Object.is(prev, resolved)) {
         inst.hooks[idx] = resolved;
         scheduleRender();
@@ -751,7 +755,7 @@ function resetSignal() {
 }
 
 async function pressAlertButton(label: string) {
-  const btn = getCurrentAppAlert()!.buttons!.find((b) => b.text === label);
+  const btn = getCurrentAppAlert()!.buttons.find((b) => b.text === label);
   btn?.onPress?.();
   await flushAsync();
 }

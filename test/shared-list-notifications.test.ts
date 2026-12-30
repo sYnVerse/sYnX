@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { RouterContextProvider } from 'react-router';
-import { env } from 'cloudflare:test';
+import { createExecutionContext, env } from 'cloudflare:test';
 
 let currentApiUser: { userId: string; email: string; token: string } | null = null;
 vi.mock('../backend/services/auth-context.server', async (importOriginal) => {
@@ -29,8 +29,8 @@ function makeContext(user: { userId: string; email: string; token: string } | nu
   currentApiUser = user;
   const ctx = new RouterContextProvider();
   ctx.set(cloudflareContext, {
-    env: { ...env } as unknown as Env,
-    ctx: { waitUntil: () => {}, passThroughOnException: () => {} } as unknown as ExecutionContext,
+    env: { ...env },
+    ctx: createExecutionContext(),
   });
   return ctx;
 }
@@ -292,9 +292,9 @@ describe('shared-list reminder fan-out & notification preferences (#484)', () =>
       context: makeContext({ userId: collabA, email: 'a@example.com', token: 'tok' }),
     });
     expect(getRes.status).toBe(200);
-    const getData = (await getRes.json()) as {
+    const getData = await getRes.json<{
       lists: Array<{ id: string; notificationsMuted?: boolean }>;
-    };
+    }>();
     expect(getData.lists).toHaveLength(1);
     expect(getData.lists[0].id).toBe('list-api');
     expect(getData.lists[0].notificationsMuted).toBe(true);

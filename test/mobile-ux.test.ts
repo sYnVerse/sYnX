@@ -64,7 +64,7 @@ describe('evaluateSoftAskPolicy', () => {
       evaluateSoftAskPolicy({
         ...base,
         permission: 'undetermined',
-        declinedAt: base.now! - 1000,
+        declinedAt: base.now - 1000,
       }),
     ).toBe(false);
 
@@ -72,7 +72,7 @@ describe('evaluateSoftAskPolicy', () => {
       evaluateSoftAskPolicy({
         ...base,
         permission: 'undetermined',
-        declinedAt: base.now! - SOFT_ASK_REASK_MS,
+        declinedAt: base.now - SOFT_ASK_REASK_MS,
       }),
     ).toBe(true);
   });
@@ -82,7 +82,7 @@ describe('evaluateSoftAskPolicy', () => {
       evaluateSoftAskPolicy({
         ...base,
         permission: 'denied',
-        declinedAt: base.now! - 1000,
+        declinedAt: base.now - 1000,
         contextualReminder: true,
         contextualReminderNudged: false,
       }),
@@ -92,7 +92,7 @@ describe('evaluateSoftAskPolicy', () => {
       evaluateSoftAskPolicy({
         ...base,
         permission: 'denied',
-        declinedAt: base.now! - 1000,
+        declinedAt: base.now - 1000,
         contextualReminder: true,
         contextualReminderNudged: true,
       }),
@@ -161,8 +161,8 @@ describe('date / priority / list name formatting', () => {
     const fixedNow = new Date(2026, 9, 26, 14, 10).getTime(); // Mon Oct 26, 2026, 2:10 PM
 
     it('returns empty string for missing or invalid timestamps', () => {
-      expect(formatWidgetReminderLabel(undefined as any)).toBe('');
-      expect(formatWidgetReminderLabel(null as any)).toBe('');
+      expect(Reflect.apply(formatWidgetReminderLabel, undefined, [undefined])).toBe('');
+      expect(Reflect.apply(formatWidgetReminderLabel, undefined, [null])).toBe('');
       expect(formatWidgetReminderLabel(NaN)).toBe('');
     });
 
@@ -218,10 +218,14 @@ describe('date / priority / list name formatting', () => {
 
 describe('mobile version single source of truth', () => {
   it('exports a valid SemVer and matching display form', () => {
-    const mobilePkg = JSON.parse(mobilePackageJsonRaw) as { version: string };
+    const mobilePkg: unknown = JSON.parse(mobilePackageJsonRaw);
+    const version =
+      mobilePkg && typeof mobilePkg === 'object' && 'version' in mobilePkg
+        ? mobilePkg.version
+        : undefined;
     expect(MOBILE_APP_VERSION).toMatch(/^\d+\.\d+\.\d+$/);
     expect(MOBILE_VERSION).toBe(`v${MOBILE_APP_VERSION}`);
-    expect(MOBILE_APP_VERSION).toBe(mobilePkg.version);
+    expect(MOBILE_APP_VERSION).toBe(version);
   });
 });
 

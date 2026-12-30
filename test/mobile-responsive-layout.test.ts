@@ -25,7 +25,11 @@ const mocks = vi.hoisted(() => {
       return Object.assign({}, ...style.map(flattenStyle));
     }
     if (typeof style === 'object') {
-      return style as Record<string, unknown>;
+      const out: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(style)) {
+        out[k] = v;
+      }
+      return out;
     }
     return {};
   }
@@ -99,15 +103,15 @@ const mocks = vi.hoisted(() => {
   const react = {
     default: {},
     ...jsxRuntime,
-    useState: <T>(initial: T | (() => T)) => {
+    useState: (initial: unknown) => {
       if (!stateInitialized) {
-        stateSlot = typeof initial === 'function' ? (initial as () => T)() : initial;
+        stateSlot = typeof initial === 'function' ? Reflect.apply(initial, undefined, []) : initial;
         stateInitialized = true;
       }
-      const setState = (next: T | ((prev: T) => T)) => {
-        stateSlot = typeof next === 'function' ? (next as (p: T) => T)(stateSlot as T) : next;
+      const setState = (next: unknown) => {
+        stateSlot = typeof next === 'function' ? Reflect.apply(next, undefined, [stateSlot]) : next;
       };
-      return [stateSlot as T, setState] as const;
+      return [stateSlot, setState] as const;
     },
     useEffect: (effect: () => void | (() => void)) => {
       if (!lastCleanup) {
@@ -188,6 +192,17 @@ const OrientationLock = {
 
 type El = { type: unknown; props: Record<string, unknown>; key: unknown };
 
+function isEl(node: unknown): node is El {
+  return (
+    typeof node === 'object' &&
+    node !== null &&
+    'type' in node &&
+    'props' in node &&
+    typeof node.props === 'object' &&
+    node.props !== null
+  );
+}
+
 function findByTestID(node: unknown, testID: string): El | null {
   if (!node || typeof node !== 'object') return null;
   if (Array.isArray(node)) {
@@ -197,9 +212,9 @@ function findByTestID(node: unknown, testID: string): El | null {
     }
     return null;
   }
-  const el = node as El;
-  if (el.props?.testID === testID) return el;
-  return findByTestID(el.props?.children, testID);
+  if (!isEl(node)) return null;
+  if (node.props.testID === testID) return node;
+  return findByTestID(node.props.children, testID);
 }
 
 describe('computeResponsiveLayout', () => {
@@ -497,11 +512,11 @@ describe('ScreenContainer', () => {
   });
 
   it('preserves single-pane maxWidth on phones even when expandForTwoPane is true', () => {
-    const el = ScreenContainer({
+    const el: unknown = ScreenContainer({
       maxWidth: 840,
       expandForTwoPane: true,
       children: 'Phone',
-    }) as unknown as El;
+    });
 
     const inner = findByTestID(el, 'screen-container-inner');
     expect(inner).not.toBeNull();
@@ -514,13 +529,14 @@ describe('ScreenContainer', () => {
     mocks.viewport.height = 768;
     mocks.viewport.insets = { top: 24, bottom: 20, left: 16, right: 16 };
 
-    const el = ScreenContainer({
+    const el: unknown = ScreenContainer({
       maxWidth: 840,
       expandForTwoPane: true,
       children: 'Tablet',
-    }) as unknown as El;
+    });
 
-    const outerStyle = mocks.flattenStyle(el.props.style);
+    expect(isEl(el)).toBe(true);
+    const outerStyle = mocks.flattenStyle(isEl(el) ? el.props.style : undefined);
     expect(outerStyle.paddingLeft).toBe(16);
     expect(outerStyle.paddingRight).toBe(16);
 
@@ -534,10 +550,10 @@ describe('ScreenContainer', () => {
     mocks.viewport.width = 1024;
     mocks.viewport.height = 768;
 
-    const el = ScreenContainer({
+    const el: unknown = ScreenContainer({
       maxWidth: 720,
       children: 'Centered',
-    }) as unknown as El;
+    });
 
     const inner = findByTestID(el, 'screen-container-inner');
     expect(inner).not.toBeNull();

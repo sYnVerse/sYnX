@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { RouterContextProvider } from 'react-router';
+import { createExecutionContext, env } from 'cloudflare:test';
 import { handleApiRequest } from '../backend/api/router';
 import { cloudflareContext } from '../backend/services/context.server';
 import {
@@ -455,11 +456,8 @@ describe('Smart Views completion router boundary', () => {
   function createRouterContext(): RouterContextProvider {
     const provider = new RouterContextProvider();
     provider.set(cloudflareContext, {
-      env: { DB: {} } as unknown as Env,
-      ctx: {
-        waitUntil: () => {},
-        passThroughOnException: () => {},
-      } as unknown as ExecutionContext,
+      env,
+      ctx: createExecutionContext(),
     });
     return provider;
   }

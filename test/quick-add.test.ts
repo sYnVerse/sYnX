@@ -268,23 +268,25 @@ describe('shared/quick-add parser (#98)', () => {
           baseDay: tc.baseDay,
           timeZone: LA,
         });
-        expect(res.title).toBe(tc.expected.title);
+        const actual: Record<string, unknown> = { title: res.title };
+        const expected: Record<string, unknown> = { title: tc.expected.title };
         if (tc.expected.reminderWall !== undefined) {
-          if (tc.expected.reminderWall === null) {
-            expect(res.reminderAt).toBeNull();
-          } else {
-            expect(wall(res.reminderAt)).toEqual(tc.expected.reminderWall);
-          }
+          expected.reminderWall = tc.expected.reminderWall;
+          actual.reminderWall = res.reminderAt === null ? null : wall(res.reminderAt);
         }
         if (tc.expected.recurrence !== undefined) {
-          expect(res.recurrence).toBe(tc.expected.recurrence);
+          expected.recurrence = tc.expected.recurrence;
+          actual.recurrence = res.recurrence;
         }
         if (tc.expected.priority !== undefined) {
-          expect(res.priority).toBe(tc.expected.priority);
+          expected.priority = tc.expected.priority;
+          actual.priority = res.priority;
         }
         if (tc.expected.durationMinutes !== undefined) {
-          expect(res.durationMinutes).toBe(tc.expected.durationMinutes);
+          expected.durationMinutes = tc.expected.durationMinutes;
+          actual.durationMinutes = res.durationMinutes;
         }
+        expect(actual).toEqual(expected);
       });
     }
   });
@@ -449,10 +451,16 @@ describe('shared/quick-add parser (#98)', () => {
     for (const tc of dstCases) {
       it(tc.name, () => {
         const res = parseQuickAdd(tc.input, { now: tc.now, timeZone: LA });
-        expect(wall(res.reminderAt)).toEqual(tc.expectedWall);
-        if (tc.expectedElapsedHours !== undefined) {
-          expect(res.reminderAt! - tc.now).toBe(tc.expectedElapsedHours * 3_600_000);
-        }
+        expect({
+          wall: wall(res.reminderAt),
+          elapsedHours:
+            tc.expectedElapsedHours !== undefined
+              ? (res.reminderAt! - tc.now) / 3_600_000
+              : undefined,
+        }).toEqual({
+          wall: tc.expectedWall,
+          elapsedHours: tc.expectedElapsedHours,
+        });
       });
     }
   });

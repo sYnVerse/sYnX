@@ -89,7 +89,12 @@ describe('user profile + shared list access (D1)', () => {
       .bind('list-1', 'Shared List', ownerId, Date.now(), 'public_read')
       .run();
 
-    const row = await db.prepare('SELECT * FROM lists WHERE id = ?').bind('list-1').first<any>();
+    const row = await db
+      .prepare('SELECT * FROM lists WHERE id = ?')
+      .bind('list-1')
+      .first<Parameters<typeof serializeListRow>[1]>();
+    expect(row).not.toBeNull();
+    if (!row) throw new Error('Expected list row');
     const serialized = await serializeListRow(db, row, { viewerUserId: viewerId });
 
     expect(serialized.owner).toEqual({ displayName: 'Chris' });
@@ -97,7 +102,7 @@ describe('user profile + shared list access (D1)', () => {
     expect(json).not.toContain(ownerEmail);
     expect(json).not.toContain('@example.com');
     expect(serialized).not.toHaveProperty('email');
-    expect((serialized.owner as any).email).toBeUndefined();
+    expect(serialized.owner).not.toHaveProperty('email');
   });
 
   it('records shared access and lists only still-public shared lists', async () => {

@@ -229,7 +229,12 @@ test.describe('Stage 1c: atomic modal saves and Reopen draft recovery', () => {
     await page.evaluate(() => {
       // oxlint-disable-next-line typescript/unbound-method -- invoked via .call(this, ...)
       const origSetItem = Storage.prototype.setItem;
-      (window as unknown as { __origSetItem?: typeof origSetItem }).__origSetItem = origSetItem;
+      Object.defineProperty(window, 'restoreSynxStorageSetItem', {
+        value: () => {
+          Storage.prototype.setItem = origSetItem;
+        },
+        configurable: true,
+      });
       Storage.prototype.setItem = function (key: string, value: string) {
         if (key === 'synx_guest_lists') {
           throw new DOMException('Quota exceeded', 'QuotaExceededError');
@@ -247,8 +252,13 @@ test.describe('Stage 1c: atomic modal saves and Reopen draft recovery', () => {
 
     // Restore storage, reopen, and confirm draft is restored without conflict UI
     await page.evaluate(() => {
-      const orig = (window as unknown as { __origSetItem?: Storage['setItem'] }).__origSetItem;
-      if (orig) Storage.prototype.setItem = orig;
+      const restore: unknown = Object.getOwnPropertyDescriptor(
+        window,
+        'restoreSynxStorageSetItem',
+      )?.value;
+      if (typeof restore === 'function') {
+        restore();
+      }
     });
 
     await page.getByTestId('toast-reopen').click();

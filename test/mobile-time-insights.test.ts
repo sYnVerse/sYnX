@@ -3,7 +3,14 @@ import { collectText, findAll, findFirst } from './helpers/jsxTree';
 import type { TimeStatsResponse } from '../shared/time-stats';
 
 const mocks = vi.hoisted(() => {
-  (globalThis as Record<string, unknown>).__DEV__ = false;
+  Object.defineProperty(globalThis, '__DEV__', {
+    value: false,
+    configurable: true,
+    writable: true,
+  });
+  const isZeroArgFn = (value: unknown): value is () => unknown => typeof value === 'function';
+  const isUnaryFn = (value: unknown): value is (prev: unknown) => unknown =>
+    typeof value === 'function';
   const jsx = (type: unknown, props: Record<string, unknown> | null, key?: unknown) => ({
     type,
     props: props ?? {},
@@ -20,11 +27,10 @@ const mocks = vi.hoisted(() => {
   const useState = (init: unknown) => {
     const idx = stateIndex++;
     if (!(idx in stateValues)) {
-      stateValues[idx] = typeof init === 'function' ? (init as () => unknown)() : init;
+      stateValues[idx] = isZeroArgFn(init) ? init() : init;
     }
     const setState = (next: unknown) => {
-      stateValues[idx] =
-        typeof next === 'function' ? (next as (prev: unknown) => unknown)(stateValues[idx]) : next;
+      stateValues[idx] = isUnaryFn(next) ? next(stateValues[idx]) : next;
     };
     return [stateValues[idx], setState];
   };
@@ -233,7 +239,9 @@ describe('mobile Time Insights & Sticky Timer (#393)', () => {
 
     const range30Btn = findFirst(tree, (n) => n.props.accessibilityLabel === 'Range 30D');
     expect(range30Btn).toBeTruthy();
-    (range30Btn!.props.onPress as () => void)();
+    const range30Press = range30Btn?.props.onPress;
+    expect(typeof range30Press).toBe('function');
+    if (typeof range30Press === 'function') Reflect.apply(range30Press, undefined, []);
   });
 
   it('renders empty and untimed states cleanly in TimeInsightsPane', () => {
@@ -314,9 +322,15 @@ describe('mobile Time Insights & Sticky Timer (#393)', () => {
     expect(completeBtn).toBeTruthy();
     expect(openBtns.length).toBeGreaterThan(0);
 
-    (stopBtn!.props.onPress as () => void)();
-    (completeBtn!.props.onPress as () => void)();
-    (openBtns[0].props.onPress as () => void)();
+    const stopPress = stopBtn?.props.onPress;
+    const completePress = completeBtn?.props.onPress;
+    const openPress = openBtns[0]?.props.onPress;
+    expect(typeof stopPress).toBe('function');
+    expect(typeof completePress).toBe('function');
+    expect(typeof openPress).toBe('function');
+    if (typeof stopPress === 'function') Reflect.apply(stopPress, undefined, []);
+    if (typeof completePress === 'function') Reflect.apply(completePress, undefined, []);
+    if (typeof openPress === 'function') Reflect.apply(openPress, undefined, []);
     expect(onStop).toHaveBeenCalledWith(timers[0]);
     expect(onComplete).toHaveBeenCalledWith(timers[0]);
     expect(onOpenTask).toHaveBeenCalledWith(timers[0]);

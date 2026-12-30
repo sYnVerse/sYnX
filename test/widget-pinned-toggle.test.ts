@@ -104,30 +104,34 @@ interface WidgetElementNode {
   };
 }
 
+function isWidgetElement(value: unknown): value is WidgetElementNode {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'type' in value &&
+    'props' in value &&
+    typeof value.props === 'object' &&
+    value.props !== null
+  );
+}
+
 /**
  * Normalizes a rendered widget element tree the same way `expo-widgets/bundle/index.ts`
  * does before dispatching press targets to native Glance or worklet handlers.
  */
 function normalizeWidgetTree(node: unknown): unknown {
-  while (
-    node &&
-    typeof node === 'object' &&
-    'type' in node &&
-    typeof (node as WidgetElementNode).type === 'function'
-  ) {
-    const el = node as WidgetElementNode;
-    node = (el.type as (props: Record<string, unknown>) => unknown)(el.props);
+  while (isWidgetElement(node) && typeof node.type === 'function') {
+    node = Reflect.apply(node.type, undefined, [node.props]);
   }
   if (Array.isArray(node)) {
     return node.flat(Infinity).map((child) => normalizeWidgetTree(child));
   }
-  if (node && typeof node === 'object' && 'type' in node && 'props' in node) {
-    const el = node as WidgetElementNode;
-    const props = { ...el.props };
+  if (isWidgetElement(node)) {
+    const props = { ...node.props };
     if ('children' in props) {
       props.children = normalizeWidgetTree(props.children);
     }
-    return { ...el, props };
+    return { ...node, props };
   }
   return node;
 }
@@ -143,10 +147,9 @@ function collectNodes(
       for (const item of cur) visit(item);
       return;
     }
-    if (typeof cur === 'object' && 'type' in cur && 'props' in cur) {
-      const el = cur as WidgetElementNode;
-      if (predicate(el)) results.push(el);
-      if ('children' in el.props) visit(el.props.children);
+    if (isWidgetElement(cur)) {
+      if (predicate(cur)) results.push(cur);
+      if ('children' in cur.props) visit(cur.props.children);
     }
   };
   visit(node);
@@ -198,7 +201,7 @@ function pressWidgetTarget(
     expect(matchingButtons.length).toBeGreaterThan(0);
     const updatedProps = matchingButtons[0].props.onButtonPressed?.();
     if (!updatedProps) return props;
-    return { ...props, ...updatedProps } as ListWidgetSnapshot;
+    return { ...props, ...updatedProps };
   } finally {
     nowSpy.mockRestore();
   }
@@ -209,7 +212,7 @@ function getOpenUrl(el: WidgetElementNode): string | undefined {
   if (!Array.isArray(mods)) return undefined;
   const mod = mods.find(
     (m): m is { $type?: string; url?: string } =>
-      Boolean(m) && typeof m === 'object' && (m as { $type?: string }).$type === 'openURL',
+      Boolean(m) && typeof m === 'object' && '$type' in m && m.$type === 'openURL',
   );
   return mod?.url;
 }
@@ -237,7 +240,7 @@ const pinnedList: TodoList = {
   isOwner: false,
   canEdit: true,
   owner: { displayName: 'Sam' },
-} as TodoList;
+};
 
 function todo(id: string, listId: string, extra: Partial<TodoItem> = {}): TodoItem {
   return {
@@ -344,8 +347,10 @@ describe.each([
       pendingTree,
       (el) =>
         el.type === 'Text' &&
-        (el.props.style as { textDecoration?: string } | undefined)?.textDecoration ===
-          'lineThrough',
+        typeof el.props.style === 'object' &&
+        el.props.style !== null &&
+        'textDecoration' in el.props.style &&
+        el.props.style.textDecoration === 'lineThrough',
     );
     expect(struckTexts.map((t) => t.props.children)).toEqual(['Task p-1']);
     const undoButtons = collectNodes(

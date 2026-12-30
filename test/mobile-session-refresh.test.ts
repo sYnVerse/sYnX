@@ -71,7 +71,7 @@ describe('createSessionRefreshController', () => {
       refreshToken: 'refresh-1',
     });
     let calls = 0;
-    const fetchImpl = vi.fn(async () => {
+    const fetchImpl = vi.fn<typeof fetch>(async () => {
       calls += 1;
       await new Promise((r) => setTimeout(r, 40));
       return jsonResponse({
@@ -84,7 +84,7 @@ describe('createSessionRefreshController', () => {
       store,
       tokenEndpoint,
       clientId,
-      fetchImpl: fetchImpl as unknown as typeof fetch,
+      fetchImpl,
     });
 
     const [a, b, c] = await Promise.all([
@@ -98,10 +98,9 @@ describe('createSessionRefreshController', () => {
     expect(a).toEqual(b);
     expect(b).toEqual(c);
     expect(a.ok).toBe(true);
-    if (a.ok) {
-      expect(a.tokens.accessToken).toBe('new-access');
-      expect(a.tokens.refreshToken).toBe('refresh-2');
-    }
+    if (!a.ok) throw new Error('expected ok refresh result');
+    expect(a.tokens.accessToken).toBe('new-access');
+    expect(a.tokens.refreshToken).toBe('refresh-2');
   });
 
   it('always replaces the stored refresh token when the issuer rotates it', async () => {
@@ -122,10 +121,9 @@ describe('createSessionRefreshController', () => {
 
     const result = await controller.refresh();
     expect(result.ok).toBe(true);
-    if (result.ok) {
-      expect(result.rotatedRefreshToken).toBe(true);
-      expect(result.tokens.refreshToken).toBe('r2-rotated');
-    }
+    if (!result.ok) throw new Error('expected ok refresh result');
+    expect(result.rotatedRefreshToken).toBe(true);
+    expect(result.tokens.refreshToken).toBe('r2-rotated');
     expect(store.refreshToken).toBe('r2-rotated');
     expect(store.accessToken).toBe('a2');
   });
@@ -144,10 +142,9 @@ describe('createSessionRefreshController', () => {
 
     const result = await controller.refresh();
     expect(result.ok).toBe(true);
-    if (result.ok) {
-      expect(result.rotatedRefreshToken).toBe(false);
-      expect(result.tokens.refreshToken).toBe('r-keep');
-    }
+    if (!result.ok) throw new Error('expected ok refresh result');
+    expect(result.rotatedRefreshToken).toBe(false);
+    expect(result.tokens.refreshToken).toBe('r-keep');
     expect(store.refreshToken).toBe('r-keep');
   });
 
@@ -199,12 +196,12 @@ describe('createSessionRefreshController', () => {
 
   it('returns no_refresh_token without calling the token endpoint', async () => {
     const store = memoryStore({ accessToken: 'legacy-access-only', refreshToken: null });
-    const fetchImpl = vi.fn();
+    const fetchImpl = vi.fn<typeof fetch>();
     const controller = createSessionRefreshController({
       store,
       tokenEndpoint,
       clientId,
-      fetchImpl: fetchImpl as unknown as typeof fetch,
+      fetchImpl,
     });
 
     const result = await controller.refresh();
@@ -215,10 +212,10 @@ describe('createSessionRefreshController', () => {
 
   it('posts refresh_token grant with client_id', async () => {
     const store = memoryStore({ accessToken: 'a1', refreshToken: 'r1' });
-    const fetchImpl = vi.fn(async (_url: string, init?: RequestInit) => {
-      expect(_url).toBe(tokenEndpoint);
+    const fetchImpl = vi.fn<typeof fetch>(async (url, init) => {
+      expect(url).toBe(tokenEndpoint);
       expect(init?.method).toBe('POST');
-      const body = String(init?.body);
+      const body = typeof init?.body === 'string' ? init.body : '';
       expect(body).toContain('grant_type=refresh_token');
       expect(body).toContain('client_id=synx');
       expect(body).toContain('refresh_token=r1');
@@ -229,7 +226,7 @@ describe('createSessionRefreshController', () => {
       store,
       tokenEndpoint,
       clientId,
-      fetchImpl: fetchImpl as unknown as typeof fetch,
+      fetchImpl,
     });
 
     await controller.refresh();

@@ -1,7 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const harness = vi.hoisted(() => {
-  (globalThis as unknown as { __DEV__?: boolean }).__DEV__ = false;
+  Object.defineProperty(globalThis, '__DEV__', {
+    value: false,
+    writable: true,
+    configurable: true,
+  });
   type HookState = {
     hooks: any[];
     effects: { deps?: any[]; cleanup?: () => void; fn: () => void | (() => void) }[];
@@ -33,16 +37,20 @@ const harness = vi.hoisted(() => {
     rootRenderFn?.();
   }
 
+  const isInitializer = <T>(value: T | (() => T)): value is () => T => typeof value === 'function';
+  const isUpdater = <T>(value: T | ((prev: T) => T)): value is (prev: T) => T =>
+    typeof value === 'function';
+
   function hookUseState<T>(initial: T | (() => T)): [T, (next: T | ((prev: T) => T)) => void] {
     const path = currentPath;
     const idx = hookIdx++;
     const inst = getInstance(path);
     if (!(idx in inst.hooks)) {
-      inst.hooks[idx] = typeof initial === 'function' ? (initial as () => T)() : initial;
+      inst.hooks[idx] = isInitializer(initial) ? initial() : initial;
     }
     const setState = (next: T | ((prev: T) => T)) => {
-      const prev = inst.hooks[idx];
-      const val = typeof next === 'function' ? (next as (p: T) => T)(prev) : next;
+      const prev: T = inst.hooks[idx];
+      const val = isUpdater(next) ? next(prev) : next;
       if (!Object.is(prev, val)) {
         inst.hooks[idx] = val;
         scheduleRender();
@@ -102,8 +110,7 @@ const harness = vi.hoisted(() => {
     }
   }
 
-  const reactMock = {
-    default: null as any,
+  const reactMock: Record<string, unknown> = {
     useState: hookUseState,
     useRef: hookUseRef,
     useMemo: hookUseMemo,

@@ -1,7 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import type { ActionFunctionArgs } from 'react-router';
-import { env } from 'cloudflare:test';
+import { RouterContextProvider, type ActionFunctionArgs } from 'react-router';
+import { createExecutionContext, env } from 'cloudflare:test';
 import { action as todosAction } from '../backend/api/v1/todos';
+import { cloudflareContext } from '../backend/services/context.server';
 
 // Skip real token verification: every request is the list owner below.
 vi.mock('../backend/services/auth.server', async (importOriginal) => {
@@ -19,15 +20,19 @@ vi.mock('../backend/services/auth.server', async (importOriginal) => {
 const OWNER_ID = 'parent-check-owner';
 
 function createTodo(body: Record<string, unknown>): Promise<Response> {
-  const args = {
+  const provider = new RouterContextProvider();
+  provider.set(cloudflareContext, { env, ctx: createExecutionContext() });
+  const args: ActionFunctionArgs = {
     request: new Request('https://synx.test/api/v1/todos', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: 'Bearer test-token' },
       body: JSON.stringify(body),
     }),
     params: {},
-    context: { cloudflare: { env } },
-  } as unknown as ActionFunctionArgs;
+    context: provider,
+    url: new URL('https://synx.test/api/v1/todos'),
+    pattern: '',
+  };
   return todosAction(args);
 }
 
@@ -71,7 +76,7 @@ describe('POST /api/v1/todos subtask parent check', () => {
   it('creates the subtask when the parent is in the same list', async () => {
     const res = await createTodo({ listId: 'list-a', text: 'Subtask', parentId: 'parent-a' });
     expect(res.status).toBe(201);
-    const payload = (await res.json()) as { success: boolean; todo: { id: string } };
+    const payload = await res.json<{ success: boolean; todo: { id: string } }>();
     expect(payload.success).toBe(true);
 
     const row = await db

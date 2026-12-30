@@ -51,15 +51,12 @@ async function runListLoader(listId: string): Promise<LoaderDataPayload> {
         },
       },
     },
-  } as unknown as Parameters<typeof listLoader>[0]);
-  const unwrapped =
-    result && typeof result === 'object' && 'data' in result
-      ? (result as { data: LoaderDataPayload }).data
-      : result;
+  });
+  const unwrapped = result && typeof result === 'object' && 'data' in result ? result.data : result;
   if (!unwrapped || unwrapped instanceof Response) {
     throw new Error('Expected listLoader to return loader payload rather than Response');
   }
-  return unwrapped as LoaderDataPayload;
+  return unwrapped;
 }
 
 describe('Web timer & completion stats (#103)', () => {
@@ -318,7 +315,7 @@ describe('Web timer & completion stats (#103)', () => {
       }),
       params: { id: activeTask.id },
       context: { cloudflare: { env } },
-    } as unknown as Parameters<typeof startApiAction>[0]);
+    });
     expect(startResponse.status).toBe(200);
 
     // User A completes `completedTask` after a 12m timer

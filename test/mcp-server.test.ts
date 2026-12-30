@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { env as workerEnv } from 'cloudflare:test';
+import { createExecutionContext, env as workerEnv } from 'cloudflare:test';
 import { RouterContextProvider } from 'react-router';
 import {
   MCP_DISCOVER_CACHE_TTL_MS,
@@ -80,21 +80,32 @@ function makeFakeListSyncDO() {
   const broadcastUser = vi.fn(async () => {});
   const channels: string[] = [];
 
-  const ns = {
-    idFromName(name: string) {
-      return { toString: () => name } as DurableObjectId;
+  const ns = new Proxy(workerEnv.LIST_SYNC_DO, {
+    get(target, prop, receiver) {
+      if (prop === 'idFromName') {
+        return (name: string) => target.idFromName(name);
+      }
+      if (prop === 'get') {
+        return (id: DurableObjectId) => {
+          channels.push(id.toString());
+          return {
+            broadcastList,
+            broadcastUser,
+          };
+        };
+      }
+      return Reflect.get(target, prop, receiver);
     },
-    get(id: DurableObjectId) {
-      const name = id.toString();
-      channels.push(name);
-      return {
-        broadcastList,
-        broadcastUser,
-      };
-    },
-  } as unknown as NonNullable<McpEnv['LIST_SYNC_DO']>;
+  });
 
   return { ns, broadcastList, broadcastUser, channels };
+}
+
+function makeWorkerEnv(overrides: Partial<McpEnv> = {}): Env {
+  return {
+    ...workerEnv,
+    ...overrides,
+  };
 }
 
 function makeEnv(overrides: Partial<McpEnv> = {}): McpEnv {
@@ -102,7 +113,7 @@ function makeEnv(overrides: Partial<McpEnv> = {}): McpEnv {
     DB: workerEnv.DB,
     GUEST_WRITE_LIMITER: {
       limit: async () => ({ success: true }),
-    } as unknown as RateLimit,
+    },
     ...overrides,
   };
 }
@@ -138,13 +149,54 @@ async function rpcCall(
     env,
     ctx,
   );
-  const json = (await res.json()) as {
+  const json = await res.json<{
     jsonrpc: string;
     id: number | string | null;
     result?: Record<string, unknown>;
     error?: { code: number; message: string };
-  };
+  }>();
   return { res, json };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function isMcpToolDescriptor(value: unknown): value is {
+  name: string;
+  inputSchema: { type: string };
+  annotations: {
+    readOnlyHint: boolean;
+    destructiveHint: boolean;
+    idempotentHint: boolean;
+  };
+} {
+  return (
+    isRecord(value) &&
+    typeof value.name === 'string' &&
+    isRecord(value.inputSchema) &&
+    typeof value.inputSchema.type === 'string' &&
+    isRecord(value.annotations) &&
+    typeof value.annotations.readOnlyHint === 'boolean' &&
+    typeof value.annotations.destructiveHint === 'boolean' &&
+    typeof value.annotations.idempotentHint === 'boolean'
+  );
+}
+
+function getRecordArray(value: unknown): Array<Record<string, unknown>> {
+  return Array.isArray(value) ? value.filter(isRecord) : [];
+}
+
+function getIdField(value: unknown): string {
+  return isRecord(value) && typeof value.id === 'string' ? value.id : '';
+}
+
+function isToolResult(value: unknown): value is {
+  content: Array<{ type: string; text: string }>;
+  structuredContent?: Record<string, unknown>;
+  isError?: boolean;
+} {
+  return isRecord(value) && Array.isArray(value.content);
 }
 
 async function toolCall(
@@ -157,14 +209,10 @@ async function toolCall(
   const { res, json } = await rpcCall(env, 'tools/call', { name, arguments: args }, token, 1, ctx);
   expect(res.status).toBe(200);
   expect(json.error).toBeUndefined();
-  const result = json.result as {
-    content: Array<{ type: string; text: string }>;
-    structuredContent?: Record<string, unknown>;
-    isError?: boolean;
-  };
-  const data = result.isError
-    ? null
-    : (JSON.parse(result.content[0].text) as Record<string, unknown>);
+  if (!isToolResult(json.result)) throw new Error('Expected MCP tool result');
+  const result = json.result;
+  const parsed: unknown = result.isError ? null : JSON.parse(result.content[0].text);
+  const data = isRecord(parsed) ? parsed : null;
   return { result, data };
 }
 
@@ -232,8 +280,8 @@ describe('Remote Streamable HTTP MCP server (#497)', () => {
   it('serves SEP-1649 Server Card at /.well-known/mcp/server-card.json and SEP-1960 Manifest at /.well-known/mcp', async () => {
     const provider = new RouterContextProvider();
     provider.set(cloudflareContext, {
-      env: makeEnv() as unknown as Env,
-      ctx: { waitUntil: () => {}, passThroughOnException: () => {} } as unknown as ExecutionContext,
+      env: makeWorkerEnv(makeEnv()),
+      ctx: createExecutionContext(),
     });
 
     // Server Card (GET, HEAD, OPTIONS, 405)
@@ -243,7 +291,7 @@ describe('Remote Streamable HTTP MCP server (#497)', () => {
     expect(cardRes?.headers.get('Access-Control-Allow-Methods')).toBe('GET, HEAD, OPTIONS');
     expect(cardRes?.headers.get('X-Content-Type-Options')).toBe('nosniff');
     expect(cardRes?.headers.get('Cache-Control')).toBe('public, max-age=300');
-    const card = (await cardRes!.json()) as Record<string, unknown>;
+    const card = await cardRes!.json<Record<string, unknown>>();
     expect(card.serverInfo).toMatchObject({ name: 'synx-mcp' });
     expect(card.endpoint).toBe(MCP_RESOURCE_URL);
     expect(card.transport).toEqual({ type: 'streamable-http', endpoint: MCP_RESOURCE_URL });
@@ -254,7 +302,7 @@ describe('Remote Streamable HTTP MCP server (#497)', () => {
       scopes_supported: ['lists:read', 'lists:write', 'tasks:read', 'tasks:write'],
     });
     expect(Array.isArray(card.tools)).toBe(true);
-    expect((card.tools as unknown[]).length).toBe(8);
+    expect(Array.isArray(card.tools) ? card.tools.length : 0).toBe(8);
 
     const cardHead = handleMcpServerCard(
       new Request(MCP_SERVER_CARD_URL, { method: 'HEAD' }),
@@ -284,7 +332,7 @@ describe('Remote Streamable HTTP MCP server (#497)', () => {
     expect(manifestRes?.headers.get('Access-Control-Allow-Methods')).toBe('GET, HEAD, OPTIONS');
     expect(manifestRes?.headers.get('X-Content-Type-Options')).toBe('nosniff');
     expect(manifestRes?.headers.get('Cache-Control')).toBe('public, max-age=300');
-    const manifest = (await manifestRes!.json()) as Record<string, unknown>;
+    const manifest = await manifestRes!.json<Record<string, unknown>>();
     expect(manifest).toMatchObject({
       name: 'synx-mcp',
       endpoint: MCP_RESOURCE_URL,
@@ -316,19 +364,16 @@ describe('Remote Streamable HTTP MCP server (#497)', () => {
   });
 
   it('validates server.json against Official MCP Registry requirements', () => {
-    const serverJson = JSON.parse(serverJsonRaw) as {
-      $schema?: string;
-      name?: string;
-      version?: string;
-      description?: string;
-      repository?: { url?: string; source?: string };
-      remotes?: Array<{ type?: string; url?: string }>;
-    };
+    const parsedServerJson: unknown = JSON.parse(serverJsonRaw);
+    if (!isRecord(parsedServerJson)) throw new Error('Expected server.json object');
+    const serverJson = parsedServerJson;
     expect(serverJson.$schema).toContain('modelcontextprotocol.io/schemas/');
     expect(serverJson.name).toBe('io.christran/synx');
     expect(serverJson.version).toBeTruthy();
     expect(serverJson.description).toBeTruthy();
-    expect(serverJson.repository?.url).toBe('https://github.com/sYnVerse/sYnX');
+    expect(isRecord(serverJson.repository) ? serverJson.repository.url : undefined).toBe(
+      'https://github.com/sYnVerse/sYnX',
+    );
     expect(serverJson.remotes).toEqual([
       {
         type: 'streamable-http',
@@ -343,7 +388,7 @@ describe('Remote Streamable HTTP MCP server (#497)', () => {
     expect(res.status).toBe(200);
     expect(res.headers.get('Access-Control-Allow-Origin')).toBe('*');
     expect(res.headers.get('X-Content-Type-Options')).toBe('nosniff');
-    const body = (await res.json()) as Record<string, unknown>;
+    const body = await res.json<Record<string, unknown>>();
     expect(body).toEqual({
       resource: 'https://synx.christran.io/mcp',
       resource_name: MCP_SERVER_INFO.title,
@@ -357,7 +402,7 @@ describe('Remote Streamable HTTP MCP server (#497)', () => {
       req,
       makeEnv({ OPENAUTH_ISSUER: 'https://auth.staging.christran.io/' }),
     );
-    const customBody = (await customIssuerRes.json()) as { authorization_servers: string[] };
+    const customBody = await customIssuerRes.json<{ authorization_servers: string[] }>();
     expect(customBody.authorization_servers).toEqual(['https://auth.staging.christran.io']);
 
     const headRes = handleOAuthProtectedResourceMetadata(
@@ -427,8 +472,8 @@ describe('Remote Streamable HTTP MCP server (#497)', () => {
   it('dispatches /mcp and /.well-known/oauth-protected-resource through handleMcpWorkerRequest', async () => {
     const provider = new RouterContextProvider();
     provider.set(cloudflareContext, {
-      env: makeEnv() as unknown as Env,
-      ctx: { waitUntil: () => {}, passThroughOnException: () => {} } as unknown as ExecutionContext,
+      env: makeWorkerEnv(makeEnv()),
+      ctx: createExecutionContext(),
     });
 
     const metaRes = await handleMcpWorkerRequest(new Request(MCP_RESOURCE_METADATA_URL), provider);
@@ -545,7 +590,9 @@ describe('Remote Streamable HTTP MCP server (#497)', () => {
     expect(init.res.status).toBe(200);
     expect(init.res.headers.get('Mcp-Protocol-Version')).toBe('2025-03-26');
     expect(init.json.result?.protocolVersion).toBe('2025-03-26');
-    expect((init.json.result!.serverInfo as { name: string }).name).toBe('synx-mcp');
+    expect(
+      isRecord(init.json.result?.serverInfo) ? init.json.result.serverInfo.name : undefined,
+    ).toBe('synx-mcp');
 
     // Ping
     const ping = await rpcCall(env, 'ping', undefined, 'tok-owner');
@@ -554,15 +601,8 @@ describe('Remote Streamable HTTP MCP server (#497)', () => {
 
     // tools/list returns all 8 synx_ tools with schemas & annotations
     const listTools = await rpcCall(env, 'tools/list', undefined, 'tok-owner');
-    const tools = (listTools.json.result?.tools ?? []) as Array<{
-      name: string;
-      inputSchema: { type: string };
-      annotations: {
-        readOnlyHint: boolean;
-        destructiveHint: boolean;
-        idempotentHint: boolean;
-      };
-    }>;
+    const rawTools = listTools.json.result?.tools;
+    const tools = Array.isArray(rawTools) ? rawTools.filter(isMcpToolDescriptor) : [];
     expect(tools.map((t) => t.name)).toEqual([
       'synx_list_lists',
       'synx_create_list',
@@ -604,7 +644,7 @@ describe('Remote Streamable HTTP MCP server (#497)', () => {
       wait.ctx,
     );
     expect(created.result.isError).toBeUndefined();
-    const listId = (created.data!.list as { id: string }).id;
+    const listId = getIdField(created.data?.list);
     expect(listId).toBeTruthy();
 
     await wait.flush();
@@ -619,7 +659,7 @@ describe('Remote Streamable HTTP MCP server (#497)', () => {
 
     // 2. synx_list_lists
     const listsRes = await toolCall(env, 'synx_list_lists', { scope: 'mine' }, 'tok-owner');
-    const listed = listsRes.data?.lists as Array<{ id: string; name: string; shareMode: string }>;
+    const listed = getRecordArray(listsRes.data?.lists);
     expect(listed).toHaveLength(1);
     expect(listed[0]).toMatchObject({ id: listId, name: 'Work Tasks', shareMode: 'private' });
 
@@ -642,7 +682,7 @@ describe('Remote Streamable HTTP MCP server (#497)', () => {
       'tok-owner',
       wait.ctx,
     );
-    const taskId = (added.data!.task as { id: string }).id;
+    const taskId = getIdField(added.data?.task);
     expect(taskId).toBeTruthy();
     expect(added.data?.task).toMatchObject({
       text: 'Weekly standup prep',
@@ -703,7 +743,7 @@ describe('Remote Streamable HTTP MCP server (#497)', () => {
       { view: 'overdue', timeZone: 'UTC' },
       'tok-owner',
     );
-    expect((overdueRes.data!.tasks as Array<{ text: string }>).map((t) => t.text)).toContain(
+    expect(getRecordArray(overdueRes.data?.tasks).map((t) => t.text)).toContain(
       'Overdue invoice review',
     );
 
@@ -713,7 +753,7 @@ describe('Remote Streamable HTTP MCP server (#497)', () => {
       { view: 'unscheduled', timeZone: 'UTC' },
       'tok-owner',
     );
-    expect((unscheduledRes.data!.tasks as Array<{ text: string }>).map((t) => t.text)).toContain(
+    expect(getRecordArray(unscheduledRes.data?.tasks).map((t) => t.text)).toContain(
       'Someday refactor backlog',
     );
 
@@ -725,9 +765,7 @@ describe('Remote Streamable HTTP MCP server (#497)', () => {
       'tok-owner',
     );
     expect(searchRes.data?.count).toBe(1);
-    expect((searchRes.data!.tasks as Array<{ text: string }>)[0].text).toBe(
-      'Overdue invoice review',
-    );
+    expect(getRecordArray(searchRes.data?.tasks)[0]?.text).toBe('Overdue invoice review');
 
     // 7. synx_update_task
     const updated = await toolCall(
@@ -852,7 +890,7 @@ describe('Remote Streamable HTTP MCP server (#497)', () => {
     await db.prepare("UPDATE lists SET share_mode = 'public_edit' WHERE id = ?").bind(listId).run();
     const editRes = await toolCall(env, 'synx_add_task', { listId, text: 'Allowed' }, 'tok-other');
     expect(editRes.result.isError).toBeUndefined();
-    expect((editRes.data!.task as { text: string }).text).toBe('Allowed');
+    expect(isRecord(editRes.data?.task) ? editRes.data.task.text : undefined).toBe('Allowed');
   });
 
   it('enforces Wishlist Surprise Mode so owners never see claim status or claimer identity', async () => {
@@ -934,7 +972,7 @@ describe('Remote Streamable HTTP MCP server (#497)', () => {
       { listId: wishlistId },
       'tok-claimant',
     );
-    const claimantTask = (claimantView.data!.tasks as Array<Record<string, unknown>>)[0];
+    const claimantTask = getRecordArray(claimantView.data?.tasks)[0];
     expect(claimantTask.isClaimed).toBe(true);
     expect(claimantTask.claimedByName).toBe('Aunt May');
     expect(claimantTask.claimedByMe).toBe(true);
@@ -947,7 +985,7 @@ describe('Remote Streamable HTTP MCP server (#497)', () => {
       .bind(wishlistId)
       .run();
     const revealed = await toolCall(env, 'synx_list_tasks', { listId: wishlistId }, 'tok-owner');
-    const revealedTask = (revealed.data!.tasks as Array<Record<string, unknown>>)[0];
+    const revealedTask = getRecordArray(revealed.data?.tasks)[0];
     expect(revealedTask.isClaimed).toBe(true);
     expect(revealedTask.claimedByName).toBe('Aunt May');
     expect(revealedTask.claimedByMe).toBe(false);
@@ -989,7 +1027,7 @@ describe('Remote Streamable HTTP MCP server (#497)', () => {
     const denyEnv = makeEnv({
       GUEST_WRITE_LIMITER: {
         limit: vi.fn(async () => ({ success: false })),
-      } as unknown as RateLimit,
+      },
     });
     const denied = await handleMcpRequest(
       mcpPost({ jsonrpc: '2.0', id: 1, method: 'ping' }, { token: 'tok-owner' }),
@@ -1019,14 +1057,14 @@ describe('Remote Streamable HTTP MCP server (#497)', () => {
 
     const parseErr = await handleMcpRequest(mcpPost('{not json', { token: 'tok-owner' }), env);
     expect(parseErr.status).toBe(400);
-    expect(((await parseErr.json()) as { error: { code: number } }).error.code).toBe(-32700);
+    expect((await parseErr.json<{ error: { code: number } }>()).error.code).toBe(-32700);
 
     const batchErr = await handleMcpRequest(
       mcpPost([{ jsonrpc: '2.0', id: 1, method: 'ping' }], { token: 'tok-owner' }),
       env,
     );
     expect(batchErr.status).toBe(400);
-    expect(((await batchErr.json()) as { error: { code: number } }).error.code).toBe(-32600);
+    expect((await batchErr.json<{ error: { code: number } }>()).error.code).toBe(-32600);
 
     const unknownMethod = await rpcCall(env, 'nonexistent/method', {}, 'tok-owner');
     expect(unknownMethod.json.error?.code).toBe(-32601);
@@ -1084,13 +1122,13 @@ describe('MCP OAuth audience isolation, scope enforcement, attribution, and per-
     resetJwksCacheForTests();
     vi.restoreAllMocks();
 
-    const pair = (await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, [
+    const pair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, [
       'sign',
       'verify',
-    ])) as CryptoKeyPair;
+    ]);
     signingKey = pair.privateKey;
     publicJwk = {
-      ...((await crypto.subtle.exportKey('jwk', pair.publicKey)) as JsonWebKey),
+      ...(await crypto.subtle.exportKey('jwk', pair.publicKey)),
       kid: 'mcp-kid-1',
       alg: 'ES256',
       use: 'sig',
@@ -1109,7 +1147,7 @@ describe('MCP OAuth audience isolation, scope enforcement, attribution, and per-
       if (url === `${TEST_ISSUER}/.well-known/jwks.json`) {
         return Response.json({ keys: [publicJwk] });
       }
-      return realFetch(input as Parameters<typeof fetch>[0], init);
+      return realFetch(input, init);
     });
   });
 
@@ -1163,8 +1201,8 @@ describe('MCP OAuth audience isolation, scope enforcement, attribution, and per-
     // /api/v1/* MUST reject MCP resource-audience token
     const provider = new RouterContextProvider();
     provider.set(cloudflareContext, {
-      env: env as unknown as Env,
-      ctx: { waitUntil: () => {}, passThroughOnException: () => {} } as unknown as ExecutionContext,
+      env: makeWorkerEnv(env),
+      ctx: createExecutionContext(),
     });
     const apiWithMcpToken = await handleApiRequest(
       new Request('https://synx.christran.io/api/v1/lists', {
@@ -1315,13 +1353,13 @@ describe('MCP OAuth audience isolation, scope enforcement, attribution, and per-
 
   it('isolates per-client rate limits while enforcing the user-wide cap', async () => {
     const counts = new Map<string, number>();
-    const keyedLimiter = {
+    const keyedLimiter: RateLimit = {
       limit: vi.fn(async ({ key }: { key: string }) => {
         const next = (counts.get(key) ?? 0) + 1;
         counts.set(key, next);
         return { success: next <= MCP_RATE_LIMIT_PER_MINUTE };
       }),
-    } as unknown as RateLimit;
+    };
 
     const env = makeEnv({ OPENAUTH_ISSUER: TEST_ISSUER, GUEST_WRITE_LIMITER: keyedLimiter });
     const clientAToken = await signJwt({ aud: MCP_RESOURCE_URL, azp: 'client-a' });

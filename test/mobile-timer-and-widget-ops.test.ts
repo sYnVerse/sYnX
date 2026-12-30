@@ -34,23 +34,24 @@ const mocks = vi.hoisted(() => {
       },
       key: props?.key ?? null,
     }),
-    useState: <T>(initial: T | (() => T)) => {
+    useState: (initial: unknown) => {
       const idx = hookIndex++;
       if (!(idx in hookStates)) {
-        hookStates[idx] = typeof initial === 'function' ? (initial as () => T)() : initial;
-      }
-      const setState = (next: T | ((prev: T) => T)) => {
         hookStates[idx] =
-          typeof next === 'function' ? (next as (prev: T) => T)(hookStates[idx] as T) : next;
+          typeof initial === 'function' ? Reflect.apply(initial, undefined, []) : initial;
+      }
+      const setState = (next: unknown) => {
+        hookStates[idx] =
+          typeof next === 'function' ? Reflect.apply(next, undefined, [hookStates[idx]]) : next;
       };
-      return [hookStates[idx] as T, setState] as const;
+      return [hookStates[idx], setState] as const;
     },
-    useRef: <T>(initial: T) => {
+    useRef: (initial: unknown) => {
       const idx = hookIndex++;
       if (!(idx in hookStates)) {
         hookStates[idx] = { current: initial };
       }
-      return hookStates[idx] as { current: T };
+      return hookStates[idx];
     },
     useMemo: <T>(factory: () => T) => factory(),
     useCallback: <T extends (...args: never[]) => unknown>(fn: T) => fn,
@@ -461,12 +462,21 @@ describe('mobile timer & widget check-off ops (#102)', () => {
       );
 
       expect(collectText(tree), `${name} shows ⏱ indicator`).toContain('⏱');
+      const hasModifierType = (mods: unknown, type: string, url?: string) =>
+        Array.isArray(mods) &&
+        mods.some(
+          (m) =>
+            typeof m === 'object' &&
+            m !== null &&
+            '$type' in m &&
+            m.$type === type &&
+            (url === undefined || ('url' in m && m.url === url)),
+        );
       const textCol = findFirst(
         tree,
         (el) =>
           el.type === mocks.jetpackCompose.Column &&
-          Array.isArray(el.props.modifiers) &&
-          (el.props.modifiers as { $type?: string }[]).some((m) => m.$type === 'width') &&
+          hasModifierType(el.props.modifiers, 'width') &&
           collectText(el).includes('Focus task'),
       );
       expect(textCol, `${name} wraps task text + ⏱ inside fixed width column`).not.toBeNull();
@@ -478,23 +488,26 @@ describe('mobile timer & widget check-off ops (#102)', () => {
       );
       expect(completeBtn, `${name} wires complete Button target`).not.toBeNull();
       expect(typeof completeBtn!.props.onClick).toBe('function');
-      const nextSnapshot = (
-        completeBtn!.props.onClick as () => {
-          pendingOps?: { opId?: string; todoId: string }[];
-        }
-      )();
-      expect(nextSnapshot?.pendingOps?.[0]?.todoId).toBe('t-1');
-      expect(nextSnapshot?.pendingOps?.[0]?.opId).toMatch(/^w_t-1_/);
+      const nextSnapshot: unknown = Reflect.apply(
+        typeof completeBtn!.props.onClick === 'function' ? completeBtn!.props.onClick : () => null,
+        undefined,
+        [],
+      );
+      expect(nextSnapshot).toMatchObject({
+        pendingOps: [
+          expect.objectContaining({
+            todoId: 't-1',
+            opId: expect.stringMatching(/^w_t-1_/),
+          }),
+        ],
+      });
 
       const openBtn = findFirst(
         tree,
         (el) =>
           el.type === mocks.jetpackCompose.Button &&
           el.props.target === undefined &&
-          Array.isArray(el.props.modifiers) &&
-          (el.props.modifiers as { $type?: string; url?: string }[]).some(
-            (m) => m.$type === 'openURL' && m.url === 'synx://list/l-1?task=t-1',
-          ),
+          hasModifierType(el.props.modifiers, 'openURL', 'synx://list/l-1?task=t-1'),
       );
       expect(openBtn, `${name} wires openURL modifier for task deep link`).not.toBeNull();
     }
@@ -524,12 +537,21 @@ describe('mobile timer & widget check-off ops (#102)', () => {
       { colorScheme: 'dark', width: 320 },
     );
     expect(collectText(agendaTree)).toContain('⏱');
+    const hasModType = (mods: unknown, type: string, url?: string) =>
+      Array.isArray(mods) &&
+      mods.some(
+        (m) =>
+          typeof m === 'object' &&
+          m !== null &&
+          '$type' in m &&
+          m.$type === type &&
+          (url === undefined || ('url' in m && m.url === url)),
+      );
     const agendaTextCol = findFirst(
       agendaTree,
       (el) =>
         el.type === mocks.jetpackCompose.Column &&
-        Array.isArray(el.props.modifiers) &&
-        (el.props.modifiers as { $type?: string }[]).some((m) => m.$type === 'width') &&
+        hasModType(el.props.modifiers, 'width') &&
         collectText(el).includes('Timed agenda item'),
     );
     expect(
@@ -543,22 +565,27 @@ describe('mobile timer & widget check-off ops (#102)', () => {
     );
     expect(agendaCompleteBtn).not.toBeNull();
     expect(typeof agendaCompleteBtn!.props.onClick).toBe('function');
-    const agendaNext = (
-      agendaCompleteBtn!.props.onClick as () => {
-        pendingOps?: { opId?: string; todoId: string }[];
-      }
-    )();
-    expect(agendaNext?.pendingOps?.[0]?.opId).toMatch(/^w_t-9_/);
+    const agendaNext: unknown = Reflect.apply(
+      typeof agendaCompleteBtn!.props.onClick === 'function'
+        ? agendaCompleteBtn!.props.onClick
+        : () => null,
+      undefined,
+      [],
+    );
+    expect(agendaNext).toMatchObject({
+      pendingOps: [
+        expect.objectContaining({
+          opId: expect.stringMatching(/^w_t-9_/),
+        }),
+      ],
+    });
     expect(
       findFirst(
         agendaTree,
         (el) =>
           el.type === mocks.jetpackCompose.Button &&
           el.props.target === undefined &&
-          Array.isArray(el.props.modifiers) &&
-          (el.props.modifiers as { $type?: string; url?: string }[]).some(
-            (m) => m.$type === 'openURL' && m.url === 'synx://list/l-9?task=t-9',
-          ),
+          hasModType(el.props.modifiers, 'openURL', 'synx://list/l-9?task=t-9'),
       ),
     ).not.toBeNull();
   });
@@ -626,7 +653,9 @@ describe('mobile timer & widget check-off ops (#102)', () => {
     );
     expect(stopBtn).not.toBeNull();
     expect(collectText(stopBtn)).toContain('2m');
-    (stopBtn!.props.onPress as () => void)();
+    if (typeof stopBtn!.props.onPress === 'function') {
+      Reflect.apply(stopBtn!.props.onPress, undefined, []);
+    }
     expect(onToggleStart).toHaveBeenCalledWith(runningItem, expect.any(Number));
 
     // TaskModal renders completion/duration stats when editing a completed/timed task
@@ -698,9 +727,7 @@ describe('mobile timer & widget check-off ops (#102)', () => {
         enabled: true,
       }),
     );
-    const queryOpts = mocks.useQuery.mock.calls[0]?.[0] as
-      | { queryFn?: () => Promise<unknown> }
-      | undefined;
+    const queryOpts = mocks.useQuery.mock.calls[0]?.[0];
     expect(typeof queryOpts?.queryFn).toBe('function');
     mocks.apiClient.get.mockClear();
     await queryOpts!.queryFn!();

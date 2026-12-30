@@ -6,7 +6,7 @@ import type { SmartViewTask } from '../shared/smart-views';
 import todoPageRaw from '../web/app/features/list/TodoPage.tsx?raw';
 
 const mocks = vi.hoisted(() => {
-  let hookStates: unknown[] = [];
+  let hookStates: any[] = [];
   let hookIndex = 0;
 
   const resetHooks = () => {
@@ -16,6 +16,10 @@ const mocks = vi.hoisted(() => {
   const beginRender = () => {
     hookIndex = 0;
   };
+
+  const isInitializer = <T>(value: T | (() => T)): value is () => T => typeof value === 'function';
+  const isUpdater = <T>(value: T | ((prev: T) => T)): value is (prev: T) => T =>
+    typeof value === 'function';
 
   const jsx = (type: unknown, props: Record<string, unknown> | null, key?: unknown) => ({
     type,
@@ -28,20 +32,20 @@ const mocks = vi.hoisted(() => {
     useState: <T>(initial: T | (() => T)) => {
       const idx = hookIndex++;
       if (!(idx in hookStates)) {
-        hookStates[idx] = typeof initial === 'function' ? (initial as () => T)() : initial;
+        hookStates[idx] = isInitializer(initial) ? initial() : initial;
       }
       const setState = (next: T | ((prev: T) => T)) => {
-        hookStates[idx] =
-          typeof next === 'function' ? (next as (prev: T) => T)(hookStates[idx] as T) : next;
+        const prev: T = hookStates[idx];
+        hookStates[idx] = isUpdater(next) ? next(prev) : next;
       };
-      return [hookStates[idx] as T, setState] as const;
+      return [hookStates[idx], setState] as const;
     },
-    useRef: <T>(initial: T) => {
+    useRef: <T>(initial: T): { current: T } => {
       const idx = hookIndex++;
       if (!(idx in hookStates)) {
         hookStates[idx] = { current: initial };
       }
-      return hookStates[idx] as { current: T };
+      return hookStates[idx];
     },
     useMemo: <T>(factory: () => T) => factory(),
     useCallback: <T extends (...args: never[]) => unknown>(fn: T) => fn,
@@ -52,15 +56,21 @@ const mocks = vi.hoisted(() => {
     ) => getSnapshot(),
     useOptimistic: <T>(passthrough: T) => [passthrough, () => {}] as const,
     startTransition: (fn: () => void) => fn(),
-    useContext: (ctx: { _currentValue?: unknown }) => ctx?._currentValue,
-    createContext: <T>(defaultValue: T) => ({
-      _currentValue: defaultValue,
-      Provider: ({ children }: { children?: ReactNode }) => children,
-    }),
+    useContext: (ctx: unknown) =>
+      typeof ctx === 'object' && ctx !== null ? Reflect.get(ctx, '_currentValue') : undefined,
+    createContext: (defaultValue: unknown) => {
+      const ctx = { Provider: ({ children }: { children?: ReactNode }) => children };
+      Object.defineProperty(ctx, '_currentValue', {
+        value: defaultValue,
+        writable: true,
+        configurable: true,
+      });
+      return ctx;
+    },
   };
   react.default = react;
 
-  const makeFetcher = () => ({
+  const makeFetcher = (): any => ({
     state: 'idle',
     data: undefined,
     Form: 'form',
@@ -162,6 +172,31 @@ function makeSmartTask(overrides: Partial<SmartViewTask> & { id: string }): Smar
   };
 }
 
+function classNameOf(el: { props: Record<string, unknown> } | null | undefined): string {
+  const value = el?.props.className;
+  return typeof value === 'string' ? value : '';
+}
+
+function styleProp(
+  el: { props: Record<string, unknown> } | null | undefined,
+  prop: string,
+): unknown {
+  const style = el?.props.style;
+  return typeof style === 'object' && style !== null ? Reflect.get(style, prop) : undefined;
+}
+
+function callProp(
+  el: { props: Record<string, unknown> } | null | undefined,
+  prop: string,
+  ...args: unknown[]
+): void {
+  const fn = el?.props[prop];
+  expect(typeof fn, prop).toBe('function');
+  if (typeof fn === 'function') {
+    Reflect.apply(fn, undefined, args);
+  }
+}
+
 describe("Web Christmas ('Winter Night') theme (#467)", () => {
   beforeEach(() => {
     mocks.resetHooks();
@@ -230,9 +265,7 @@ describe("Web Christmas ('Winter Night') theme (#467)", () => {
 
     const runningFlakes = findAll(runningTree, (el) => el.type === 'span');
     expect(runningFlakes).toHaveLength(CHRISTMAS_SNOWFLAKES.length);
-    expect((runningFlakes[0].props.style as Record<string, unknown>).animationPlayState).toBe(
-      'running',
-    );
+    expect(styleProp(runningFlakes[0], 'animationPlayState')).toBe('running');
 
     const pausedTree = ChristmasSnowOverlay({ active: true, paused: true });
     const pausedOverlay = findFirst(
@@ -241,9 +274,7 @@ describe("Web Christmas ('Winter Night') theme (#467)", () => {
     )!;
     expect(pausedOverlay.props['data-paused']).toBe('true');
     const pausedFlakes = findAll(pausedTree, (el) => el.type === 'span');
-    expect((pausedFlakes[0].props.style as Record<string, unknown>).animationPlayState).toBe(
-      'paused',
-    );
+    expect(styleProp(pausedFlakes[0], 'animationPlayState')).toBe('paused');
   });
 
   it('renders frost trim, sleigh glide (only when active), bouncing snowman, and check-off sparkles', () => {
@@ -261,11 +292,9 @@ describe("Web Christmas ('Winter Night') theme (#467)", () => {
     expect(sleigh).toBeDefined();
     expect(sleigh?.props['data-paused']).toBe('false');
     const runningSleighActor = findFirst(sleighTree, (el) =>
-      String(el.props.className ?? '').includes('animate-christmas-sleigh-glide'),
+      classNameOf(el).includes('animate-christmas-sleigh-glide'),
     );
-    expect((runningSleighActor!.props.style as Record<string, unknown>).animationPlayState).toBe(
-      'running',
-    );
+    expect(styleProp(runningSleighActor, 'animationPlayState')).toBe('running');
 
     const pausedSleighTree = ChristmasSleighGlide({ active: true, paused: true });
     expect(
@@ -273,11 +302,9 @@ describe("Web Christmas ('Winter Night') theme (#467)", () => {
         ?.props['data-paused'],
     ).toBe('true');
     const pausedSleighActor = findFirst(pausedSleighTree, (el) =>
-      String(el.props.className ?? '').includes('animate-christmas-sleigh-glide'),
+      classNameOf(el).includes('animate-christmas-sleigh-glide'),
     );
-    expect((pausedSleighActor!.props.style as Record<string, unknown>).animationPlayState).toBe(
-      'paused',
-    );
+    expect(styleProp(pausedSleighActor, 'animationPlayState')).toBe('paused');
 
     const staticSnowman = ChristmasSnowman({ bounceSeq: 0, animate: true });
     expect(
@@ -294,7 +321,7 @@ describe("Web Christmas ('Winter Night') theme (#467)", () => {
     expect(bouncingEl.props['data-bouncing']).toBe('true');
     expect(
       findFirst(bouncingSnowman, (el) =>
-        String(el.props.className ?? '').includes('animate-christmas-snowman-bounce'),
+        classNameOf(el).includes('animate-christmas-snowman-bounce'),
       ),
     ).toBeDefined();
 
@@ -368,7 +395,7 @@ describe("Web Christmas ('Winter Night') theme (#467)", () => {
     expect(
       findFirst(midnightTree, (el) => el.props['data-testid'] === 'festive-animations-toggle'),
     ).toBeNull();
-    (christmasBtn.props.onClick as () => void)();
+    callProp(christmasBtn, 'onClick');
     expect(changeTheme).toHaveBeenCalledWith('christmas');
 
     mocks.beginRender();
@@ -378,7 +405,7 @@ describe("Web Christmas ('Winter Night') theme (#467)", () => {
       (el) => el.props['data-testid'] === 'festive-animations-toggle',
     )!;
     expect(toggle.props['aria-checked']).toBe(true);
-    (toggle.props.onClick as () => void)();
+    callProp(toggle, 'onClick');
     expect(setFestiveAnimationsEnabled).toHaveBeenCalledWith(false);
 
     mocks.beginRender();
@@ -400,7 +427,7 @@ describe("Web Christmas ('Winter Night') theme (#467)", () => {
     )!;
     expect(enableBtn).toBeDefined();
     expect(collectText(enableBtn)).toContain('Enable Christmas Theme');
-    (enableBtn.props.onClick as () => void)();
+    callProp(enableBtn, 'onClick');
     expect(onEnableChristmasTheme).toHaveBeenCalledTimes(1);
 
     const activeTree = WhatsNewModal({
@@ -432,7 +459,7 @@ describe("Web Christmas ('Winter Night') theme (#467)", () => {
       setListToDelete: vi.fn(),
       setListToRename: vi.fn(),
       setRenameInput: vi.fn(),
-      settingsFetcher: mocks.makeFetcher() as never,
+      settingsFetcher: mocks.makeFetcher(),
       setIsCreateListOpen: vi.fn(),
       isLoggedIn: false,
       profileLabel: { primary: 'Guest', secondary: 'Unsaved', initials: 'G' },
@@ -471,9 +498,7 @@ describe("Web Christmas ('Winter Night') theme (#467)", () => {
       firstTree,
       (el) => el.type === 'form' && typeof el.props.onSubmit === 'function',
     )!;
-    (form.props.onSubmit as (e: { preventDefault: () => void }) => void)({
-      preventDefault: vi.fn(),
-    });
+    callProp(form, 'onSubmit', { preventDefault: vi.fn() });
     expect(onCelebrate).toHaveBeenCalledTimes(1);
 
     const afterCheckTree = renderTodo(true);
@@ -486,9 +511,7 @@ describe("Web Christmas ('Winter Night') theme (#467)", () => {
       disabledTree,
       (el) => el.type === 'form' && typeof el.props.onSubmit === 'function',
     )!;
-    (disabledForm.props.onSubmit as (e: { preventDefault: () => void }) => void)({
-      preventDefault: vi.fn(),
-    });
+    callProp(disabledForm, 'onSubmit', { preventDefault: vi.fn() });
     const afterDisabledTree = renderTodo(false);
     expect(findFirst(afterDisabledTree, (el) => el.type === ChristmasSparkleBurst)).toBeNull();
 
@@ -513,7 +536,7 @@ describe("Web Christmas ('Winter Night') theme (#467)", () => {
       svInitial,
       (el) => el.type === 'button' && el.props['aria-label'] === 'Mark "Bake gingerbread" complete',
     )!;
-    (checkBtn.props.onClick as () => void)();
+    callProp(checkBtn, 'onClick');
     expect(onToggleComplete).toHaveBeenCalledWith(smartTask);
 
     mocks.beginRender();
@@ -559,21 +582,15 @@ describe("Web Christmas ('Winter Night') theme (#467)", () => {
 
     const snowTree = ChristmasSnowOverlay({ active: true, paused: false });
     expect(
-      findFirst(snowTree, (el) =>
-        String(el.props.className ?? '').includes('animate-christmas-snow-fall'),
-      ),
+      findFirst(snowTree, (el) => classNameOf(el).includes('animate-christmas-snow-fall')),
     ).toBeDefined();
     const sleighTree = ChristmasSleighGlide({ active: true });
     expect(
-      findFirst(sleighTree, (el) =>
-        String(el.props.className ?? '').includes('animate-christmas-sleigh-glide'),
-      ),
+      findFirst(sleighTree, (el) => classNameOf(el).includes('animate-christmas-sleigh-glide')),
     ).toBeDefined();
     const sparkleTree = ChristmasSparkleBurst();
     expect(
-      findFirst(sparkleTree, (el) =>
-        String(el.props.className ?? '').includes('animate-christmas-sparkle-burst'),
-      ),
+      findFirst(sparkleTree, (el) => classNameOf(el).includes('animate-christmas-sparkle-burst')),
     ).toBeDefined();
   });
 });

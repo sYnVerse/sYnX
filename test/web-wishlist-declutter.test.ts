@@ -1,12 +1,12 @@
-import { createElement, type ComponentProps, type RefObject } from 'react';
+import { createElement, forwardRef, type ComponentProps } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { TaskToolbar } from '../web/app/features/list/components/TaskToolbar';
 import { WEB_CHANGELOG, WEB_VERSION } from '../web/app/constants/changelog';
 import todoPageSource from '../web/app/features/list/TodoPage.tsx?raw';
 
-function makeFetcher() {
-  return {
+function makeFetcher(): ComponentProps<typeof TaskToolbar>['clearFetcher'] {
+  const fetcher: ComponentProps<typeof TaskToolbar>['clearFetcher'] = {
     state: 'idle',
     data: undefined,
     formMethod: undefined,
@@ -17,9 +17,12 @@ function makeFetcher() {
     json: undefined,
     load: vi.fn(),
     submit: vi.fn(),
-    Form: ({ children, ...rest }: { children?: unknown; [key: string]: unknown }) =>
-      createElement('form', rest as Record<string, unknown>, children as never),
-  } as unknown as ComponentProps<typeof TaskToolbar>['clearFetcher'];
+    Form: forwardRef<HTMLFormElement, ComponentProps<'form'>>(({ children, ...rest }, ref) =>
+      createElement('form', { ...rest, ref }, children),
+    ),
+    reset: vi.fn(),
+  };
+  return fetcher;
 }
 
 function makeToolbarProps(
@@ -49,12 +52,12 @@ function makeToolbarProps(
     setShowActivityModal: vi.fn(),
     showSharePopover: false,
     setShowSharePopover: vi.fn(),
-    sharePopoverRef: { current: null } as RefObject<HTMLDivElement | null>,
+    sharePopoverRef: { current: null },
     listFetcher: makeFetcher(),
     activeListId: 'list-wishlist-1',
     ownDisplayName: 'Alex',
     showToast: vi.fn(),
-    searchInputRef: { current: null } as RefObject<HTMLInputElement | null>,
+    searchInputRef: { current: null },
     isSelectionMode: false,
     hasSelectableTasks: true,
     selectedCount: 0,

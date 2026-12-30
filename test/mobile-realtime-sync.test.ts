@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { QueryClient, QueryObserver } from '@tanstack/react-query';
+import { AxiosHeaders } from 'axios';
 import {
   SYNC_STATUS_OFFLINE_TEXT,
   SYNC_STATUS_RECONNECTING_TEXT,
@@ -110,10 +111,12 @@ vi.mock('../node_modules/expo-notifications', () => ({}));
 vi.mock('expo-task-manager', () => ({ defineTask: vi.fn() }));
 vi.mock('../node_modules/expo-task-manager', () => ({ defineTask: vi.fn() }));
 vi.mock('expo-network', () => ({
+  NetworkStateType: { WIFI: 'WIFI', CELLULAR: 'CELLULAR', NONE: 'NONE' },
   getNetworkStateAsync: vi.fn(async () => ({ isConnected: true, isInternetReachable: true })),
   addNetworkStateListener: vi.fn(() => ({ remove: vi.fn() })),
 }));
 vi.mock('../node_modules/expo-network', () => ({
+  NetworkStateType: { WIFI: 'WIFI', CELLULAR: 'CELLULAR', NONE: 'NONE' },
   getNetworkStateAsync: vi.fn(async () => ({ isConnected: true, isInternetReachable: true })),
   addNetworkStateListener: vi.fn(() => ({ remove: vi.fn() })),
 }));
@@ -124,19 +127,38 @@ vi.mock('../mobile/src/services/storage', () => ({
   QUERY_CACHE_STORAGE_KEY: 'REACT_QUERY_OFFLINE_CACHE',
 }));
 
-class MockWebSocket {
-  readyState = 0; // CONNECTING
+class MockWebSocket implements WebSocket {
+  static readonly CONNECTING = 0;
+  static readonly OPEN = 1;
+  static readonly CLOSING = 2;
+  static readonly CLOSED = 3;
+  readonly CONNECTING = 0;
+  readonly OPEN = 1;
+  readonly CLOSING = 2;
+  readonly CLOSED = 3;
+  binaryType: BinaryType = 'blob';
+  readonly bufferedAmount = 0;
+  readonly extensions = '';
+  readonly protocol = '';
+  readyState: 0 | 1 | 2 | 3 = 0; // CONNECTING
   sent: string[] = [];
   closedWith: Array<{ code?: number; reason?: string }> = [];
-  onopen: (() => void) | null = null;
-  onmessage: ((e: { data: unknown }) => void) | null = null;
-  onclose: ((e: { code: number; reason?: string }) => void) | null = null;
-  onerror: (() => void) | null = null;
+  onopen: ((ev: Event) => unknown) | null = null;
+  onmessage: ((ev: MessageEvent) => unknown) | null = null;
+  onclose: ((ev: CloseEvent) => unknown) | null = null;
+  onerror: ((ev: Event) => unknown) | null = null;
 
   constructor(
     public readonly url: string,
     public readonly headers: Record<string, string>,
   ) {}
+
+  addEventListener() {}
+  removeEventListener() {}
+  dispatchEvent() {
+    return true;
+  }
+  ping() {}
 
   send(data: string) {
     this.sent.push(data);
@@ -149,18 +171,20 @@ class MockWebSocket {
 
   triggerOpen() {
     this.readyState = 1;
-    this.onopen?.();
+    this.onopen?.(new Event('open'));
   }
 
   triggerMessage(payload: unknown) {
-    this.onmessage?.({
-      data: typeof payload === 'string' ? payload : JSON.stringify(payload),
-    });
+    this.onmessage?.(
+      new MessageEvent('message', {
+        data: typeof payload === 'string' ? payload : JSON.stringify(payload),
+      }),
+    );
   }
 
   triggerClose(code: number, reason = '') {
     this.readyState = 3;
-    this.onclose?.({ code, reason });
+    this.onclose?.(new CloseEvent('close', { code, reason }));
   }
 }
 
@@ -187,8 +211,8 @@ describe('Stage 2 mobile: 426 gate, X-sYnX-Client-Id, and realtimeSync controlle
     expect(requestFulfilled).toBeDefined();
     if (!requestFulfilled) throw new Error('Missing request interceptor');
     const reqCfg = await requestFulfilled({
-      headers: {} as never,
-    } as never);
+      headers: new AxiosHeaders(),
+    });
     expect(reqCfg.headers[X_SYNX_CLIENT_ID_HEADER]).toBe(clientMod.getMobileSyncClientId());
 
     const rejectedHandler = clientMod.apiClient.interceptors.response.handlers?.[0]?.rejected;
@@ -271,7 +295,7 @@ describe('Stage 2 mobile: 426 gate, X-sYnX-Client-Id, and realtimeSync controlle
       createWebSocket: (url, headers) => {
         const ws = new MockWebSocket(url, headers);
         createdSockets.push(ws);
-        return ws as unknown as WebSocket;
+        return ws;
       },
       onDrainOutbox,
       onListRemoved,
@@ -407,7 +431,7 @@ describe('Stage 2 mobile: 426 gate, X-sYnX-Client-Id, and realtimeSync controlle
       createWebSocket: (url, headers) => {
         const ws = new MockWebSocket(url, headers);
         createdSockets.push(ws);
-        return ws as unknown as WebSocket;
+        return ws;
       },
       probeChannel: async (channel, listId) =>
         probeResults.get(`${channel}:${listId ?? ''}`) ?? 200,
@@ -551,7 +575,7 @@ describe('Stage 2 mobile: 426 gate, X-sYnX-Client-Id, and realtimeSync controlle
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const headers = new Headers(init?.headers);
       fetchCalls.push({
-        url: typeof input === 'string' ? input : input.toString(),
+        url: typeof input === 'string' ? input : input instanceof URL ? input.href : input.url,
         method: init?.method,
         auth: headers.get('Authorization'),
         clientId: headers.get('X-sYnX-Client-Id'),
@@ -570,7 +594,7 @@ describe('Stage 2 mobile: 426 gate, X-sYnX-Client-Id, and realtimeSync controlle
       createWebSocket: (url, headers) => {
         const ws = new MockWebSocket(url, headers);
         createdSockets.push(ws);
-        return ws as unknown as WebSocket;
+        return ws;
       },
       onListRemoved,
       onSessionRevoked,
@@ -672,7 +696,7 @@ describe('Stage 2 mobile: 426 gate, X-sYnX-Client-Id, and realtimeSync controlle
       createWebSocket: (url, headers) => {
         const ws = new MockWebSocket(url, headers);
         createdSockets.push(ws);
-        return ws as unknown as WebSocket;
+        return ws;
       },
       onSessionRevoked,
     });
@@ -868,7 +892,7 @@ describe('Stage 2 mobile: 426 gate, X-sYnX-Client-Id, and realtimeSync controlle
       createWebSocket: (url, headers) => {
         const ws = new MockWebSocket(url, headers);
         createdSockets.push(ws);
-        return ws as unknown as WebSocket;
+        return ws;
       },
     });
 
@@ -951,7 +975,7 @@ describe('Stage 2 mobile: 426 gate, X-sYnX-Client-Id, and realtimeSync controlle
       createWebSocket: (url, headers) => {
         const ws = new MockWebSocket(url, headers);
         createdSockets.push(ws);
-        return ws as unknown as WebSocket;
+        return ws;
       },
       onDrainOutbox,
     });
@@ -1060,7 +1084,7 @@ describe('Stage 2 mobile: 426 gate, X-sYnX-Client-Id, and realtimeSync controlle
       createWebSocket: (url, headers) => {
         const ws = new MockWebSocket(url, headers);
         createdSockets.push(ws);
-        return ws as unknown as WebSocket;
+        return ws;
       },
       onDrainOutbox,
     });
@@ -1206,7 +1230,7 @@ describe('Stage 2 mobile: 426 gate, X-sYnX-Client-Id, and realtimeSync controlle
       createWebSocket: (url, headers) => {
         const ws = new MockWebSocket(url, headers);
         createdSockets.push(ws);
-        return ws as unknown as WebSocket;
+        return ws;
       },
       onDrainOutbox,
       onStatusChange: (status) => statusHistory.push(status),
@@ -1289,12 +1313,10 @@ describe('Stage 2 mobile: 426 gate, X-sYnX-Client-Id, and realtimeSync controlle
     const { subscribeMobileNetworkStatus } = await import('../mobile/src/api/client');
     const { subscribeExpoNetworkStatus } = await import('../mobile/src/services/realtimeSync');
 
-    let listenerCb:
-      | ((state: { isConnected?: boolean | null; isInternetReachable?: boolean | null }) => void)
-      | null = null;
+    let listenerCb: Parameters<typeof Network.addNetworkStateListener>[0] | null = null;
     const removeMock = vi.fn();
     vi.mocked(Network.addNetworkStateListener).mockImplementationOnce((cb) => {
-      listenerCb = cb as typeof listenerCb;
+      listenerCb = cb;
       return { remove: removeMock };
     });
 
@@ -1329,7 +1351,8 @@ describe('Stage 2 mobile: 426 gate, X-sYnX-Client-Id, and realtimeSync controlle
     vi.mocked(Network.getNetworkStateAsync).mockResolvedValueOnce({
       isConnected: true,
       isInternetReachable: true,
-    } as Awaited<ReturnType<typeof Network.getNetworkStateAsync>>);
+      type: Network.NetworkStateType.WIFI,
+    });
     handle.probeNetworkState(false);
     await Promise.resolve();
     await Promise.resolve();

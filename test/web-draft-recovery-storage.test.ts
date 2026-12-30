@@ -73,23 +73,24 @@ const mocks = vi.hoisted(() => {
     jsxs: jsx,
     jsxDEV: jsx,
     Fragment: Symbol.for('react.fragment'),
-    useState: <T>(initial: T | (() => T)) => {
+    useState: (initial: unknown) => {
       const idx = hookIndex++;
       if (!(idx in hookStates)) {
-        hookStates[idx] = typeof initial === 'function' ? (initial as () => T)() : initial;
-      }
-      const setState = (next: T | ((prev: T) => T)) => {
         hookStates[idx] =
-          typeof next === 'function' ? (next as (prev: T) => T)(hookStates[idx] as T) : next;
+          typeof initial === 'function' ? Reflect.apply(initial, undefined, []) : initial;
+      }
+      const setState = (next: unknown) => {
+        hookStates[idx] =
+          typeof next === 'function' ? Reflect.apply(next, undefined, [hookStates[idx]]) : next;
       };
-      return [hookStates[idx] as T, setState] as const;
+      return [hookStates[idx], setState] as const;
     },
-    useRef: <T>(initial: T) => {
+    useRef: (initial: unknown) => {
       const idx = hookIndex++;
       if (!(idx in hookStates)) {
         hookStates[idx] = { current: initial };
       }
-      return hookStates[idx] as { current: T };
+      return hookStates[idx];
     },
     useCallback: <T extends (...args: unknown[]) => unknown>(fn: T) => fn,
     useEffect: (create: () => void | (() => void), deps?: unknown[]) => {
@@ -302,7 +303,7 @@ describe('Web draft recovery storage & auto-save', () => {
 
     docVisibility = 'hidden';
     for (const fn of docListeners.get('visibilitychange') ?? []) {
-      fn({} as Event);
+      fn(new Event('visibilitychange'));
     }
     expect(onSaveDraft).toHaveBeenCalledTimes(1);
     expect(onSaveDraft.mock.calls[0][0].draftValues.text).toBe('Tab killed edit');
@@ -322,7 +323,7 @@ describe('Web draft recovery storage & auto-save', () => {
     mocks.flushEffects();
 
     for (const fn of winListeners.get('pagehide') ?? []) {
-      fn({} as Event);
+      fn(new Event('pagehide'));
     }
     expect(onSaveDraft).toHaveBeenCalledTimes(1);
     expect(onSaveDraft.mock.calls[0][0].draftValues.text).toBe('Pagehide edit');

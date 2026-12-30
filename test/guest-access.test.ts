@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { env } from 'cloudflare:test';
+import { createExecutionContext, env } from 'cloudflare:test';
 import { RouterContextProvider } from 'react-router';
 import { handleApiRequest } from '../backend/api/router';
 import { getOptionalUser } from '../backend/services/auth.server';
@@ -161,11 +161,8 @@ describe('guest list cleanup', () => {
     const connectGuestSocket = async (listId: string) => {
       const provider = new RouterContextProvider();
       provider.set(cloudflareContext, {
-        env: env as unknown as Env,
-        ctx: {
-          waitUntil: () => {},
-          passThroughOnException: () => {},
-        } as unknown as ExecutionContext,
+        env,
+        ctx: createExecutionContext(),
       });
       const res = await handleApiRequest(
         new Request(`https://synx.christran.io/api/v1/lists/${listId}/ws`, {
@@ -198,7 +195,7 @@ describe('guest list cleanup', () => {
     try {
       const waitUntilCalls: Promise<unknown>[] = [];
       const deleted = await deleteExpiredGuestLists(env.DB, now, {
-        env: env as unknown as Env,
+        env,
         ctx: { waitUntil: (p) => waitUntilCalls.push(p) },
       });
       expect(deleted).toBe(1);
@@ -233,38 +230,56 @@ describe('guest list cleanup', () => {
     await insertList('guest-claimed', GUEST, now - 2 * DAY_MS, 86400);
 
     // Simulate claiming guest-claimed immediately before db.batch runs (no pre-SELECT TOCTOU window)
-    const dbProxy: D1Database = {
-      prepare: (sql: string) => env.DB.prepare(sql),
-      batch: async <T = unknown>(statements: D1PreparedStatement[]) => {
-        await env.DB.prepare(
-          "UPDATE lists SET owner_id = 'user-owner-123' WHERE id = 'guest-claimed'",
-        ).run();
-        return env.DB.batch<T>(statements);
+    const dbProxy: D1Database = new Proxy(env.DB, {
+      get(target, prop) {
+        if (prop === 'batch') {
+          return async <T = unknown>(statements: D1PreparedStatement[]) => {
+            await env.DB.prepare(
+              "UPDATE lists SET owner_id = 'user-owner-123' WHERE id = 'guest-claimed'",
+            ).run();
+            return env.DB.batch<T>(statements);
+          };
+        }
+        const value: unknown = Reflect.get(target, prop, target);
+        return typeof value === 'function' ? value.bind(target) : value;
       },
-      dump: () => env.DB.dump(),
-      exec: (sql: string) => env.DB.exec(sql),
-      withSession: (constraint?: string) => env.DB.withSession(constraint),
-    } as D1Database;
+    });
 
     const closeCalls: string[] = [];
     const doIdToName = new Map<string, string>();
-    const fakeNamespace = {
-      idFromName: (name: string) => {
-        doIdToName.set(name, name);
-        return name as unknown as DurableObjectId;
+    const fakeNamespace: Env['LIST_SYNC_DO'] = new Proxy(env.LIST_SYNC_DO, {
+      get(target, prop) {
+        if (prop === 'idFromName') {
+          return (name: string) => {
+            const id = target.idFromName(name);
+            doIdToName.set(String(id), name);
+            return id;
+          };
+        }
+        if (prop === 'get') {
+          return (id: DurableObjectId) => {
+            const name = doIdToName.get(String(id)) ?? String(id);
+            const stub = target.get(id);
+            return new Proxy(stub, {
+              get(stubTarget, stubProp) {
+                if (stubProp === 'closeListDeleted') {
+                  return vi.fn(async (listId: string) => {
+                    closeCalls.push(listId);
+                    if (name === 'list:guest-expired') {
+                      throw new Error('DO RPC transient failure');
+                    }
+                  });
+                }
+                const value: unknown = Reflect.get(stubTarget, stubProp, stubTarget);
+                return typeof value === 'function' ? value.bind(stubTarget) : value;
+              },
+            });
+          };
+        }
+        const value: unknown = Reflect.get(target, prop, target);
+        return typeof value === 'function' ? value.bind(target) : value;
       },
-      get: (id: DurableObjectId) => {
-        const name = doIdToName.get(String(id)) ?? String(id);
-        return {
-          closeListDeleted: vi.fn(async (listId: string) => {
-            closeCalls.push(listId);
-            if (name === 'list:guest-expired') {
-              throw new Error('DO RPC transient failure');
-            }
-          }),
-        };
-      },
-    } as unknown as Env['LIST_SYNC_DO'];
+    });
 
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
@@ -299,21 +314,39 @@ describe('guest list cleanup', () => {
     let inFlight = 0;
     let maxInFlight = 0;
     const doIdToName = new Map<string, string>();
-    const fakeNamespace = {
-      idFromName: (name: string) => {
-        doIdToName.set(name, name);
-        return name as unknown as DurableObjectId;
+    const fakeNamespace: Env['LIST_SYNC_DO'] = new Proxy(env.LIST_SYNC_DO, {
+      get(target, prop) {
+        if (prop === 'idFromName') {
+          return (name: string) => {
+            const id = target.idFromName(name);
+            doIdToName.set(String(id), name);
+            return id;
+          };
+        }
+        if (prop === 'get') {
+          return (id: DurableObjectId) => {
+            const stub = target.get(id);
+            return new Proxy(stub, {
+              get(stubTarget, stubProp) {
+                if (stubProp === 'closeListDeleted') {
+                  return vi.fn(async (listId: string) => {
+                    inFlight += 1;
+                    maxInFlight = Math.max(maxInFlight, inFlight);
+                    closeCalls.push(listId);
+                    await Promise.resolve();
+                    inFlight -= 1;
+                  });
+                }
+                const value: unknown = Reflect.get(stubTarget, stubProp, stubTarget);
+                return typeof value === 'function' ? value.bind(stubTarget) : value;
+              },
+            });
+          };
+        }
+        const value: unknown = Reflect.get(target, prop, target);
+        return typeof value === 'function' ? value.bind(target) : value;
       },
-      get: () => ({
-        closeListDeleted: vi.fn(async (listId: string) => {
-          inFlight += 1;
-          maxInFlight = Math.max(maxInFlight, inFlight);
-          closeCalls.push(listId);
-          await Promise.resolve();
-          inFlight -= 1;
-        }),
-      }),
-    } as unknown as Env['LIST_SYNC_DO'];
+    });
 
     const waitUntilCalls: Promise<unknown>[] = [];
     const deleted = await deleteExpiredGuestLists(env.DB, now, {

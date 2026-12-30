@@ -373,17 +373,42 @@ function containsUndefined(value: unknown): boolean {
   return false;
 }
 
-describe('toNativeWidgetProps (Android bridge safety)', () => {
-  const list: TodoList = {
-    id: 'list-1',
-    name: 'Groceries',
+function makeNativeList(id: string, name: string): TodoList {
+  return {
+    id,
+    name,
+    ownerId: 'user-1',
+    createdAt: 1000,
+    shareMode: 'private',
     isOwner: true,
     canEdit: true,
-  } as TodoList;
-  const todos = [
-    { id: 't1', listId: 'list-1', text: 'Milk', completed: false, createdAt: 1 },
-    { id: 't2', listId: 'list-1', text: 'Eggs', completed: true, createdAt: 2 },
-  ] as TodoItem[];
+  };
+}
+
+describe('toNativeWidgetProps (Android bridge safety)', () => {
+  const list: TodoList = makeNativeList('list-1', 'Groceries');
+  const todos: TodoItem[] = [
+    {
+      id: 't1',
+      listId: 'list-1',
+      text: 'Milk',
+      completed: false,
+      priority: 'none',
+      recurrence: 'none',
+      reminderSent: false,
+      createdAt: 1,
+    },
+    {
+      id: 't2',
+      listId: 'list-1',
+      text: 'Eggs',
+      completed: true,
+      priority: 'none',
+      recurrence: 'none',
+      reminderSent: false,
+      createdAt: 2,
+    },
+  ];
 
   it('built snapshots contain undefined fields that the native bridge rejects', () => {
     expect(containsUndefined(buildListWidgetSnapshot(list, todos))).toBe(true);
@@ -408,7 +433,7 @@ describe('toNativeWidgetProps (Android bridge safety)', () => {
       b: undefined,
       c: [{ x: undefined, y: 'ok' }, undefined, false],
       d: { e: null, f: NaN, g: Infinity },
-    } as Record<string, unknown>);
+    });
     expect(clean).toEqual({
       a: 1,
       c: [{ y: 'ok' }, false],
@@ -419,19 +444,13 @@ describe('toNativeWidgetProps (Android bridge safety)', () => {
 
 describe('list widget title', () => {
   it("drops a leading category emoji from the list name so the header doesn't repeat it", () => {
-    const snap = buildListWidgetSnapshot(
-      { id: 'l1', name: '📋 Various', isOwner: true, canEdit: true } as TodoList,
-      [],
-    );
+    const snap = buildListWidgetSnapshot(makeNativeList('l1', '📋 Various'), []);
     expect(snap.listTitle).toBe('Various');
     expect(`${snap.categoryEmoji} ${snap.listTitle}`).toBe('📋 Various');
   });
 
   it('keeps names without a leading emoji unchanged', () => {
-    const snap = buildListWidgetSnapshot(
-      { id: 'l2', name: 'Groceries', isOwner: true, canEdit: true } as TodoList,
-      [],
-    );
+    const snap = buildListWidgetSnapshot(makeNativeList('l2', 'Groceries'), []);
     expect(snap.listTitle).toBe('Groceries');
   });
 });

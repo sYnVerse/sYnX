@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { QueryClient } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import {
   buildListWidgetSnapshot,
@@ -216,26 +217,27 @@ interface WidgetElementNode {
   };
 }
 
+function isWidgetElementNode(node: unknown): node is WidgetElementNode {
+  return typeof node === 'object' && node !== null && 'type' in node && 'props' in node;
+}
+
+function isRenderFn(value: unknown): value is (props: Record<string, unknown>) => unknown {
+  return typeof value === 'function';
+}
+
 function normalizeWidgetTree(node: unknown): unknown {
-  while (
-    node &&
-    typeof node === 'object' &&
-    'type' in node &&
-    typeof (node as WidgetElementNode).type === 'function'
-  ) {
-    const el = node as WidgetElementNode;
-    node = (el.type as (props: Record<string, unknown>) => unknown)(el.props);
+  while (isWidgetElementNode(node) && isRenderFn(node.type)) {
+    node = node.type(node.props);
   }
   if (Array.isArray(node)) {
     return node.flat(Infinity).map((c) => normalizeWidgetTree(c));
   }
-  if (node && typeof node === 'object' && 'type' in node && 'props' in node) {
-    const el = node as WidgetElementNode;
-    const props = { ...el.props };
+  if (isWidgetElementNode(node)) {
+    const props = { ...node.props };
     if ('children' in props) {
       props.children = normalizeWidgetTree(props.children);
     }
-    return { ...el, props };
+    return { ...node, props };
   }
   return node;
 }
@@ -249,16 +251,23 @@ function findButtonByTarget(node: unknown, target: string): WidgetElementNode | 
     }
     return null;
   }
-  if (typeof node === 'object' && 'type' in node && 'props' in node) {
-    const el = node as WidgetElementNode;
-    if (el.type === 'Button' && el.props.target === target) return el;
-    if ('children' in el.props) return findButtonByTarget(el.props.children, target);
+  if (isWidgetElementNode(node)) {
+    if (node.type === 'Button' && node.props.target === target) return node;
+    if ('children' in node.props) return findButtonByTarget(node.props.children, target);
   }
   return null;
 }
 
+function isListWidgetSnapshot(value: unknown): value is ListWidgetSnapshot {
+  return typeof value === 'object' && value !== null && 'listId' in value && 'tasks' in value;
+}
+
 function getPinnedSnapshot(): ListWidgetSnapshot {
-  return mocks.widgetSnapshots.get('PinnedListWidget') as unknown as ListWidgetSnapshot;
+  const snap = mocks.widgetSnapshots.get('PinnedListWidget');
+  if (!isListWidgetSnapshot(snap)) {
+    throw new Error('Expected PinnedListWidget snapshot');
+  }
+  return snap;
 }
 
 function simulateNativeWidgetTap(target: string, at: number): void {
@@ -275,7 +284,7 @@ function simulateNativeWidgetTap(target: string, at: number): void {
       pinnedListWidgetHandle.updateSnapshot({
         ...prevSnap,
         ...updated,
-      } as ListWidgetSnapshot);
+      });
     }
   } finally {
     nowSpy.mockRestore();
@@ -283,28 +292,16 @@ function simulateNativeWidgetTap(target: string, at: number): void {
 }
 
 function createFakeQueryClient(initialList: TodoList, initialTodos: TodoItem[]) {
-  const data = new Map<string, unknown>([
-    [JSON.stringify(['list_meta', initialList.id]), initialList],
-    [JSON.stringify(['todos', initialList.id]), initialTodos],
-  ]);
-
-  const qc = {
-    getQueryData: (key: unknown[]) => data.get(JSON.stringify(key)),
-    setQueryData: (key: unknown[], updater: unknown) => {
-      const k = JSON.stringify(key);
-      const prev = data.get(k);
-      const next =
-        typeof updater === 'function' ? (updater as (p: unknown) => unknown)(prev) : updater;
-      data.set(k, next);
-      return next;
+  const qc = new QueryClient();
+  qc.setQueryData(['list_meta', initialList.id], initialList);
+  qc.setQueryData(['todos', initialList.id], initialTodos);
+  const data = {
+    get: (key: string) => {
+      const parsed: unknown = JSON.parse(key);
+      return Array.isArray(parsed) ? qc.getQueryData(parsed) : undefined;
     },
-    invalidateQueries: vi.fn(async () => undefined),
-    getQueryCache: () => ({
-      subscribe: () => () => undefined,
-    }),
   };
-
-  return { qc: qc as unknown as Parameters<typeof startWidgetSyncService>[0], data };
+  return { qc, data };
 }
 
 const sampleList: TodoList = {

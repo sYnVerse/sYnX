@@ -1,16 +1,18 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { RouterContextProvider } from 'react-router';
-import { env as workerEnv } from 'cloudflare:test';
+import { createExecutionContext, env as workerEnv } from 'cloudflare:test';
 import { handleApiRequest } from '../backend/api/router';
 import { cloudflareContext } from '../backend/services/context.server';
 import { apiAuthContext } from '../backend/services/auth-context.server';
 import * as authServer from '../backend/services/auth.server';
 
-function createProvider(envOverrides: Record<string, unknown> = {}): RouterContextProvider {
+function createProvider(
+  envOverrides: Partial<Env> & { ALLOW_DEV_TEST_AUTH?: string } = {},
+): RouterContextProvider {
   const provider = new RouterContextProvider();
   provider.set(cloudflareContext, {
-    env: { DB: workerEnv.DB, ...envOverrides } as unknown as Env,
-    ctx: { waitUntil: vi.fn(), passThroughOnException: vi.fn() } as unknown as ExecutionContext,
+    env: { ...workerEnv, ...envOverrides },
+    ctx: createExecutionContext(),
   });
   return provider;
 }
@@ -55,8 +57,10 @@ describe('backend/api/router handleApiRequest (#193)', () => {
       createProvider(),
     );
     expect(getRes?.status).toBe(200);
-    const body = (await getRes?.json()) as { latest?: unknown };
-    expect(body.latest).toBeTruthy();
+    const body: unknown = await getRes?.json();
+    expect(
+      body && typeof body === 'object' && 'latest' in body ? body.latest : undefined,
+    ).toBeTruthy();
 
     const trailingRes = await handleApiRequest(
       new Request('https://synx.christran.io/api/v1/mobile/version/'),
