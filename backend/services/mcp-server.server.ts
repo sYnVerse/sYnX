@@ -42,7 +42,26 @@ export const MCP_SCOPES_SUPPORTED = [
 export const MCP_SERVER_INFO = {
   name: 'synx-mcp',
   title: 'sYnX Task & Wishlist Server',
+  description: 'Real-time collaborative task lists, smart scheduling, and spoiler-free wishlists.',
+  websiteUrl: 'https://synx.christran.io',
   version: '1.0.0',
+  icons: [
+    {
+      src: 'https://synx.christran.io/icon-192.png',
+      mimeType: 'image/png',
+      sizes: ['192x192'],
+    },
+    {
+      src: 'https://synx.christran.io/icon-512.png',
+      mimeType: 'image/png',
+      sizes: ['512x512'],
+    },
+    {
+      src: 'https://synx.christran.io/favicon.svg',
+      mimeType: 'image/svg+xml',
+      sizes: ['any'],
+    },
+  ],
 } as const;
 
 export const MCP_SUPPORTED_PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'] as const;
@@ -331,6 +350,7 @@ export function handleOAuthProtectedResourceMetadata(
     request,
     {
       resource: MCP_RESOURCE_URL,
+      resource_name: MCP_SERVER_INFO.title,
       authorization_servers: [resolveIssuer(env)],
       bearer_methods_supported: ['header'],
       scopes_supported: [...MCP_SCOPES_SUPPORTED],
@@ -389,7 +409,10 @@ export function handleMcpManifest(request: Request, env: McpEnv | null | undefin
     {
       name: MCP_SERVER_INFO.name,
       title: MCP_SERVER_INFO.title,
+      description: MCP_SERVER_INFO.description,
+      websiteUrl: MCP_SERVER_INFO.websiteUrl,
       version: MCP_SERVER_INFO.version,
+      icons: MCP_SERVER_INFO.icons,
       protocolVersion: MCP_LATEST_PROTOCOL_VERSION,
       supportedProtocolVersions: [...MCP_SUPPORTED_PROTOCOL_VERSIONS],
       endpoint: MCP_RESOURCE_URL,
@@ -405,6 +428,11 @@ export function handleMcpManifest(request: Request, env: McpEnv | null | undefin
       servers: [
         {
           name: MCP_SERVER_INFO.name,
+          title: MCP_SERVER_INFO.title,
+          description: MCP_SERVER_INFO.description,
+          websiteUrl: MCP_SERVER_INFO.websiteUrl,
+          version: MCP_SERVER_INFO.version,
+          icons: MCP_SERVER_INFO.icons,
           url: MCP_RESOURCE_URL,
           transport: 'streamable-http',
           capabilities: {
