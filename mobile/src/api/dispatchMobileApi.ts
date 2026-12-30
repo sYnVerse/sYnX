@@ -40,5 +40,9 @@ export function dispatchMobileApi<T = unknown>(
         : body !== undefined
           ? client.patch<T>(endpoint.path, body)
           : client.patch<T>(endpoint.path);
+    default: {
+      const exhaustive: never = endpoint.method;
+      throw new Error(`Unsupported HTTP method: ${String(exhaustive)}`);
+    }
   }
 }

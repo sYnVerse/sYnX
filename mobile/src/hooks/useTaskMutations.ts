@@ -28,6 +28,7 @@ import {
   advanceTaskBaseline,
   findTodoInCache,
   formatRollbackError,
+  getErrorResponse,
   patchTodosCache,
   restoreTodoInCache,
   useSlowPendingTracker,
@@ -203,7 +204,7 @@ export function useTaskMutations(listId: string, options?: UseTaskMutationsOptio
       return {
         id,
         pendingApproval: Boolean(res.data?.pendingApproval),
-        message: res.data?.message as string | undefined,
+        message: res.data?.message,
       };
     },
     onMutate: async (vars) => {
@@ -268,8 +269,8 @@ export function useTaskMutations(listId: string, options?: UseTaskMutationsOptio
         queryClient.setQueryData<TodoItem[]>(['todos', listId], (old) =>
           patchTodosCache(old, result.id, (item) => ({ ...item, pendingDelete: true })),
         );
-        queryClient.invalidateQueries({ queryKey: ['todos', listId] });
-        queryClient.invalidateQueries({ queryKey: ['delete-requests', listId] });
+        void queryClient.invalidateQueries({ queryKey: ['todos', listId] });
+        void queryClient.invalidateQueries({ queryKey: ['delete-requests', listId] });
         return;
       }
       if (result.id) {
@@ -278,8 +279,8 @@ export function useTaskMutations(listId: string, options?: UseTaskMutationsOptio
         );
         removeTaskFromNativeCalendar(result.id).catch(() => {});
       }
-      queryClient.invalidateQueries({ queryKey: ['todos', listId] });
-      queryClient.invalidateQueries({ queryKey: ['delete-requests', listId] });
+      void queryClient.invalidateQueries({ queryKey: ['todos', listId] });
+      void queryClient.invalidateQueries({ queryKey: ['delete-requests', listId] });
     },
     onError: (e, vars, context) => {
       if (context?.skipped) return;
@@ -289,7 +290,7 @@ export function useTaskMutations(listId: string, options?: UseTaskMutationsOptio
           queryClient.setQueryData<TodoItem[]>(['todos', listId], (old) =>
             restoreRemovedTodosInCache(old, context.removedItems, context.removedNested),
           );
-          queryClient.invalidateQueries({ queryKey: ['todos', listId] });
+          void queryClient.invalidateQueries({ queryKey: ['todos', listId] });
         } else {
           queryClient.setQueryData<TodoItem[]>(['todos', listId], (old) =>
             patchTodosCache(old, id, (item) => ({
@@ -311,19 +312,22 @@ export function useTaskMutations(listId: string, options?: UseTaskMutationsOptio
       requestId: string;
       decision: 'approve' | 'decline';
     }) => {
-      const res = await callMobileApi(API_ENDPOINTS.deleteRequests.decide(requestId), { decision });
-      return res.data as { decision: string; listId?: string; targetType?: string };
+      const res = await callMobileApi<{ decision: string; listId?: string; targetType?: string }>(
+        API_ENDPOINTS.deleteRequests.decide(requestId),
+        { decision },
+      );
+      return res.data;
     },
     onMutate: () => {
       triggerSuccessHaptic(hapticsEnabled);
     },
     onSuccess: (data) => {
       showSuccess(data.decision === 'approve' ? 'Delete approved' : 'Delete declined');
-      queryClient.invalidateQueries({ queryKey: ['todos', listId] });
-      queryClient.invalidateQueries({ queryKey: ['delete-requests', listId] });
-      queryClient.invalidateQueries({ queryKey: ['lists'] });
+      void queryClient.invalidateQueries({ queryKey: ['todos', listId] });
+      void queryClient.invalidateQueries({ queryKey: ['delete-requests', listId] });
+      void queryClient.invalidateQueries({ queryKey: ['lists'] });
       if (data.targetType === 'list') {
-        queryClient.invalidateQueries({ queryKey: ['list_meta', listId] });
+        void queryClient.invalidateQueries({ queryKey: ['list_meta', listId] });
       }
     },
     onError: (e) => onMutationError(e, "Couldn't update delete request"),
@@ -342,7 +346,7 @@ export function useTaskMutations(listId: string, options?: UseTaskMutationsOptio
         { ...newTodo, listId: targetListId },
       );
       return {
-        todo: res.data.todo as TodoItem,
+        todo: res.data.todo,
         unarchivedList: Boolean(res.data?.unarchivedList),
       };
     },
@@ -394,11 +398,11 @@ export function useTaskMutations(listId: string, options?: UseTaskMutationsOptio
         >(['list_meta', targetListId], (old) =>
           old ? { ...old, isArchived: false, archivedAt: null } : old,
         );
-        queryClient.invalidateQueries({ queryKey: ['lists'] });
-        queryClient.invalidateQueries({ queryKey: ['list_meta', targetListId] });
+        void queryClient.invalidateQueries({ queryKey: ['lists'] });
+        void queryClient.invalidateQueries({ queryKey: ['list_meta', targetListId] });
         showSuccess('List unarchived');
       }
-      queryClient.invalidateQueries({ queryKey: ['todos', targetListId] });
+      void queryClient.invalidateQueries({ queryKey: ['todos', targetListId] });
     },
     onError: (e, vars, context) => {
       const targetListId = vars?.listId || listId;
@@ -431,7 +435,7 @@ export function useTaskMutations(listId: string, options?: UseTaskMutationsOptio
         );
       }
       const res = await callMobileApi<{ todo: TodoItem }>(API_ENDPOINTS.todos.update(id), payload);
-      return res.data.todo as TodoItem;
+      return res.data.todo;
     },
     onMutate: async ({ id, payload }) => {
       if (isTempTodoId(id)) {
@@ -460,10 +464,9 @@ export function useTaskMutations(listId: string, options?: UseTaskMutationsOptio
 
       const applyOptimistic = () => {
         if (!listId) return;
-        const { updateRecurrenceAnchor, ...restPatch } = (payload || {}) as Partial<TodoItem> & {
-          reminderAt?: number | null;
-          updateRecurrenceAnchor?: boolean;
-        };
+        const { updateRecurrenceAnchor, ...rawPatch } = payload;
+        const restPatch = { ...rawPatch };
+        delete restPatch.baseFields;
         const buildOptimisticTodo = (item: TodoItem, extra?: Partial<TodoItem>): TodoItem => {
           const nextReminderAt =
             restPatch.reminderAt === null ? undefined : (restPatch.reminderAt ?? item.reminderAt);
@@ -579,7 +582,7 @@ export function useTaskMutations(listId: string, options?: UseTaskMutationsOptio
               return [...existing, updatedTodo];
             });
           }
-          queryClient.invalidateQueries({ queryKey: ['todos', movedToListId] });
+          void queryClient.invalidateQueries({ queryKey: ['todos', movedToListId] });
           void import('../services/widgetSync')
             .then(({ syncAllWidgets }) => syncAllWidgets(queryClient))
             .catch(() => {});
@@ -597,7 +600,7 @@ export function useTaskMutations(listId: string, options?: UseTaskMutationsOptio
         }).catch(() => {});
       }
       if (listId && totalUpdateInFlightRef.current <= 1) {
-        queryClient.invalidateQueries({ queryKey: ['todos', listId] });
+        void queryClient.invalidateQueries({ queryKey: ['todos', listId] });
       }
     },
     onError: (error, vars, context) => {
@@ -614,7 +617,7 @@ export function useTaskMutations(listId: string, options?: UseTaskMutationsOptio
           queryClient.setQueryData<TodoItem[]>(['todos', movedToListId], (old) =>
             removeTaskFromTodosCache(old, vars.id),
           );
-          queryClient.invalidateQueries({ queryKey: ['todos', movedToListId] });
+          void queryClient.invalidateQueries({ queryKey: ['todos', movedToListId] });
         }
       };
 
@@ -623,8 +626,7 @@ export function useTaskMutations(listId: string, options?: UseTaskMutationsOptio
           ...vars.modalDraft,
           seq: context?.seq,
         };
-        const response = (error as { response?: { status?: number; data?: unknown } } | undefined)
-          ?.response;
+        const response = getErrorResponse(error);
         if (response?.status === 409 && isVersionConflictPayload(response.data)) {
           const serverTodo = response.data.todo;
           if (isLatestSeq) {
@@ -652,7 +654,7 @@ export function useTaskMutations(listId: string, options?: UseTaskMutationsOptio
               queryClient.setQueryData<TodoItem[]>(['todos', listId], (old) =>
                 removeTaskFromTodosCache(old, vars.id),
               );
-              queryClient.invalidateQueries({ queryKey: ['todos', listId] });
+              void queryClient.invalidateQueries({ queryKey: ['todos', listId] });
             }
             removeTaskFromNativeCalendar(vars.id).catch(() => {});
           }
@@ -676,7 +678,7 @@ export function useTaskMutations(listId: string, options?: UseTaskMutationsOptio
             }
           }
           if (listId) {
-            queryClient.invalidateQueries({ queryKey: ['todos', listId] });
+            void queryClient.invalidateQueries({ queryKey: ['todos', listId] });
           }
         }
         triggerErrorHaptic(hapticsEnabled);
@@ -721,7 +723,7 @@ export function useTaskMutations(listId: string, options?: UseTaskMutationsOptio
       }
       if (needsReconcileRef.current && listId && inFlightCountByIdRef.current.size === 0) {
         needsReconcileRef.current = false;
-        queryClient.invalidateQueries({ queryKey: ['todos', listId] });
+        void queryClient.invalidateQueries({ queryKey: ['todos', listId] });
       }
       if (context?.seq !== seqByIdRef.current.get(vars.id)) return;
       finishSlowTracking(vars.id);
@@ -745,7 +747,7 @@ export function useTaskMutations(listId: string, options?: UseTaskMutationsOptio
         parentId,
         orderedIds,
       });
-      return res.data?.todos as TodoItem[] | undefined;
+      return res.data?.todos;
     },
     onMutate: async ({ orderedIds, parentId = null }) => {
       if (orderedIds.some(isTempTodoId)) {
@@ -777,8 +779,8 @@ export function useTaskMutations(listId: string, options?: UseTaskMutationsOptio
         queryClient.setQueryData<TodoItem[]>(['todos', listId], todos);
       }
       if (listId) {
-        queryClient.invalidateQueries({ queryKey: ['todos', listId] });
-        queryClient.invalidateQueries({ queryKey: ['active_list_todos_preview', listId] });
+        void queryClient.invalidateQueries({ queryKey: ['todos', listId] });
+        void queryClient.invalidateQueries({ queryKey: ['active_list_todos_preview', listId] });
       }
     },
     onError: (e, _vars, context) => {
@@ -788,7 +790,7 @@ export function useTaskMutations(listId: string, options?: UseTaskMutationsOptio
         queryClient.setQueryData<TodoItem[]>(['todos', listId], context.previousTodos);
       }
       if (listId) {
-        queryClient.invalidateQueries({ queryKey: ['todos', listId] });
+        void queryClient.invalidateQueries({ queryKey: ['todos', listId] });
       }
       onMutationError(e, "Couldn't reorder tasks");
     },

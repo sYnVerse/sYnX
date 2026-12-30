@@ -133,7 +133,7 @@ export function useListMutations(options?: UseListMutationsOptions) {
       if (isWishlist !== undefined) payload.isWishlist = isWishlist;
       if (hideClaimsFromOwner !== undefined) payload.hideClaimsFromOwner = hideClaimsFromOwner;
       const res = await callMobileApi<{ list?: TodoList }>(API_ENDPOINTS.lists.update(id), payload);
-      return res.data?.list as TodoList | undefined;
+      return res.data?.list;
     },
     onMutate: async ({ id, name, category, isWishlist, hideClaimsFromOwner }) => {
       triggerImpactHaptic(hapticsEnabled);
@@ -216,17 +216,18 @@ export function useListMutations(options?: UseListMutationsOptions) {
       queryClient.setQueryData<TodoList>(['list_meta', variables.id], (old) =>
         old ? { ...old, ...nextPatch } : updatedList,
       );
-      queryClient.invalidateQueries({ queryKey: ['lists'] });
-      queryClient.invalidateQueries({ queryKey: ['list_meta', variables.id] });
+      void queryClient.invalidateQueries({ queryKey: ['lists'] });
+      void queryClient.invalidateQueries({ queryKey: ['list_meta', variables.id] });
       showSuccess('List updated');
-      const resolved =
-        updatedList ??
-        context?.fallbackList ??
-        ({
+      const resolved: TodoList = updatedList ??
+        context?.fallbackList ?? {
           id: variables.id,
           name: variables.name,
           category: variables.category ?? null,
-        } as TodoList);
+          ownerId: '',
+          createdAt: Date.now(),
+          shareMode: 'private',
+        };
       options?.onUpdateSuccess?.(resolved);
     },
     onError: (e, variables, context) => {
@@ -251,8 +252,8 @@ export function useListMutations(options?: UseListMutationsOptions) {
           old ? { ...old, ...revertPatch } : old,
         );
       }
-      queryClient.invalidateQueries({ queryKey: ['lists'] });
-      queryClient.invalidateQueries({ queryKey: ['list_meta', variables.id] });
+      void queryClient.invalidateQueries({ queryKey: ['lists'] });
+      void queryClient.invalidateQueries({ queryKey: ['list_meta', variables.id] });
       triggerErrorHaptic(hapticsEnabled);
       showError(getErrorMessage(e, "Couldn't update list"));
     },
@@ -267,12 +268,17 @@ export function useListMutations(options?: UseListMutationsOptions) {
     },
   });
 
-  const shareModeMutation = useMutation<TodoList, unknown, ShareModeVars, ShareModeContext>({
+  const shareModeMutation = useMutation<
+    TodoList | undefined,
+    unknown,
+    ShareModeVars,
+    ShareModeContext
+  >({
     mutationFn: async ({ id, shareMode }: ShareModeVars) => {
       const res = await callMobileApi<{ list?: TodoList }>(API_ENDPOINTS.lists.shareMode(id), {
         shareMode,
       });
-      return res.data?.list as TodoList;
+      return res.data?.list;
     },
     onMutate: async ({ id, shareMode }) => {
       triggerImpactHaptic(hapticsEnabled);
@@ -325,8 +331,8 @@ export function useListMutations(options?: UseListMutationsOptions) {
         queryClient.setQueryData<TodoList>(['list_meta', updatedList.id], (old) =>
           old ? { ...old, ...updatedList } : updatedList,
         );
-        queryClient.invalidateQueries({ queryKey: ['lists'] });
-        queryClient.invalidateQueries({ queryKey: ['list_meta', updatedList.id] });
+        void queryClient.invalidateQueries({ queryKey: ['lists'] });
+        void queryClient.invalidateQueries({ queryKey: ['list_meta', updatedList.id] });
         if (
           variables.notifySharedName &&
           updatedList.shareMode &&
@@ -372,7 +378,7 @@ export function useListMutations(options?: UseListMutationsOptions) {
   const archiveListMutation = useMutation<ArchiveListResult, unknown, string, ArchiveListContext>({
     mutationFn: async (id: string) => {
       const res = await callMobileApi<{ archivedAt?: number }>(API_ENDPOINTS.lists.archive(id));
-      return { id, archivedAt: (res.data?.archivedAt as number | undefined) ?? Date.now() };
+      return { id, archivedAt: res.data?.archivedAt ?? Date.now() };
     },
     onMutate: async (id: string) => {
       triggerImpactHaptic(hapticsEnabled);
@@ -421,8 +427,8 @@ export function useListMutations(options?: UseListMutationsOptions) {
           ? old.map((l) => (l.id === archivedId ? { ...l, isArchived: true, archivedAt } : l))
           : old,
       );
-      queryClient.invalidateQueries({ queryKey: ['lists'] });
-      queryClient.invalidateQueries({ queryKey: ['list_meta', archivedId] });
+      void queryClient.invalidateQueries({ queryKey: ['lists'] });
+      void queryClient.invalidateQueries({ queryKey: ['list_meta', archivedId] });
       options?.onArchiveSuccess?.(archivedId);
     },
     onError: (e, id, context) => {
@@ -445,7 +451,7 @@ export function useListMutations(options?: UseListMutationsOptions) {
             : old,
         );
       }
-      queryClient.invalidateQueries({ queryKey: ['lists'] });
+      void queryClient.invalidateQueries({ queryKey: ['lists'] });
       options?.onArchiveErrorRollback?.(id);
       triggerErrorHaptic(hapticsEnabled);
       showError(getErrorMessage(e, "Couldn't archive list"));
@@ -492,8 +498,8 @@ export function useListMutations(options?: UseListMutationsOptions) {
       return { id, ...snapshot };
     },
     onSuccess: (unarchivedId) => {
-      queryClient.invalidateQueries({ queryKey: ['lists'] });
-      queryClient.invalidateQueries({ queryKey: ['list_meta', unarchivedId] });
+      void queryClient.invalidateQueries({ queryKey: ['lists'] });
+      void queryClient.invalidateQueries({ queryKey: ['list_meta', unarchivedId] });
       options?.onUnarchiveSuccess?.(unarchivedId);
     },
     onError: (e, id, context) => {
@@ -516,7 +522,7 @@ export function useListMutations(options?: UseListMutationsOptions) {
             : old,
         );
       }
-      queryClient.invalidateQueries({ queryKey: ['lists'] });
+      void queryClient.invalidateQueries({ queryKey: ['lists'] });
       triggerErrorHaptic(hapticsEnabled);
       showError(getErrorMessage(e, "Couldn't unarchive list"));
     },
@@ -536,7 +542,7 @@ export function useListMutations(options?: UseListMutationsOptions) {
       return {
         id,
         pendingApproval: Boolean(res.data?.pendingApproval),
-        message: res.data?.message as string | undefined,
+        message: res.data?.message,
       };
     },
     onMutate: async (vars: DeleteListVars) => {
@@ -582,7 +588,7 @@ export function useListMutations(options?: UseListMutationsOptions) {
             );
           }
         }
-        queryClient.invalidateQueries({ queryKey: ['delete-requests', result.id] });
+        void queryClient.invalidateQueries({ queryKey: ['delete-requests', result.id] });
         options?.onDeleteSuccess?.(result);
         return;
       }
@@ -592,8 +598,8 @@ export function useListMutations(options?: UseListMutationsOptions) {
       queryClient.setQueryData<TodoList[]>(['lists', 'archived'], (old) =>
         old ? old.filter((l) => l.id !== result.id) : old,
       );
-      queryClient.invalidateQueries({ queryKey: ['lists'] });
-      queryClient.invalidateQueries({ queryKey: ['todos', result.id] });
+      void queryClient.invalidateQueries({ queryKey: ['lists'] });
+      void queryClient.invalidateQueries({ queryKey: ['todos', result.id] });
       options?.onDeleteSuccess?.(result);
     },
     onError: (e, vars, context) => {
@@ -610,7 +616,7 @@ export function useListMutations(options?: UseListMutationsOptions) {
           );
         }
       }
-      queryClient.invalidateQueries({ queryKey: ['lists'] });
+      void queryClient.invalidateQueries({ queryKey: ['lists'] });
       options?.onDeleteErrorRollback?.(id);
       triggerErrorHaptic(hapticsEnabled);
       showError(getErrorMessage(e, "Couldn't delete list"));
@@ -642,7 +648,7 @@ export function useListMutations(options?: UseListMutationsOptions) {
       return { id, ...snapshot };
     },
     onSuccess: (removedId) => {
-      queryClient.invalidateQueries({ queryKey: ['lists'] });
+      void queryClient.invalidateQueries({ queryKey: ['lists'] });
       options?.onRemoveSharedSuccess?.(removedId);
     },
     onError: (e, id, context) => {
@@ -658,7 +664,7 @@ export function useListMutations(options?: UseListMutationsOptions) {
           );
         }
       }
-      queryClient.invalidateQueries({ queryKey: ['lists'] });
+      void queryClient.invalidateQueries({ queryKey: ['lists'] });
       options?.onRemoveSharedErrorRollback?.(id);
       triggerErrorHaptic(hapticsEnabled);
       showError(getErrorMessage(e, "Couldn't remove shared list"));
@@ -697,7 +703,7 @@ export function useListMutations(options?: UseListMutationsOptions) {
       return { id, previousMuted };
     },
     onSuccess: ({ notificationsMuted }) => {
-      queryClient.invalidateQueries({ queryKey: ['lists'] });
+      void queryClient.invalidateQueries({ queryKey: ['lists'] });
       showSuccess(
         notificationsMuted
           ? 'Notifications muted for this list'
@@ -717,7 +723,7 @@ export function useListMutations(options?: UseListMutationsOptions) {
             : old,
         );
       }
-      queryClient.invalidateQueries({ queryKey: ['lists'] });
+      void queryClient.invalidateQueries({ queryKey: ['lists'] });
       triggerErrorHaptic(hapticsEnabled);
       showError(getErrorMessage(e, "Couldn't update notification preference"));
     },

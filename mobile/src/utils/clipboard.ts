@@ -21,7 +21,7 @@ export async function copyToClipboard(
 
   try {
     const copied = await Clipboard.setStringAsync(text);
-    if (copied === false) {
+    if (!copied) {
       triggerErrorHaptic(hapticsEnabled);
       options?.showError?.("Couldn't copy to clipboard");
       return false;

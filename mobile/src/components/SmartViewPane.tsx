@@ -272,7 +272,7 @@ export const SmartViewPane: React.FC<SmartViewPaneProps> = ({
   }, [dismissToast, pendingDeleteController]);
 
   useEffect(() => {
-    if (!isSelectionMode && !onBack) return;
+    if (!isSelectionMode && !onBack) return undefined;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       if (isSelectionMode) {
         exitSelectionMode();
@@ -954,7 +954,7 @@ export const SmartViewPane: React.FC<SmartViewPaneProps> = ({
                     ) : null}
                     <ChristmasSparkleBurst
                       triggerSeq={sparkleState?.taskId === task.id ? sparkleState.seq : 0}
-                      enabled={Boolean(festiveAnimationsActive)}
+                      enabled={festiveAnimationsActive}
                     />
                   </TouchableOpacity>
 
@@ -1173,7 +1173,7 @@ export const SmartViewPane: React.FC<SmartViewPaneProps> = ({
                             {sub.completed ? <Check size={10} color="#FFFFFF" /> : null}
                             <ChristmasSparkleBurst
                               triggerSeq={sparkleState?.taskId === sub.id ? sparkleState.seq : 0}
-                              enabled={Boolean(festiveAnimationsActive)}
+                              enabled={festiveAnimationsActive}
                             />
                           </TouchableOpacity>
                           <TouchableOpacity

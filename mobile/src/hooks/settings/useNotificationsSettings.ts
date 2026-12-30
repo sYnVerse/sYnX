@@ -403,7 +403,7 @@ export function useNotificationsSettings({
 
   // Autosave notification channel settings (debounced)
   useEffect(() => {
-    if (!hydrated.current) return;
+    if (!hydrated.current) return undefined;
     const dirty =
       emailEnabled !== latestSaved.current.emailEnabled ||
       smsEnabled !== latestSaved.current.smsEnabled ||
@@ -411,7 +411,7 @@ export function useNotificationsSettings({
       phoneCarrier !== latestSaved.current.phoneCarrier ||
       discordWebhookUrl !== latestSaved.current.discordWebhookUrl;
     onDirtyChange?.(dirty);
-    if (!dirty) return;
+    if (!dirty) return undefined;
 
     if (saveTimer.current) clearTimeout(saveTimer.current);
     saveTimer.current = setTimeout(() => {

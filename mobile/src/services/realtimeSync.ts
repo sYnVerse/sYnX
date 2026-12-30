@@ -36,12 +36,12 @@ import { syncAllWidgets } from './widgetSync';
 
 type MobileWebSocketConstructor = new (
   url: string,
-  protocols?: string | string[] | null,
+  protocols?: string | string[],
   options?: { headers?: Record<string, string> },
 ) => WebSocket;
 
 export function openMobileWebSocket(url: string, headers: Record<string, string>): WebSocket {
-  const WsCtor = WebSocket as unknown as MobileWebSocketConstructor;
+  const WsCtor: MobileWebSocketConstructor = WebSocket;
   return new WsCtor(url, undefined, { headers });
 }
 
@@ -437,12 +437,9 @@ export function createMobileRealtimeSyncController(options: MobileRealtimeSyncCo
     prevErrCount: number,
     prevFailCount: number,
   ): boolean =>
-    Boolean(
-      after?.status === 'error' ||
-      (after?.error != null &&
-        ((after.errorUpdateCount ?? 0) > prevErrCount ||
-          (after.fetchFailureCount ?? 0) > prevFailCount)),
-    );
+    after?.status === 'error' ||
+    (after?.error != null &&
+      (after.errorUpdateCount > prevErrCount || after.fetchFailureCount > prevFailCount));
 
   const didQueryRefetch = (
     after: ReturnType<QueryClient['getQueryState']>,
@@ -1108,7 +1105,7 @@ export function useMobileRealtimeSync({
 
   useEffect(() => {
     if (!enabled) {
-      return;
+      return undefined;
     }
 
     const controller = createMobileRealtimeSyncController({
@@ -1174,7 +1171,7 @@ export function useMobileRealtimeSync({
 
   useEffect(() => {
     if (!enabled) {
-      return;
+      return undefined;
     }
     let cancelled = false;
     const syncOutboxCount = () => {

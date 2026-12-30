@@ -34,7 +34,7 @@ const SILENT_SYNC_FETCH_TIMEOUT_MS = 8000;
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   return value && typeof value === 'object' && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
+    ? Object.fromEntries(Object.entries(value))
     : null;
 }
 
@@ -139,12 +139,15 @@ function collectCachedTaskIdsForList(
 }
 
 function getErrorStatus(err: unknown): number | undefined {
-  return (err as { response?: { status?: number } })?.response?.status;
+  const obj = asRecord(err);
+  const response = asRecord(obj?.response);
+  return typeof response?.status === 'number' ? response.status : undefined;
 }
 
 function isRequiresAuthError(err: unknown): boolean {
-  const data = (err as { response?: { data?: { requiresAuth?: unknown } } } | null | undefined)
-    ?.response?.data;
+  const obj = asRecord(err);
+  const response = asRecord(obj?.response);
+  const data = asRecord(response?.data);
   return data?.requiresAuth === true;
 }
 
@@ -166,7 +169,7 @@ async function fetchListAndTodosForSync(
         ...(extra ?? {}),
       }),
     );
-    const maybeList = listRes?.data?.list as TodoList | undefined;
+    const maybeList = listRes?.data?.list;
     if (maybeList && typeof maybeList.id === 'string') {
       listMeta = maybeList;
     }
@@ -193,7 +196,7 @@ async function fetchListAndTodosForSync(
     return {
       listRemoved: false,
       listMeta,
-      todos: todos as TodoItem[],
+      todos,
     };
   } catch (err) {
     const status = getErrorStatus(err);

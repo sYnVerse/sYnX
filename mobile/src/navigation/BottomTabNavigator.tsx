@@ -67,6 +67,22 @@ export interface BottomTabNavigatorProps {
   onNavigationReady?: () => void;
 }
 
+function readTestLoginError(e: unknown): string {
+  if (typeof e !== 'object' || e === null) return 'Test sign in failed.';
+  if ('response' in e && typeof e.response === 'object' && e.response !== null) {
+    const resp = e.response;
+    if ('data' in resp && typeof resp.data === 'object' && resp.data !== null) {
+      if ('error' in resp.data && typeof resp.data.error === 'string' && resp.data.error) {
+        return resp.data.error;
+      }
+    }
+  }
+  if ('message' in e && typeof e.message === 'string' && e.message) {
+    return e.message;
+  }
+  return 'Test sign in failed.';
+}
+
 function useFirstRunModals(options: {
   isLoading: boolean;
   token: string | null;
@@ -80,7 +96,7 @@ function useFirstRunModals(options: {
   const pendingWelcomeCompleteRef = useRef(false);
 
   useEffect(() => {
-    if (isLoading || token) return;
+    if (isLoading || token) return undefined;
     let cancelled = false;
     void shouldShowWelcomeTutorial().then((show) => {
       if (!cancelled && show) setShowSignedOutWelcome(true);
@@ -91,7 +107,7 @@ function useFirstRunModals(options: {
   }, [isLoading, token]);
 
   useEffect(() => {
-    if (!isShellReady) return;
+    if (!isShellReady) return undefined;
     let cancelled = false;
     const check = async () => {
       if (await shouldShowWelcomeTutorial()) {
@@ -366,7 +382,7 @@ const MainAppContent: React.FC<BottomTabNavigatorProps> = ({ onNavigationReady }
     queryKey: ['lists', 'all'],
     queryFn: async () => {
       const res = await callMobileApi<{ lists?: TodoList[] }>(API_ENDPOINTS.lists.listAll());
-      return (res.data?.lists ?? []) as TodoList[];
+      return res.data?.lists ?? [];
     },
     enabled: Boolean(user?.userId),
   });
@@ -515,8 +531,7 @@ const MainAppContent: React.FC<BottomTabNavigatorProps> = ({ onNavigationReady }
     try {
       await action();
     } catch (e: unknown) {
-      const maybe = e as { response?: { data?: { error?: string } }; message?: string };
-      setTestLoginError(maybe?.response?.data?.error || maybe?.message || 'Test sign in failed.');
+      setTestLoginError(readTestLoginError(e));
     }
   }, []);
 
@@ -722,7 +737,7 @@ const MainAppContent: React.FC<BottomTabNavigatorProps> = ({ onNavigationReady }
             onClose={firstRun.handleDismissChangelog}
             onDismiss={firstRun.handleChangelogDismissed}
           />
-          <ChristmasSnowOverlay active={Boolean(festiveAnimationsActive)} paused={!isAppActive} />
+          <ChristmasSnowOverlay active={festiveAnimationsActive} paused={!isAppActive} />
           <SyncStatusPill
             text={syncStatusText}
             bottom={insets.bottom + 84}

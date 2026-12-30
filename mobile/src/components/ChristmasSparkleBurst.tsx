@@ -30,7 +30,7 @@ export const ChristmasSparkleBurst: React.FC<ChristmasSparkleBurstProps> = ({
   useEffect(() => {
     if (!enabled || triggerSeq <= 0) {
       progress.setValue(0);
-      return;
+      return undefined;
     }
 
     progress.setValue(0);

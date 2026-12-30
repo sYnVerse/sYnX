@@ -27,13 +27,13 @@ export const NativeUpdateGate: React.FC<NativeUpdateGateProps> = ({ testUpdateSt
   const [liveState, setLiveState] = React.useState<UpdateState>(getUpdateState());
 
   React.useEffect(() => {
-    if (testUpdateState) return;
+    if (testUpdateState) return undefined;
     return subscribeUpdateState(setLiveState);
   }, [testUpdateState]);
 
   const updateState = testUpdateState || liveState;
   const native = updateState.nativeUpdate;
-  const visible = Boolean(native.isUpdateRequired && native.isBlocking);
+  const visible = native.isUpdateRequired && native.isBlocking;
   const { AlertOverlay, handleRequestClose } = useActiveMobileModalHost(visible, () => {
     // Non-dismissable: ignore Android back
   });

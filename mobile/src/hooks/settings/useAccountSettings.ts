@@ -231,10 +231,10 @@ export function useAccountSettings({
   }, [onDirtyChange, onDisplayNameChange]);
 
   useEffect(() => {
-    if (!hydrated.current) return;
+    if (!hydrated.current) return undefined;
     const dirty = displayName.trim() !== latestSavedDisplayName.current;
     onDirtyChange?.(dirty);
-    if (!dirty) return;
+    if (!dirty) return undefined;
 
     if (saveTimer.current) clearTimeout(saveTimer.current);
     saveTimer.current = setTimeout(() => {

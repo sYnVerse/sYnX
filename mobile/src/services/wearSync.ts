@@ -82,7 +82,7 @@ async function resolveListsForWear(
   let lists = cached;
   if (!lists) {
     const res = await callMobileApi<{ lists?: TodoList[] }>(API_ENDPOINTS.lists.list());
-    lists = (res.data?.lists || []) as TodoList[];
+    lists = res.data?.lists || [];
   }
   return lists.filter((l) => !l.isArchived && (includeSharedLists || l.isOwner !== false));
 }

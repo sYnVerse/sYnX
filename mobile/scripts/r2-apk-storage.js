@@ -28,6 +28,7 @@ function normalizePrefix(prefix = DEFAULT_R2_PREFIX) {
   return stripped.endsWith('/') ? stripped : `${stripped}/`;
 }
 
+/** @param {unknown} [keepCount] */
 function normalizeKeepCount(keepCount = DEFAULT_R2_KEEP_COUNT) {
   const parsed = Number(keepCount);
   if (Number.isInteger(parsed) && parsed >= 1) {
@@ -55,11 +56,11 @@ function buildR2ObjectApiUrl(accountId, bucket, objectKey) {
 function buildApkObjectKey({ appVersion, buildId, prefix = DEFAULT_R2_PREFIX } = {}) {
   const normalizedPrefix = normalizePrefix(prefix);
   const shortBuildId =
-    String(buildId || '')
+    (buildId || '')
       .trim()
       .replace(/[^a-zA-Z0-9_-]/g, '')
       .slice(0, 8) || 'unknown';
-  const cleanVersion = String(appVersion || '')
+  const cleanVersion = (appVersion || '')
     .trim()
     .replace(/^v/i, '')
     .replace(/[^a-zA-Z0-9._-]/g, '');
@@ -70,13 +71,15 @@ function buildApkObjectKey({ appVersion, buildId, prefix = DEFAULT_R2_PREFIX } =
   return `${normalizedPrefix}${filename}`;
 }
 
+/**
+ * @param {unknown} objectKey
+ * @param {unknown} [baseUrl]
+ */
 function buildPublicApkUrl(objectKey, baseUrl = DEFAULT_R2_PUBLIC_BASE_URL) {
-  const cleanBase = String(baseUrl || DEFAULT_R2_PUBLIC_BASE_URL)
+  const cleanBase = (typeof baseUrl === 'string' && baseUrl ? baseUrl : DEFAULT_R2_PUBLIC_BASE_URL)
     .trim()
     .replace(/\/+$/, '');
-  const cleanKey = String(objectKey || '')
-    .trim()
-    .replace(/^\/+/, '');
+  const cleanKey = (typeof objectKey === 'string' ? objectKey : '').trim().replace(/^\/+/, '');
   if (!cleanKey) {
     throw new Error('objectKey is required to build public APK URL');
   }

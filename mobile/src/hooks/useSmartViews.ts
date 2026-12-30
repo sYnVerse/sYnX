@@ -19,6 +19,7 @@ import {
   groupSmartViewTasks,
   groupSubtasksByParentId,
   isForgottenTimer,
+  isValidRecurrence,
   reminderNotificationIdentifier,
   shouldPromptSubtaskCompletion,
   type OverdueRescheduleTarget,
@@ -44,6 +45,15 @@ const inFlightToggleCompleteIds = new Set<string>();
 const inFlightSubtaskRetryIds = new Set<string>();
 const inFlightToggleTimerIds = new Set<string>();
 let deferredAllTodosInvalidation = false;
+
+function isPriorityLevel(value: unknown): value is PriorityLevel {
+  return value === 'low' || value === 'medium' || value === 'high' || value === 'none';
+}
+
+function readNullableNumber(value: unknown): number | null | undefined {
+  if (typeof value === 'number' || value === null) return value;
+  return undefined;
+}
 
 export function resetSmartViewLocksForTest(): void {
   inFlightToggleCompleteIds.clear();
@@ -403,9 +413,7 @@ export function useSmartViews(options?: {
           }
         }
 
-        const completion = res.data?.completion as
-          | { id?: string; durationSeconds?: number | null }
-          | undefined;
+        const completion = res.data?.completion;
         if (
           !task.completed &&
           completion?.id &&
@@ -636,6 +644,9 @@ export function useSmartViews(options?: {
             : undefined))
         : undefined;
 
+      const nextReminderAt = readNullableNumber(payload.reminderAt);
+      const nextDurationMinutes = readNullableNumber(payload.durationMinutes);
+
       const buildSmartPatch = (item: SmartViewTask): SmartViewTask => ({
         ...item,
         ...(typeof payload.text === 'string' ? { text: payload.text } : {}),
@@ -643,12 +654,12 @@ export function useSmartViews(options?: {
         ...(typeof payload.recurrence === 'string' ? { recurrence: payload.recurrence } : {}),
         ...('reminderAt' in payload
           ? {
-              reminderAt: (payload.reminderAt as number | null | undefined) ?? null,
+              reminderAt: nextReminderAt ?? null,
             }
           : {}),
         ...('durationMinutes' in payload
           ? {
-              durationMinutes: (payload.durationMinutes as number | null | undefined) ?? null,
+              durationMinutes: nextDurationMinutes ?? null,
             }
           : {}),
         ...(targetListId
@@ -662,20 +673,16 @@ export function useSmartViews(options?: {
       const buildListPatch = (item: TodoItem): TodoItem => ({
         ...item,
         ...(typeof payload.text === 'string' ? { text: payload.text } : {}),
-        ...(typeof payload.priority === 'string'
-          ? { priority: payload.priority as PriorityLevel }
-          : {}),
-        ...(typeof payload.recurrence === 'string'
-          ? { recurrence: payload.recurrence as RecurrencePattern }
-          : {}),
+        ...(isPriorityLevel(payload.priority) ? { priority: payload.priority } : {}),
+        ...(isValidRecurrence(payload.recurrence) ? { recurrence: payload.recurrence } : {}),
         ...('reminderAt' in payload
           ? {
-              reminderAt: (payload.reminderAt as number | null | undefined) ?? undefined,
+              reminderAt: nextReminderAt ?? undefined,
             }
           : {}),
         ...('durationMinutes' in payload
           ? {
-              durationMinutes: (payload.durationMinutes as number | null | undefined) ?? null,
+              durationMinutes: nextDurationMinutes ?? null,
             }
           : {}),
         ...(targetListId ? { listId: targetListId } : {}),
@@ -732,21 +739,25 @@ export function useSmartViews(options?: {
             text: typeof payload.text === 'string' ? payload.text : task.text,
             completed: task.completed,
             createdAt: task.createdAt ?? Date.now(),
-            priority: ((payload.priority as PriorityLevel | undefined) ??
-              (task.priority as PriorityLevel | undefined) ??
-              'none') as PriorityLevel,
+            priority: isPriorityLevel(payload.priority)
+              ? payload.priority
+              : isPriorityLevel(task.priority)
+                ? task.priority
+                : 'none',
             reminderAt:
               'reminderAt' in payload
-                ? ((payload.reminderAt as number | null | undefined) ?? undefined)
+                ? (nextReminderAt ?? undefined)
                 : (task.reminderAt ?? undefined),
             reminderSent: false,
             parentId: task.parentId ?? null,
-            recurrence: ((payload.recurrence as RecurrencePattern | undefined) ??
-              (task.recurrence as RecurrencePattern | undefined) ??
-              'none') as RecurrencePattern,
+            recurrence: isValidRecurrence(payload.recurrence)
+              ? payload.recurrence
+              : isValidRecurrence(task.recurrence)
+                ? task.recurrence
+                : 'none',
             durationMinutes:
               'durationMinutes' in payload
-                ? ((payload.durationMinutes as number | null | undefined) ?? null)
+                ? (nextDurationMinutes ?? null)
                 : (task.durationMinutes ?? null),
             startedAt: task.startedAt ?? null,
           };
