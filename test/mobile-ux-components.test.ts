@@ -1192,10 +1192,9 @@ describe('mobile UX rendered component checks', () => {
       createdAt: 1_700_000_000_000,
     };
 
-    it('renders Pin to widget, Share, Edit details, and Delete list for owners and invokes callbacks', () => {
+    it('renders Share, Edit details, and Delete list for owners and invokes callbacks', () => {
       vi.useFakeTimers();
       const onClose = vi.fn();
-      const onTogglePin = vi.fn();
       const onShareAccess = vi.fn();
       const onEditDetails = vi.fn();
       const onDeleteList = vi.fn();
@@ -1203,9 +1202,7 @@ describe('mobile UX rendered component checks', () => {
       const tree = ListOptionsModal({
         visible: true,
         list: ownedList,
-        isPinned: false,
         onClose,
-        onTogglePin,
         onShareAccess,
         onEditDetails,
         onDeleteList,
@@ -1214,17 +1211,11 @@ describe('mobile UX rendered component checks', () => {
       const text = collectText(tree);
       expect(text).not.toContain('Tasks');
       expect(text).toContain('List');
-      expect(text).toContain('Pin to widget');
+      expect(text).not.toContain('Pin to widget');
       expect(text).toContain('Share list access');
       expect(text).toContain('Edit list details');
       expect(text).toContain('Delete list');
 
-      const pinBtn = findFirst(
-        tree,
-        (el) =>
-          el.type === mocks.TouchableOpacity &&
-          el.props.accessibilityLabel === 'Pin Work to widget',
-      );
       const shareBtn = findFirst(
         tree,
         (el) => el.type === mocks.TouchableOpacity && el.props.accessibilityLabel === 'Share Work',
@@ -1237,24 +1228,20 @@ describe('mobile UX rendered component checks', () => {
         tree,
         (el) => el.type === mocks.TouchableOpacity && el.props.accessibilityLabel === 'Delete Work',
       );
-      expect(pinBtn).not.toBeNull();
       expect(shareBtn).not.toBeNull();
       expect(editBtn).not.toBeNull();
       expect(deleteBtn).not.toBeNull();
 
-      invokeProp(pinBtn, 'onPress');
       invokeProp(shareBtn, 'onPress');
       invokeProp(editBtn, 'onPress');
       invokeProp(deleteBtn, 'onPress');
-      expect(onClose).toHaveBeenCalledTimes(4);
+      expect(onClose).toHaveBeenCalledTimes(3);
 
-      expect(onTogglePin).not.toHaveBeenCalled();
       expect(onShareAccess).not.toHaveBeenCalled();
       expect(onEditDetails).not.toHaveBeenCalled();
       expect(onDeleteList).not.toHaveBeenCalled();
 
       vi.runAllTimers();
-      expect(onTogglePin).toHaveBeenCalledTimes(1);
       expect(onShareAccess).toHaveBeenCalledTimes(1);
       expect(onEditDetails).toHaveBeenCalledTimes(1);
       expect(onDeleteList).toHaveBeenCalledTimes(1);
@@ -1341,9 +1328,7 @@ describe('mobile UX rendered component checks', () => {
       const sharedTree = ListOptionsModal({
         visible: true,
         list: { ...ownedList, isOwner: false },
-        isPinned: true,
         onClose: vi.fn(),
-        onTogglePin: vi.fn(),
         onShareAccess: vi.fn(),
         onEditDetails: vi.fn(),
         onDeleteList: vi.fn(),
@@ -1351,7 +1336,7 @@ describe('mobile UX rendered component checks', () => {
       const text = collectText(sharedTree);
       expect(text).not.toContain('Tasks');
       expect(text).toContain('List');
-      expect(text).toContain('Unpin from widget');
+      expect(text).not.toContain('Unpin from widget');
       expect(text).toContain('Leave list');
       expect(text).not.toContain('Share list access');
       expect(text).not.toContain('Edit list details');
@@ -1421,10 +1406,8 @@ describe('mobile UX rendered component checks', () => {
       const tree = ListRow({
         item: sampleList,
         isActive: false,
-        isPinned: false,
         isShared: false,
         viewMode: 'simple',
-        pickingPinnedList: false,
         onPress: vi.fn(),
         onOpenActions: vi.fn(),
       });
@@ -1447,10 +1430,8 @@ describe('mobile UX rendered component checks', () => {
       const activeTree = ListRow({
         item: sampleList,
         isActive: true,
-        isPinned: false,
         isShared: false,
         viewMode: 'simple',
-        pickingPinnedList: false,
         onPress: vi.fn(),
         onOpenActions: vi.fn(),
       });

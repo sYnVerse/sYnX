@@ -8,6 +8,7 @@ import {
   type DeepLinkAction,
   type ParsedDeepLink,
   type PriorityLevel,
+  type SelectableWidgetName,
   type SmartViewKind,
   type SmartViewTask,
   type TodoList,
@@ -19,6 +20,11 @@ export interface NewTaskRequest {
   id: number;
   listId: string | null;
   prefill?: { text?: string; priority?: PriorityLevel; dueDate?: string };
+}
+
+export interface PickWidgetListRequest {
+  id: number;
+  widgetName: SelectableWidgetName;
 }
 
 export interface OpenTaskRequest {
@@ -76,7 +82,7 @@ interface DeepLinkDispatchDeps {
   setActiveTimeInsights: (active: boolean) => void;
   setNewTaskRequest: (req: NewTaskRequest | null) => void;
   setOpenTaskRequest: (req: OpenTaskRequest | null) => void;
-  setPickPinnedListRequest: (id: number | null) => void;
+  setPickWidgetListRequest: (req: PickWidgetListRequest | null) => void;
   setCalendarDateRequest: (req: { id: number; date: string } | null) => void;
   setSettingsSectionRequest: (req: { id: number; section: SettingsSectionId } | null) => void;
   setListsSearchQueryRequest: (req: { id: number; query: string } | null) => void;
@@ -129,10 +135,14 @@ function clearListsSubViews(deps: DeepLinkDispatchDeps): void {
 
 function tryDispatchListsDirect(ctx: RouteContext, deps: DeepLinkDispatchDeps): boolean {
   const { parsed, requestId, resetHistory } = ctx;
-  if (parsed.action === 'pickPinnedList') {
+  if (parsed.action === 'pickPinnedList' || parsed.action === 'pickWidgetList') {
+    const widgetName: SelectableWidgetName =
+      parsed.action === 'pickPinnedList'
+        ? 'PinnedListWidget'
+        : (parsed.widgetName ?? 'CurrentListWidget');
     clearListsSubViews(deps);
     deps.switchToTab('lists', { resetHistory });
-    deps.setPickPinnedListRequest(requestId);
+    deps.setPickWidgetListRequest({ id: requestId, widgetName });
     return true;
   }
   if (parsed.feature === 'search') {
@@ -545,7 +555,9 @@ function useDeepLinkSubscriptions(options: {
 function useDeepLinkRequestState(userId?: string) {
   const [newTaskRequest, setNewTaskRequest] = useState<NewTaskRequest | null>(null);
   const [openTaskRequest, setOpenTaskRequest] = useState<OpenTaskRequest | null>(null);
-  const [pickPinnedListRequest, setPickPinnedListRequest] = useState<number | null>(null);
+  const [pickWidgetListRequest, setPickWidgetListRequest] = useState<PickWidgetListRequest | null>(
+    null,
+  );
   const [calendarDateRequest, setCalendarDateRequest] = useState<{
     id: number;
     date: string;
@@ -580,9 +592,9 @@ function useDeepLinkRequestState(userId?: string) {
     openTaskRequest,
     setOpenTaskRequest,
     clearOpenTaskRequest: useCallback(() => setOpenTaskRequest(null), []),
-    pickPinnedListRequest,
-    setPickPinnedListRequest,
-    clearPickPinnedListRequest: useCallback(() => setPickPinnedListRequest(null), []),
+    pickWidgetListRequest,
+    setPickWidgetListRequest,
+    clearPickWidgetListRequest: useCallback(() => setPickWidgetListRequest(null), []),
     calendarDateRequest,
     setCalendarDateRequest,
     clearCalendarDateRequest: useCallback(() => setCalendarDateRequest(null), []),
@@ -667,8 +679,8 @@ export function useDeepLinkRouting(options: UseDeepLinkRoutingOptions) {
     openTaskRequest: reqs.openTaskRequest,
     setOpenTaskRequest: reqs.setOpenTaskRequest,
     clearOpenTaskRequest: reqs.clearOpenTaskRequest,
-    pickPinnedListRequest: reqs.pickPinnedListRequest,
-    clearPickPinnedListRequest: reqs.clearPickPinnedListRequest,
+    pickWidgetListRequest: reqs.pickWidgetListRequest,
+    clearPickWidgetListRequest: reqs.clearPickWidgetListRequest,
     calendarDateRequest: reqs.calendarDateRequest,
     clearCalendarDateRequest: reqs.clearCalendarDateRequest,
     settingsSectionRequest: reqs.settingsSectionRequest,

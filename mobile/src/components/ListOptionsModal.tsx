@@ -7,7 +7,6 @@ import {
   CheckSquare,
   History,
   Pencil,
-  Pin,
   Search,
   Share2,
   Trash2,
@@ -22,12 +21,10 @@ export interface ListOptionsModalProps {
   visible: boolean;
   list: TodoList | null;
   taskCount?: number;
-  isPinned?: boolean;
   onClose: () => void;
   onSearchTasks?: () => void;
   onSelectTasks?: () => void;
   onReorderTasks?: () => void;
-  onTogglePin?: () => void;
   onToggleArchive?: () => void;
   onShareAccess?: () => void;
   onEditDetails?: () => void;
@@ -48,12 +45,10 @@ export const ListOptionsModal: React.FC<ListOptionsModalProps> = ({
   visible,
   list,
   taskCount,
-  isPinned = false,
   onClose,
   onSearchTasks,
   onSelectTasks,
   onReorderTasks,
-  onTogglePin,
   onToggleArchive,
   onShareAccess,
   onEditDetails,
@@ -67,14 +62,12 @@ export const ListOptionsModal: React.FC<ListOptionsModalProps> = ({
 
   const isOwner = list.isOwner !== false;
   const hasTaskActions = Boolean(onSearchTasks || onSelectTasks || onReorderTasks);
-  const showPin = Boolean(onTogglePin && (!list.isArchived || isPinned));
   const showArchive = Boolean(onToggleArchive);
   const showShare = isOwner && Boolean(onShareAccess);
   const showEdit = isOwner && Boolean(onEditDetails);
   const showActivity = isOwner && Boolean(onViewActivity);
   const showDeleteOrLeave = Boolean(onDeleteList);
-  const hasListActions =
-    showPin || showArchive || showShare || showEdit || showActivity || showDeleteOrLeave;
+  const hasListActions = showArchive || showShare || showEdit || showActivity || showDeleteOrLeave;
 
   const closeThen = (action?: () => void) => {
     onClose();
@@ -191,24 +184,6 @@ export const ListOptionsModal: React.FC<ListOptionsModalProps> = ({
         {hasListActions ? (
           <View style={styles.section}>
             <Text style={[styles.sectionHeader, { color: theme.textMuted }]}>List</Text>
-            {showPin
-              ? renderOptionRow({
-                  label: isPinned ? 'Unpin from widget' : 'Pin to widget',
-                  accessibilityLabel: isPinned
-                    ? `Unpin ${list.name} from widget`
-                    : `Pin ${list.name} to widget`,
-                  icon: (
-                    <Pin
-                      size={18}
-                      color={isPinned ? theme.accent : theme.textPrimary}
-                      fill={isPinned ? theme.accent : 'none'}
-                    />
-                  ),
-                  textColor: isPinned ? theme.accent : theme.textPrimary,
-                  onPress: () => closeThen(onTogglePin),
-                })
-              : null}
-
             {showArchive
               ? renderOptionRow({
                   label: list.isArchived ? 'Unarchive list' : 'Archive list',

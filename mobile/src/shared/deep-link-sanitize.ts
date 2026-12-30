@@ -1,5 +1,6 @@
 import type { PriorityLevel } from './index';
 import type { DeepLinkAction, DeepLinkSettingsSection, DeepLinkViewKind } from './deep-link';
+import type { SelectableWidgetName } from './widget-snapshot';
 
 export const VALID_PRIORITIES = new Set<PriorityLevel>(['low', 'medium', 'high', 'none']);
 
@@ -113,6 +114,7 @@ export const RESERVED_PATHS = new Set([
   'invite',
   'join',
   'pick-pinned-list',
+  'pick-widget-list',
 ]);
 
 interface DateParts {
@@ -213,6 +215,21 @@ const TIMER_ACTION_MAP: Readonly<Record<string, DeepLinkAction>> = {
   toggle: 'toggleTimer',
   toggletimer: 'toggleTimer',
 };
+
+const VALID_SELECTABLE_WIDGET_NAMES = new Set<SelectableWidgetName>([
+  'CurrentListWidget',
+  'PinnedListWidget',
+  'ListProgressWidget',
+]);
+
+const SELECTABLE_WIDGET_BY_KEY = toStringMap(VALID_SELECTABLE_WIDGET_NAMES);
+
+export function sanitizeWidgetName(
+  value: string | null | undefined,
+): SelectableWidgetName | undefined {
+  if (!value) return undefined;
+  return SELECTABLE_WIDGET_BY_KEY.get(value.trim());
+}
 
 export function sanitizeAction(
   value: string | null | undefined,

@@ -99,12 +99,7 @@ import { isGoogleTasksActiveInCache, triggerGoogleTasksSync } from '../services/
 import { useTaskMutations } from '../hooks/useTaskMutations';
 import { useModalDraftRecovery } from '../hooks/useModalDraftRecovery';
 import { useTaskSelection } from '../hooks/useTaskSelection';
-import { syncActiveList, syncAllWidgets, syncPinnedList } from '../services/widgetSync';
-import {
-  getPinnedWidgetConfig,
-  setPinnedWidgetConfig,
-  type PinnedWidgetConfig,
-} from '../services/widgetPreferences';
+import { syncActiveList, syncAllWidgets } from '../services/widgetSync';
 import { useToast } from '../context/ToastContext';
 import { getErrorMessage } from '../utils/feedback';
 import { isTempTodoId } from '../utils/optimisticIds';
@@ -237,7 +232,6 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
   const [showListPicker, setShowListPicker] = useState(false);
   const [showEditListModal, setShowEditListModal] = useState(false);
   const [showShareListModal, setShowShareListModal] = useState(false);
-  const [pinnedConfig, setPinnedConfig] = useState<PinnedWidgetConfig | null>(null);
   const [draggingTask, setDraggingTask] = useState<TodoItem | null>(null);
   const [dragPreviewPriority, setDragPreviewPriority] = useState<PriorityLevel | null>(null);
   const [dragPreviewLabel, setDragPreviewLabel] = useState<string | null>(null);
@@ -274,18 +268,6 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
     setReorderModeActive(false);
   }, [clearDragState]);
 
-  React.useEffect(() => {
-    let active = true;
-    const targetListId = listId;
-    getPinnedWidgetConfig(user?.userId)
-      .then((cfg) => {
-        if (active && targetListId) setPinnedConfig(cfg);
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, [listId, user?.userId]);
   // The Completed section starts collapsed and isn't remembered; opening another list collapses it.
   const [completedOpenListId, setCompletedOpenListId] = useState<string | null>(null);
   const completedOpen = completedOpenListId === listId;
@@ -487,15 +469,8 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
   React.useEffect(() => {
     if (listMeta && rawTodos) {
       syncActiveList(listId, listMeta, rawTodos, queryClient).catch(() => {});
-      getPinnedWidgetConfig(user?.userId)
-        .then((cfg) => {
-          if (cfg?.listId === listId) {
-            syncPinnedList(listId, listMeta, rawTodos, queryClient).catch(() => {});
-          }
-        })
-        .catch(() => {});
     }
-  }, [listId, listMeta, rawTodos, queryClient, user?.userId]);
+  }, [listId, listMeta, rawTodos, queryClient]);
 
   const showingCachedWhileOffline = Boolean(
     (todosIsError || accessError?.kind === 'NETWORK') && (rawTodos || listMeta),
@@ -544,13 +519,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
   } = useListMutations({
     onArchiveSuccess: async (archivedId) => {
       await clearDismissedArchivePromptForList(archivedId);
-      if (pinnedConfig?.listId === archivedId) {
-        await setPinnedWidgetConfig(null, user?.userId);
-        if (isMountedRef.current) {
-          setPinnedConfig(null);
-        }
-        await syncPinnedList(null);
-      }
+      void syncAllWidgets(queryClient).catch(() => {});
       showToast('List archived', 'info');
       if (isMountedRef.current) {
         if (onGoToMyLists) {
@@ -571,13 +540,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
         );
         return;
       }
-      if (pinnedConfig?.listId === result.id) {
-        await setPinnedWidgetConfig(null, user?.userId);
-        if (isMountedRef.current) {
-          setPinnedConfig(null);
-        }
-        await syncPinnedList(null);
-      }
+      void syncAllWidgets(queryClient).catch(() => {});
       showToast('List deleted', 'info');
       if (isMountedRef.current) {
         if (onGoToMyLists) {
@@ -2742,7 +2705,6 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
         visible={showListOptionsModal}
         list={listMeta ?? null}
         taskCount={structuredTodos.length}
-        isPinned={pinnedConfig?.listId === listId}
         onClose={() => setShowListOptionsModal(false)}
         onSearchTasks={() => {
           triggerImpactHaptic();
@@ -2765,23 +2727,6 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
               }
             : undefined
         }
-        onTogglePin={async () => {
-          if (!listMeta) return;
-          triggerImpactHaptic();
-          const isPinned = pinnedConfig?.listId === listMeta.id;
-          if (isPinned) {
-            await setPinnedWidgetConfig(null, user?.userId);
-            setPinnedConfig(null);
-            await syncPinnedList(null);
-            showToast('Unpinned from widget', 'info');
-          } else {
-            const newConfig: PinnedWidgetConfig = { mode: 'list', listId: listMeta.id };
-            await setPinnedWidgetConfig(newConfig, user?.userId);
-            setPinnedConfig(newConfig);
-            await syncPinnedList(listMeta.id, listMeta, rawTodos, queryClient);
-            showToast(`Pinned "${listMeta.name}" to widget`, 'success');
-          }
-        }}
         onToggleArchive={handleArchiveOrUnarchiveActiveList}
         onShareAccess={() => setShowShareListModal(true)}
         onEditDetails={() => setShowEditListModal(true)}

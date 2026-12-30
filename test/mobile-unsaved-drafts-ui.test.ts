@@ -331,10 +331,8 @@ describe('mobile unsaved draft UI indicators (#340)', () => {
     const withDrafts = ListRow({
       item: sampleList,
       isActive: false,
-      isPinned: false,
       isShared: false,
       viewMode: 'simple',
-      pickingPinnedList: false,
       unsavedDraftCount: 3,
       onPress: vi.fn(),
       onOpenActions: vi.fn(),
@@ -346,10 +344,8 @@ describe('mobile unsaved draft UI indicators (#340)', () => {
     const clean = ListRow({
       item: sampleList,
       isActive: false,
-      isPinned: false,
       isShared: false,
       viewMode: 'simple',
-      pickingPinnedList: false,
       unsavedDraftCount: 0,
       onPress: vi.fn(),
       onOpenActions: vi.fn(),

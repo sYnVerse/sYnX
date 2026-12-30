@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
-import { Pin, Check, MoreHorizontal, Circle } from 'lucide-react-native';
+import { Check, MoreHorizontal, Circle } from 'lucide-react-native';
 import type { TodoList, TodoItem } from '../shared';
 import type { ListPreviewTasksResult } from '../shared/mobile-ux';
 import type { ListsViewMode } from '../services/listViewPreferences';
@@ -11,11 +11,9 @@ import { formatListRowTitleAndEmoji, formatListRowMeta } from '../utils/format';
 export interface ListRowProps {
   item: TodoList;
   isActive: boolean;
-  isPinned: boolean;
   isShared: boolean;
   ownerName?: string;
   viewMode: ListsViewMode;
-  pickingPinnedList: boolean;
   showCompletedHint?: boolean;
   unsavedDraftCount?: number;
   previewData?: ListPreviewTasksResult<TodoItem> | null;
@@ -25,16 +23,14 @@ export interface ListRowProps {
 
 /**
  * Compact list row with 1-line title, leading category emoji (when categorized),
- * quiet status indicators (Pin, Check), 1-line meta text, a "⋯" action button,
+ * quiet status indicator (Check), 1-line meta text, a "⋯" action button,
  * and an optional task preview when in Details view (#143 & #131).
  */
 export const ListRow: React.FC<ListRowProps> = ({
   item,
   isActive,
-  isPinned,
   ownerName,
   viewMode,
-  pickingPinnedList,
   showCompletedHint = false,
   unsavedDraftCount = 0,
   previewData,
@@ -56,11 +52,9 @@ export const ListRow: React.FC<ListRowProps> = ({
     ownerDisplayName: ownerName,
   });
 
-  const showPreview = viewMode === 'details' && isActive && !pickingPinnedList;
+  const showPreview = viewMode === 'details' && isActive;
 
-  const accessibilityLabel = pickingPinnedList
-    ? `Show ${item.name} on the widget`
-    : `List ${title}${isPinned ? ', Pinned' : ''}${isActive ? ', Active' : ''}. ${metaText}`;
+  const accessibilityLabel = `List ${title}${isActive ? ', Active' : ''}. ${metaText}`;
 
   return (
     <TouchableOpacity
@@ -74,22 +68,18 @@ export const ListRow: React.FC<ListRowProps> = ({
         },
       ]}
       onPress={() => onPress(item)}
-      onLongPress={() => {
-        if (!pickingPinnedList) {
-          onOpenActions(item);
-        }
-      }}
+      onLongPress={() => onOpenActions(item)}
       accessibilityRole="button"
-      accessibilityState={{ selected: pickingPinnedList ? isPinned : isActive }}
+      accessibilityState={{ selected: isActive }}
       accessibilityLabel={accessibilityLabel}
       accessibilityActions={[
         { name: 'activate', label: 'Open list' },
-        ...(!pickingPinnedList ? [{ name: 'longpress', label: `Actions for ${item.name}` }] : []),
+        { name: 'longpress', label: `Actions for ${item.name}` },
       ]}
       onAccessibilityAction={(event) => {
         if (event.nativeEvent.actionName === 'activate') {
           onPress(item);
-        } else if (event.nativeEvent.actionName === 'longpress' && !pickingPinnedList) {
+        } else if (event.nativeEvent.actionName === 'longpress') {
           onOpenActions(item);
         }
       }}
@@ -162,12 +152,6 @@ export const ListRow: React.FC<ListRowProps> = ({
               </View>
             )}
 
-            {isPinned && (
-              <View style={styles.statusBadge} accessibilityLabel="Pinned to widget">
-                <Pin size={13} color={theme.accent} fill={theme.accent} />
-              </View>
-            )}
-
             {isActive && (
               <View style={styles.statusBadge} accessibilityLabel="Active list">
                 <Check size={14} color={theme.accent} strokeWidth={2.5} />
@@ -185,17 +169,15 @@ export const ListRow: React.FC<ListRowProps> = ({
           </Text>
         </View>
 
-        {!pickingPinnedList && (
-          <TouchableOpacity
-            style={styles.moreBtn}
-            onPress={() => onOpenActions(item)}
-            accessibilityRole="button"
-            accessibilityLabel={`Actions for ${item.name}`}
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-          >
-            <MoreHorizontal size={20} color={theme.textMuted} />
-          </TouchableOpacity>
-        )}
+        <TouchableOpacity
+          style={styles.moreBtn}
+          onPress={() => onOpenActions(item)}
+          accessibilityRole="button"
+          accessibilityLabel={`Actions for ${item.name}`}
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+        >
+          <MoreHorizontal size={20} color={theme.textMuted} />
+        </TouchableOpacity>
       </View>
 
       {showPreview && (

@@ -61,7 +61,51 @@ export interface WidgetPendingOp {
   expectedReminderAt?: number | null;
 }
 
-export interface ListWidgetSnapshot {
+export type WidgetSelectionMode = 'auto' | 'up-next' | 'list';
+
+export type SelectableWidgetName = 'CurrentListWidget' | 'PinnedListWidget' | 'ListProgressWidget';
+
+export const SELECTABLE_WIDGET_NAMES: readonly SelectableWidgetName[] = [
+  'CurrentListWidget',
+  'PinnedListWidget',
+  'ListProgressWidget',
+];
+
+export const WIDGET_BUNDLE_MAX_LISTS = 12;
+export const WIDGET_BUNDLE_MAX_TASKS_PER_LIST = 10;
+
+export interface WidgetSelectionState {
+  selectedMode?: WidgetSelectionMode;
+  selectedListId?: string;
+  selectedChangedAt?: number;
+  pickerOpen?: boolean;
+}
+
+export interface WidgetBundledListEntry {
+  listId: string;
+  listTitle: string;
+  categoryEmoji: string;
+  canEdit: boolean;
+  isOwner: boolean;
+  ownershipLabel: string;
+  tasks: WidgetTaskItem[];
+  doneCount: number;
+  totalCount: number;
+}
+
+export interface ProgressBundledListSummary {
+  listId: string;
+  listTitle: string;
+  categoryEmoji: string;
+  canEdit: boolean;
+  doneCount: number;
+  totalCount: number;
+  progressPercent: number;
+  nextTaskText?: string;
+}
+
+export interface ListWidgetSnapshot extends WidgetSelectionState {
+  widgetName?: SelectableWidgetName;
   listId: string;
   listTitle: string;
   categoryEmoji: string;
@@ -76,11 +120,21 @@ export interface ListWidgetSnapshot {
   lastUpdated: number;
   /** Epoch ms of the last accepted complete tap on this widget (800ms double-tap guard). */
   lastTapAt?: number;
+  /** Bounded bundle of switchable lists for the inline widget picker. */
+  availableLists?: WidgetBundledListEntry[];
+  /** Bounded cross-list Up Next (reminders) entry for the inline widget picker. */
+  upNextEntry?: WidgetBundledListEntry;
+  /** True when more active lists exist than fit in `availableLists`. */
+  hasMoreLists?: boolean;
+  /** Last active list ID so `Active List (Auto)` switches immediately inline. */
+  autoListId?: string;
 }
 
-export interface ProgressWidgetSnapshot {
+export interface ProgressWidgetSnapshot extends WidgetSelectionState {
+  widgetName?: SelectableWidgetName;
   listId: string;
   listTitle: string;
+  categoryEmoji?: string;
   canEdit: boolean;
   doneCount: number;
   totalCount: number;
@@ -88,6 +142,12 @@ export interface ProgressWidgetSnapshot {
   nextTaskText?: string;
   isLoggedIn: boolean;
   lastUpdated: number;
+  /** Lightweight summary bundle (no task arrays) for the inline widget picker. */
+  availableLists?: ProgressBundledListSummary[];
+  /** True when more active lists exist than fit in `availableLists`. */
+  hasMoreLists?: boolean;
+  /** Last active list ID so `Active List (Auto)` switches immediately inline. */
+  autoListId?: string;
 }
 
 export interface AgendaWidgetSnapshot {
@@ -325,10 +385,12 @@ export function buildProgressWidgetSnapshot(
     allTodos.filter((t) => !t.completed && !t.parentId),
     options?.sortMode ?? DEFAULT_TASK_SORT_MODE,
   );
+  const categoryEmoji = getCategoryEmoji(listMeta.category);
 
   return {
     listId: listMeta.id,
     listTitle: listMeta.name,
+    categoryEmoji,
     canEdit: listMeta.canEdit !== false,
     doneCount,
     totalCount,
@@ -336,6 +398,186 @@ export function buildProgressWidgetSnapshot(
     nextTaskText: openTasks.length > 0 ? openTasks[0].text : undefined,
     isLoggedIn: true,
     lastUpdated: now,
+  };
+}
+
+export interface BuildWidgetBundleOptions {
+  maxLists?: number;
+  maxTasksPerList?: number;
+  now?: number;
+  locale?: string;
+  getSortMode?: (listId: string) => TaskSortMode;
+  prioritizeListIds?: readonly string[];
+}
+
+export interface WidgetListBundles {
+  availableLists: WidgetBundledListEntry[];
+  progressLists: ProgressBundledListSummary[];
+  upNextEntry: WidgetBundledListEntry;
+  hasMoreLists: boolean;
+}
+
+export function buildBundledListEntry(
+  listMeta: TodoList,
+  todos: TodoItem[] | null | undefined,
+  options?: BuildSnapshotOptions,
+): WidgetBundledListEntry {
+  const snap = buildListWidgetSnapshot(listMeta, todos, {
+    ...options,
+    maxTasks: options?.maxTasks ?? WIDGET_BUNDLE_MAX_TASKS_PER_LIST,
+  });
+  return {
+    listId: snap.listId,
+    listTitle: snap.listTitle,
+    categoryEmoji: snap.categoryEmoji,
+    canEdit: snap.canEdit,
+    isOwner: snap.isOwner,
+    ownershipLabel: snap.ownershipLabel,
+    tasks: snap.tasks,
+    doneCount: snap.doneCount,
+    totalCount: snap.totalCount,
+  };
+}
+
+export function buildProgressBundledListSummary(
+  listMeta: TodoList,
+  todos: TodoItem[] | null | undefined,
+  options?: { now?: number; sortMode?: TaskSortMode },
+): ProgressBundledListSummary {
+  const snap = buildProgressWidgetSnapshot(listMeta, todos, options);
+  const categoryEmoji = getCategoryEmoji(listMeta.category);
+  return {
+    listId: snap.listId,
+    listTitle: stripLeadingCategoryEmoji(listMeta.name, categoryEmoji) || listMeta.name,
+    categoryEmoji,
+    canEdit: snap.canEdit,
+    doneCount: snap.doneCount,
+    totalCount: snap.totalCount,
+    progressPercent: snap.progressPercent,
+    ...(snap.nextTaskText !== undefined ? { nextTaskText: snap.nextTaskText } : {}),
+  };
+}
+
+interface UpNextCandidate {
+  item: WidgetTaskItem;
+  reminderAt: number;
+}
+
+function collectUpNextCandidates(
+  entry: AgendaListEntry,
+  mapCtx: WidgetTaskMapContext,
+): UpNextCandidate[] {
+  const list = entry.list;
+  if (!list || list.isArchived) return [];
+  const listEmoji = getCategoryEmoji(list.category);
+  const listTitle = stripLeadingCategoryEmoji(list.name, listEmoji) || list.name;
+  const canEdit = list.canEdit !== false;
+  const { subtasksByParent } = groupTodosByParent(entry.todos || []);
+  const results: UpNextCandidate[] = [];
+
+  for (const task of entry.todos || []) {
+    if (
+      task.completed ||
+      typeof task.reminderAt !== 'number' ||
+      !Number.isFinite(task.reminderAt)
+    ) {
+      continue;
+    }
+    const item = mapTodoToWidgetTask(task, subtasksByParent[task.id] || [], mapCtx);
+    results.push({
+      reminderAt: task.reminderAt,
+      item: { ...item, listId: list.id, listTitle, listEmoji, canEdit },
+    });
+  }
+  return results;
+}
+
+/**
+ * Builds the bounded cross-list Up Next (reminders) entry used by the unified
+ * inline list picker and Slot 2's default view.
+ */
+export function buildCrossListUpNextEntry(
+  entries: readonly AgendaListEntry[] | null | undefined,
+  options?: { maxTasks?: number; now?: number; locale?: string },
+): WidgetBundledListEntry {
+  const now = options?.now ?? Date.now();
+  const maxTasks = options?.maxTasks ?? WIDGET_BUNDLE_MAX_TASKS_PER_LIST;
+  const mapCtx = { now, locale: options?.locale, includeSubtaskProgress: false };
+  const candidates: UpNextCandidate[] = [];
+
+  for (const entry of entries || []) {
+    candidates.push(...collectUpNextCandidates(entry, mapCtx));
+  }
+  candidates.sort((a, b) => a.reminderAt - b.reminderAt || a.item.id.localeCompare(b.item.id));
+
+  return {
+    listId: '',
+    listTitle: 'Up Next',
+    categoryEmoji: '⏰',
+    canEdit: true,
+    isOwner: true,
+    ownershipLabel: '',
+    tasks: candidates.slice(0, maxTasks).map((c) => c.item),
+    doneCount: 0,
+    totalCount: candidates.length,
+  };
+}
+
+function orderBundleEntries(
+  activeEntries: readonly AgendaListEntry[],
+  prioritizeListIds?: readonly string[],
+): AgendaListEntry[] {
+  if (!prioritizeListIds?.length) return [...activeEntries];
+  const prioritySet = new Set(prioritizeListIds.filter(Boolean));
+  const prioritized: AgendaListEntry[] = [];
+  const rest: AgendaListEntry[] = [];
+  for (const entry of activeEntries) {
+    if (prioritySet.has(entry.list.id)) prioritized.push(entry);
+    else rest.push(entry);
+  }
+  return [...prioritized, ...rest];
+}
+
+/**
+ * Builds bounded multi-list bundles for both list widgets and progress widgets
+ * in a single pass.
+ */
+export function buildWidgetListBundles(
+  entries: readonly AgendaListEntry[] | null | undefined,
+  options?: BuildWidgetBundleOptions,
+): WidgetListBundles {
+  const maxLists = options?.maxLists ?? WIDGET_BUNDLE_MAX_LISTS;
+  const maxTasksPerList = options?.maxTasksPerList ?? WIDGET_BUNDLE_MAX_TASKS_PER_LIST;
+  const now = options?.now ?? Date.now();
+  const activeEntries = (entries || []).filter((e) => e?.list && !e.list.isArchived);
+  const ordered = orderBundleEntries(activeEntries, options?.prioritizeListIds);
+  const capped = ordered.slice(0, maxLists);
+
+  const availableLists = capped.map((entry) =>
+    buildBundledListEntry(entry.list, entry.todos, {
+      maxTasks: maxTasksPerList,
+      now,
+      locale: options?.locale,
+      sortMode: options?.getSortMode?.(entry.list.id) ?? DEFAULT_TASK_SORT_MODE,
+    }),
+  );
+  const progressLists = capped.map((entry) =>
+    buildProgressBundledListSummary(entry.list, entry.todos, {
+      now,
+      sortMode: options?.getSortMode?.(entry.list.id) ?? DEFAULT_TASK_SORT_MODE,
+    }),
+  );
+  const upNextEntry = buildCrossListUpNextEntry(activeEntries, {
+    maxTasks: maxTasksPerList,
+    now,
+    locale: options?.locale,
+  });
+
+  return {
+    availableLists,
+    progressLists,
+    upNextEntry,
+    hasMoreLists: activeEntries.length > maxLists,
   };
 }
 

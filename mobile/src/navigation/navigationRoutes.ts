@@ -47,8 +47,13 @@ export interface DeepLinkTabTarget {
   settingsSection?: SettingsSectionId;
 }
 
+function isListsDeepLink(parsed: ParsedDeepLink): boolean {
+  if (parsed.feature === 'search') return true;
+  return parsed.action === 'pickPinnedList' || parsed.action === 'pickWidgetList';
+}
+
 export function resolveDeepLinkTabTarget(parsed: ParsedDeepLink): DeepLinkTabTarget | null {
-  if (parsed.action === 'pickPinnedList' || parsed.feature === 'search') {
+  if (isListsDeepLink(parsed)) {
     return { tab: 'lists' };
   }
   if (parsed.action === 'openCalendar' || parsed.tab === 'calendar') {
