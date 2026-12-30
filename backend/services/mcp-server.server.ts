@@ -64,9 +64,44 @@ export const MCP_SERVER_INFO = {
   ],
 } as const;
 
-export const MCP_SUPPORTED_PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'] as const;
+export const MCP_SUPPORTED_PROTOCOL_VERSIONS = [
+  '2026-07-28',
+  '2025-11-25',
+  '2025-06-18',
+  '2025-03-26',
+  '2024-11-05',
+] as const;
 
 export const MCP_LATEST_PROTOCOL_VERSION = MCP_SUPPORTED_PROTOCOL_VERSIONS[0];
+export const MCP_HANDSHAKE_PROTOCOL_VERSIONS = [
+  '2025-11-25',
+  '2025-06-18',
+  '2025-03-26',
+  '2024-11-05',
+] as const;
+export const MCP_LATEST_HANDSHAKE_PROTOCOL_VERSION = MCP_HANDSHAKE_PROTOCOL_VERSIONS[0];
+export const MCP_STATELESS_PROTOCOL_VERSION = '2026-07-28';
+
+export const MCP_META_PROTOCOL_VERSION_KEY = 'io.modelcontextprotocol/protocolVersion';
+export const MCP_META_CLIENT_INFO_KEY = 'io.modelcontextprotocol/clientInfo';
+export const MCP_META_CLIENT_CAPABILITIES_KEY = 'io.modelcontextprotocol/clientCapabilities';
+export const MCP_META_SERVER_INFO_KEY = 'io.modelcontextprotocol/serverInfo';
+
+/** JSON-RPC error code for Streamable HTTP header/body mismatches (SEP-2243). */
+export const MCP_HEADER_MISMATCH_ERROR_CODE = -32020;
+/** JSON-RPC error code for unsupported MCP protocol versions (`2026-07-28` era). */
+export const MCP_UNSUPPORTED_PROTOCOL_VERSION_ERROR_CODE = -32022;
+
+/** Cache hint TTL (1 hour) for `server/discover` and static `tools/list` results (SEP-2549). */
+export const MCP_DISCOVER_CACHE_TTL_MS = 3_600_000;
+export const MCP_TOOLS_LIST_CACHE_TTL_MS = 3_600_000;
+
+const MCP_SERVER_INSTRUCTIONS =
+  'Use synx_list_lists to find list IDs, then query tasks/Smart Views or create/update/complete tasks. Wishlist Surprise Mode hides claim status from list owners.';
+
+const MCP_SERVER_CAPABILITIES = {
+  tools: { listChanged: false },
+} as const;
 
 /** Maximum allowed JSON-RPC POST payload size (64 KiB). */
 export const MCP_MAX_REQUEST_BYTES = 64 * 1024;
@@ -190,7 +225,7 @@ function applyMcpCorsHeaders(headers: Headers): Headers {
   headers.set('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
   headers.set(
     'Access-Control-Allow-Headers',
-    'Authorization, Content-Type, Accept, Mcp-Session-Id, Mcp-Protocol-Version, Last-Event-ID',
+    'Authorization, Content-Type, Accept, Mcp-Session-Id, Mcp-Protocol-Version, Mcp-Method, Mcp-Name, Last-Event-ID',
   );
   headers.set(
     'Access-Control-Expose-Headers',
@@ -249,6 +284,29 @@ function jsonRpcError(
     'Cache-Control': 'no-store',
     ...extraHeaders,
   });
+}
+
+function headerMismatchError(id: JsonRpcId, message: string): Response {
+  return jsonRpcError(id, MCP_HEADER_MISMATCH_ERROR_CODE, message, 400);
+}
+
+function unsupportedProtocolVersionError(id: JsonRpcId, requested: string): Response {
+  return buildJsonResponse(
+    {
+      jsonrpc: '2.0',
+      id,
+      error: {
+        code: MCP_UNSUPPORTED_PROTOCOL_VERSION_ERROR_CODE,
+        message: 'Unsupported protocol version',
+        data: {
+          supported: [...MCP_SUPPORTED_PROTOCOL_VERSIONS],
+          requested,
+        },
+      },
+    },
+    400,
+    { 'Cache-Control': 'no-store' },
+  );
 }
 
 function buildUnauthorizedResponse(): Response {
@@ -451,13 +509,166 @@ export function handleMcpManifest(request: Request, env: McpEnv | null | undefin
   );
 }
 
+function isSupportedProtocolVersion(version: string): boolean {
+  return (MCP_SUPPORTED_PROTOCOL_VERSIONS as readonly string[]).includes(version);
+}
+
+function isHandshakeProtocolVersion(version: string): boolean {
+  return (MCP_HANDSHAKE_PROTOCOL_VERSIONS as readonly string[]).includes(version);
+}
+
 function negotiateProtocolVersion(requested: unknown): string {
-  if (typeof requested === 'string') {
-    if ((MCP_SUPPORTED_PROTOCOL_VERSIONS as readonly string[]).includes(requested)) {
-      return requested;
-    }
+  if (typeof requested === 'string' && isHandshakeProtocolVersion(requested)) {
+    return requested;
   }
-  return MCP_LATEST_PROTOCOL_VERSION;
+  return MCP_LATEST_HANDSHAKE_PROTOCOL_VERSION;
+}
+
+function isPlainObject(value: unknown): value is object {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function extractMetaProtocolVersion(params: Record<string, unknown>): string | undefined {
+  const meta: unknown = Reflect.get(params, '_meta');
+  if (!isPlainObject(meta)) return undefined;
+  const raw: unknown = Reflect.get(meta, MCP_META_PROTOCOL_VERSION_KEY);
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
+function readTrimmedHeader(request: Request, name: string): string | undefined {
+  const raw = request.headers.get(name);
+  if (raw === null) return undefined;
+  const trimmed = raw.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
+interface ModernProtocolContext {
+  isModernEra: boolean;
+  effectiveProtocolVersion?: string;
+  isStateless2026: boolean;
+}
+
+interface ModernHeaderValidationInput {
+  request: Request;
+  id: JsonRpcId;
+  method: string;
+  params: Record<string, unknown>;
+  headerProtocolVersion?: string;
+}
+
+function resolveModernProtocolContext(
+  method: string,
+  params: Record<string, unknown>,
+  headerProtocolVersion?: string,
+): ModernProtocolContext {
+  const metaProtocolVersion = extractMetaProtocolVersion(params);
+  const isModernEra =
+    method === 'server/discover' ||
+    metaProtocolVersion !== undefined ||
+    headerProtocolVersion === MCP_STATELESS_PROTOCOL_VERSION;
+  const effectiveProtocolVersion =
+    metaProtocolVersion ??
+    headerProtocolVersion ??
+    (method === 'server/discover' ? MCP_STATELESS_PROTOCOL_VERSION : undefined);
+  const isStateless2026 =
+    method === 'server/discover' || effectiveProtocolVersion === MCP_STATELESS_PROTOCOL_VERSION;
+  return { isModernEra, effectiveProtocolVersion, isStateless2026 };
+}
+
+function validateMcpNameHeader(input: ModernHeaderValidationInput): Response | null {
+  if (input.method !== 'tools/call') return null;
+  const mcpNameHeader = readTrimmedHeader(input.request, 'Mcp-Name');
+  if (!mcpNameHeader) {
+    return headerMismatchError(
+      input.id,
+      'Header mismatch: missing required Mcp-Name header for tools/call.',
+    );
+  }
+  const bodyName = typeof input.params.name === 'string' ? input.params.name : undefined;
+  if (bodyName !== undefined && mcpNameHeader !== bodyName) {
+    return headerMismatchError(
+      input.id,
+      `Header mismatch: Mcp-Name header '${mcpNameHeader}' does not match body name '${bodyName}'.`,
+    );
+  }
+  return null;
+}
+
+function validateStatelessRoutingHeaders(input: ModernHeaderValidationInput): Response | null {
+  const mcpMethodHeader = readTrimmedHeader(input.request, 'Mcp-Method');
+  if (!mcpMethodHeader) {
+    return headerMismatchError(
+      input.id,
+      `Header mismatch: missing required Mcp-Method header for '${input.method}'.`,
+    );
+  }
+  if (mcpMethodHeader !== input.method) {
+    return headerMismatchError(
+      input.id,
+      `Header mismatch: Mcp-Method header '${mcpMethodHeader}' does not match body method '${input.method}'.`,
+    );
+  }
+  return validateMcpNameHeader(input);
+}
+
+function validateModernProtocolVersion(
+  input: ModernHeaderValidationInput,
+  ctx: ModernProtocolContext,
+): Response | null {
+  const metaProtocolVersion = extractMetaProtocolVersion(input.params);
+  const hasProtocolHeaderMismatch =
+    input.headerProtocolVersion !== undefined &&
+    metaProtocolVersion !== undefined &&
+    input.headerProtocolVersion !== metaProtocolVersion;
+  if (hasProtocolHeaderMismatch) {
+    return headerMismatchError(
+      input.id,
+      `Header mismatch: Mcp-Protocol-Version header '${input.headerProtocolVersion}' does not match _meta["${MCP_META_PROTOCOL_VERSION_KEY}"] value '${metaProtocolVersion}'.`,
+    );
+  }
+  if (ctx.effectiveProtocolVersion && !isSupportedProtocolVersion(ctx.effectiveProtocolVersion)) {
+    return unsupportedProtocolVersionError(input.id, ctx.effectiveProtocolVersion);
+  }
+  return null;
+}
+
+function validateModernProtocolAndHeaders(
+  input: ModernHeaderValidationInput,
+): { ok: true; ctx: ModernProtocolContext } | { ok: false; response: Response } {
+  const ctx = resolveModernProtocolContext(input.method, input.params, input.headerProtocolVersion);
+  const versionError = validateModernProtocolVersion(input, ctx);
+  if (versionError) return { ok: false, response: versionError };
+
+  if (ctx.isStateless2026) {
+    const headerError = validateStatelessRoutingHeaders(input);
+    if (headerError) return { ok: false, response: headerError };
+  }
+
+  return { ok: true, ctx };
+}
+
+function formatProtocolResult(
+  payload: Record<string, unknown>,
+  isStateless2026: boolean,
+): Record<string, unknown> {
+  return isStateless2026 ? withStatelessServerMeta(payload) : payload;
+}
+
+function withStatelessServerMeta<T extends Record<string, unknown>>(
+  payload: T,
+): T & {
+  resultType: 'complete';
+  _meta: { [MCP_META_SERVER_INFO_KEY]: typeof MCP_SERVER_INFO };
+} {
+  return {
+    ...payload,
+    resultType: 'complete',
+    _meta: {
+      [MCP_META_SERVER_INFO_KEY]: MCP_SERVER_INFO,
+    },
+  };
 }
 
 function isValidJsonRpcId(id: unknown): id is JsonRpcId {
@@ -473,13 +684,14 @@ interface McpDispatchOptions {
   method: string;
   params: Record<string, unknown>;
   headerProtocolVersion?: string;
+  protocolCtx: ModernProtocolContext;
 }
 
 async function dispatchMcpToolCall(
   options: McpDispatchOptions,
   reportError: McpErrorReporter,
 ): Promise<Response> {
-  const { request, env, ctx, user, id, params, headerProtocolVersion } = options;
+  const { request, env, ctx, user, id, params, headerProtocolVersion, protocolCtx } = options;
   const toolName = params.name;
   if (typeof toolName !== 'string' || !isKnownMcpTool(toolName)) {
     return jsonRpcError(id, -32602, 'Invalid params: unknown tool name.');
@@ -497,6 +709,8 @@ async function dispatchMcpToolCall(
   if (!env?.DB) {
     return jsonRpcError(id, -32603, 'Internal server error.');
   }
+
+  const responseProtocolVersion = protocolCtx.effectiveProtocolVersion ?? headerProtocolVersion;
 
   try {
     const result = await callMcpTool(toolName, params.arguments, {
@@ -519,7 +733,11 @@ async function dispatchMcpToolCall(
         clientName: user.clientName,
       },
     });
-    return jsonRpcResult(id, result, headerProtocolVersion);
+    return jsonRpcResult(
+      id,
+      formatProtocolResult({ ...result }, protocolCtx.isStateless2026),
+      responseProtocolVersion,
+    );
   } catch (err) {
     console.error(`[MCP] Tool "${toolName}" failed:`, err);
     reportError(err);
@@ -531,31 +749,53 @@ async function dispatchTrackedMcpMethod(
   options: McpDispatchOptions,
   reportError: McpErrorReporter,
 ): Promise<Response> {
-  const { id, method, params, headerProtocolVersion } = options;
+  const { id, method, params, headerProtocolVersion, protocolCtx } = options;
+  const responseProtocolVersion = protocolCtx.effectiveProtocolVersion ?? headerProtocolVersion;
 
   switch (method) {
-    case 'initialize': {
-      const protocolVersion = negotiateProtocolVersion(params.protocolVersion);
+    case 'server/discover':
       return jsonRpcResult(
         id,
-        {
-          protocolVersion,
-          capabilities: {
-            tools: { listChanged: false },
-          },
-          serverInfo: MCP_SERVER_INFO,
-          instructions:
-            'Use synx_list_lists to find list IDs, then query tasks/Smart Views or create/update/complete tasks. Wishlist Surprise Mode hides claim status from list owners.',
-        },
-        protocolVersion,
+        withStatelessServerMeta({
+          supportedVersions: [...MCP_SUPPORTED_PROTOCOL_VERSIONS],
+          capabilities: MCP_SERVER_CAPABILITIES,
+          instructions: MCP_SERVER_INSTRUCTIONS,
+          ttlMs: MCP_DISCOVER_CACHE_TTL_MS,
+          cacheScope: 'public',
+        }),
+        protocolCtx.effectiveProtocolVersion ?? MCP_STATELESS_PROTOCOL_VERSION,
       );
+
+    case 'initialize': {
+      const protocolVersion = negotiateProtocolVersion(params.protocolVersion);
+      const initPayload = {
+        protocolVersion,
+        capabilities: MCP_SERVER_CAPABILITIES,
+        serverInfo: MCP_SERVER_INFO,
+        instructions: MCP_SERVER_INSTRUCTIONS,
+      };
+      return jsonRpcResult(id, initPayload, protocolVersion);
     }
 
     case 'ping':
-      return jsonRpcResult(id, {}, headerProtocolVersion);
+      return jsonRpcResult(
+        id,
+        protocolCtx.isStateless2026 ? withStatelessServerMeta({}) : {},
+        responseProtocolVersion,
+      );
 
     case 'tools/list':
-      return jsonRpcResult(id, { tools: MCP_TOOL_DEFINITIONS }, headerProtocolVersion);
+      return jsonRpcResult(
+        id,
+        protocolCtx.isStateless2026
+          ? withStatelessServerMeta({
+              tools: MCP_TOOL_DEFINITIONS,
+              ttlMs: MCP_TOOLS_LIST_CACHE_TTL_MS,
+              cacheScope: 'public',
+            })
+          : { tools: MCP_TOOL_DEFINITIONS },
+        responseProtocolVersion,
+      );
 
     default:
       return dispatchMcpToolCall(options, reportError);
@@ -572,7 +812,7 @@ function resolveSpanProtocolVersion(options: McpDispatchOptions): string | undef
   if (options.method === 'initialize') {
     return negotiateProtocolVersion(options.params.protocolVersion);
   }
-  return options.headerProtocolVersion;
+  return options.protocolCtx.effectiveProtocolVersion ?? options.headerProtocolVersion;
 }
 
 function parseJsonRpcObject(
@@ -630,7 +870,7 @@ function buildAcceptedNotificationResponse(headerProtocolVersion?: string): Resp
   const headers = applyMcpCorsHeaders(applySecurityHeaders(new Headers()));
   headers.set('Cache-Control', 'no-store');
   if (headerProtocolVersion) {
-    headers.set('Mcp-Protocol-Version', negotiateProtocolVersion(headerProtocolVersion));
+    headers.set('Mcp-Protocol-Version', headerProtocolVersion);
   }
   return new Response(null, { status: 202, headers });
 }
@@ -639,6 +879,51 @@ function methodNotAllowedResponse(message: string): Response {
   return buildJsonResponse({ error: message }, 405, {
     Allow: 'POST, OPTIONS',
     'Cache-Control': 'no-store',
+  });
+}
+
+function handleParsedMcpMessage(
+  request: Request,
+  env: McpEnv | null | undefined,
+  ctx: McpExecutionCtx,
+  userAndMessage: {
+    user: VerifiedMcpAccessToken;
+    parsed: { id: JsonRpcId; hasId: boolean; method: string; params: Record<string, unknown> };
+  },
+): Promise<Response> | Response {
+  const { user, parsed } = userAndMessage;
+  const headerProtocolVersion = readTrimmedHeader(request, 'Mcp-Protocol-Version');
+  const validation = validateModernProtocolAndHeaders({
+    request,
+    id: parsed.id,
+    method: parsed.method,
+    params: parsed.params,
+    headerProtocolVersion,
+  });
+  if (!validation.ok) return validation.response;
+  if (!parsed.hasId) return buildAcceptedNotificationResponse(headerProtocolVersion);
+  if (!isTrackedMcpMethod(parsed.method)) {
+    return jsonRpcError(parsed.id, -32601, `Method not found: ${parsed.method}`);
+  }
+
+  const dispatchOptions: McpDispatchOptions = {
+    request,
+    env,
+    ctx,
+    user,
+    id: parsed.id,
+    method: parsed.method,
+    params: parsed.params,
+    headerProtocolVersion,
+    protocolCtx: validation.ctx,
+  };
+
+  return runWithMcpSpan({
+    method: dispatchOptions.method,
+    toolName: resolveKnownToolName(dispatchOptions.method, dispatchOptions.params),
+    clientId: user.clientId,
+    protocolVersion: resolveSpanProtocolVersion(dispatchOptions),
+    run: (reportError) => dispatchTrackedMcpMethod(dispatchOptions, reportError),
   });
 }
 
@@ -675,9 +960,7 @@ export async function handleMcpRequest(
       -32000,
       'Rate limit exceeded. Please wait a minute before retrying.',
       429,
-      {
-        'Retry-After': '60',
-      },
+      { 'Retry-After': '60' },
     );
   }
 
@@ -691,31 +974,7 @@ export async function handleMcpRequest(
   const parsed = parseJsonRpcObject(bodyResult.text);
   if (!parsed.ok) return parsed.response;
 
-  const headerProtocolVersion = request.headers.get('Mcp-Protocol-Version') ?? undefined;
-  if (!parsed.hasId) return buildAcceptedNotificationResponse(headerProtocolVersion);
-
-  if (!isTrackedMcpMethod(parsed.method)) {
-    return jsonRpcError(parsed.id, -32601, `Method not found: ${parsed.method}`);
-  }
-
-  const dispatchOptions: McpDispatchOptions = {
-    request,
-    env,
-    ctx,
-    user,
-    id: parsed.id,
-    method: parsed.method,
-    params: parsed.params,
-    headerProtocolVersion,
-  };
-
-  return runWithMcpSpan({
-    method: dispatchOptions.method,
-    toolName: resolveKnownToolName(dispatchOptions.method, dispatchOptions.params),
-    clientId: user.clientId,
-    protocolVersion: resolveSpanProtocolVersion(dispatchOptions),
-    run: (reportError) => dispatchTrackedMcpMethod(dispatchOptions, reportError),
-  });
+  return handleParsedMcpMessage(request, env, ctx, { user, parsed });
 }
 
 /**

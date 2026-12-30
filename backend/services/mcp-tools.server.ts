@@ -284,8 +284,7 @@ export const MCP_TOOL_DEFINITIONS: readonly McpToolDefinition[] = [
           description: 'Display name for the new list.',
         },
         category: {
-          type: ['string', 'null'],
-          maxLength: MAX_CATEGORY_LENGTH,
+          anyOf: [{ type: 'string', maxLength: MAX_CATEGORY_LENGTH }, { type: 'null' }],
           description: 'Optional category tag.',
         },
         isWishlist: {
@@ -455,29 +454,24 @@ export const MCP_TOOL_DEFINITIONS: readonly McpToolDefinition[] = [
           description: 'Priority level. Defaults to `none`.',
         },
         dueDate: {
-          type: ['string', 'number', 'null'],
+          anyOf: [{ type: 'string' }, { type: 'number' }, { type: 'null' }],
           description:
             'Optional due/reminder timestamp as an ISO-8601 string or epoch milliseconds.',
         },
         notes: {
-          type: ['string', 'null'],
-          maxLength: MAX_WISHLIST_NOTES_LENGTH,
+          anyOf: [{ type: 'string', maxLength: MAX_WISHLIST_NOTES_LENGTH }, { type: 'null' }],
           description: 'Optional notes for the task or wishlist item.',
         },
         itemUrl: {
-          type: ['string', 'null'],
-          maxLength: MAX_WISHLIST_URL_LENGTH,
+          anyOf: [{ type: 'string', maxLength: MAX_WISHLIST_URL_LENGTH }, { type: 'null' }],
           description: 'Optional http/https product URL for wishlist items.',
         },
         itemPrice: {
-          type: ['string', 'null'],
-          maxLength: MAX_WISHLIST_PRICE_LENGTH,
+          anyOf: [{ type: 'string', maxLength: MAX_WISHLIST_PRICE_LENGTH }, { type: 'null' }],
           description: 'Optional price label (e.g. `$49.99`) for wishlist items.',
         },
         durationMinutes: {
-          type: ['integer', 'null'],
-          minimum: 1,
-          maximum: 720,
+          anyOf: [{ type: 'integer', minimum: 1, maximum: 720 }, { type: 'null' }],
           description: 'Optional estimated duration in minutes.',
         },
         recurrence: {
@@ -526,7 +520,7 @@ export const MCP_TOOL_DEFINITIONS: readonly McpToolDefinition[] = [
           description: 'Updated priority level.',
         },
         dueDate: {
-          type: ['string', 'number', 'null'],
+          anyOf: [{ type: 'string' }, { type: 'number' }, { type: 'null' }],
           description:
             'Updated due/reminder timestamp (ISO-8601 string or epoch ms). Pass null to clear.',
         },
@@ -536,24 +530,19 @@ export const MCP_TOOL_DEFINITIONS: readonly McpToolDefinition[] = [
             'Optional completion state update. Recurring tasks advance to their next occurrence while preserving schedule anchors.',
         },
         notes: {
-          type: ['string', 'null'],
-          maxLength: MAX_WISHLIST_NOTES_LENGTH,
+          anyOf: [{ type: 'string', maxLength: MAX_WISHLIST_NOTES_LENGTH }, { type: 'null' }],
           description: 'Updated notes. Pass null to clear.',
         },
         itemUrl: {
-          type: ['string', 'null'],
-          maxLength: MAX_WISHLIST_URL_LENGTH,
+          anyOf: [{ type: 'string', maxLength: MAX_WISHLIST_URL_LENGTH }, { type: 'null' }],
           description: 'Updated http/https product URL. Pass null to clear.',
         },
         itemPrice: {
-          type: ['string', 'null'],
-          maxLength: MAX_WISHLIST_PRICE_LENGTH,
+          anyOf: [{ type: 'string', maxLength: MAX_WISHLIST_PRICE_LENGTH }, { type: 'null' }],
           description: 'Updated price label. Pass null to clear.',
         },
         durationMinutes: {
-          type: ['integer', 'null'],
-          minimum: 1,
-          maximum: 720,
+          anyOf: [{ type: 'integer', minimum: 1, maximum: 720 }, { type: 'null' }],
           description: 'Updated estimated duration in minutes. Pass null to clear.',
         },
         recurrence: {

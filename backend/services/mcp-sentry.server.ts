@@ -1,7 +1,13 @@
 import * as Sentry from '@sentry/cloudflare';
 import { sanitizeMcpClientId } from './auth.server';
 
-const TRACKED_MCP_METHODS = new Set(['initialize', 'ping', 'tools/list', 'tools/call']);
+const TRACKED_MCP_METHODS = new Set([
+  'server/discover',
+  'initialize',
+  'ping',
+  'tools/list',
+  'tools/call',
+]);
 
 const MCP_PROTOCOL_VERSION_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const SPAN_STATUS_ERROR = 2;

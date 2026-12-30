@@ -2,13 +2,26 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { env as workerEnv } from 'cloudflare:test';
 import { RouterContextProvider } from 'react-router';
 import {
+  MCP_DISCOVER_CACHE_TTL_MS,
+  MCP_HANDSHAKE_PROTOCOL_VERSIONS,
+  MCP_HEADER_MISMATCH_ERROR_CODE,
+  MCP_LATEST_HANDSHAKE_PROTOCOL_VERSION,
+  MCP_LATEST_PROTOCOL_VERSION,
   MCP_MAX_REQUEST_BYTES,
   MCP_MANIFEST_URL,
+  MCP_META_CLIENT_CAPABILITIES_KEY,
+  MCP_META_CLIENT_INFO_KEY,
+  MCP_META_PROTOCOL_VERSION_KEY,
+  MCP_META_SERVER_INFO_KEY,
   MCP_RATE_LIMIT_PER_MINUTE,
   MCP_RESOURCE_METADATA_URL,
   MCP_RESOURCE_URL,
   MCP_SERVER_CARD_URL,
   MCP_SERVER_INFO,
+  MCP_STATELESS_PROTOCOL_VERSION,
+  MCP_SUPPORTED_PROTOCOL_VERSIONS,
+  MCP_TOOLS_LIST_CACHE_TTL_MS,
+  MCP_UNSUPPORTED_PROTOCOL_VERSION_ERROR_CODE,
   MCP_USER_RATE_LIMIT_PER_MINUTE,
   handleMcpManifest,
   handleMcpRequest,
@@ -18,6 +31,13 @@ import {
   resetMcpRateLimitForTests,
   type McpEnv,
 } from '../backend/services/mcp-server.server';
+import {
+  MAX_CATEGORY_LENGTH,
+  MAX_WISHLIST_NOTES_LENGTH,
+  MAX_WISHLIST_PRICE_LENGTH,
+  MAX_WISHLIST_URL_LENGTH,
+} from '@synx/shared/write-limits';
+import { MCP_TOOL_DEFINITIONS } from '../backend/services/mcp-tools.server';
 import { handleApiRequest } from '../backend/api/router';
 import { AUTH_SESSION_COOKIE } from '../backend/services/auth-cookies.server';
 import { shouldResolveWebAuth } from '../backend/services/auth-context.server';
@@ -154,6 +174,20 @@ function isHttpsUrl(value: unknown): boolean {
 
 function readRecordField(value: unknown, key: string): unknown {
   return typeof value === 'object' && value !== null ? Reflect.get(value, key) : undefined;
+}
+
+function collectArrayTypePaths(node: unknown, path: string, out: string[]): void {
+  if (Array.isArray(node)) {
+    node.forEach((item, index) => collectArrayTypePaths(item, `${path}[${index}]`, out));
+    return;
+  }
+  if (typeof node !== 'object' || node === null) return;
+  if (Array.isArray(Reflect.get(node, 'type'))) {
+    out.push(path);
+  }
+  for (const [key, value] of Object.entries(node)) {
+    collectArrayTypePaths(value, `${path}.${key}`, out);
+  }
 }
 
 describe('Remote Streamable HTTP MCP server (#497)', () => {
@@ -1324,5 +1358,495 @@ describe('MCP OAuth audience isolation, scope enforcement, attribution, and per-
       env,
     );
     expect(clientCBlocked.status).toBe(429);
+  });
+});
+
+describe('MCP 2026-07-28 stateless protocol and schema portability (#613)', () => {
+  const db = workerEnv.DB;
+
+  beforeEach(() => {
+    resetMcpRateLimitForTests();
+    resetJwksCacheForTests();
+    vi.spyOn(authServer, 'verifyMcpAccessToken').mockImplementation(async (_req, _env, token) => {
+      if (!token) return null;
+      return TEST_TOKENS.get(token) ?? null;
+    });
+  });
+
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    await db.exec('DELETE FROM list_activity');
+    await db.exec('DELETE FROM todos');
+    await db.exec('DELETE FROM lists');
+  });
+
+  it('uses single-type anyOf branches with zero array-type schemas across all MCP tools', () => {
+    const arrayTypePaths: string[] = [];
+    for (const tool of MCP_TOOL_DEFINITIONS) {
+      collectArrayTypePaths(tool.inputSchema, tool.name, arrayTypePaths);
+    }
+    expect(arrayTypePaths).toEqual([]);
+
+    const byName = new Map(MCP_TOOL_DEFINITIONS.map((tool) => [tool.name, tool]));
+    const getProp = (toolName: string, propName: string): unknown => {
+      const properties = byName.get(toolName)?.inputSchema.properties;
+      return readRecordField(properties, propName);
+    };
+
+    const createListCategory = getProp('synx_create_list', 'category');
+    expect(readRecordField(createListCategory, 'description')).toBeTruthy();
+    expect(readRecordField(createListCategory, 'anyOf')).toEqual([
+      { type: 'string', maxLength: MAX_CATEGORY_LENGTH },
+      { type: 'null' },
+    ]);
+
+    const expectedMaxLengths: Record<string, number> = {
+      notes: MAX_WISHLIST_NOTES_LENGTH,
+      itemUrl: MAX_WISHLIST_URL_LENGTH,
+      itemPrice: MAX_WISHLIST_PRICE_LENGTH,
+    };
+
+    for (const toolName of ['synx_add_task', 'synx_update_task']) {
+      const dueDate = getProp(toolName, 'dueDate');
+      expect(readRecordField(dueDate, 'description')).toBeTruthy();
+      expect(readRecordField(dueDate, 'anyOf')).toEqual([
+        { type: 'string' },
+        { type: 'number' },
+        { type: 'null' },
+      ]);
+      for (const [field, maxLength] of Object.entries(expectedMaxLengths)) {
+        const prop = getProp(toolName, field);
+        expect(readRecordField(prop, 'description')).toBeTruthy();
+        expect(readRecordField(prop, 'anyOf')).toEqual([
+          { type: 'string', maxLength },
+          { type: 'null' },
+        ]);
+      }
+      const durationMinutes = getProp(toolName, 'durationMinutes');
+      expect(readRecordField(durationMinutes, 'description')).toBeTruthy();
+      expect(readRecordField(durationMinutes, 'anyOf')).toEqual([
+        { type: 'integer', minimum: 1, maximum: 720 },
+        { type: 'null' },
+      ]);
+    }
+  });
+
+  it('advertises 2026-07-28 and 2025-11-25 in discovery metadata and CORS headers', async () => {
+    const env = makeEnv();
+    expect(MCP_LATEST_PROTOCOL_VERSION).toBe('2026-07-28');
+    expect(MCP_SUPPORTED_PROTOCOL_VERSIONS).toEqual([
+      '2026-07-28',
+      '2025-11-25',
+      '2025-06-18',
+      '2025-03-26',
+      '2024-11-05',
+    ]);
+
+    const card = await handleMcpServerCard(new Request(MCP_SERVER_CARD_URL), env).json<{
+      protocolVersion: string;
+      supportedProtocolVersions: string[];
+    }>();
+    expect(card.protocolVersion).toBe('2026-07-28');
+    expect(card.supportedProtocolVersions).toEqual([...MCP_SUPPORTED_PROTOCOL_VERSIONS]);
+
+    const manifest = await handleMcpManifest(new Request(MCP_MANIFEST_URL), env).json<{
+      protocolVersion: string;
+      supportedProtocolVersions: string[];
+    }>();
+    expect(manifest.protocolVersion).toBe('2026-07-28');
+    expect(manifest.supportedProtocolVersions).toEqual([...MCP_SUPPORTED_PROTOCOL_VERSIONS]);
+
+    const opt = await handleMcpRequest(new Request(MCP_RESOURCE_URL, { method: 'OPTIONS' }), env);
+    expect(opt.status).toBe(204);
+    const allowHeaders = opt.headers.get('Access-Control-Allow-Headers') ?? '';
+    expect(allowHeaders).toContain('Mcp-Protocol-Version');
+    expect(allowHeaders).toContain('Mcp-Method');
+    expect(allowHeaders).toContain('Mcp-Name');
+  });
+
+  it('handles server/discover with exact 2026-07-28 DiscoverResult shape and cache hints', async () => {
+    const env = makeEnv();
+    const res = await handleMcpRequest(
+      mcpPost(
+        {
+          jsonrpc: '2.0',
+          id: 'discover-1',
+          method: 'server/discover',
+          params: {
+            _meta: {
+              [MCP_META_PROTOCOL_VERSION_KEY]: MCP_STATELESS_PROTOCOL_VERSION,
+              [MCP_META_CLIENT_INFO_KEY]: { name: 'mcp-inspector', version: '2.13.0' },
+              [MCP_META_CLIENT_CAPABILITIES_KEY]: {},
+            },
+          },
+        },
+        {
+          token: 'tok-owner',
+          headers: {
+            'Mcp-Protocol-Version': MCP_STATELESS_PROTOCOL_VERSION,
+            'Mcp-Method': 'server/discover',
+          },
+        },
+      ),
+      env,
+    );
+
+    expect(res.status).toBe(200);
+    expect(res.headers.get('Mcp-Protocol-Version')).toBe(MCP_STATELESS_PROTOCOL_VERSION);
+    const json = await res.json<{
+      jsonrpc: string;
+      id: string;
+      result: Record<string, unknown>;
+    }>();
+    expect(json.id).toBe('discover-1');
+    expect(json.result).toEqual({
+      resultType: 'complete',
+      supportedVersions: [...MCP_SUPPORTED_PROTOCOL_VERSIONS],
+      capabilities: { tools: { listChanged: false } },
+      instructions: expect.any(String),
+      ttlMs: MCP_DISCOVER_CACHE_TTL_MS,
+      cacheScope: 'public',
+      _meta: {
+        [MCP_META_SERVER_INFO_KEY]: MCP_SERVER_INFO,
+      },
+    });
+  });
+
+  it('handles stateless 2026-07-28 tools/list with _meta, resultType, and cache hints', async () => {
+    const env = makeEnv();
+    const listRes = await handleMcpRequest(
+      mcpPost(
+        {
+          jsonrpc: '2.0',
+          id: 'list-1',
+          method: 'tools/list',
+          params: {
+            _meta: {
+              [MCP_META_PROTOCOL_VERSION_KEY]: MCP_STATELESS_PROTOCOL_VERSION,
+              [MCP_META_CLIENT_INFO_KEY]: { name: 'mcp-inspector', version: '2.13.0' },
+              [MCP_META_CLIENT_CAPABILITIES_KEY]: {},
+            },
+          },
+        },
+        {
+          token: 'tok-owner',
+          headers: {
+            'Mcp-Protocol-Version': MCP_STATELESS_PROTOCOL_VERSION,
+            'Mcp-Method': 'tools/list',
+          },
+        },
+      ),
+      env,
+    );
+    expect(listRes.status).toBe(200);
+    expect(listRes.headers.get('Mcp-Protocol-Version')).toBe(MCP_STATELESS_PROTOCOL_VERSION);
+    const listJson = await listRes.json<{ result: Record<string, unknown> }>();
+    expect(listJson.result).toMatchObject({
+      resultType: 'complete',
+      ttlMs: MCP_TOOLS_LIST_CACHE_TTL_MS,
+      cacheScope: 'public',
+      _meta: { [MCP_META_SERVER_INFO_KEY]: MCP_SERVER_INFO },
+    });
+    expect(Array.isArray(listJson.result.tools)).toBe(true);
+    expect(Array.isArray(listJson.result.tools) ? listJson.result.tools.length : 0).toBe(8);
+  });
+
+  it('handles stateless 2026-07-28 tools/call with _meta and Mcp-Name header', async () => {
+    const env = makeEnv();
+    const callRes = await handleMcpRequest(
+      mcpPost(
+        {
+          jsonrpc: '2.0',
+          id: 'call-1',
+          method: 'tools/call',
+          params: {
+            name: 'synx_create_list',
+            arguments: { name: 'Stateless List', category: null },
+            _meta: {
+              [MCP_META_PROTOCOL_VERSION_KEY]: MCP_STATELESS_PROTOCOL_VERSION,
+              [MCP_META_CLIENT_INFO_KEY]: { name: 'mcp-inspector', version: '2.13.0' },
+            },
+          },
+        },
+        {
+          token: 'tok-owner',
+          headers: {
+            'Mcp-Protocol-Version': MCP_STATELESS_PROTOCOL_VERSION,
+            'Mcp-Method': 'tools/call',
+            'Mcp-Name': 'synx_create_list',
+          },
+        },
+      ),
+      env,
+    );
+    expect(callRes.status).toBe(200);
+    expect(callRes.headers.get('Mcp-Protocol-Version')).toBe(MCP_STATELESS_PROTOCOL_VERSION);
+    const callJson = await callRes.json<{ result: Record<string, unknown> }>();
+    expect(callJson.result).toMatchObject({
+      resultType: 'complete',
+      _meta: { [MCP_META_SERVER_INFO_KEY]: MCP_SERVER_INFO },
+      structuredContent: {
+        list: expect.objectContaining({ name: 'Stateless List', category: null }),
+      },
+    });
+  });
+
+  it('supports 2026-07-28 requests identified solely by _meta or MCP-Protocol-Version header', async () => {
+    const env = makeEnv();
+
+    // Identified by _meta only (no Mcp-Protocol-Version header)
+    const metaOnly = await handleMcpRequest(
+      mcpPost(
+        {
+          jsonrpc: '2.0',
+          id: 'meta-only',
+          method: 'tools/list',
+          params: {
+            _meta: { [MCP_META_PROTOCOL_VERSION_KEY]: MCP_STATELESS_PROTOCOL_VERSION },
+          },
+        },
+        {
+          token: 'tok-owner',
+          headers: { 'Mcp-Method': 'tools/list' },
+        },
+      ),
+      env,
+    );
+    expect(metaOnly.status).toBe(200);
+    const metaOnlyJson = await metaOnly.json<{ result: Record<string, unknown> }>();
+    expect(metaOnlyJson.result.resultType).toBe('complete');
+
+    // Identified by header only (no _meta)
+    const headerOnly = await handleMcpRequest(
+      mcpPost(
+        { jsonrpc: '2.0', id: 'header-only', method: 'tools/list' },
+        {
+          token: 'tok-owner',
+          headers: {
+            'Mcp-Protocol-Version': MCP_STATELESS_PROTOCOL_VERSION,
+            'Mcp-Method': 'tools/list',
+          },
+        },
+      ),
+      env,
+    );
+    expect(headerOnly.status).toBe(200);
+    const headerOnlyJson = await headerOnly.json<{ result: Record<string, unknown> }>();
+    expect(headerOnlyJson.result.resultType).toBe('complete');
+  });
+
+  const HEADER_MISMATCH_CASES: Array<{
+    name: string;
+    body: Record<string, unknown>;
+    headers: Record<string, string>;
+  }> = [
+    {
+      name: 'missing Mcp-Method on tools/list',
+      body: { jsonrpc: '2.0', id: 1, method: 'tools/list' },
+      headers: { 'Mcp-Protocol-Version': MCP_STATELESS_PROTOCOL_VERSION },
+    },
+    {
+      name: 'mismatched Mcp-Method on tools/list',
+      body: { jsonrpc: '2.0', id: 2, method: 'tools/list' },
+      headers: {
+        'Mcp-Protocol-Version': MCP_STATELESS_PROTOCOL_VERSION,
+        'Mcp-Method': 'server/discover',
+      },
+    },
+    {
+      name: 'missing Mcp-Name on tools/call',
+      body: {
+        jsonrpc: '2.0',
+        id: 3,
+        method: 'tools/call',
+        params: { name: 'synx_list_lists', arguments: {} },
+      },
+      headers: {
+        'Mcp-Protocol-Version': MCP_STATELESS_PROTOCOL_VERSION,
+        'Mcp-Method': 'tools/call',
+      },
+    },
+    {
+      name: 'mismatched Mcp-Name on tools/call',
+      body: {
+        jsonrpc: '2.0',
+        id: 4,
+        method: 'tools/call',
+        params: { name: 'synx_list_lists', arguments: {} },
+      },
+      headers: {
+        'Mcp-Protocol-Version': MCP_STATELESS_PROTOCOL_VERSION,
+        'Mcp-Method': 'tools/call',
+        'Mcp-Name': 'synx_add_task',
+      },
+    },
+    {
+      name: 'mismatched Mcp-Protocol-Version header vs _meta',
+      body: {
+        jsonrpc: '2.0',
+        id: 5,
+        method: 'tools/list',
+        params: {
+          _meta: { [MCP_META_PROTOCOL_VERSION_KEY]: MCP_STATELESS_PROTOCOL_VERSION },
+        },
+      },
+      headers: {
+        'Mcp-Protocol-Version': '2025-06-18',
+        'Mcp-Method': 'tools/list',
+      },
+    },
+  ];
+
+  it.each(HEADER_MISMATCH_CASES)('rejects $name with -32020', async (tc) => {
+    const env = makeEnv();
+    const res = await handleMcpRequest(
+      mcpPost(tc.body, { token: 'tok-owner', headers: tc.headers }),
+      env,
+    );
+    expect(res.status, tc.name).toBe(400);
+    const json = await res.json<{ error: { code: number; message: string } }>();
+    expect(json.error.code, tc.name).toBe(MCP_HEADER_MISMATCH_ERROR_CODE);
+  });
+
+  it('returns UnsupportedProtocolVersionError (-32022) for unsupported modern-era versions', async () => {
+    const env = makeEnv();
+    const res = await handleMcpRequest(
+      mcpPost(
+        {
+          jsonrpc: '2.0',
+          id: 'bad-ver',
+          method: 'server/discover',
+          params: {
+            _meta: { [MCP_META_PROTOCOL_VERSION_KEY]: '1999-01-01' },
+          },
+        },
+        {
+          token: 'tok-owner',
+          headers: {
+            'Mcp-Protocol-Version': '1999-01-01',
+            'Mcp-Method': 'server/discover',
+          },
+        },
+      ),
+      env,
+    );
+
+    expect(res.status).toBe(400);
+    const json = await res.json<{
+      id: string;
+      error: {
+        code: number;
+        message: string;
+        data: { supported: string[]; requested: string };
+      };
+    }>();
+    expect(json.id).toBe('bad-ver');
+    expect(json.error).toEqual({
+      code: MCP_UNSUPPORTED_PROTOCOL_VERSION_ERROR_CODE,
+      message: 'Unsupported protocol version',
+      data: {
+        supported: [...MCP_SUPPORTED_PROTOCOL_VERSIONS],
+        requested: '1999-01-01',
+      },
+    });
+  });
+
+  it('preserves legacy initialize, ping, and tools/list responses for 2025-11-25 and older versions', async () => {
+    const env = makeEnv();
+    for (const version of ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05']) {
+      const init = await rpcCall(env, 'initialize', { protocolVersion: version }, 'tok-owner');
+      expect(init.res.status).toBe(200);
+      expect(init.res.headers.get('Mcp-Protocol-Version')).toBe(version);
+      expect(init.json.result?.protocolVersion).toBe(version);
+      expect(init.json.result?.serverInfo).toEqual(MCP_SERVER_INFO);
+      expect(init.json.result?.resultType).toBeUndefined();
+      expect(readRecordField(init.json.result, '_meta')).toBeUndefined();
+
+      const listRes = await handleMcpRequest(
+        mcpPost(
+          { jsonrpc: '2.0', id: 2, method: 'tools/list' },
+          { token: 'tok-owner', headers: { 'Mcp-Protocol-Version': version } },
+        ),
+        env,
+      );
+      expect(listRes.status).toBe(200);
+      const listJson = await listRes.json<{ result: Record<string, unknown> }>();
+      expect(listJson.result.resultType).toBeUndefined();
+      expect(listJson.result.ttlMs).toBeUndefined();
+      expect(readRecordField(listJson.result, '_meta')).toBeUndefined();
+    }
+  });
+
+  it.each([
+    { label: 'unknown version 2025-09-01', params: { protocolVersion: '2025-09-01' } },
+    { label: 'omitted protocolVersion', params: {} },
+    { label: 'stateless version 2026-07-28', params: { protocolVersion: '2026-07-28' } },
+  ])('falls back legacy initialize to 2025-11-25 for $label', async ({ params }) => {
+    const env = makeEnv();
+    expect(MCP_HANDSHAKE_PROTOCOL_VERSIONS).toEqual([
+      '2025-11-25',
+      '2025-06-18',
+      '2025-03-26',
+      '2024-11-05',
+    ]);
+    expect(MCP_LATEST_HANDSHAKE_PROTOCOL_VERSION).toBe('2025-11-25');
+
+    const init = await rpcCall(env, 'initialize', params, 'tok-owner');
+    expect(init.res.status).toBe(200);
+    expect(init.res.headers.get('Mcp-Protocol-Version')).toBe('2025-11-25');
+    expect(init.json.result?.protocolVersion).toBe('2025-11-25');
+
+    const listRes = await handleMcpRequest(
+      mcpPost(
+        { jsonrpc: '2.0', id: 2, method: 'tools/list' },
+        { token: 'tok-owner', headers: { 'Mcp-Protocol-Version': '2025-11-25' } },
+      ),
+      env,
+    );
+    expect(listRes.status).toBe(200);
+    const listJson = await listRes.json<{ result: Record<string, unknown> }>();
+    expect(listJson.result.resultType).toBeUndefined();
+  });
+
+  it.each(['1999-01-01', '2027-01-01'])(
+    'rejects unsupported Mcp-Protocol-Version header %s on legacy requests without _meta',
+    async (badVersion) => {
+      const env = makeEnv();
+      const res = await handleMcpRequest(
+        mcpPost(
+          { jsonrpc: '2.0', id: 'legacy-bad', method: 'tools/list' },
+          { token: 'tok-owner', headers: { 'Mcp-Protocol-Version': badVersion } },
+        ),
+        env,
+      );
+      expect(res.status).toBe(400);
+      const json = await res.json<{
+        id: string;
+        error: { code: number; message: string; data: { supported: string[]; requested: string } };
+      }>();
+      expect(json.error).toEqual({
+        code: MCP_UNSUPPORTED_PROTOCOL_VERSION_ERROR_CODE,
+        message: 'Unsupported protocol version',
+        data: {
+          supported: [...MCP_SUPPORTED_PROTOCOL_VERSIONS],
+          requested: badVersion,
+        },
+      });
+    },
+  );
+
+  it('continues accepting legacy tools/list requests when Mcp-Protocol-Version is omitted', async () => {
+    const env = makeEnv();
+    const res = await handleMcpRequest(
+      mcpPost(
+        { jsonrpc: '2.0', id: 'legacy-no-hdr', method: 'tools/list' },
+        { token: 'tok-owner' },
+      ),
+      env,
+    );
+    expect(res.status).toBe(200);
+    const json = await res.json<{ result: Record<string, unknown> }>();
+    expect(Array.isArray(json.result.tools)).toBe(true);
+    expect(json.result.resultType).toBeUndefined();
   });
 });

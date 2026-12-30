@@ -91,6 +91,7 @@ function assertNoSensitiveLeak(value: unknown): void {
 
 describe('mcp-sentry helpers', () => {
   it('tracks only the supported MCP JSON-RPC methods', () => {
+    expect(isTrackedMcpMethod('server/discover')).toBe(true);
     expect(isTrackedMcpMethod('initialize')).toBe(true);
     expect(isTrackedMcpMethod('ping')).toBe(true);
     expect(isTrackedMcpMethod('tools/list')).toBe(true);
@@ -168,36 +169,55 @@ describe('handleMcpRequest Sentry instrumentation', () => {
     });
   });
 
-  it('emits mcp.server span for initialize with negotiated protocol version', async () => {
-    const response = await handleMcpRequest(
-      makeMcpRequest({
-        body: {
-          jsonrpc: '2.0',
-          id: 1,
-          method: 'initialize',
-          params: { protocolVersion: '2025-06-18' },
-        },
-      }),
-      makeEnv(),
-    );
-
-    expect(response.status).toBe(200);
-    expect(mockState.spans).toHaveLength(1);
-    expect(mockState.spans[0].options).toEqual({
-      op: 'mcp.server',
-      name: 'initialize',
-      attributes: {
-        'mcp.method.name': 'initialize',
-        'mcp.transport': 'http',
-        'network.transport': 'tcp',
-        'mcp.client.id': VERIFIED_CLIENT_ID,
-        'mcp.protocol.version': '2025-06-18',
+  it.each([
+    {
+      method: 'initialize',
+      version: '2025-06-18',
+      body: {
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'initialize',
+        params: { protocolVersion: '2025-06-18' },
       },
-    });
-    expect(mockState.capturedExceptions).toHaveLength(0);
-  });
+      headers: undefined as Record<string, string> | undefined,
+    },
+    {
+      method: 'server/discover',
+      version: '2026-07-28',
+      body: {
+        jsonrpc: '2.0',
+        id: 'disc-1',
+        method: 'server/discover',
+        params: { _meta: { 'io.modelcontextprotocol/protocolVersion': '2026-07-28' } },
+      },
+      headers: {
+        'Mcp-Protocol-Version': '2026-07-28',
+        'Mcp-Method': 'server/discover',
+      },
+    },
+  ])(
+    'emits mcp.server span for $method with $version',
+    async ({ method, version, body, headers }) => {
+      const response = await handleMcpRequest(makeMcpRequest({ body, headers }), makeEnv());
 
-  it('emits mcp.server spans for ping and tools/list and drops untrusted header version', async () => {
+      expect(response.status).toBe(200);
+      expect(mockState.spans).toHaveLength(1);
+      expect(mockState.spans[0].options).toEqual({
+        op: 'mcp.server',
+        name: method,
+        attributes: {
+          'mcp.method.name': method,
+          'mcp.transport': 'http',
+          'network.transport': 'tcp',
+          'mcp.client.id': VERIFIED_CLIENT_ID,
+          'mcp.protocol.version': version,
+        },
+      });
+      expect(mockState.capturedExceptions).toHaveLength(0);
+    },
+  );
+
+  it('emits mcp.server spans for ping and tools/list and rejects untrusted header version', async () => {
     await handleMcpRequest(
       makeMcpRequest({
         body: { jsonrpc: '2.0', id: 2, method: 'ping' },
@@ -208,10 +228,19 @@ describe('handleMcpRequest Sentry instrumentation', () => {
     await handleMcpRequest(
       makeMcpRequest({
         body: { jsonrpc: '2.0', id: 3, method: 'tools/list' },
+      }),
+      makeEnv(),
+    );
+    const rejected = await handleMcpRequest(
+      makeMcpRequest({
+        body: { jsonrpc: '2.0', id: 4, method: 'tools/list' },
         headers: { 'Mcp-Protocol-Version': `Bearer ${SECRET_BEARER}` },
       }),
       makeEnv(),
     );
+    expect(rejected.status).toBe(400);
+    const rejectedJson = await rejected.json<{ error: { code: number } }>();
+    expect(rejectedJson.error.code).toBe(-32022);
 
     expect(mockState.spans).toHaveLength(2);
     expect(mockState.spans[0].options).toEqual({
