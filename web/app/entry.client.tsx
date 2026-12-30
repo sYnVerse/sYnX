@@ -38,6 +38,32 @@ if (sentryDsn) {
 
 installWebSyncFetchHeader();
 
+function registerServiceWorker(): void {
+  if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return;
+
+  const register = () => {
+    navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {
+      // Ignore registration failures in restricted or private browsing contexts.
+    });
+  };
+
+  const scheduleRegistration = () => {
+    if ('requestIdleCallback' in window && typeof window.requestIdleCallback === 'function') {
+      window.requestIdleCallback(register);
+    } else {
+      window.setTimeout(register, 0);
+    }
+  };
+
+  if (document.readyState === 'complete') {
+    scheduleRegistration();
+  } else {
+    window.addEventListener('load', scheduleRegistration, { once: true });
+  }
+}
+
+registerServiceWorker();
+
 startTransition(() => {
   hydrateRoot(
     document,
