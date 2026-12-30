@@ -217,7 +217,7 @@ describe('handleMcpRequest Sentry instrumentation', () => {
     },
   );
 
-  it('emits mcp.server spans for ping and tools/list and drops untrusted header version', async () => {
+  it('emits mcp.server spans for ping and tools/list and rejects untrusted header version', async () => {
     await handleMcpRequest(
       makeMcpRequest({
         body: { jsonrpc: '2.0', id: 2, method: 'ping' },
@@ -228,10 +228,19 @@ describe('handleMcpRequest Sentry instrumentation', () => {
     await handleMcpRequest(
       makeMcpRequest({
         body: { jsonrpc: '2.0', id: 3, method: 'tools/list' },
+      }),
+      makeEnv(),
+    );
+    const rejected = await handleMcpRequest(
+      makeMcpRequest({
+        body: { jsonrpc: '2.0', id: 4, method: 'tools/list' },
         headers: { 'Mcp-Protocol-Version': `Bearer ${SECRET_BEARER}` },
       }),
       makeEnv(),
     );
+    expect(rejected.status).toBe(400);
+    const rejectedJson = await rejected.json<{ error: { code: number } }>();
+    expect(rejectedJson.error.code).toBe(-32022);
 
     expect(mockState.spans).toHaveLength(2);
     expect(mockState.spans[0].options).toEqual({

@@ -73,6 +73,13 @@ export const MCP_SUPPORTED_PROTOCOL_VERSIONS = [
 ] as const;
 
 export const MCP_LATEST_PROTOCOL_VERSION = MCP_SUPPORTED_PROTOCOL_VERSIONS[0];
+export const MCP_HANDSHAKE_PROTOCOL_VERSIONS = [
+  '2025-11-25',
+  '2025-06-18',
+  '2025-03-26',
+  '2024-11-05',
+] as const;
+export const MCP_LATEST_HANDSHAKE_PROTOCOL_VERSION = MCP_HANDSHAKE_PROTOCOL_VERSIONS[0];
 export const MCP_STATELESS_PROTOCOL_VERSION = '2026-07-28';
 
 export const MCP_META_PROTOCOL_VERSION_KEY = 'io.modelcontextprotocol/protocolVersion';
@@ -506,11 +513,15 @@ function isSupportedProtocolVersion(version: string): boolean {
   return (MCP_SUPPORTED_PROTOCOL_VERSIONS as readonly string[]).includes(version);
 }
 
+function isHandshakeProtocolVersion(version: string): boolean {
+  return (MCP_HANDSHAKE_PROTOCOL_VERSIONS as readonly string[]).includes(version);
+}
+
 function negotiateProtocolVersion(requested: unknown): string {
-  if (typeof requested === 'string' && isSupportedProtocolVersion(requested)) {
+  if (typeof requested === 'string' && isHandshakeProtocolVersion(requested)) {
     return requested;
   }
-  return MCP_LATEST_PROTOCOL_VERSION;
+  return MCP_LATEST_HANDSHAKE_PROTOCOL_VERSION;
 }
 
 function isPlainObject(value: unknown): value is object {
@@ -627,8 +638,6 @@ function validateModernProtocolAndHeaders(
   input: ModernHeaderValidationInput,
 ): { ok: true; ctx: ModernProtocolContext } | { ok: false; response: Response } {
   const ctx = resolveModernProtocolContext(input.method, input.params, input.headerProtocolVersion);
-  if (!ctx.isModernEra) return { ok: true, ctx };
-
   const versionError = validateModernProtocolVersion(input, ctx);
   if (versionError) return { ok: false, response: versionError };
 
@@ -640,8 +649,8 @@ function validateModernProtocolAndHeaders(
   return { ok: true, ctx };
 }
 
-function formatProtocolResult<T extends Record<string, unknown>>(
-  payload: T,
+function formatProtocolResult(
+  payload: Record<string, unknown>,
   isStateless2026: boolean,
 ): Record<string, unknown> {
   return isStateless2026 ? withStatelessServerMeta(payload) : payload;
@@ -861,7 +870,7 @@ function buildAcceptedNotificationResponse(headerProtocolVersion?: string): Resp
   const headers = applyMcpCorsHeaders(applySecurityHeaders(new Headers()));
   headers.set('Cache-Control', 'no-store');
   if (headerProtocolVersion) {
-    headers.set('Mcp-Protocol-Version', negotiateProtocolVersion(headerProtocolVersion));
+    headers.set('Mcp-Protocol-Version', headerProtocolVersion);
   }
   return new Response(null, { status: 202, headers });
 }

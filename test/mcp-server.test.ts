@@ -3,7 +3,9 @@ import { env as workerEnv } from 'cloudflare:test';
 import { RouterContextProvider } from 'react-router';
 import {
   MCP_DISCOVER_CACHE_TTL_MS,
+  MCP_HANDSHAKE_PROTOCOL_VERSIONS,
   MCP_HEADER_MISMATCH_ERROR_CODE,
+  MCP_LATEST_HANDSHAKE_PROTOCOL_VERSION,
   MCP_LATEST_PROTOCOL_VERSION,
   MCP_MAX_REQUEST_BYTES,
   MCP_MANIFEST_URL,
@@ -1773,5 +1775,78 @@ describe('MCP 2026-07-28 stateless protocol and schema portability (#613)', () =
       expect(listJson.result.ttlMs).toBeUndefined();
       expect(readRecordField(listJson.result, '_meta')).toBeUndefined();
     }
+  });
+
+  it.each([
+    { label: 'unknown version 2025-09-01', params: { protocolVersion: '2025-09-01' } },
+    { label: 'omitted protocolVersion', params: {} },
+    { label: 'stateless version 2026-07-28', params: { protocolVersion: '2026-07-28' } },
+  ])('falls back legacy initialize to 2025-11-25 for $label', async ({ params }) => {
+    const env = makeEnv();
+    expect(MCP_HANDSHAKE_PROTOCOL_VERSIONS).toEqual([
+      '2025-11-25',
+      '2025-06-18',
+      '2025-03-26',
+      '2024-11-05',
+    ]);
+    expect(MCP_LATEST_HANDSHAKE_PROTOCOL_VERSION).toBe('2025-11-25');
+
+    const init = await rpcCall(env, 'initialize', params, 'tok-owner');
+    expect(init.res.status).toBe(200);
+    expect(init.res.headers.get('Mcp-Protocol-Version')).toBe('2025-11-25');
+    expect(init.json.result?.protocolVersion).toBe('2025-11-25');
+
+    const listRes = await handleMcpRequest(
+      mcpPost(
+        { jsonrpc: '2.0', id: 2, method: 'tools/list' },
+        { token: 'tok-owner', headers: { 'Mcp-Protocol-Version': '2025-11-25' } },
+      ),
+      env,
+    );
+    expect(listRes.status).toBe(200);
+    const listJson = await listRes.json<{ result: Record<string, unknown> }>();
+    expect(listJson.result.resultType).toBeUndefined();
+  });
+
+  it.each(['1999-01-01', '2027-01-01'])(
+    'rejects unsupported Mcp-Protocol-Version header %s on legacy requests without _meta',
+    async (badVersion) => {
+      const env = makeEnv();
+      const res = await handleMcpRequest(
+        mcpPost(
+          { jsonrpc: '2.0', id: 'legacy-bad', method: 'tools/list' },
+          { token: 'tok-owner', headers: { 'Mcp-Protocol-Version': badVersion } },
+        ),
+        env,
+      );
+      expect(res.status).toBe(400);
+      const json = await res.json<{
+        id: string;
+        error: { code: number; message: string; data: { supported: string[]; requested: string } };
+      }>();
+      expect(json.error).toEqual({
+        code: MCP_UNSUPPORTED_PROTOCOL_VERSION_ERROR_CODE,
+        message: 'Unsupported protocol version',
+        data: {
+          supported: [...MCP_SUPPORTED_PROTOCOL_VERSIONS],
+          requested: badVersion,
+        },
+      });
+    },
+  );
+
+  it('continues accepting legacy tools/list requests when Mcp-Protocol-Version is omitted', async () => {
+    const env = makeEnv();
+    const res = await handleMcpRequest(
+      mcpPost(
+        { jsonrpc: '2.0', id: 'legacy-no-hdr', method: 'tools/list' },
+        { token: 'tok-owner' },
+      ),
+      env,
+    );
+    expect(res.status).toBe(200);
+    const json = await res.json<{ result: Record<string, unknown> }>();
+    expect(Array.isArray(json.result.tools)).toBe(true);
+    expect(json.result.resultType).toBeUndefined();
   });
 });
