@@ -149,7 +149,18 @@ describe('web PWA service worker', () => {
     expect(fs.existsSync(SW_PATH)).toBe(true);
     expect(fs.existsSync(HEADERS_PATH)).toBe(true);
     const headersFile = fs.readFileSync(HEADERS_PATH, 'utf8');
-    expect(headersFile).toMatch(/^\/sw\.js\s*\n(?:[ \t]+.+\n)*[ \t]+Cache-Control:\s*no-cache\b/m);
+    const lines = headersFile.split('\n');
+    const swSectionIndex = lines.findIndex((line) => line.trim() === '/sw.js');
+    expect(swSectionIndex).toBeGreaterThanOrEqual(0);
+    const swHeaderLines: string[] = [];
+    for (let i = swSectionIndex + 1; i < lines.length; i += 1) {
+      const line = lines[i];
+      if (!/^[ \t]+\S/.test(line)) {
+        break;
+      }
+      swHeaderLines.push(line.trim());
+    }
+    expect(swHeaderLines.some((line) => /^Cache-Control:\s*no-cache\b/i.test(line))).toBe(true);
   });
 
   it('registers install and activate handlers that skip waiting and claim clients', async () => {
