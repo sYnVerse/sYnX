@@ -30,6 +30,7 @@ import {
 import { isChangelogSettled, markChangelogSeen } from '../services/changelogSeen';
 import { useMainAppRealtimeSync } from '../hooks/useGoogleTasksMobileIntegration';
 import { showAppAlert } from '../utils/appAlert';
+import { getErrorMessage } from '../utils/feedback';
 import {
   API_ENDPOINTS,
   shouldShowSettingsUpdateBadge,
@@ -65,20 +66,6 @@ const Tab = createBottomTabNavigator<RootTabParamList>();
 
 export interface BottomTabNavigatorProps {
   onNavigationReady?: () => void;
-}
-
-function getRecordProp(value: unknown, key: string): unknown {
-  return typeof value === 'object' && value !== null && key in value
-    ? Reflect.get(value, key)
-    : undefined;
-}
-
-function readTestLoginError(e: unknown): string {
-  const apiError = getRecordProp(getRecordProp(getRecordProp(e, 'response'), 'data'), 'error');
-  if (typeof apiError === 'string' && apiError) return apiError;
-  const message = getRecordProp(e, 'message');
-  if (typeof message === 'string' && message) return message;
-  return 'Test sign in failed.';
 }
 
 function useFirstRunModals(options: {
@@ -529,7 +516,7 @@ const MainAppContent: React.FC<BottomTabNavigatorProps> = ({ onNavigationReady }
     try {
       await action();
     } catch (e: unknown) {
-      setTestLoginError(readTestLoginError(e));
+      setTestLoginError(getErrorMessage(e, 'Test sign in failed.'));
     }
   }, []);
 
