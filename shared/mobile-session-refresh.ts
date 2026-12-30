@@ -49,11 +49,12 @@ export interface SessionRefreshControllerOptions {
 
 const INVALID_GRANT_ERRORS = new Set(['invalid_grant', 'invalid_token', 'expired_token']);
 
+function isObjectRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object';
+}
+
 function parseTokenError(data: unknown, status: number): RefreshFailureReason {
-  const err =
-    data && typeof data === 'object' && 'error' in data
-      ? String((data as { error: unknown }).error)
-      : '';
+  const err = isObjectRecord(data) && typeof data.error === 'string' ? data.error : '';
   if (status === 400 || status === 401 || INVALID_GRANT_ERRORS.has(err)) {
     return 'invalid_grant';
   }
@@ -61,8 +62,8 @@ function parseTokenError(data: unknown, status: number): RefreshFailureReason {
 }
 
 function readTokenField(data: unknown, field: 'access_token' | 'refresh_token'): string | null {
-  if (!data || typeof data !== 'object' || !(field in data)) return null;
-  const value = (data as Record<string, unknown>)[field];
+  if (!isObjectRecord(data) || !(field in data)) return null;
+  const value = data[field];
   return typeof value === 'string' && value.length > 0 ? value : null;
 }
 

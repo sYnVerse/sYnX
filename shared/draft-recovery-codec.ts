@@ -1,5 +1,5 @@
-import type { TodoBaseFields, TodoItem } from './index';
-import { normalizeRecurrence } from './recurrence';
+import type { PriorityLevel, TodoBaseFields, TodoItem } from './index';
+import { isValidRecurrence, normalizeRecurrence } from './recurrence';
 import type { RecoveredTaskDraft, TaskDraftValues } from './draft-recovery';
 
 export const RECOVERED_DRAFT_TTL_DAYS = 7;
@@ -56,9 +56,58 @@ function normalizeDraftValues(raw: Record<string, unknown>): TaskDraftValues {
   return draftValues;
 }
 
-function hasValidDraftEnvelope(
-  parsed: Partial<RecoveredTaskDraft> | null | undefined,
-): parsed is Partial<RecoveredTaskDraft> & {
+const PRIORITY_LEVELS = new Set<string>(['low', 'medium', 'high', 'none']);
+
+function isPriorityLevel(value: unknown): value is PriorityLevel {
+  return typeof value === 'string' && PRIORITY_LEVELS.has(value);
+}
+
+function isNullableNumber(value: unknown): value is number | null {
+  return value === null || typeof value === 'number';
+}
+
+function isNullableRecurrence(value: unknown): value is TodoBaseFields['recurrence'] {
+  return value === null || isValidRecurrence(value);
+}
+
+function hasTodoStringFields(value: Record<string, unknown>): boolean {
+  return (
+    typeof value.id === 'string' &&
+    typeof value.listId === 'string' &&
+    typeof value.text === 'string'
+  );
+}
+
+function hasTodoMetaFields(value: Record<string, unknown>): boolean {
+  return (
+    typeof value.completed === 'boolean' &&
+    typeof value.createdAt === 'number' &&
+    typeof value.reminderSent === 'boolean'
+  );
+}
+
+function isTodoItemRecord(value: unknown): value is TodoItem {
+  return (
+    isPlainRecord(value) &&
+    hasTodoStringFields(value) &&
+    hasTodoMetaFields(value) &&
+    isPriorityLevel(value.priority) &&
+    isValidRecurrence(value.recurrence)
+  );
+}
+
+function parseTodoBaseFields(raw: unknown): TodoBaseFields {
+  if (!isPlainRecord(raw)) return {};
+  const baseFields: TodoBaseFields = {};
+  if (typeof raw.text === 'string') baseFields.text = raw.text;
+  if (isPriorityLevel(raw.priority)) baseFields.priority = raw.priority;
+  if (isNullableNumber(raw.reminderAt)) baseFields.reminderAt = raw.reminderAt;
+  if (isNullableRecurrence(raw.recurrence)) baseFields.recurrence = raw.recurrence;
+  if (isNullableNumber(raw.durationMinutes)) baseFields.durationMinutes = raw.durationMinutes;
+  return baseFields;
+}
+
+function hasValidDraftEnvelope(parsed: unknown): parsed is Record<string, unknown> & {
   version: 1;
   kind: RecoveredTaskDraft['kind'];
   todoId: string;
@@ -75,7 +124,7 @@ function hasValidDraftEnvelope(
 }
 
 function normalizeParsedDraftObject(
-  parsed: Partial<RecoveredTaskDraft> | null | undefined,
+  parsed: unknown,
   now: number,
   ttlMs: number,
 ): { draft: RecoveredTaskDraft | null; expired: boolean } {
@@ -96,14 +145,12 @@ function normalizeParsedDraftObject(
     isSubtask: Boolean(parsed.isSubtask),
     dirtyFields,
     draftValues: normalizeDraftValues(parsed.draftValues),
-    baseFields: isPlainRecord(parsed.baseFields) ? (parsed.baseFields as TodoBaseFields) : {},
+    baseFields: parseTodoBaseFields(parsed.baseFields),
     isConflict: Boolean(parsed.isConflict),
     conflictingFields: Array.isArray(parsed.conflictingFields)
       ? parsed.conflictingFields.filter(isEditableTodoField)
       : [],
-    serverTodo: isPlainRecord(parsed.serverTodo)
-      ? (parsed.serverTodo as unknown as TodoItem)
-      : undefined,
+    serverTodo: isTodoItemRecord(parsed.serverTodo) ? parsed.serverTodo : undefined,
     savedAt: parsed.savedAt,
   };
   return isRecoveredDraftExpired(candidate, now, ttlMs)
@@ -118,7 +165,7 @@ export function parseRecoveredTaskDraft(
 ): RecoveredTaskDraft | null {
   if (!raw || typeof raw !== 'string') return null;
   try {
-    const parsed = JSON.parse(raw) as Partial<RecoveredTaskDraft> | null;
+    const parsed: unknown = JSON.parse(raw);
     return normalizeParsedDraftObject(parsed, now, ttlMs).draft;
   } catch {
     return null;
@@ -132,7 +179,7 @@ export function parseRecoveredTaskDraftMap(
 ): { drafts: Record<string, RecoveredTaskDraft>; pruned: boolean } {
   if (!raw || typeof raw !== 'string') return { drafts: {}, pruned: false };
   try {
-    const parsed = JSON.parse(raw) as unknown;
+    const parsed: unknown = JSON.parse(raw);
     if (!isPlainRecord(parsed)) return { drafts: {}, pruned: true };
     const rawMap = parsed.version === 1 && isPlainRecord(parsed.drafts) ? parsed.drafts : parsed;
     const drafts: Record<string, RecoveredTaskDraft> = {};
@@ -143,11 +190,7 @@ export function parseRecoveredTaskDraftMap(
         pruned = true;
         continue;
       }
-      const { draft } = normalizeParsedDraftObject(
-        entry as Partial<RecoveredTaskDraft> | null | undefined,
-        now,
-        ttlMs,
-      );
+      const { draft } = normalizeParsedDraftObject(entry, now, ttlMs);
       if (!draft || draft.todoId !== key || DISALLOWED_MAP_KEYS.has(draft.todoId)) {
         pruned = true;
         continue;

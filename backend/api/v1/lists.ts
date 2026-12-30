@@ -2,12 +2,17 @@ import type { ApiRouteArgs } from '../types';
 import { getCloudflareContext } from '../../services/context.server';
 import { getRequestApiAuth } from '../../services/auth-context.server';
 import { CreateListSchema } from '@synx/shared';
-import { parseListScope, serializeListRows, type ListRow } from '../../services/api-helpers.server';
+import {
+  isListRow,
+  parseListScope,
+  serializeListRows,
+  type ListRow,
+} from '../../services/api-helpers.server';
 import { internalServerError, parseJsonBody } from '../../services/request-body.server';
 import {
   buildArchivedListMap,
+  isArchivedListRow,
   prepareGetArchivedListMap,
-  type ArchivedListRow,
 } from '../../services/list-archives.server';
 import { prepareListSharedWithMe } from '../../services/shared-lists.server';
 import { ownerPayload, resolveDisplayName } from '../../services/user-profile.server';
@@ -43,15 +48,17 @@ async function loadScopedListsWithArchives(
 
   const batchResults = (await db.batch(stmts)) as Array<{ results?: unknown[] }>;
   let offset = 0;
-  const rows: ListRow[] = includeMine ? flattenBatchSlice<ListRow>(batchResults, offset++, 1) : [];
+  const rows: ListRow[] = includeMine
+    ? flattenBatchSlice(batchResults, offset++, 1, isListRow)
+    : [];
   if (includeShared) {
     const ownedIds = new Set(rows.map((r) => r.id));
-    for (const row of flattenBatchSlice<ListRow>(batchResults, offset++, 1)) {
+    for (const row of flattenBatchSlice(batchResults, offset++, 1, isListRow)) {
       if (!ownedIds.has(row.id)) rows.push(row);
     }
   }
   const archivedAtByListId = buildArchivedListMap(
-    flattenBatchSlice<ArchivedListRow>(batchResults, offset, 1),
+    flattenBatchSlice(batchResults, offset, 1, isArchivedListRow),
   );
   return { rows, archivedAtByListId };
 }
@@ -74,7 +81,7 @@ function applyArchivedFilter(
 
 export async function loader({ request, context }: ApiRouteArgs) {
   const env = getCloudflareContext(context).env;
-  const db = env.DB as D1Database;
+  const db = env.DB;
   const user = await getRequestApiAuth(request, context);
 
   if (!user) {
@@ -107,7 +114,7 @@ async function insertListAndGetDisplayName(
     hideClaimsFromOwner: boolean;
   },
 ): Promise<string> {
-  const [, settingsRes] = (await db.batch([
+  const results = await db.batch<{ display_name?: string | null }>([
     db
       .prepare(
         'INSERT INTO lists (id, name, owner_id, created_at, share_mode, category, is_wishlist, hide_claims_from_owner) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
@@ -123,8 +130,8 @@ async function insertListAndGetDisplayName(
         params.hideClaimsFromOwner ? 1 : 0,
       ),
     db.prepare('SELECT display_name FROM user_settings WHERE user_id = ?').bind(params.userId),
-  ])) as unknown as [unknown, { results?: Array<{ display_name?: string | null }> }];
-  return resolveDisplayName(settingsRes.results?.[0]?.display_name);
+  ]);
+  return resolveDisplayName(results[1]?.results?.[0]?.display_name);
 }
 
 export async function action({ request, context }: ApiRouteArgs) {
@@ -133,7 +140,7 @@ export async function action({ request, context }: ApiRouteArgs) {
   }
 
   const env = getCloudflareContext(context).env;
-  const db = env.DB as D1Database;
+  const db = env.DB;
   const user = await getRequestApiAuth(request, context);
 
   if (!user) {
@@ -151,7 +158,7 @@ export async function action({ request, context }: ApiRouteArgs) {
   const category = normalizeOptionalCategory(parsed.category);
   const isWishlist = Boolean(parsed.isWishlist);
   const hideClaimsFromOwner =
-    parsed.hideClaimsFromOwner === undefined ? true : Boolean(parsed.hideClaimsFromOwner);
+    parsed.hideClaimsFromOwner === undefined ? true : parsed.hideClaimsFromOwner;
   const limitError = listNameError(parsed.name) || categoryError(category);
   if (limitError) {
     return Response.json({ error: limitError }, { status: 400 });

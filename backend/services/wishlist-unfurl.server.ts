@@ -39,9 +39,14 @@ function isBlockedIpv4(a: number, b: number): boolean {
 function parseIpv4Literal(host: string): [number, number, number, number] | null {
   const m = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
   if (!m) return null;
-  const nums = [Number(m[1]), Number(m[2]), Number(m[3]), Number(m[4])];
+  const nums: [number, number, number, number] = [
+    Number(m[1]),
+    Number(m[2]),
+    Number(m[3]),
+    Number(m[4]),
+  ];
   if (nums.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return null;
-  return nums as [number, number, number, number];
+  return nums;
 }
 
 function isBlockedIpv6(rawHost: string): boolean {

@@ -52,6 +52,17 @@ export async function getDisplayNameForUser(db: D1Database, userId: string): Pro
 
 export type DisplayNameRow = { user_id: string; display_name: string | null };
 
+export function isDisplayNameRow(row: unknown): row is DisplayNameRow {
+  return (
+    row !== null &&
+    typeof row === 'object' &&
+    'user_id' in row &&
+    typeof row.user_id === 'string' &&
+    'display_name' in row &&
+    (typeof row.display_name === 'string' || row.display_name === null)
+  );
+}
+
 export function prepareDisplayNamesForUsers(
   db: D1Database,
   userIds: readonly string[],
@@ -112,7 +123,8 @@ export async function getUserTimeZone(
       .prepare('SELECT time_zone FROM user_settings WHERE user_id = ?')
       .bind(userId)
       .first<{ time_zone?: string | null }>();
-    return isValidTimeZone(row?.time_zone) ? row!.time_zone! : undefined;
+    const timeZone = row?.time_zone;
+    return isValidTimeZone(timeZone) ? timeZone : undefined;
   } catch (e) {
     // Best effort: without a stored zone, repeats are rescheduled in UTC rather
     // than failing the request. Log it so a real D1 error isn't silent.

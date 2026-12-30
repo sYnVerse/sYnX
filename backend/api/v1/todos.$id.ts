@@ -7,6 +7,7 @@ import {
   getTodoWithListAccess,
   mapTodoConcurrencyError,
 } from '../../services/api-helpers.server';
+import { isRecordRow } from '../../services/d1-batch.server';
 import { isListArchivedForUser } from '../../services/list-archives.server';
 import { deleteRequestActivitySummary, logListActivity } from '../../services/list-activity.server';
 import { requestOrPerformDelete } from '../../services/pending-deletes.server';
@@ -36,6 +37,10 @@ interface LoadedTodoRow {
   claimed_by_user_id: string | null;
   claimed_by_name: string | null;
   claimer_token_hash: string | null;
+}
+
+function isLoadedTodoRow(row: unknown): row is LoadedTodoRow {
+  return isRecordRow(row) && typeof row.list_id === 'string' && typeof row.text === 'string';
 }
 
 type ListAccessResult = Awaited<ReturnType<typeof getListAccess>>;
@@ -188,7 +193,7 @@ async function emitEditActivityAndBroadcast(params: {
   );
   const reminderAffected =
     params.reminderChanged ||
-    Boolean(todoRow.reminder_at != null && (params.recurrenceProvided || params.textChanged));
+    (todoRow.reminder_at != null && (params.recurrenceProvided || params.textChanged));
   broadcastListUpdate(cfCtx, env, {
     listId: todoRow.list_id,
     ownerId: access.list?.owner_id,
@@ -292,7 +297,7 @@ async function handleUpdateTodo(params: {
         destAccess,
         reminderChanged,
       });
-    } else if (Number(updatedTodo.version ?? 1) !== Number(todoRow.version ?? 1)) {
+    } else if ((updatedTodo.version ?? 1) !== (todoRow.version ?? 1)) {
       await emitEditActivityAndBroadcast({
         db,
         env,
@@ -396,7 +401,7 @@ async function handleDeleteTodo(params: {
 
 export async function action({ request, params, context }: ApiRouteArgs<{ id: string }>) {
   const { env, ctx: cfCtx } = getCloudflareContext(context);
-  const db = env.DB as D1Database;
+  const db = env.DB;
   const user = await getRequestApiAuth(request, context);
   if (!user) return Response.json({ error: 'Unauthorized' }, { status: 401 });
 
@@ -406,11 +411,12 @@ export async function action({ request, params, context }: ApiRouteArgs<{ id: st
   let todoRow: LoadedTodoRow | null;
   let access: ListAccessResult;
   try {
-    const loaded = await getTodoWithListAccess<LoadedTodoRow>(
+    const loaded = await getTodoWithListAccess(
       db,
       todoId,
       user.userId,
       't.list_id, t.parent_id, t.text, t.reminder_at, t.reminder_user_id, t.version, t.claimed_at, t.claimed_by_user_id, t.claimed_by_name, t.claimer_token_hash',
+      isLoadedTodoRow,
     );
     if (!loaded.todo) return Response.json({ error: 'Todo not found' }, { status: 404 });
     todoRow = loaded.todo;

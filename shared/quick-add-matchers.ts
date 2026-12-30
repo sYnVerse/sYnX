@@ -83,7 +83,7 @@ export function normalizeDismissedSet(dismissed?: Iterable<string>): Set<string>
   const out = new Set<string>();
   if (!dismissed) return out;
   for (const raw of dismissed) {
-    const clean = String(raw).trim().toLowerCase();
+    const clean = raw.trim().toLowerCase();
     if (clean) out.add(clean);
   }
   return out;

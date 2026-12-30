@@ -105,19 +105,22 @@ interface JsonLdProductInfo {
   currency?: string | null;
 }
 
+function isObjectRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object';
+}
+
 function extractOfferPrice(offers: unknown): { price: string | null; currency: string | null } {
-  const firstOffer = Array.isArray(offers) ? offers[0] : offers;
-  if (!firstOffer || typeof firstOffer !== 'object') {
+  const firstOffer: unknown = Array.isArray(offers) ? offers[0] : offers;
+  if (!isObjectRecord(firstOffer)) {
     return { price: null, currency: null };
   }
-  const offerObj = firstOffer as Record<string, unknown>;
-  const rawPrice = offerObj.price ?? offerObj.lowPrice;
+  const rawPrice = firstOffer.price ?? firstOffer.lowPrice;
   const price =
     typeof rawPrice === 'number' || typeof rawPrice === 'string'
       ? String(rawPrice).trim() || null
       : null;
   const currency =
-    typeof offerObj.priceCurrency === 'string' ? offerObj.priceCurrency.trim() || null : null;
+    typeof firstOffer.priceCurrency === 'string' ? firstOffer.priceCurrency.trim() || null : null;
   return { price, currency };
 }
 
@@ -128,7 +131,7 @@ function extractJsonLdImage(rawImage: unknown): string | null {
 }
 
 function findProductInJsonLd(node: unknown): JsonLdProductInfo | null {
-  if (!node || typeof node !== 'object') return null;
+  if (!isObjectRecord(node)) return null;
   if (Array.isArray(node)) {
     for (const item of node) {
       const found = findProductInJsonLd(item);
@@ -136,16 +139,15 @@ function findProductInJsonLd(node: unknown): JsonLdProductInfo | null {
     }
     return null;
   }
-  const obj = node as Record<string, unknown>;
-  const rawType = obj['@type'];
+  const rawType = node['@type'];
   const isProduct =
     rawType === 'Product' || (Array.isArray(rawType) && rawType.includes('Product'));
   if (isProduct) {
-    const title = typeof obj.name === 'string' ? obj.name.trim() : null;
-    const { price, currency } = extractOfferPrice(obj.offers);
-    return { title, image: extractJsonLdImage(obj.image), price, currency };
+    const title = typeof node.name === 'string' ? node.name.trim() : null;
+    const { price, currency } = extractOfferPrice(node.offers);
+    return { title, image: extractJsonLdImage(node.image), price, currency };
   }
-  return Array.isArray(obj['@graph']) ? findProductInJsonLd(obj['@graph']) : null;
+  return Array.isArray(node['@graph']) ? findProductInJsonLd(node['@graph']) : null;
 }
 
 function parseJsonLdBlock(rawJson: string): JsonLdProductInfo | null {

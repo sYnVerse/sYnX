@@ -203,7 +203,7 @@ export async function checkMcpRateLimit(
   if (limiter && typeof limiter.limit === 'function') {
     try {
       const result = await limiter.limit({ key: clientKey });
-      clientAllowed = Boolean(result?.success);
+      clientAllowed = result?.success ?? false;
     } catch (err) {
       console.error('[MCP] Rate limit binding failed, falling back to isolate limiter:', err);
       clientAllowed = checkFallbackRateLimit(clientKey, MCP_RATE_LIMIT_PER_MINUTE, now);
@@ -815,6 +815,10 @@ function resolveSpanProtocolVersion(options: McpDispatchOptions): string | undef
   return options.protocolCtx.effectiveProtocolVersion ?? options.headerProtocolVersion;
 }
 
+function isRecordObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
 function parseJsonRpcObject(
   bodyText: string,
 ):
@@ -829,7 +833,7 @@ function parseJsonRpcObject(
       response: jsonRpcError(null, -32700, 'Parse error: invalid JSON body.', 400),
     };
   }
-  if (typeof message !== 'object' || message === null || Array.isArray(message)) {
+  if (!isRecordObject(message)) {
     return {
       ok: false,
       response: jsonRpcError(
@@ -840,30 +844,29 @@ function parseJsonRpcObject(
       ),
     };
   }
-  const rpc = message as Record<string, unknown>;
-  if (rpc.jsonrpc !== '2.0' || typeof rpc.method !== 'string') {
+  if (message.jsonrpc !== '2.0' || typeof message.method !== 'string') {
     return {
       ok: false,
       response: jsonRpcError(
-        isValidJsonRpcId(rpc.id) ? rpc.id : null,
+        isValidJsonRpcId(message.id) ? message.id : null,
         -32600,
         'Invalid Request: missing jsonrpc 2.0 or method.',
         400,
       ),
     };
   }
-  const hasId = Object.prototype.hasOwnProperty.call(rpc, 'id');
-  if (hasId && !isValidJsonRpcId(rpc.id)) {
+  const hasId = Object.prototype.hasOwnProperty.call(message, 'id');
+  if (hasId && !isValidJsonRpcId(message.id)) {
     return { ok: false, response: jsonRpcError(null, -32600, 'Invalid Request: invalid id.', 400) };
   }
-  const id: JsonRpcId = hasId ? (rpc.id as JsonRpcId) : null;
-  if (rpc.params === undefined) {
-    return { ok: true, id, hasId, method: rpc.method, params: {} };
+  const id: JsonRpcId = hasId && isValidJsonRpcId(message.id) ? message.id : null;
+  if (message.params === undefined) {
+    return { ok: true, id, hasId, method: message.method, params: {} };
   }
-  if (typeof rpc.params !== 'object' || rpc.params === null || Array.isArray(rpc.params)) {
+  if (!isRecordObject(message.params)) {
     return { ok: false, response: jsonRpcError(id, -32602, 'Invalid params: expected an object.') };
   }
-  return { ok: true, id, hasId, method: rpc.method, params: rpc.params as Record<string, unknown> };
+  return { ok: true, id, hasId, method: message.method, params: message.params };
 }
 
 function buildAcceptedNotificationResponse(headerProtocolVersion?: string): Response {

@@ -20,7 +20,7 @@ import {
  */
 export async function loader({ request, context, url }: ApiRouteArgs) {
   const env = getCloudflareContext(context).env;
-  const db = env.DB as D1Database;
+  const db = env.DB;
   const user = await getRequestApiAuth(request, context);
 
   if (!user) {
@@ -105,9 +105,9 @@ export async function loader({ request, context, url }: ApiRouteArgs) {
     taskText: r.task_text,
     listId: r.list_id,
     listName: r.list_name ?? null,
-    completedAt: Number(r.completed_at),
-    durationSeconds: r.duration_seconds != null ? Number(r.duration_seconds) : null,
-    estimatedMinutes: r.estimated_minutes != null ? Number(r.estimated_minutes) : null,
+    completedAt: r.completed_at,
+    durationSeconds: r.duration_seconds ?? null,
+    estimatedMinutes: r.estimated_minutes ?? null,
   }));
 
   const stats = computeTimeStats(rows, {

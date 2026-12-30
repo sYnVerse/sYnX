@@ -66,10 +66,10 @@ export function canDragTaskToReorder<
  * Priority sort is never fixed (a drag can change the priority) and Manual is never fixed.
  * Used to tell the user to switch to Manual instead of silently ignoring the drag.
  */
-export function isTaskOrderFixedBySort<T extends SortableTask & { id: string }>(params: {
+export function isTaskOrderFixedBySort(params: {
   sortMode: TaskSortMode;
   taskId: string;
-  activeSiblings: readonly T[];
+  activeSiblings: readonly (SortableTask & { id: string })[];
   /** False for subtasks, which cannot change priority via drag even in Priority sort. */
   allowPriorityChange?: boolean;
 }): boolean {
@@ -89,7 +89,7 @@ export function resolvePriorityFromVerticalOffset(
   stepPx = 44,
 ): PriorityLevel {
   const safeStep = Number.isFinite(stepPx) && stepPx > 0 ? stepPx : 44;
-  const startIndex = PRIORITY_LEVELS_DESC.indexOf((currentPriority || 'none') as PriorityLevel);
+  const startIndex = PRIORITY_LEVELS_DESC.indexOf(currentPriority || 'none');
   const safeStart = startIndex === -1 ? PRIORITY_LEVELS_DESC.length - 1 : startIndex;
   const steps = Math.round(dy / safeStep);
   const nextIndex = Math.max(0, Math.min(PRIORITY_LEVELS_DESC.length - 1, safeStart + steps));
@@ -132,7 +132,7 @@ export function resolvePriorityModeDragOutcome(
   const idx = activeTasks.findIndex((t) => t.id === taskId);
   if (idx === -1) return { kind: 'none' };
 
-  const currentPriority = (activeTasks[idx].priority || 'none') as PriorityLevel;
+  const currentPriority = activeTasks[idx].priority || 'none';
   let groupStart = idx;
   while (groupStart > 0 && (activeTasks[groupStart - 1].priority || 'none') === currentPriority) {
     groupStart--;
@@ -206,8 +206,8 @@ export function resolvePriorityModeDragOutcome(
  * Resolves a reorder drag in Manual mode (free movement across active siblings) or non-Manual modes
  * (clamped to contiguous siblings that tie on the mode's primary sort key).
  */
-export function resolveListReorderDragOutcome<T extends SortableTask & { id: string }>(
-  activeSiblings: readonly T[],
+export function resolveListReorderDragOutcome(
+  activeSiblings: readonly (SortableTask & { id: string })[],
   taskId: string,
   dy: number,
   sortMode: TaskSortMode,

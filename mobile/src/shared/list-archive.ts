@@ -27,7 +27,7 @@ export function countListTasks(todos: readonly ArchivableTaskLike[] | null | und
   if (!todos?.length) return { total: 0, open: 0 };
   const counts = { total: 0, open: 0 };
   const seenIds = new Set<string>();
-  const seenRefs = new WeakSet<object>();
+  const seenRefs = new WeakSet();
 
   const visit = (item: ArchivableTaskLike) => {
     if (!recordVisit(item, seenRefs, seenIds)) return;

@@ -21,7 +21,7 @@ export async function action({ request, params, context }: ApiRouteArgs<{ id: st
   }
 
   const env = getCloudflareContext(context).env;
-  const db = env.DB as D1Database;
+  const db = env.DB;
   const user = await getRequestApiAuth(request, context);
   if (!user) {
     return Response.json({ error: 'Unauthorized' }, { status: 401 });
@@ -65,7 +65,7 @@ export async function action({ request, params, context }: ApiRouteArgs<{ id: st
         userId: user.userId,
         listId,
         archived: true,
-        revision: Number(access.list.revision ?? 0),
+        revision: access.list.revision ?? 0,
         actorClientId: getRequestClientId(request),
         actorDeviceId: getRequestDeviceId(request),
       });
@@ -91,7 +91,7 @@ export async function action({ request, params, context }: ApiRouteArgs<{ id: st
       userId: user.userId,
       listId,
       archived: false,
-      revision: Number(access.list.revision ?? 0),
+      revision: access.list.revision ?? 0,
       actorClientId: getRequestClientId(request),
       actorDeviceId: getRequestDeviceId(request),
     });

@@ -19,7 +19,7 @@ import {
 
 export async function loader({ request, params, context }: ApiRouteArgs<{ id: string }>) {
   const env = getCloudflareContext(context).env;
-  const db = env.DB as D1Database;
+  const db = env.DB;
   const user = await getRequestApiAuth(request, context);
 
   const listId = params.id;
@@ -75,12 +75,9 @@ function resolveNextWishlistFlags(
     list.hide_claims_from_owner === undefined || list.hide_claims_from_owner === null
       ? true
       : Boolean(list.hide_claims_from_owner);
-  const nextIsWishlist =
-    parsed.isWishlist !== undefined ? Boolean(parsed.isWishlist) : currentIsWishlist;
+  const nextIsWishlist = parsed.isWishlist !== undefined ? parsed.isWishlist : currentIsWishlist;
   const nextHideClaims =
-    parsed.hideClaimsFromOwner !== undefined
-      ? Boolean(parsed.hideClaimsFromOwner)
-      : currentHideClaims;
+    parsed.hideClaimsFromOwner !== undefined ? parsed.hideClaimsFromOwner : currentHideClaims;
   return {
     currentIsWishlist,
     currentHideClaims,
@@ -231,7 +228,7 @@ async function handleUpdateList(params: {
           : 'list_category_changed';
       broadcastListUpdate(cfCtx, env, {
         listId,
-        revision: Number(updated.revision ?? 0),
+        revision: updated.revision ?? 0,
         ownerId: updated.owner_id,
         shareMode: updated.share_mode,
         actorClientId: getRequestClientId(request),
@@ -329,7 +326,7 @@ async function handleDeleteList(params: {
 
 export async function action({ request, params, context }: ApiRouteArgs<{ id: string }>) {
   const { env, ctx: cfCtx } = getCloudflareContext(context);
-  const db = env.DB as D1Database;
+  const db = env.DB;
   const user = await getRequestApiAuth(request, context);
 
   if (!user) {

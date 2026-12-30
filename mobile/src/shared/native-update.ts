@@ -191,7 +191,7 @@ export function compareSemVer(a: string | null | undefined, b: string | null | u
 export function parseBuildNumber(v: string | number | null | undefined): number | null {
   if (v == null) return null;
   if (typeof v === 'number') return Number.isFinite(v) ? Math.floor(v) : null;
-  const s = String(v).trim();
+  const s = v.trim();
   const parenMatch = s.match(/\((\d+)\)/);
   const digits = parenMatch ? parenMatch[1] : /^\d+$/.test(s) ? s : null;
   if (!digits) return null;

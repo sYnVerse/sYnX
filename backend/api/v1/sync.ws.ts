@@ -24,7 +24,7 @@ export async function loader({ request, context }: ApiRouteArgs) {
   }
 
   const { env } = getCloudflareContext(context);
-  const db = env.DB as D1Database;
+  const db = env.DB;
   if (!env.LIST_SYNC_DO) {
     return Response.json({ error: 'Live sync unavailable' }, { status: 503 });
   }

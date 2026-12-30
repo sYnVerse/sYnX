@@ -3,6 +3,17 @@ import { logListActivity } from './list-activity.server';
 
 export type ArchivedListRow = { list_id: string; archived_at: number };
 
+export function isArchivedListRow(row: unknown): row is ArchivedListRow {
+  return (
+    row !== null &&
+    typeof row === 'object' &&
+    'list_id' in row &&
+    typeof row.list_id === 'string' &&
+    'archived_at' in row &&
+    typeof row.archived_at === 'number'
+  );
+}
+
 export function prepareGetArchivedListMap(db: D1Database, userId: string): D1PreparedStatement {
   return db
     .prepare('SELECT list_id, archived_at FROM list_archives WHERE user_id = ?')
@@ -14,7 +25,7 @@ export function buildArchivedListMap(
 ): Map<string, number> {
   const archived = new Map<string, number>();
   for (const row of rows || []) {
-    archived.set(row.list_id, Number(row.archived_at));
+    archived.set(row.list_id, row.archived_at);
   }
   return archived;
 }
@@ -67,7 +78,7 @@ export async function isListArchivedForUser(
     .prepare('SELECT archived_at FROM list_archives WHERE user_id = ? AND list_id = ?')
     .bind(userId, listId)
     .first<{ archived_at: number }>();
-  return row ? Number(row.archived_at) : null;
+  return row ? row.archived_at : null;
 }
 
 export async function archiveListForUser(

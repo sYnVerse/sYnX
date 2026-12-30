@@ -392,7 +392,7 @@ export function resolveGoogleTaskConflict(params: {
   const done = resolveCompletionField({
     localDone: local.completed,
     remoteDone: remote.completed,
-    baseDone: Boolean(base.completed),
+    baseDone: base.completed,
   });
 
   const applyToSynx: ConflictResolutionResult['applyToSynx'] = {

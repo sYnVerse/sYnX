@@ -109,7 +109,7 @@ export function isVersionIncrement(previousVersion, currentVersion) {
  * @returns {any}
  */
 export function parseJsonOutput(raw, label = 'EAS CLI output') {
-  const text = String(raw ?? '').trim();
+  const text = (raw ?? '').trim();
   if (!text) {
     throw new Error(`Empty ${label}`);
   }
@@ -147,7 +147,7 @@ export function parseJsonOutput(raw, label = 'EAS CLI output') {
  * @returns {Record<string, any> | null}
  */
 export function findMatchingAndroidBuild(builds, fingerprintHash) {
-  const target = String(fingerprintHash ?? '').trim();
+  const target = (fingerprintHash ?? '').trim();
   if (!target || !Array.isArray(builds)) {
     return null;
   }
@@ -194,9 +194,7 @@ export function parseEasUpdateOutput(raw, platform = 'android') {
     throw new Error('No updates found in eas update --json output');
   }
 
-  const normalizedPlatform = String(platform || 'android')
-    .trim()
-    .toLowerCase();
+  const normalizedPlatform = (platform || 'android').trim().toLowerCase();
   const match =
     list.find(
       (entry) =>
@@ -261,10 +259,8 @@ export function parseEasBuildOutput(raw) {
  * @returns {"ota" | "apk"}
  */
 export function resolveReleaseAction({ mode = 'auto', matchedBuildId = '' } = {}) {
-  const normalized = String(mode || 'auto')
-    .trim()
-    .toLowerCase();
+  const normalized = (mode || 'auto').trim().toLowerCase();
   if (normalized === 'ota') return 'ota';
   if (normalized === 'apk') return 'apk';
-  return String(matchedBuildId || '').trim() ? 'ota' : 'apk';
+  return (matchedBuildId || '').trim() ? 'ota' : 'apk';
 }

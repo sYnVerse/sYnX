@@ -4,6 +4,7 @@ import { getRequestApiAuth } from '../../services/auth-context.server';
 import {
   InvalidSubtaskParentError,
   TodoManager,
+  isTodoRow,
   validateSubtaskParent,
   type TodoRow,
 } from '../../services/to-do-manager';
@@ -12,6 +13,7 @@ import { CreateTodoSchema, canDeleteTaskDirectly } from '@synx/shared';
 import {
   computeListAccess,
   getListAccess,
+  isListRow,
   prepareListAccess,
   type ListRow,
 } from '../../services/api-helpers.server';
@@ -19,14 +21,15 @@ import { internalServerError, parseJsonBody } from '../../services/request-body.
 import { isListFull } from '../../services/guest-access.server';
 import {
   buildArchivedListMap,
+  isArchivedListRow,
   prepareGetArchivedListMap,
   unarchiveListIfArchivedOnTaskAdd,
-  type ArchivedListRow,
 } from '../../services/list-archives.server';
 import { prepareListSharedWithMe } from '../../services/shared-lists.server';
 import { logListActivity } from '../../services/list-activity.server';
-import { batchTriple, flattenBatchSlice } from '../../services/d1-batch.server';
+import { batchTriple, flattenBatchSlice, isRecordRow } from '../../services/d1-batch.server';
 import {
+  isPendingDeleteRow,
   mapPendingDeleteRow,
   prepareListPendingDeletesForList,
   preparePendingTaskDeleteIds,
@@ -66,13 +69,13 @@ async function loadTodosAndPendingForLists(
     return { todoRows: [], pendingTaskIds: new Set() };
   }
   const combinedResults = (await db.batch(combinedStmts)) as Array<{ results?: unknown[] }>;
-  const todoRows = flattenBatchSlice<TodoRow>(combinedResults, 0, todoStmts.length);
+  const isTargetIdRow = (row: unknown): row is { target_id: string } =>
+    isRecordRow(row) && typeof row.target_id === 'string';
+  const todoRows = flattenBatchSlice(combinedResults, 0, todoStmts.length, isTodoRow);
   const pendingTaskIds = new Set(
-    flattenBatchSlice<{ target_id: string }>(
-      combinedResults,
-      todoStmts.length,
-      pendingStmts.length,
-    ).map((r) => r.target_id),
+    flattenBatchSlice(combinedResults, todoStmts.length, pendingStmts.length, isTargetIdRow).map(
+      (r) => r.target_id,
+    ),
   );
   return { todoRows, pendingTaskIds };
 }
@@ -151,6 +154,12 @@ function checkSingleListAccess(
     : Response.json({ error: 'Access denied to list' }, { status: 403 });
 }
 
+function hasPendingDeleteShape(
+  row: PendingDeleteRow | { target_id: string },
+): row is PendingDeleteRow {
+  return 'id' in row && 'target_type' in row;
+}
+
 function unpackPendingDeletes(
   hasUser: boolean,
   pendingRows: Array<PendingDeleteRow | { target_id: string }>,
@@ -158,12 +167,10 @@ function unpackPendingDeletes(
   if (!hasUser) {
     return {
       pendingDeleteRequests: [],
-      pendingTaskIds: new Set(
-        (pendingRows as Array<{ target_id: string }>).map((r) => r.target_id),
-      ),
+      pendingTaskIds: new Set(pendingRows.map((r) => r.target_id)),
     };
   }
-  const pendingDeleteRequests = (pendingRows as PendingDeleteRow[]).map(mapPendingDeleteRow);
+  const pendingDeleteRequests = pendingRows.filter(hasPendingDeleteShape).map(mapPendingDeleteRow);
   const pendingTaskIds = new Set(
     pendingDeleteRequests
       .filter((r) => r.targetType === 'task' && r.targetId !== '')
@@ -179,15 +186,14 @@ async function loadAllScopeTodos(params: {
   claimerTokenHash: string | null;
 }): Promise<Response> {
   const { db, userId, rawQ, claimerTokenHash } = params;
-  const [ownedRows, sharedRows, archivedRows] = await batchTriple<
-    ListRow,
-    ListRow,
-    ArchivedListRow
-  >(
+  const [ownedRows, sharedRows, archivedRows] = await batchTriple(
     db,
     db.prepare('SELECT * FROM lists WHERE owner_id = ? ORDER BY created_at DESC').bind(userId),
     prepareListSharedWithMe(db, userId),
     prepareGetArchivedListMap(db, userId),
+    isListRow,
+    isListRow,
+    isArchivedListRow,
   );
   const archivedAtByListId = buildArchivedListMap(archivedRows);
   const activeLists = mergeUniqueLists(ownedRows, sharedRows).filter(
@@ -223,15 +229,16 @@ async function loadSingleListTodos(params: {
   const pendingStmt = user
     ? prepareListPendingDeletesForList(db, listId, { authorizeUserId: user.userId })
     : preparePendingTaskDeleteIds(db, listId, { requirePublicWishlist: true });
-  const [listRows, rawRows, pendingRows] = await batchTriple<
-    ListRow,
-    TodoRow,
-    PendingDeleteRow | { target_id: string }
-  >(
+  const isPendingOrTargetRow = (row: unknown): row is PendingDeleteRow | { target_id: string } =>
+    isPendingDeleteRow(row) || (isRecordRow(row) && typeof row.target_id === 'string');
+  const [listRows, rawRows, pendingRows] = await batchTriple(
     db,
     prepareListAccess(db, listId),
     TodoManager.prepareListRows(db, listId, authorize),
     pendingStmt,
+    isListRow,
+    isTodoRow,
+    isPendingOrTargetRow,
   );
 
   const access = computeListAccess(listRows[0] ?? null, user?.userId ?? '');
@@ -264,7 +271,7 @@ async function loadSingleListTodos(params: {
     success: true,
     todos: todosWithPending,
     pendingDeleteRequests,
-    listRevision: Number(access.list?.revision ?? 0),
+    listRevision: access.list?.revision ?? 0,
   });
 }
 
@@ -276,7 +283,7 @@ function missingListIdResponse(hasUser: boolean): Response {
 }
 
 export async function loader({ request, context }: ApiRouteArgs) {
-  const db = getCloudflareContext(context).env.DB as D1Database;
+  const db = getCloudflareContext(context).env.DB;
   const user = await getRequestApiAuth(request, context);
   const url = new URL(request.url);
   const scope = url.searchParams.get('scope');
@@ -444,7 +451,7 @@ export async function action({ request, context }: ApiRouteArgs) {
   if (request.method !== 'POST') {
     return Response.json({ error: 'Method not allowed' }, { status: 405 });
   }
-  const db = getCloudflareContext(context).env.DB as D1Database;
+  const db = getCloudflareContext(context).env.DB;
   const user = await getRequestApiAuth(request, context);
   if (!user) return Response.json({ error: 'Unauthorized' }, { status: 401 });
 

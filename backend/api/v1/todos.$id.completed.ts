@@ -2,7 +2,12 @@ import type { ApiRouteArgs } from '../types';
 import { getCloudflareContext } from '../../services/context.server';
 import { getRequestApiAuth } from '../../services/auth-context.server';
 import { TodoManager } from '../../services/to-do-manager';
-import { getTodoWithListAccess, mapTodoConcurrencyError } from '../../services/api-helpers.server';
+import {
+  getTodoWithListAccess,
+  isTodoReminderOwnerRow,
+  mapTodoConcurrencyError,
+  type ListAccessResult,
+} from '../../services/api-helpers.server';
 import { logListActivity } from '../../services/list-activity.server';
 import { getUserTimeZone } from '../../services/user-profile.server';
 import { SetTodoCompletedSchema } from '@synx/shared';
@@ -24,7 +29,7 @@ export async function action({ request, params, context }: ApiRouteArgs<{ id: st
   }
 
   const env = getCloudflareContext(context).env;
-  const db = env.DB as D1Database;
+  const db = env.DB;
   const user = await getRequestApiAuth(request, context);
 
   if (!user) {
@@ -37,12 +42,15 @@ export async function action({ request, params, context }: ApiRouteArgs<{ id: st
   }
 
   let todoRow: { list_id: string; reminder_user_id: string | null } | null;
-  let access: Awaited<ReturnType<typeof getTodoWithListAccess>>['access'];
+  let access: ListAccessResult;
   try {
-    const loaded = await getTodoWithListAccess<{
-      list_id: string;
-      reminder_user_id: string | null;
-    }>(db, todoId, user.userId, 't.list_id, t.reminder_user_id');
+    const loaded = await getTodoWithListAccess(
+      db,
+      todoId,
+      user.userId,
+      't.list_id, t.reminder_user_id',
+      isTodoReminderOwnerRow,
+    );
     if (!loaded.todo) {
       return Response.json({ error: 'Todo not found' }, { status: 404 });
     }

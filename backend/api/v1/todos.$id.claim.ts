@@ -55,7 +55,7 @@ export async function action({ request, params, context }: ApiRouteArgs<{ id: st
   }
 
   const env = getCloudflareContext(context).env;
-  const db = env.DB as D1Database;
+  const db = env.DB;
   const user = await getRequestApiAuth(request, context);
 
   let row: TodoClaimLookupRow | null;
@@ -150,7 +150,7 @@ export async function action({ request, params, context }: ApiRouteArgs<{ id: st
         .bind(claimedAt, claimedByUserId, claimedByName, claimerTokenHash, row.id, row.list_id)
         .run();
 
-      const changes = Number((result as { meta?: { changes?: number } })?.meta?.changes ?? 0);
+      const changes = result.meta?.changes ?? 0;
       if (changes === 0) {
         return Response.json(
           { error: 'This item has already been claimed', code: 'ALREADY_CLAIMED' },
@@ -178,7 +178,7 @@ export async function action({ request, params, context }: ApiRouteArgs<{ id: st
 
     broadcastListUpdate(cfCtx, env, {
       listId: row.list_id,
-      revision: Number(row.revision ?? 0),
+      revision: row.revision ?? 0,
       ownerId: row.owner_id,
       shareMode: row.share_mode,
       actorClientId: getRequestClientId(request),
@@ -247,7 +247,7 @@ export async function action({ request, params, context }: ApiRouteArgs<{ id: st
           .bind(row.id, row.list_id, cookieTokenHash!)
           .run();
 
-    const changes = Number((result as { meta?: { changes?: number } })?.meta?.changes ?? 0);
+    const changes = result.meta?.changes ?? 0;
     if (changes === 0) {
       return Response.json(
         { error: 'Only the person who claimed this gift can unclaim it' },
@@ -275,7 +275,7 @@ export async function action({ request, params, context }: ApiRouteArgs<{ id: st
 
   broadcastListUpdate(cfCtx, env, {
     listId: row.list_id,
-    revision: Number(row.revision ?? 0),
+    revision: row.revision ?? 0,
     ownerId: row.owner_id,
     shareMode: row.share_mode,
     actorClientId: getRequestClientId(request),

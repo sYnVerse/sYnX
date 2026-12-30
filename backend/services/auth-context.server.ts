@@ -42,12 +42,13 @@ const SKIP_WEB_AUTH_PREFIXES = [
   '/.well-known',
 ];
 
+function hasMethod(target: object, name: string): boolean {
+  return name in target && typeof Reflect.get(target, name) === 'function';
+}
+
 function isContextProvider(context: unknown): context is RouterContextProvider {
-  return (
-    Boolean(context) &&
-    typeof (context as { get?: unknown }).get === 'function' &&
-    typeof (context as { set?: unknown }).set === 'function'
-  );
+  if (typeof context !== 'object' || context === null) return false;
+  return hasMethod(context, 'get') && hasMethod(context, 'set');
 }
 
 /** Returns true for API routes whose handlers read `apiAuthContext`. */

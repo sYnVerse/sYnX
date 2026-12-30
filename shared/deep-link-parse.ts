@@ -2,7 +2,6 @@ import type {
   DeepLinkAction,
   DeepLinkFeature,
   DeepLinkQuickAddPrefill,
-  DeepLinkSettingsSection,
   DeepLinkViewKind,
   ParsedDeepLink,
 } from './deep-link';
@@ -220,9 +219,10 @@ function applyPrimaryRoute(ctx: DeepLinkParseContext, result: ParsedDeepLink): v
     handler(ctx, result);
     return;
   }
-  if (TOP_LEVEL_SETTINGS_SECTION_ALIASES.has(ctx.primary as DeepLinkSettingsSection)) {
+  const aliasSection = sanitizeSettingsSection(ctx.primary);
+  if (aliasSection && TOP_LEVEL_SETTINGS_SECTION_ALIASES.has(aliasSection)) {
     result.tab = 'settings';
-    result.settingsSection = ctx.primary as DeepLinkSettingsSection;
+    result.settingsSection = aliasSection;
     return;
   }
   if (ctx.primary in DIRECT_VIEW_MAP) {

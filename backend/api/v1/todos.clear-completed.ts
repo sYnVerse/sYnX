@@ -16,7 +16,7 @@ export async function action({ request, context }: ApiRouteArgs) {
   }
 
   const env = getCloudflareContext(context).env;
-  const db = env.DB as D1Database;
+  const db = env.DB;
   const user = await getRequestApiAuth(request, context);
 
   if (!user) {

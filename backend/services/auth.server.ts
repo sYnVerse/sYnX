@@ -243,30 +243,31 @@ export function recordRefreshedCookies(request: Request, cookies: string[]) {
   requestRefreshedCookiesMap.set(request, [...existing, ...cookies]);
 }
 
+function lookupClientIdInMap(map: object, hostname: string): string | null {
+  const entries = Object.entries(map);
+  const exact = entries.find(([key, value]) => key === hostname && typeof value === 'string');
+  if (exact && typeof exact[1] === 'string') return exact[1];
+  const partial = entries.find(
+    ([key, value]) => hostname.includes(key) && typeof value === 'string',
+  );
+  return partial && typeof partial[1] === 'string' ? partial[1] : null;
+}
+
 function getClientID(
   request: Request,
   env: AuthEnv | null | undefined,
   defaultClientID: string,
 ): string {
   const url = new URL(request.url);
-  if (env && env.CLIENT_ID_MAP) {
-    try {
-      const map: unknown =
-        typeof env.CLIENT_ID_MAP === 'string' ? JSON.parse(env.CLIENT_ID_MAP) : env.CLIENT_ID_MAP;
-      if (map && typeof map === 'object') {
-        const record = map as Record<string, unknown>;
-        if (typeof record[url.hostname] === 'string') {
-          return record[url.hostname] as string;
-        }
-        for (const [key, value] of Object.entries(record)) {
-          if (url.hostname.includes(key) && typeof value === 'string') {
-            return value;
-          }
-        }
-      }
-    } catch (e) {
-      console.error('Failed to parse CLIENT_ID_MAP:', e);
+  if (!env?.CLIENT_ID_MAP) return defaultClientID;
+  try {
+    const map: unknown =
+      typeof env.CLIENT_ID_MAP === 'string' ? JSON.parse(env.CLIENT_ID_MAP) : env.CLIENT_ID_MAP;
+    if (map && typeof map === 'object') {
+      return lookupClientIdInMap(map, url.hostname) ?? defaultClientID;
     }
+  } catch (e) {
+    console.error('Failed to parse CLIENT_ID_MAP:', e);
   }
   return defaultClientID;
 }
@@ -686,7 +687,7 @@ async function resolveOptionalUser(
       guestId: null,
       isNewGuest: false,
       /** The verified sYnID access token (server-side only; never send to the client). */
-      accessToken: token as string | null,
+      accessToken: token,
     };
   }
 
@@ -699,7 +700,7 @@ async function resolveOptionalUser(
       isLoggedIn: true,
       guestId: null,
       isNewGuest: false,
-      accessToken: renewed.token as string | null,
+      accessToken: renewed.token,
     };
   }
 

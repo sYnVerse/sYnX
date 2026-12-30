@@ -23,34 +23,34 @@ function nonEmptyTrimmed(value: unknown): string | null {
   return typeof value === 'string' && value.trim().length > 0 ? value : null;
 }
 
-function isValidPendingOpRecord(item: Record<string, unknown> | null | undefined): item is Record<
-  string,
-  unknown
-> & {
+function isObjectRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object';
+}
+
+function isValidPendingOpRecord(item: unknown): item is Record<string, unknown> & {
   todoId: string;
   listId: string;
   completed: boolean;
   at: number;
 } {
-  if (!item) return false;
+  if (!isObjectRecord(item)) return false;
   const hasIds = typeof item.todoId === 'string' && typeof item.listId === 'string';
   const hasFields = typeof item.completed === 'boolean' && typeof item.at === 'number';
   return hasIds && hasFields;
 }
 
 function parseWidgetPendingOp(rawItem: unknown): WidgetPendingOp | null {
-  const item = rawItem as Record<string, unknown> | null | undefined;
-  if (!isValidPendingOpRecord(item)) return null;
+  if (!isValidPendingOpRecord(rawItem)) return null;
   const op: WidgetPendingOp = {
-    todoId: item.todoId,
-    listId: item.listId,
-    completed: item.completed,
-    at: item.at,
+    todoId: rawItem.todoId,
+    listId: rawItem.listId,
+    completed: rawItem.completed,
+    at: rawItem.at,
   };
-  const opId = nonEmptyTrimmed(item.opId);
+  const opId = nonEmptyTrimmed(rawItem.opId);
   if (opId) op.opId = opId;
-  if (isFiniteNumber(item.expectedReminderAt) || item.expectedReminderAt === null) {
-    op.expectedReminderAt = item.expectedReminderAt;
+  if (isFiniteNumber(rawItem.expectedReminderAt) || rawItem.expectedReminderAt === null) {
+    op.expectedReminderAt = rawItem.expectedReminderAt;
   }
   return op;
 }
@@ -88,24 +88,23 @@ export function extractReplayableWidgetOps(
   const fallbackListId = nonEmptyTrimmed(rawProps.listId);
   const seenIds = new Set(ops.map((op) => op.todoId));
   for (const rawTask of rawProps.tasks) {
-    const task = rawTask as WidgetTaskItem | null | undefined;
-    const taskListId = nonEmptyTrimmed(task?.listId) ?? fallbackListId;
+    if (!isObjectRecord(rawTask)) continue;
+    const taskListId = nonEmptyTrimmed(rawTask.listId) ?? fallbackListId;
     if (
-      !task ||
       !taskListId ||
-      typeof task.id !== 'string' ||
-      seenIds.has(task.id) ||
-      !isFiniteNumber(task.pendingCompletedAt)
+      typeof rawTask.id !== 'string' ||
+      seenIds.has(rawTask.id) ||
+      !isFiniteNumber(rawTask.pendingCompletedAt)
     ) {
       continue;
     }
-    seenIds.add(task.id);
+    seenIds.add(rawTask.id);
     ops.push({
-      todoId: task.id,
+      todoId: rawTask.id,
       listId: taskListId,
       completed: true,
-      at: task.pendingCompletedAt,
-      ...(isFiniteNumber(task.reminderAt) ? { expectedReminderAt: task.reminderAt } : {}),
+      at: rawTask.pendingCompletedAt,
+      ...(isFiniteNumber(rawTask.reminderAt) ? { expectedReminderAt: rawTask.reminderAt } : {}),
     });
   }
   return ops;
@@ -163,8 +162,17 @@ export function applyWidgetTaskCompletion(
  * Drops undefined fields, removes undefined array items, and converts
  * non-finite numbers to null recursively.
  */
-export function toNativeWidgetProps<T>(value: T): T {
-  return sanitizeWidgetValue(value) as T;
+export function toNativeWidgetProps<T extends object>(value: T): T {
+  const out = { ...value };
+  for (const key of Object.keys(out)) {
+    const clean = sanitizeWidgetValue(Reflect.get(out, key));
+    if (clean === undefined) {
+      Reflect.deleteProperty(out, key);
+    } else {
+      Reflect.set(out, key, clean);
+    }
+  }
+  return out;
 }
 
 function sanitizeWidgetRecord(record: Record<string, unknown>): Record<string, unknown> {
@@ -179,11 +187,11 @@ function sanitizeWidgetRecord(record: Record<string, unknown>): Record<string, u
 function sanitizeWidgetValue(value: unknown): unknown {
   if (value === undefined || typeof value === 'function') return undefined;
   if (typeof value === 'number') return Number.isFinite(value) ? value : null;
-  if (value === null || typeof value !== 'object') return value;
+  if (!isObjectRecord(value)) return value;
   if (Array.isArray(value)) {
     return value.map(sanitizeWidgetValue).filter((item) => item !== undefined);
   }
-  return sanitizeWidgetRecord(value as Record<string, unknown>);
+  return sanitizeWidgetRecord(value);
 }
 
 /** Result of replaying one queued widget checkoff against the API. */
@@ -440,7 +448,7 @@ function extractLastTapAt(prevSnap: { lastTapAt?: number } | null): number | und
 }
 
 function isRecurringWidgetTask(task: WidgetTaskItem): boolean {
-  return Boolean(task.recurrence && task.recurrence !== 'none');
+  return Boolean(task.recurrence) && task.recurrence !== 'none';
 }
 
 function countCompletedNonRecurring(
@@ -636,17 +644,17 @@ export function applyReplayedWidgetOpsToTodos<T extends TodoItem>(
   );
   if (!applied.length) return todos;
 
-  const patch = (item: T): T => {
+  const patch = <Item extends TodoItem>(item: Item): Item => {
     const outcome = applied.find((o) => o.op.todoId === item.id);
     if (!outcome) return item;
-    if (outcome.todo) return { ...item, ...outcome.todo, subtasks: item.subtasks } as T;
+    if (outcome.todo) return { ...item, ...outcome.todo, subtasks: item.subtasks };
     return applySetCompletedLocal(item, outcome.op.completed).todo;
   };
 
   return todos.map((t) => {
     const next = patch(t);
     if (next.subtasks?.length) {
-      return { ...next, subtasks: next.subtasks.map((s) => patch(s as T)) } as T;
+      return { ...next, subtasks: next.subtasks.map((s) => patch(s)) };
     }
     return next;
   });

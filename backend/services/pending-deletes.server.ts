@@ -21,7 +21,7 @@ import {
   type GoogleTasksEnv,
 } from './google-tasks-sync.server';
 import { sendApnsPushNotification, type ApnsEnv } from './apns.server';
-import { batchPair, executeD1Reads } from './d1-batch.server';
+import { batchPair, executeD1Reads, isRecordRow } from './d1-batch.server';
 
 export type { DeleteTargetType, PendingDeleteRequest };
 export { describeDeleteTarget };
@@ -82,6 +82,56 @@ export type PendingDeleteRow = {
   created_at: number;
 };
 
+function isStringOrNull(value: unknown): value is string | null {
+  return value === null || typeof value === 'string';
+}
+
+function isStringOrNullish(value: unknown): value is string | null | undefined {
+  return value === undefined || isStringOrNull(value);
+}
+
+function hasPendingDeleteStrings(row: Record<string, unknown>): boolean {
+  return (
+    typeof row.id === 'string' &&
+    typeof row.list_id === 'string' &&
+    typeof row.list_name === 'string' &&
+    typeof row.requester_id === 'string' &&
+    typeof row.target_id === 'string'
+  );
+}
+
+export function isPendingDeleteRow(row: unknown): row is PendingDeleteRow {
+  return (
+    isRecordRow(row) &&
+    hasPendingDeleteStrings(row) &&
+    (row.target_type === 'task' || row.target_type === 'list') &&
+    isStringOrNull(row.target_label) &&
+    typeof row.created_at === 'number'
+  );
+}
+
+function isIdTextRow(row: unknown): row is { id: string; text: string } {
+  return isRecordRow(row) && typeof row.id === 'string' && typeof row.text === 'string';
+}
+
+function isTaskCreatorRow(row: unknown): row is TaskCreatorRow {
+  if (!isRecordRow(row) || typeof row.id !== 'string') return false;
+  const completedType = typeof row.completed;
+  return (
+    isStringOrNull(row.parent_id) &&
+    isStringOrNullish(row.created_by) &&
+    (completedType === 'number' || completedType === 'boolean')
+  );
+}
+
+function isListNameOwnerRow(row: unknown): row is { name: string; owner_id: string } {
+  return isRecordRow(row) && typeof row.name === 'string' && typeof row.owner_id === 'string';
+}
+
+function isTextRow(row: unknown): row is { text: string } {
+  return isRecordRow(row) && typeof row.text === 'string';
+}
+
 export function mapPendingDeleteRow(row: PendingDeleteRow): PendingDeleteRequest {
   return {
     id: row.id,
@@ -91,7 +141,7 @@ export function mapPendingDeleteRow(row: PendingDeleteRow): PendingDeleteRequest
     targetType: row.target_type,
     targetId: row.target_id || '',
     targetLabel: row.target_label,
-    createdAt: Number(row.created_at),
+    createdAt: row.created_at,
   };
 }
 
@@ -261,12 +311,14 @@ async function checkCollaboratorTaskOwnership(
   db: D1Database,
   input: { listId: string; targetId: string; userId: string },
 ): Promise<'not_found' | 'own' | 'other'> {
-  const [todoRows, creatorRows] = await batchPair<{ id: string; text: string }, TaskCreatorRow>(
+  const [todoRows, creatorRows] = await batchPair(
     db,
     db
       .prepare('SELECT id, text FROM todos WHERE id = ? AND list_id = ?')
       .bind(input.targetId, input.listId),
     prepareTaskCreators(db, input.listId),
+    isIdTextRow,
+    isTaskCreatorRow,
   );
   if (!todoRows[0]) return 'not_found';
   return isOwnTaskTree(mapTaskCreatorRows(creatorRows), input.targetId, input.userId)
@@ -339,6 +391,22 @@ export async function requestOrPerformDelete(
   });
 }
 
+function readStringEnv(env: Record<string, unknown>, key: string): string | undefined {
+  const value = env[key];
+  return typeof value === 'string' ? value : undefined;
+}
+
+function toGoogleTasksEnv(db: D1Database, env: unknown): GoogleTasksEnv {
+  if (!isRecordRow(env)) return { DB: db };
+  return {
+    DB: db,
+    GOOGLE_TASKS_CLIENT_ID: readStringEnv(env, 'GOOGLE_TASKS_CLIENT_ID'),
+    GOOGLE_TASKS_CLIENT_SECRET: readStringEnv(env, 'GOOGLE_TASKS_CLIENT_SECRET'),
+    GOOGLE_TASKS_TOKEN_KEY: readStringEnv(env, 'GOOGLE_TASKS_TOKEN_KEY'),
+    GOOGLE_TASKS_REDIRECT_URI: readStringEnv(env, 'GOOGLE_TASKS_REDIRECT_URI'),
+  };
+}
+
 /** Delete specific tasks (and, by cascade, their subtasks) and any task delete requests for them. */
 export async function deleteTasksById(
   db: D1Database,
@@ -352,7 +420,7 @@ export async function deleteTasksById(
     await captureAndEnqueueTodoDeletes({
       db,
       ctx: waitUntil ? { waitUntil } : null,
-      env: env as GoogleTasksEnv,
+      env: toGoogleTasksEnv(db, env),
       todoIds: ids,
     });
   }
@@ -383,6 +451,53 @@ export async function deleteTasksById(
   );
 }
 
+async function deleteTaskAndCleanupRequests(
+  db: D1Database,
+  manager: TodoManager,
+  params: {
+    listId: string;
+    targetId: string;
+    approvedRequestId?: string;
+    env?: unknown;
+    gCtx: { waitUntil: (p: Promise<unknown>) => void } | null;
+  },
+): Promise<boolean> {
+  if (params.env && params.targetId) {
+    await captureAndEnqueueTodoDeletes({
+      db,
+      ctx: params.gCtx,
+      env: toGoogleTasksEnv(db, params.env),
+      todoIds: [params.targetId],
+    });
+  }
+  const todoBumped = await manager.delete(params.targetId);
+  const reqStmt = db
+    .prepare(
+      `DELETE FROM pending_delete_requests
+       WHERE list_id = ?
+         AND (
+           (? IS NOT NULL AND id = ?)
+           OR (target_type = 'task' AND (target_id = ? OR target_id NOT IN (SELECT id FROM todos WHERE list_id = ?)))
+         )`,
+    )
+    .bind(
+      params.listId,
+      params.approvedRequestId ?? null,
+      params.approvedRequestId ?? null,
+      params.targetId,
+      params.listId,
+    );
+  if (todoBumped) {
+    assertD1Success(await reqStmt.run());
+    return true;
+  }
+  const batchRes = await runD1Batch(db, [
+    reqStmt,
+    prepareBumpListRevision(db, params.listId, { onlyIfPreviousChanged: true }),
+  ]);
+  return hasStatementChanged(batchRes[0]);
+}
+
 async function performDelete(
   db: D1Database,
   listId: string,
@@ -395,34 +510,13 @@ async function performDelete(
   const manager = new TodoManager(db, listId);
   const gCtx = waitUntil ? { waitUntil } : null;
   if (targetType === 'task') {
-    if (env && targetId) {
-      await captureAndEnqueueTodoDeletes({
-        db,
-        ctx: gCtx,
-        env: env as GoogleTasksEnv,
-        todoIds: [targetId],
-      });
-    }
-    const todoBumped = await manager.delete(targetId);
-    const reqStmt = db
-      .prepare(
-        `DELETE FROM pending_delete_requests
-         WHERE list_id = ?
-           AND (
-             (? IS NOT NULL AND id = ?)
-             OR (target_type = 'task' AND (target_id = ? OR target_id NOT IN (SELECT id FROM todos WHERE list_id = ?)))
-           )`,
-      )
-      .bind(listId, approvedRequestId ?? null, approvedRequestId ?? null, targetId, listId);
-    if (todoBumped) {
-      assertD1Success(await reqStmt.run());
-      return true;
-    }
-    const batchRes = await runD1Batch(db, [
-      reqStmt,
-      prepareBumpListRevision(db, listId, { onlyIfPreviousChanged: true }),
-    ]);
-    return hasStatementChanged(batchRes[0]);
+    return deleteTaskAndCleanupRequests(db, manager, {
+      listId,
+      targetId,
+      approvedRequestId,
+      env,
+      gCtx,
+    });
   }
   if (targetType === 'clear_completed') {
     if (env) {
@@ -435,7 +529,7 @@ async function performDelete(
         await captureAndEnqueueTodoDeletes({
           db,
           ctx: gCtx,
-          env: env as GoogleTasksEnv,
+          env: toGoogleTasksEnv(db, env),
           todoIds: completedIds,
         });
       }
@@ -464,7 +558,12 @@ async function performDelete(
   }
   // list — cascades to todos and pending_delete_requests
   if (env) {
-    await captureAndEnqueueListDelete({ db, ctx: gCtx, env: env as GoogleTasksEnv, listId });
+    await captureAndEnqueueListDelete({
+      db,
+      ctx: gCtx,
+      env: toGoogleTasksEnv(db, env),
+      listId,
+    });
   }
   if (approvedRequestId) {
     await runD1Batch(db, [
@@ -499,10 +598,13 @@ async function loadDeleteNotificationContext(
   if (input.targetType !== 'task' || !input.targetId) {
     return { list: await listStmt.first<{ name: string; owner_id: string }>(), targetLabel: null };
   }
-  const [listRows, todoRows] = await batchPair<
-    { name: string; owner_id: string },
-    { text: string }
-  >(db, listStmt, db.prepare('SELECT text FROM todos WHERE id = ?').bind(input.targetId));
+  const [listRows, todoRows] = await batchPair(
+    db,
+    listStmt,
+    db.prepare('SELECT text FROM todos WHERE id = ?').bind(input.targetId),
+    isListNameOwnerRow,
+    isTextRow,
+  );
   return { list: listRows[0] ?? null, targetLabel: todoRows[0]?.text ?? null };
 }
 
