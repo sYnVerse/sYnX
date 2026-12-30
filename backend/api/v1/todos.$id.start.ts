@@ -2,7 +2,12 @@ import type { ApiRouteArgs } from '../types';
 import { getCloudflareContext } from '../../services/context.server';
 import { getRequestApiAuth } from '../../services/auth-context.server';
 import { TodoManager } from '../../services/to-do-manager';
-import { getTodoWithListAccess, mapTodoConcurrencyError } from '../../services/api-helpers.server';
+import {
+  getTodoWithListAccess,
+  isTodoListIdRow,
+  mapTodoConcurrencyError,
+  type ListAccessResult,
+} from '../../services/api-helpers.server';
 import * as v from 'valibot';
 import { CancelStartTodoSchema, StartTodoSchema } from '@synx/shared';
 import { broadcastListUpdate, getRequestClientId } from '../../services/list-sync-broadcast.server';
@@ -22,7 +27,7 @@ export async function action({ request, params, context }: ApiRouteArgs<{ id: st
   }
 
   const env = getCloudflareContext(context).env;
-  const db = env.DB as D1Database;
+  const db = env.DB;
   const user = await getRequestApiAuth(request, context);
 
   if (!user) {
@@ -35,13 +40,14 @@ export async function action({ request, params, context }: ApiRouteArgs<{ id: st
   }
 
   let todoRow: { list_id: string } | null;
-  let access: Awaited<ReturnType<typeof getTodoWithListAccess>>['access'];
+  let access: ListAccessResult;
   try {
-    const loaded = await getTodoWithListAccess<{ list_id: string }>(
+    const loaded = await getTodoWithListAccess(
       db,
       todoId,
       user.userId,
       't.list_id',
+      isTodoListIdRow,
     );
     if (!loaded.todo) {
       return Response.json({ error: 'Todo not found' }, { status: 404 });

@@ -8,11 +8,20 @@ import {
   type NativeUpdateClientContext,
 } from '@synx/shared';
 
+function toStringEnvMap(rawEnv: Env): Record<string, string | undefined> {
+  const record: Record<string, string | undefined> = {};
+  for (const [key, value] of Object.entries(rawEnv)) {
+    if (typeof value === 'string') {
+      record[key] = value;
+    }
+  }
+  return record;
+}
+
 function tryGetEnv(context: unknown): Record<string, string | undefined> | null {
   try {
-    return (
-      (getCloudflareContext(context).env as unknown as Record<string, string | undefined>) ?? null
-    );
+    const rawEnv = getCloudflareContext(context).env;
+    return rawEnv ? toStringEnvMap(rawEnv) : null;
   } catch {
     return null;
   }

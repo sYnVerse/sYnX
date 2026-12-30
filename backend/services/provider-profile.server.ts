@@ -60,7 +60,7 @@ export async function fetchProviderProfile(
       signal: AbortSignal.timeout(USERINFO_TIMEOUT_MS),
     });
     if (!res.ok) return null;
-    const body = (await res.json()) as { name?: unknown; picture?: unknown };
+    const body = await res.json<{ name?: unknown; picture?: unknown }>();
     if (!body || typeof body !== 'object') return null;
     return {
       name: sanitizeDisplayNameInput(body.name),
@@ -107,7 +107,7 @@ export async function syncProviderProfile(
       }>();
 
     if (!input.force) {
-      const last = Number(existing?.provider_profile_synced_at || 0);
+      const last = existing?.provider_profile_synced_at || 0;
       if (last && now - last < PROVIDER_PROFILE_TTL_MS) return;
     }
 
@@ -170,7 +170,7 @@ export function providerProfileFields(
     | null
     | undefined,
 ): { avatarUrl: string | null; suggestedDisplayName: string | null } {
-  const displayNameSet = Boolean(row?.display_name && String(row.display_name).trim());
+  const displayNameSet = Boolean(row?.display_name && row.display_name.trim());
   const suggestion = sanitizeDisplayNameInput(row?.suggested_display_name);
   return {
     avatarUrl: sanitizeProviderAvatarUrl(row?.avatar_url),

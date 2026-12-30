@@ -1,16 +1,17 @@
 import {
   buildDisplayNamesMap,
+  isDisplayNameRow,
   ownerPayload,
   prepareDisplayNamesForUsers,
   type DisplayNameRow,
 } from './user-profile.server';
 import {
   buildArchivedListMap,
+  isArchivedListRow,
   isListArchivedForUser,
   prepareGetArchivedListMapForLists,
-  type ArchivedListRow,
 } from './list-archives.server';
-import { executeD1Reads, flattenBatchSlice } from './d1-batch.server';
+import { executeD1Reads, flattenBatchSlice, isRecordRow, type D1RowGuard } from './d1-batch.server';
 import {
   CompletionAttributionError,
   InvalidSubtaskParentError,
@@ -72,6 +73,30 @@ export interface ListRow {
   hide_claims_from_owner?: number | boolean | null;
 }
 
+export function isListRow(row: unknown): row is ListRow {
+  return (
+    isRecordRow(row) &&
+    typeof row.id === 'string' &&
+    typeof row.name === 'string' &&
+    typeof row.owner_id === 'string' &&
+    typeof row.created_at === 'number'
+  );
+}
+
+export function isTodoListIdRow(row: unknown): row is { list_id: string } {
+  return isRecordRow(row) && typeof row.list_id === 'string';
+}
+
+function isListTaskSummaryRow(row: unknown): row is ListTaskSummaryRow {
+  return (
+    isRecordRow(row) &&
+    typeof row.list_id === 'string' &&
+    typeof row.total_count === 'number' &&
+    typeof row.open_total_count === 'number' &&
+    typeof row.open_top_level_count === 'number'
+  );
+}
+
 export function parseListScope(raw: string | null): ListScope {
   if (raw === 'shared' || raw === 'all') return raw;
   return 'mine';
@@ -124,52 +149,73 @@ const JOINED_LIST_COLUMNS = `
   l.hide_claims_from_owner AS __list_hide_claims_from_owner
 `;
 
+const JOINED_LIST_KEYS = {
+  id: '__list_id',
+  name: '__list_name',
+  ownerId: '__list_owner_id',
+  createdAt: '__list_created_at',
+  expirationTtl: '__list_expiration_ttl',
+  shareMode: '__list_share_mode',
+  category: '__list_category',
+  revision: '__list_revision',
+  isWishlist: '__list_is_wishlist',
+  hideClaimsFromOwner: '__list_hide_claims_from_owner',
+} as const;
+
 type JoinedListColumns = {
-  __list_id: string | null;
-  __list_name: string | null;
-  __list_owner_id: string | null;
-  __list_created_at: number | null;
-  __list_expiration_ttl: number | null;
-  __list_share_mode: string | null;
-  __list_category: string | null;
-  __list_revision: number | null;
-  __list_is_wishlist: number | boolean | null;
-  __list_hide_claims_from_owner: number | boolean | null;
+  [JOINED_LIST_KEYS.id]: string | null;
+  [JOINED_LIST_KEYS.name]: string | null;
+  [JOINED_LIST_KEYS.ownerId]: string | null;
+  [JOINED_LIST_KEYS.createdAt]: number | null;
+  [JOINED_LIST_KEYS.expirationTtl]: number | null;
+  [JOINED_LIST_KEYS.shareMode]: string | null;
+  [JOINED_LIST_KEYS.category]: string | null;
+  [JOINED_LIST_KEYS.revision]: number | null;
+  [JOINED_LIST_KEYS.isWishlist]: number | boolean | null;
+  [JOINED_LIST_KEYS.hideClaimsFromOwner]: number | boolean | null;
 };
 
 function extractJoinedListRow(row: JoinedListColumns): ListRow | null {
-  if (!row.__list_id) return null;
+  const id = row[JOINED_LIST_KEYS.id];
+  if (!id) return null;
+  const expirationTtl = row[JOINED_LIST_KEYS.expirationTtl];
   return {
-    id: row.__list_id,
-    name: row.__list_name ?? '',
-    owner_id: row.__list_owner_id ?? '',
-    created_at: Number(row.__list_created_at ?? 0),
-    expiration_ttl: row.__list_expiration_ttl != null ? Number(row.__list_expiration_ttl) : null,
-    share_mode: row.__list_share_mode,
-    category: row.__list_category,
-    revision: row.__list_revision,
-    is_wishlist: row.__list_is_wishlist,
-    hide_claims_from_owner: row.__list_hide_claims_from_owner,
+    id,
+    name: row[JOINED_LIST_KEYS.name] ?? '',
+    owner_id: row[JOINED_LIST_KEYS.ownerId] ?? '',
+    created_at: row[JOINED_LIST_KEYS.createdAt] ?? 0,
+    expiration_ttl: expirationTtl != null ? expirationTtl : null,
+    share_mode: row[JOINED_LIST_KEYS.shareMode],
+    category: row[JOINED_LIST_KEYS.category],
+    revision: row[JOINED_LIST_KEYS.revision],
+    is_wishlist: row[JOINED_LIST_KEYS.isWishlist],
+    hide_claims_from_owner: row[JOINED_LIST_KEYS.hideClaimsFromOwner],
   };
 }
 
-const JOINED_LIST_COLUMN_KEYS = new Set<string>([
-  '__list_id',
-  '__list_name',
-  '__list_owner_id',
-  '__list_created_at',
-  '__list_expiration_ttl',
-  '__list_share_mode',
-  '__list_category',
-  '__list_revision',
-  '__list_is_wishlist',
-  '__list_hide_claims_from_owner',
-]);
+const JOINED_LIST_COLUMN_KEYS: readonly string[] = Object.values(JOINED_LIST_KEYS);
 
-function stripJoinedListColumns<TRow extends object>(row: TRow & JoinedListColumns): TRow {
-  return Object.fromEntries(
-    Object.entries(row).filter(([key]) => !JOINED_LIST_COLUMN_KEYS.has(key)),
-  ) as TRow;
+function stripJoinedListColumns<TRow extends object>(row: TRow): TRow {
+  const copy = { ...row };
+  for (const key of JOINED_LIST_COLUMN_KEYS) {
+    if (key in copy) {
+      Reflect.deleteProperty(copy, key);
+    }
+  }
+  return copy;
+}
+
+export interface TodoReminderOwnerRow {
+  list_id: string;
+  reminder_user_id: string | null;
+}
+
+export function isTodoReminderOwnerRow(row: unknown): row is TodoReminderOwnerRow {
+  return (
+    isRecordRow(row) &&
+    typeof row.list_id === 'string' &&
+    (typeof row.reminder_user_id === 'string' || row.reminder_user_id === null)
+  );
 }
 
 /**
@@ -181,6 +227,7 @@ export async function getTodoWithListAccess<TRow extends object>(
   todoId: string,
   userId: string,
   selectTodoColumns: string,
+  isRow?: D1RowGuard<TRow>,
 ): Promise<{
   todo: TRow | null;
   access: ReturnType<typeof computeListAccess>;
@@ -199,11 +246,14 @@ export async function getTodoWithListAccess<TRow extends object>(
     return { todo: null, access: computeListAccess(null, userId) };
   }
   const listRow = extractJoinedListRow(row);
+  const stripped = stripJoinedListColumns(row);
   return {
-    todo: stripJoinedListColumns(row),
+    todo: isRow ? (isRow(stripped) ? stripped : null) : stripped,
     access: computeListAccess(listRow, userId),
   };
 }
+
+export type ListAccessResult = ReturnType<typeof computeListAccess>;
 
 export interface ListTaskSummary {
   openTopLevelCount: number;
@@ -273,9 +323,9 @@ function buildTaskCompletionSummaryMap(
   }
   for (const r of rows) {
     summaries.set(r.list_id, {
-      totalCount: Number(r.total_count) || 0,
-      openTotalCount: Number(r.open_total_count) || 0,
-      openTopLevelCount: Number(r.open_top_level_count) || 0,
+      totalCount: r.total_count || 0,
+      openTotalCount: r.open_total_count || 0,
+      openTopLevelCount: r.open_top_level_count || 0,
     });
   }
   return summaries;
@@ -416,8 +466,8 @@ export async function serializeListRow(
     id: row.id,
     name: row.name,
     ownerId: row.owner_id,
-    createdAt: Number(row.created_at),
-    expirationTtl: row.expiration_ttl != null ? Number(row.expiration_ttl) : null,
+    createdAt: row.created_at,
+    expirationTtl: row.expiration_ttl != null ? row.expiration_ttl : null,
     shareMode,
     category: row.category ?? null,
     isOwner,
@@ -427,7 +477,7 @@ export async function serializeListRow(
     allTasksCompleted: counts.totalTaskCount > 0 && counts.openTotalCount === 0,
     archivedAt,
     isArchived: archivedAt !== null,
-    revision: Number(row.revision ?? 0),
+    revision: row.revision ?? 0,
     isWishlist: Boolean(row.is_wishlist),
     hideClaimsFromOwner: resolveHideClaimsFlag(row.hide_claims_from_owner),
     ...formatNotificationsMutedField(isOwner, row.notifications_muted),
@@ -455,19 +505,20 @@ export async function serializeListRows(
   const resultSets =
     allStmts.length === 0 ? [] : ((await db.batch(allStmts)) as Array<{ results?: unknown[] }>);
 
-  const ownerRows = flattenBatchSlice<DisplayNameRow>(resultSets, 0, ownerPrep.statements.length);
+  const ownerRows = flattenBatchSlice(resultSets, 0, ownerPrep.statements.length, isDisplayNameRow);
   const summaryStart = ownerPrep.statements.length;
-  const summaryRows = flattenBatchSlice<ListTaskSummaryRow>(
+  const summaryRows = flattenBatchSlice(
     resultSets,
     summaryStart,
     summaryPrep.statements.length,
+    isListTaskSummaryRow,
   );
   const archivedStart = summaryStart + summaryPrep.statements.length;
   const archivedMap =
     archivedAtByListId !== undefined
       ? archivedAtByListId
       : buildArchivedListMap(
-          flattenBatchSlice<ArchivedListRow>(resultSets, archivedStart, archivedStmts.length),
+          flattenBatchSlice(resultSets, archivedStart, archivedStmts.length, isArchivedListRow),
         );
 
   const ownerNames = buildDisplayNamesMap(ownerPrep.unique, ownerRows);

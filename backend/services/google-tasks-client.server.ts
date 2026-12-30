@@ -131,7 +131,7 @@ export class GoogleApiError extends Error {
     const code = options?.code;
     this.status = status;
     this.code = code;
-    this.isInvalidGrant = Boolean(options?.isInvalidGrant || code === 'invalid_grant');
+    this.isInvalidGrant = (options?.isInvalidGrant ?? false) || code === 'invalid_grant';
     this.isRateLimit = status === 429 || (code !== undefined && RATE_LIMIT_CODES.has(code));
     this.isNotFound = NOT_FOUND_STATUSES.has(status);
     this.isRetryable = !this.isInvalidGrant && (RETRYABLE_STATUSES.has(status) || status >= 500);
@@ -152,10 +152,10 @@ async function parseGoogleError(res: Response, fallback: string): Promise<Google
   let code: string | undefined;
   let isInvalidGrant = false;
   try {
-    const data = (await res.json()) as {
+    const data = await res.json<{
       error?: string | { message?: string; errors?: Array<{ reason?: string }> };
       error_description?: string;
-    };
+    }>();
     if (typeof data.error === 'string') {
       code = data.error;
       isInvalidGrant = data.error === 'invalid_grant';
@@ -469,5 +469,5 @@ export async function getGoogleTask(ref: GoogleTaskRef): Promise<GoogleTaskResou
     errorLabel: 'Failed to fetch Google task',
     allowNotFound: true,
   });
-  return res ? ((await res.json()) as GoogleTaskResource) : null;
+  return res ? await res.json<GoogleTaskResource>() : null;
 }

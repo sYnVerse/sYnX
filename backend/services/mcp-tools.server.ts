@@ -6,7 +6,6 @@ import {
   groupSmartViewTasks,
   searchCrossList,
   type PriorityLevel,
-  type SmartViewKind,
 } from '@synx/shared';
 import { canEditReminderText } from '@synx/shared/reminder-ownership';
 import { isValidTimeZone } from '@synx/shared/time-zone';
@@ -23,11 +22,12 @@ import {
   normalizeOptionalCategory,
   taskTextError,
 } from '@synx/shared/write-limits';
-import { batchPair } from './d1-batch.server';
+import { batchPair, flattenBatchSlice, runUpdateAndSelect } from './d1-batch.server';
 import {
   computeListAccess,
   getListAccess,
   getTodoWithListAccess,
+  isListRow,
   prepareListAccess,
   serializeListRows,
   type ListRow,
@@ -37,9 +37,9 @@ import { isListFull } from './guest-access.server';
 import { logListActivity } from './list-activity.server';
 import {
   buildArchivedListMap,
+  isArchivedListRow,
   prepareGetArchivedListMap,
   unarchiveListIfArchivedOnTaskAdd,
-  type ArchivedListRow,
 } from './list-archives.server';
 import { broadcastListUpdate, broadcastUserEvent } from './list-sync-broadcast.server';
 import { prepareListSharedWithMe } from './shared-lists.server';
@@ -49,6 +49,7 @@ import {
   OpenSubtasksError,
   TodoManager,
   TodoNotFoundError,
+  isTodoRow,
   VersionConflictError,
   validateSubtaskParent,
   type Todo,
@@ -632,7 +633,13 @@ function formatIsoOrNull(epochMs: number | null | undefined): string | null {
 }
 
 function projectMcpList(row: Record<string, unknown>) {
-  const owner = row.owner as { displayName?: string } | undefined;
+  const ownerDisplayName =
+    typeof row.owner === 'object' &&
+    row.owner !== null &&
+    'displayName' in row.owner &&
+    typeof row.owner.displayName === 'string'
+      ? row.owner.displayName
+      : 'sYnX user';
   return {
     id: row.id,
     name: row.name,
@@ -647,7 +654,7 @@ function projectMcpList(row: Record<string, unknown>) {
     openTaskCount: Number(row.openTaskCount ?? 0),
     totalTaskCount: Number(row.totalTaskCount ?? 0),
     allTasksCompleted: Boolean(row.allTasksCompleted),
-    ownerDisplayName: owner?.displayName ?? 'sYnX user',
+    ownerDisplayName,
     createdAt: Number(row.createdAt ?? 0),
   };
 }
@@ -670,7 +677,7 @@ function projectMcpTask(
     listId: mapped.listId,
     ...(extra?.listName !== undefined ? { listName: extra.listName } : {}),
     text: mapped.text,
-    completed: Boolean(mapped.completed),
+    completed: mapped.completed,
     priority: mapped.priority ?? 'none',
     dueAt: mapped.reminderAt ?? null,
     dueDate: formatIsoOrNull(mapped.reminderAt),
@@ -757,16 +764,16 @@ async function fetchAccessibleLists(
   }
   stmts.push(prepareGetArchivedListMap(db, userId));
 
-  const batchResults = (await db.batch(stmts)) as Array<{ results?: unknown[] }>;
+  const batchResults = await db.batch(stmts);
   let offset = 0;
   let rows: ListRow[] = [];
 
   if (includeMine) {
-    rows = rows.concat((batchResults[offset++]?.results || []) as ListRow[]);
+    rows = rows.concat(flattenBatchSlice(batchResults, offset++, 1, isListRow));
   }
 
   if (includeShared) {
-    const shared = (batchResults[offset++]?.results || []) as ListRow[];
+    const shared = flattenBatchSlice(batchResults, offset++, 1, isListRow);
     const seenIds = new Set(rows.map((r) => r.id));
     for (const row of shared) {
       if (!seenIds.has(row.id)) rows.push(row);
@@ -774,7 +781,7 @@ async function fetchAccessibleLists(
   }
 
   const archivedAtByListId = buildArchivedListMap(
-    (batchResults[offset]?.results || []) as ArchivedListRow[],
+    flattenBatchSlice(batchResults, offset, 1, isArchivedListRow),
   );
   if (!includeArchived) {
     rows = rows.filter((r) => !archivedAtByListId.has(r.id));
@@ -822,7 +829,8 @@ async function insertListAndResolveDisplayName(
     hideClaimsFromOwner: boolean;
   },
 ): Promise<string> {
-  const [, settingsRes] = (await db.batch([
+  const row = await runUpdateAndSelect<{ display_name?: string | null }>(
+    db,
     db
       .prepare(
         'INSERT INTO lists (id, name, owner_id, created_at, share_mode, category, is_wishlist, hide_claims_from_owner) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
@@ -838,8 +846,8 @@ async function insertListAndResolveDisplayName(
         params.hideClaimsFromOwner ? 1 : 0,
       ),
     db.prepare('SELECT display_name FROM user_settings WHERE user_id = ?').bind(params.userId),
-  ])) as unknown as [unknown, { results?: Array<{ display_name?: string | null }> }];
-  return resolveDisplayName(settingsRes.results?.[0]?.display_name);
+  );
+  return resolveDisplayName(row?.display_name);
 }
 
 async function handleCreateList(
@@ -860,11 +868,9 @@ async function handleCreateList(
 
   const id = crypto.randomUUID();
   const createdAt = Date.now();
-  const isWishlist = Boolean(parsed.output.isWishlist);
+  const isWishlist = parsed.output.isWishlist ?? false;
   const hideClaimsFromOwner =
-    parsed.output.hideClaimsFromOwner === undefined
-      ? true
-      : Boolean(parsed.output.hideClaimsFromOwner);
+    parsed.output.hideClaimsFromOwner === undefined ? true : parsed.output.hideClaimsFromOwner;
 
   const displayName = await insertListAndResolveDisplayName(toolCtx.env.DB, {
     id,
@@ -910,10 +916,12 @@ async function loadAccessibleListWithRows(
   listId: string,
   userId: string,
 ): Promise<{ access: ReturnType<typeof computeListAccess>; rawRows: TodoRow[] }> {
-  const [listRows, rawRows] = await batchPair<ListRow, TodoRow>(
+  const [listRows, rawRows] = await batchPair(
     db,
     prepareListAccess(db, listId),
     TodoManager.prepareListRows(db, listId, { mode: 'user', userId }),
+    isListRow,
+    isTodoRow,
   );
   return {
     access: computeListAccess(listRows[0] ?? null, userId),
@@ -1023,7 +1031,7 @@ async function handleGetSmartView(
   const nowMs = Date.now();
   const bounds = getSmartViewBounds(nowMs, timeZone);
   const grouped = groupSmartViewTasks(smartTasks, nowMs, timeZone);
-  const view = parsed.output.view as SmartViewKind;
+  const view = parsed.output.view;
   const matched = grouped[view];
   const limited = matched.slice(0, parsed.output.limit);
 
@@ -1273,11 +1281,11 @@ async function requireEditableTask(
   todoRow: TodoRow;
   access: ReturnType<typeof computeListAccess> & { list: ListRow };
 } | null> {
-  const { todo, access } = await getTodoWithListAccess<TodoRow>(db, taskId, userId, 't.*');
+  const { todo, access } = await getTodoWithListAccess(db, taskId, userId, 't.*', isTodoRow);
   if (!todo || !access.list || !access.canEdit) return null;
   return {
     todoRow: todo,
-    access: access as ReturnType<typeof computeListAccess> & { list: ListRow },
+    access: { ...access, list: access.list },
   };
 }
 
@@ -1366,11 +1374,11 @@ async function handleUpdateTask(
         },
       );
       updatedTodo = updated;
-      if (Number(updated.version ?? 1) !== Number(todoRow.version ?? 1)) {
+      if ((updated.version ?? 1) !== (todoRow.version ?? 1)) {
         shouldBroadcast = true;
         pushUrgency =
           reminderChanged ||
-          Boolean(todoRow.reminder_at != null && (data.recurrence !== undefined || textChanged))
+          (todoRow.reminder_at != null && (data.recurrence !== undefined || textChanged))
             ? 'high'
             : 'normal';
         const logPromise = logListActivity(toolCtx.env.DB, {

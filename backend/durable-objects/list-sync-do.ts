@@ -55,10 +55,16 @@ function safeClose(ws: WebSocket, code: number, reason: string): void {
   }
 }
 
+function isSocketAttachment(value: unknown): value is ListSyncSocketAttachment {
+  if (typeof value !== 'object' || value === null) return false;
+  if (!('channel' in value)) return false;
+  return value.channel === 'list' || value.channel === 'user';
+}
+
 function readAttachment(ws: WebSocket): ListSyncSocketAttachment | null {
   try {
-    const raw = ws.deserializeAttachment() as ListSyncSocketAttachment | null;
-    return raw && typeof raw === 'object' ? raw : null;
+    const raw: unknown = ws.deserializeAttachment();
+    return isSocketAttachment(raw) ? raw : null;
   } catch {
     return null;
   }

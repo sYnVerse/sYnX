@@ -43,7 +43,7 @@ function serializeSettingsResponse(
     email: user.email,
     displayName: resolveDisplayName(row?.display_name),
     /** True when the user has explicitly set a display name (not the default). */
-    displayNameSet: Boolean(row?.display_name && String(row.display_name).trim()),
+    displayNameSet: Boolean(row?.display_name && row.display_name.trim()),
     emailEnabled: row ? Boolean(row.email_enabled) : false,
     smsEnabled: row ? Boolean(row.sms_enabled) : false,
     phoneNumber: row ? row.phone_number || '' : '',
@@ -65,7 +65,7 @@ function serializeSettingsResponse(
 
 export async function loader({ request, context }: ApiRouteArgs) {
   const env = getCloudflareContext(context).env;
-  const db = env.DB as D1Database;
+  const db = env.DB;
   const user = await getRequestApiAuth(request, context);
 
   if (!user) {
@@ -280,7 +280,7 @@ export async function action({ request, context }: ApiRouteArgs) {
   }
 
   const env = getCloudflareContext(context).env;
-  const db = env.DB as D1Database;
+  const db = env.DB;
   const user = await getRequestApiAuth(request, context);
 
   if (!user) {

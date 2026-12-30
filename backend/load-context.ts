@@ -29,7 +29,8 @@ declare global {
 export type GetLoadContextArgs = {
   request: Request;
   context: {
-    cloudflare: Omit<PlatformProxy<Env>, 'dispose' | 'caches' | 'cf'> & {
+    cloudflare: Omit<PlatformProxy<Env>, 'dispose' | 'caches' | 'cf' | 'ctx'> & {
+      ctx: ExecutionContext | PlatformProxy<Env>['ctx'];
       caches: PlatformProxy<Env>['caches'] | CacheStorage;
       cf?: Request['cf'];
     };

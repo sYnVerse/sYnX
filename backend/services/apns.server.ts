@@ -252,8 +252,13 @@ export async function getApnsProviderJwt(
 
 function parseApnsErrorReason(body: string): string | null {
   try {
-    const parsed = JSON.parse(body) as { reason?: unknown };
-    return typeof parsed?.reason === 'string' ? parsed.reason : null;
+    const parsed: unknown = JSON.parse(body);
+    return typeof parsed === 'object' &&
+      parsed !== null &&
+      'reason' in parsed &&
+      typeof parsed.reason === 'string'
+      ? parsed.reason
+      : null;
   } catch {
     return null;
   }

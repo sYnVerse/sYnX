@@ -44,7 +44,7 @@ function mapSlotRow(row: RawSlotRow): WebAccountSlot {
     accessToken: row.access_token,
     refreshToken: row.refresh_token ?? null,
     sessionId: row.session_id ?? null,
-    updatedAt: Number(row.updated_at),
+    updatedAt: row.updated_at,
   };
 }
 
@@ -134,7 +134,7 @@ export async function countVaultAccounts(db: D1Database, vaultId: string): Promi
     .prepare('SELECT COUNT(*) AS count FROM web_account_slots WHERE vault_id = ?')
     .bind(vaultId)
     .first<{ count: number }>();
-  return Number(row?.count ?? 0);
+  return row?.count ?? 0;
 }
 
 /**

@@ -134,10 +134,9 @@ export function addCalendarInterval(
 /** All IANA zones this runtime knows (sorted), for pickers. Empty if unsupported. */
 export function listTimeZones(): string[] {
   try {
-    const supportedValuesOf = (
-      Intl as unknown as { supportedValuesOf?: (key: 'timeZone') => string[] }
-    ).supportedValuesOf;
-    return supportedValuesOf ? [...supportedValuesOf('timeZone')].sort() : [];
+    return typeof Intl.supportedValuesOf === 'function'
+      ? [...Intl.supportedValuesOf('timeZone')].sort()
+      : [];
   } catch {
     return [];
   }

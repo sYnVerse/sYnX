@@ -33,7 +33,7 @@ export async function action({ request, context }: ApiRouteArgs) {
 
   const { env, ctx: cfCtx } = getCloudflareContext(context);
   try {
-    const result = await revokeAuthSessionForToken(env.DB as D1Database, {
+    const result = await revokeAuthSessionForToken(env.DB, {
       token: user.token,
       userId: user.userId,
       source: 'mobile',

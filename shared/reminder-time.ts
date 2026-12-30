@@ -51,6 +51,7 @@ export function resolveReminderAt(input: ResolveReminderInput): number | null | 
       return base + selection.minutes * MINUTE_MS;
     }
   }
+  return undefined;
 }
 
 /** Start of the next full hour after `now`, e.g. 2:10 PM → 3:00 PM. */

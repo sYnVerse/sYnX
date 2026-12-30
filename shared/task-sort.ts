@@ -107,7 +107,7 @@ function stableSort<U>(items: readonly U[], compare: (a: U, b: U) => number): U[
 /**
  * Returns a sorted copy of tasks without changing the input.
  */
-export function sortTasks<T extends SortableTask & { subtasks?: SortableTask[] }>(
+export function sortTasks<T extends SortableTask & { subtasks?: readonly SortableTask[] }>(
   tasks: readonly T[],
   mode: TaskSortMode,
 ): T[] {
@@ -118,7 +118,7 @@ export function sortTasks<T extends SortableTask & { subtasks?: SortableTask[] }
       compareSortOrder(a, b) ||
       createdTime(b) - createdTime(a),
   ).map((task) =>
-    task.subtasks?.length ? ({ ...task, subtasks: sortTasks(task.subtasks, mode) } as T) : task,
+    task.subtasks?.length ? { ...task, subtasks: sortTasks(task.subtasks, mode) } : task,
   );
 }
 
@@ -140,8 +140,8 @@ export function moveItemInArray<T>(items: readonly T[], fromIndex: number, toInd
   return next;
 }
 
-export function canMoveTaskInDirection<T extends SortableTask & { id: string }>(
-  orderedSiblings: readonly T[],
+export function canMoveTaskInDirection(
+  orderedSiblings: readonly (SortableTask & { id: string })[],
   taskId: string,
   direction: 'up' | 'down',
   mode: TaskSortMode,
@@ -163,8 +163,8 @@ export function canMoveTaskInDirection<T extends SortableTask & { id: string }>(
   return { canMove: true, swapWithId: neighbor.id, orderedIds };
 }
 
-export function hasTiedNeighborInSortMode<T extends SortableTask & { id: string }>(
-  orderedSiblings: readonly T[],
+export function hasTiedNeighborInSortMode(
+  orderedSiblings: readonly (SortableTask & { id: string })[],
   taskId: string,
   mode: TaskSortMode,
 ): boolean {

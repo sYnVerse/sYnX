@@ -14,7 +14,7 @@ import {
   type UndoRepeatBaseFields,
 } from '@synx/shared';
 import { isGuestId } from './guest-access.server';
-import { executeD1Reads } from './d1-batch.server';
+import { executeD1Reads, isRecordRow } from './d1-batch.server';
 
 export const CLIENT_TIMESTAMP_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 export const MAX_STAT_DURATION_SECONDS = 12 * 60 * 60;
@@ -94,6 +94,22 @@ export interface TodoRow {
   claimed_by_user_id?: string | null;
   claimed_by_name?: string | null;
   claimer_token_hash?: string | null;
+}
+
+function hasFieldType(row: Record<string, unknown>, key: string, type: string): boolean {
+  return typeof row[key] === type;
+}
+
+export function isTodoRow(row: unknown): row is TodoRow {
+  if (!isRecordRow(row)) return false;
+  const completedType = typeof row.completed;
+  return (
+    hasFieldType(row, 'id', 'string') &&
+    hasFieldType(row, 'list_id', 'string') &&
+    hasFieldType(row, 'text', 'string') &&
+    (completedType === 'number' || completedType === 'boolean') &&
+    hasFieldType(row, 'created_at', 'number')
+  );
 }
 
 export interface CompletionSummary {
@@ -343,10 +359,10 @@ export async function getUserCompletionsForExport(
     listId: r.list_id,
     listName: r.list_name ?? null,
     taskText: r.task_text,
-    startedAt: r.started_at != null ? Number(r.started_at) : null,
-    completedAt: Number(r.completed_at),
-    durationSeconds: r.duration_seconds != null ? Number(r.duration_seconds) : null,
-    estimatedMinutes: r.estimated_minutes != null ? Number(r.estimated_minutes) : null,
+    startedAt: r.started_at != null ? r.started_at : null,
+    completedAt: r.completed_at,
+    durationSeconds: r.duration_seconds != null ? r.duration_seconds : null,
+    estimatedMinutes: r.estimated_minutes != null ? r.estimated_minutes : null,
     timeZone: r.time_zone ?? null,
     source: r.source || 'api',
   }));
@@ -362,7 +378,7 @@ export function summarizeCompletionDurations(
   estimatedMinutes: number | null = null,
 ): Omit<TaskCompletionStats, 'entries'> {
   const timedDurations = rawDurations
-    .map((d) => (d != null ? Number(d) : null))
+    .map((d) => (d != null ? d : null))
     .filter(
       (d): d is number =>
         d !== null && Number.isFinite(d) && d >= 0 && d <= MAX_STAT_DURATION_SECONDS,
@@ -426,11 +442,11 @@ export function buildListCompletionStats(
     if (!bucket) {
       bucket = {
         durations: [],
-        estimatedMinutes: row.duration_minutes != null ? Number(row.duration_minutes) : null,
+        estimatedMinutes: row.duration_minutes != null ? row.duration_minutes : null,
       };
       grouped.set(row.todo_id, bucket);
     }
-    bucket.durations.push(row.duration_seconds != null ? Number(row.duration_seconds) : null);
+    bucket.durations.push(row.duration_seconds != null ? row.duration_seconds : null);
   }
 
   const statsByTodoId: Record<string, TaskCompletionStats> = {};
@@ -497,7 +513,7 @@ export async function getTodoCompletions(
   const rows = results || [];
   const summary = summarizeCompletionDurations(
     rows.map((r) => r.duration_seconds),
-    todoRow.duration_minutes != null ? Number(todoRow.duration_minutes) : null,
+    todoRow.duration_minutes != null ? todoRow.duration_minutes : null,
   );
   const entries: TaskCompletionEntry[] = rows.slice(0, safeLimit).map((r) => ({
     id: r.id,
@@ -506,12 +522,12 @@ export async function getTodoCompletions(
     taskText: r.task_text,
     userId: r.user_id,
     startedBy: r.started_by ?? null,
-    startedAt: r.started_at != null ? Number(r.started_at) : null,
-    completedAt: Number(r.completed_at),
-    durationSeconds: r.duration_seconds != null ? Number(r.duration_seconds) : null,
-    estimatedMinutes: r.estimated_minutes != null ? Number(r.estimated_minutes) : null,
+    startedAt: r.started_at != null ? r.started_at : null,
+    completedAt: r.completed_at,
+    durationSeconds: r.duration_seconds != null ? r.duration_seconds : null,
+    estimatedMinutes: r.estimated_minutes != null ? r.estimated_minutes : null,
     timeZone: r.time_zone ?? null,
-    source: (r.source || 'api') as CompletionSource,
+    source: toCompletionSource(r.source),
   }));
 
   return {
@@ -588,9 +604,8 @@ function buildStateBaseChecks(
       sqlPredicate: `${col('started_at')} IS ?`,
       sqlBindings: [expected],
       matchesRow: (row) =>
-        (row.started_at !== null && row.started_at !== undefined
-          ? Number(row.started_at)
-          : null) === expected,
+        (row.started_at !== null && row.started_at !== undefined ? row.started_at : null) ===
+        expected,
     });
   }
 
@@ -601,9 +616,8 @@ function buildStateBaseChecks(
       sqlPredicate: `${col('reminder_at')} IS ?`,
       sqlBindings: [expected],
       matchesRow: (row) =>
-        (row.reminder_at !== null && row.reminder_at !== undefined
-          ? Number(row.reminder_at)
-          : null) === expected,
+        (row.reminder_at !== null && row.reminder_at !== undefined ? row.reminder_at : null) ===
+        expected,
     });
   }
 
@@ -657,13 +671,33 @@ export class VersionConflictError extends Error {
   }
 }
 
+const VALID_COMPLETION_SOURCES: ReadonlyMap<string, CompletionSource> = new Map<
+  string,
+  CompletionSource
+>([
+  ['app', 'app'],
+  ['widget', 'widget'],
+  ['web', 'web'],
+  ['api', 'api'],
+]);
+
+const VALID_PRIORITY_LEVELS: ReadonlyMap<string, PriorityLevel> = new Map<string, PriorityLevel>([
+  ['low', 'low'],
+  ['medium', 'medium'],
+  ['high', 'high'],
+  ['none', 'none'],
+]);
+
+function toCompletionSource(raw: string | null | undefined): CompletionSource {
+  return (raw && VALID_COMPLETION_SOURCES.get(raw)) || 'api';
+}
+
+function toPriorityLevel(raw: string | null | undefined): PriorityLevel {
+  return (raw && VALID_PRIORITY_LEVELS.get(raw)) || 'none';
+}
+
 export function assertD1Success(result: unknown): void {
-  if (
-    result &&
-    typeof result === 'object' &&
-    'success' in result &&
-    (result as { success?: boolean }).success === false
-  ) {
+  if (result && typeof result === 'object' && 'success' in result && result.success === false) {
     throw new Error('D1 write operation failed');
   }
 }
@@ -683,14 +717,11 @@ export async function runD1Batch(
   statements: D1PreparedStatement[],
 ): Promise<Array<{ meta?: { changes?: number }; results?: Array<Record<string, unknown>> }>> {
   if (statements.length === 0) return [];
-  const results = await db.batch(statements);
+  const results = await db.batch<Record<string, unknown>>(statements);
   for (const r of results) {
     assertD1Success(r);
   }
-  return results as Array<{
-    meta?: { changes?: number };
-    results?: Array<Record<string, unknown>>;
-  }>;
+  return results;
 }
 
 /**
@@ -825,7 +856,7 @@ export async function buildPromoteOrphanedSubtasksStatements(
     .first<{ min_order: number | null }>();
   const firstOrder =
     minTopRow?.min_order !== null && minTopRow?.min_order !== undefined
-      ? Number(minTopRow.min_order) - orphanRows.length
+      ? minTopRow.min_order - orphanRows.length
       : 0;
   return orphanRows.map((row, index) =>
     db
@@ -864,26 +895,23 @@ export class TodoManager {
       listId: t.list_id || this.listId,
       text: t.text,
       completed: Boolean(t.completed),
-      createdAt: Number(t.created_at),
-      priority: (t.priority || 'none') as 'low' | 'medium' | 'high' | 'none',
-      reminderAt: t.reminder_at ? Number(t.reminder_at) : undefined,
+      createdAt: t.created_at,
+      priority: toPriorityLevel(t.priority),
+      reminderAt: t.reminder_at ? t.reminder_at : undefined,
       reminderSent: t.reminder_sent !== null ? Boolean(t.reminder_sent) : undefined,
       reminderUserId: t.reminder_user_id || undefined,
       parentId: t.parent_id || undefined,
       recurrence: normalizeRecurrence(t.recurrence || 'none') ?? 'none',
-      recurrenceAnchorAt:
-        t.recurrence_anchor_at != null ? Number(t.recurrence_anchor_at) : undefined,
+      recurrenceAnchorAt: t.recurrence_anchor_at != null ? t.recurrence_anchor_at : undefined,
       durationMinutes:
         t.duration_minutes !== null && t.duration_minutes !== undefined
-          ? Number(t.duration_minutes)
+          ? t.duration_minutes
           : undefined,
-      startedAt:
-        t.started_at !== null && t.started_at !== undefined ? Number(t.started_at) : undefined,
+      startedAt: t.started_at !== null && t.started_at !== undefined ? t.started_at : undefined,
       startedBy: t.started_by || undefined,
-      sortOrder:
-        t.sort_order !== null && t.sort_order !== undefined ? Number(t.sort_order) : undefined,
+      sortOrder: t.sort_order !== null && t.sort_order !== undefined ? t.sort_order : undefined,
       createdBy: t.created_by || undefined,
-      version: Number(t.version ?? 1),
+      version: t.version ?? 1,
       itemUrl: t.item_url ?? null,
       itemPrice: t.item_price ?? null,
       itemImageUrl: t.item_image_url ?? null,
@@ -934,8 +962,8 @@ export class TodoManager {
     if (todo.started_at !== null && todo.started_at !== undefined) {
       return this.mapRow(todo);
     }
-    const isRecurring = Boolean(todo.recurrence && todo.recurrence !== 'none');
-    if (Boolean(todo.completed) && !isRecurring) {
+    const isRepeating = Boolean(todo.recurrence && todo.recurrence !== 'none');
+    if (Boolean(todo.completed) && !isRepeating) {
       return this.mapRow(todo);
     }
 
@@ -1196,7 +1224,7 @@ export class TodoManager {
   ): Promise<{ todo: Todo; listRevision: number }> {
     const normalizedRecurrence = normalizeRecurrence(recurrence);
     if (!normalizedRecurrence) {
-      throw new Error(`Invalid recurrence pattern: ${String(recurrence)}`);
+      throw new Error(`Invalid recurrence pattern: ${recurrence}`);
     }
     if (parentId) {
       await validateSubtaskParent(this.db, this.listId, parentId);
@@ -1217,7 +1245,7 @@ export class TodoManager {
       .first<{ min_order: number | null }>();
     const sortOrder =
       minOrderRow?.min_order !== null && minOrderRow?.min_order !== undefined
-        ? Number(minOrderRow.min_order) - 1
+        ? minOrderRow.min_order - 1
         : 0;
 
     const itemUrl = wishlistFields?.itemUrl ?? null;
@@ -1265,7 +1293,7 @@ export class TodoManager {
         .prepare('SELECT revision FROM lists WHERE id = ?')
         .bind(this.listId)
         .first<{ revision: number | null }>();
-      listRevision = Number(revRow?.revision ?? 0);
+      listRevision = revRow?.revision ?? 0;
     }
 
     return {
@@ -1358,14 +1386,14 @@ export class TodoManager {
     const completionId = crypto.randomUUID();
     const startedAt =
       params.todo.started_at !== null && params.todo.started_at !== undefined
-        ? Number(params.todo.started_at)
+        ? params.todo.started_at
         : null;
     const startedBy = startedAt !== null ? params.todo.started_by || params.userId : null;
     const durationSeconds =
       startedAt !== null ? Math.max(0, Math.round((params.completedAt - startedAt) / 1000)) : null;
     const prevReminderAt =
       params.todo.reminder_at !== null && params.todo.reminder_at !== undefined
-        ? Number(params.todo.reminder_at)
+        ? params.todo.reminder_at
         : null;
     const prevReminderSent =
       params.todo.reminder_sent !== null && params.todo.reminder_sent !== undefined
@@ -1373,11 +1401,11 @@ export class TodoManager {
         : null;
     const prevRecurrenceAnchorAt =
       params.todo.recurrence_anchor_at !== null && params.todo.recurrence_anchor_at !== undefined
-        ? Number(params.todo.recurrence_anchor_at)
+        ? params.todo.recurrence_anchor_at
         : null;
     const estimatedMinutes =
       params.todo.duration_minutes !== null && params.todo.duration_minutes !== undefined
-        ? Number(params.todo.duration_minutes)
+        ? params.todo.duration_minutes
         : null;
 
     const baseBindings = [
@@ -1537,7 +1565,7 @@ export class TodoManager {
             id: existing.id,
             durationSeconds:
               existing.duration_seconds !== null && existing.duration_seconds !== undefined
-                ? Number(existing.duration_seconds)
+                ? existing.duration_seconds
                 : null,
           },
         };
@@ -1560,8 +1588,8 @@ export class TodoManager {
     const serverNow = Date.now();
     const canLog = Boolean(options.userId && !isGuestId(options.userId));
     const currentlyCompleted = Boolean(todo.completed);
-    const recurrence = todo.recurrence as string | undefined;
-    const isRecurring = Boolean(recurrence && recurrence !== 'none');
+    const recurrence = todo.recurrence ?? undefined;
+    const isRepeating = Boolean(recurrence && recurrence !== 'none');
     const effectiveCompletedAt = clampClientTimestamp(options.completedAt, serverNow);
     const completionTimeZone =
       options.completerTimeZone !== undefined
@@ -1629,11 +1657,9 @@ export class TodoManager {
       return Boolean(row);
     };
 
-    if (completed && isRecurring) {
+    if (completed && isRepeating) {
       const currentReminderAt =
-        todo.reminder_at !== null && todo.reminder_at !== undefined
-          ? Number(todo.reminder_at)
-          : null;
+        todo.reminder_at !== null && todo.reminder_at !== undefined ? todo.reminder_at : null;
 
       if (hasBaseReminder && (completionBaseFields?.reminderAt ?? null) !== currentReminderAt) {
         const baseReminderAt = completionBaseFields?.reminderAt ?? null;
@@ -1682,7 +1708,7 @@ export class TodoManager {
         )
         .bind(id, this.listId)
         .first<{ completed_at: number }>();
-      if (latestCompletion && effectiveCompletedAt <= Number(latestCompletion.completed_at)) {
+      if (latestCompletion && effectiveCompletedAt <= latestCompletion.completed_at) {
         return {
           todo: this.mapRow(todo),
           rescheduled: false,
@@ -1694,7 +1720,7 @@ export class TodoManager {
       const currentReminder = currentReminderAt ?? serverNow;
       const nextReminder = nextReminderAt(
         currentReminder,
-        String(recurrence),
+        recurrence ?? 'none',
         options.timeZone,
         todo.recurrence_anchor_at,
         effectiveCompletedAt,
@@ -1780,7 +1806,7 @@ export class TodoManager {
                 id: existing.id,
                 durationSeconds:
                   existing.duration_seconds !== null && existing.duration_seconds !== undefined
-                    ? Number(existing.duration_seconds)
+                    ? existing.duration_seconds
                     : null,
               }
             : null,
@@ -1805,7 +1831,7 @@ export class TodoManager {
                 id: existing.id,
                 durationSeconds:
                   existing.duration_seconds !== null && existing.duration_seconds !== undefined
-                    ? Number(existing.duration_seconds)
+                    ? existing.duration_seconds
                     : null,
               },
             };
@@ -1858,7 +1884,7 @@ export class TodoManager {
               completed: false,
               startedAt: undefined,
               startedBy: undefined,
-              version: Number(row.version ?? 1) + 1,
+              version: (row.version ?? 1) + 1,
             }))
           : undefined;
       return {
@@ -1869,7 +1895,7 @@ export class TodoManager {
       };
     }
 
-    if (currentlyCompleted === Boolean(completed) && !(completed && options.subtaskAction)) {
+    if (currentlyCompleted === completed && !(completed && options.subtaskAction)) {
       return { todo: this.mapRow(todo), rescheduled: false, completion: null };
     }
 
@@ -1941,7 +1967,7 @@ export class TodoManager {
             completed: true,
             startedAt: undefined,
             startedBy: undefined,
-            version: Number(row.version ?? 1) + 1,
+            version: (row.version ?? 1) + 1,
           }));
         } else if (options.subtaskAction === 'promote') {
           if (openDescendants.length > 0) {
@@ -1953,7 +1979,7 @@ export class TodoManager {
               .first<{ min_order: number | null }>();
             const firstOrder =
               minTopRow?.min_order !== null && minTopRow?.min_order !== undefined
-                ? Number(minTopRow.min_order) - openDescendants.length
+                ? minTopRow.min_order - openDescendants.length
                 : 0;
             openDescendants.forEach((row, index) => {
               stmts.push(
@@ -1968,7 +1994,7 @@ export class TodoManager {
               ...this.mapRow(row),
               parentId: undefined,
               sortOrder: firstOrder + index,
-              version: Number(row.version ?? 1) + 1,
+              version: (row.version ?? 1) + 1,
             }));
           } else {
             updatedSubtasks = [];
@@ -2030,7 +2056,7 @@ export class TodoManager {
                     id: existing.id,
                     durationSeconds:
                       existing.duration_seconds !== null && existing.duration_seconds !== undefined
-                        ? Number(existing.duration_seconds)
+                        ? existing.duration_seconds
                         : null,
                   },
                 };
@@ -2070,7 +2096,7 @@ export class TodoManager {
                   id: existing.id,
                   durationSeconds:
                     existing.duration_seconds !== null && existing.duration_seconds !== undefined
-                      ? Number(existing.duration_seconds)
+                      ? existing.duration_seconds
                       : null,
                 }
               : null,
@@ -2152,7 +2178,7 @@ export class TodoManager {
       }
     }
 
-    if (currentlyCompleted === Boolean(completed)) {
+    if (currentlyCompleted === completed) {
       const mapped = this.mapRow(todo);
       return updatedSubtasks
         ? { todo: mapped, rescheduled: false, updatedSubtasks, completion: null }
@@ -2238,20 +2264,19 @@ export class TodoManager {
     }
 
     const serverNow = options.now ?? Date.now();
-    const restoredReminderAt = row.reminder_at != null ? Number(row.reminder_at) : null;
+    const restoredReminderAt = row.reminder_at != null ? row.reminder_at : null;
     const restoredRecurrenceAnchorAt = isRecurring(todo.recurrence)
       ? row.previous_recurrence_anchor_at != null
-        ? Number(row.previous_recurrence_anchor_at)
+        ? row.previous_recurrence_anchor_at
         : restoredReminderAt
       : null;
-    const prevSentRaw =
-      row.previous_reminder_sent != null ? Number(row.previous_reminder_sent) : null;
+    const prevSentRaw = row.previous_reminder_sent != null ? row.previous_reminder_sent : null;
     const restoredReminderSent = resolveRestoredReminderSent(
       restoredReminderAt,
       prevSentRaw,
       serverNow,
     );
-    const restoredStartedAt = row.started_at != null ? Number(row.started_at) : null;
+    const restoredStartedAt = row.started_at != null ? row.started_at : null;
     const restoredStartedBy = restoredStartedAt !== null ? row.started_by : null;
 
     const extraPreds = baseChecks.map((c) => c.sqlPredicate);
@@ -2451,15 +2476,15 @@ export class TodoManager {
     }
 
     if (fields.reminderAt !== undefined) {
-      const nextReminderAt = fields.reminderAt ?? null;
+      const updatedReminderAt = fields.reminderAt ?? null;
       setClauses.push('reminder_at = ?', 'reminder_sent = ?', 'reminder_user_id = ?');
       setBindings.push(
-        nextReminderAt,
-        nextReminderAt !== null ? 0 : null,
-        nextReminderAt !== null ? (options.reminderUserId ?? null) : null,
+        updatedReminderAt,
+        updatedReminderAt !== null ? 0 : null,
+        updatedReminderAt !== null ? (options.reminderUserId ?? null) : null,
       );
       diffClauses.push('reminder_at IS NOT ?');
-      diffBindings.push(nextReminderAt);
+      diffBindings.push(updatedReminderAt);
       const hasBase = Boolean(
         base &&
         Object.prototype.hasOwnProperty.call(base, 'reminderAt') &&
@@ -2468,17 +2493,16 @@ export class TodoManager {
       const baseNorm = hasBase ? (base!.reminderAt ?? null) : undefined;
       if (hasBase) {
         whereClauses.push('(reminder_at IS ? OR reminder_at IS ?)');
-        whereBindings.push(baseNorm, nextReminderAt);
+        whereBindings.push(baseNorm, updatedReminderAt);
       }
       checkedFields.push({
         name: 'reminderAt',
         hasBase,
         normalizedBase: baseNorm,
-        normalizedNew: nextReminderAt,
+        normalizedNew: updatedReminderAt,
         matchesRow: (row, val) =>
-          (row.reminder_at !== null && row.reminder_at !== undefined
-            ? Number(row.reminder_at)
-            : null) === val,
+          (row.reminder_at !== null && row.reminder_at !== undefined ? row.reminder_at : null) ===
+          val,
       });
     }
 
@@ -2486,7 +2510,7 @@ export class TodoManager {
     if (fields.recurrence !== undefined) {
       const normalized = normalizeRecurrence(fields.recurrence);
       if (!normalized) {
-        throw new Error(`Invalid recurrence pattern: ${String(fields.recurrence)}`);
+        throw new Error(`Invalid recurrence pattern: ${fields.recurrence}`);
       }
       normalizedRecurrenceInput = normalized;
       setClauses.push('recurrence = ?');
@@ -2539,7 +2563,7 @@ export class TodoManager {
         normalizedNew: nextDuration,
         matchesRow: (row, val) =>
           (row.duration_minutes !== null && row.duration_minutes !== undefined
-            ? Number(row.duration_minutes)
+            ? row.duration_minutes
             : null) === val,
       });
     }
@@ -2810,7 +2834,7 @@ export class TodoManager {
     const currentOrderById = new Map(
       scopeRows.map((r) => [
         r.id,
-        r.sort_order !== null && r.sort_order !== undefined ? Number(r.sort_order) : null,
+        r.sort_order !== null && r.sort_order !== undefined ? r.sort_order : null,
       ]),
     );
     const changedEntries: Array<{ id: string; sortOrder: number }> = [];

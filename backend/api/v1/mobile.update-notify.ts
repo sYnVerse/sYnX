@@ -160,8 +160,29 @@ async function routeUpdateNotification(options: {
   return dispatchImmediateUpdateNotification({ db, env, parsed, idempotencyKey, existing, now });
 }
 
+function toUpdateNotifyEnv(rawEnv: Env): UpdateNotifyEnv {
+  const notifySecret =
+    'MOBILE_UPDATE_NOTIFY_SECRET' in rawEnv &&
+    typeof rawEnv.MOBILE_UPDATE_NOTIFY_SECRET === 'string'
+      ? rawEnv.MOBILE_UPDATE_NOTIFY_SECRET
+      : undefined;
+  return {
+    DB: rawEnv.DB,
+    MOBILE_UPDATE_NOTIFY_SECRET: notifySecret,
+    FIREBASE_SERVICE_ACCOUNT_JSON: rawEnv.FIREBASE_SERVICE_ACCOUNT_JSON,
+    APNS_KEY_ID: rawEnv.APNS_KEY_ID,
+    APNS_TEAM_ID: rawEnv.APNS_TEAM_ID,
+    APNS_PRIVATE_KEY: rawEnv.APNS_PRIVATE_KEY,
+    APNS_BUNDLE_ID: rawEnv.APNS_BUNDLE_ID,
+    APNS_USE_SANDBOX: rawEnv.APNS_USE_SANDBOX,
+    UPDATE_NOTIFY_TIMEZONE: rawEnv.UPDATE_NOTIFY_TIMEZONE,
+    UPDATE_NOTIFY_WINDOW_START_HOUR: rawEnv.UPDATE_NOTIFY_WINDOW_START_HOUR,
+    UPDATE_NOTIFY_WINDOW_END_HOUR: rawEnv.UPDATE_NOTIFY_WINDOW_END_HOUR,
+  };
+}
+
 export async function action({ request, context }: ApiRouteArgs) {
-  const env = getCloudflareContext(context).env as unknown as UpdateNotifyEnv;
+  const env = toUpdateNotifyEnv(getCloudflareContext(context).env);
   const authError = await authorizeUpdateNotifyRequest(request, env);
   if (authError) return authError;
 

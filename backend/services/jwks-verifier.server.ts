@@ -23,19 +23,38 @@ export function resetJwksCacheForTests(): void {
   issuerCache.clear();
 }
 
+function readKeyId(key: unknown): string | null {
+  if (typeof key !== 'object' || key === null) return null;
+  if (!('kid' in key)) return null;
+  const kid: unknown = key.kid;
+  return typeof kid === 'string' && kid.length > 0 ? kid : null;
+}
+
 function extractKids(keyset: unknown): Set<string> {
   const kids = new Set<string>();
-  const keys = (keyset as { keys?: unknown })?.keys;
-  if (!Array.isArray(keys)) return kids;
-  for (const key of keys) {
-    if (key && typeof key === 'object' && 'kid' in key) {
-      const kid = (key as { kid?: unknown }).kid;
-      if (typeof kid === 'string' && kid.length > 0) {
-        kids.add(kid);
-      }
-    }
+  if (typeof keyset !== 'object' || keyset === null) return kids;
+  if (!('keys' in keyset) || !Array.isArray(keyset.keys)) return kids;
+  for (const key of keyset.keys) {
+    const kid = readKeyId(key);
+    if (kid) kids.add(kid);
   }
   return kids;
+}
+
+function isJsonWebKeySet(value: unknown): value is JSONWebKeySet {
+  return (
+    typeof value === 'object' && value !== null && 'keys' in value && Array.isArray(value.keys)
+  );
+}
+
+function extractStringRecord(value: object): Record<string, string> {
+  const result: Record<string, string> = {};
+  for (const [key, entry] of Object.entries(value)) {
+    if (typeof entry === 'string') {
+      result[key] = entry;
+    }
+  }
+  return result;
 }
 
 async function fetchJson(fetchImpl: typeof fetch, url: string): Promise<unknown> {
@@ -50,14 +69,20 @@ async function loadInitialIssuerEntry(
   issuer: string,
   fetchImpl: typeof fetch,
 ): Promise<IssuerJwksEntry> {
-  const wellKnown = (await fetchJson(
-    fetchImpl,
-    `${issuer}/.well-known/oauth-authorization-server`,
-  )) as { jwks_uri?: unknown };
-  if (typeof wellKnown?.jwks_uri !== 'string' || !wellKnown.jwks_uri) {
+  const wellKnown = await fetchJson(fetchImpl, `${issuer}/.well-known/oauth-authorization-server`);
+  if (
+    typeof wellKnown !== 'object' ||
+    wellKnown === null ||
+    !('jwks_uri' in wellKnown) ||
+    typeof wellKnown.jwks_uri !== 'string' ||
+    !wellKnown.jwks_uri
+  ) {
     throw new Error('Missing jwks_uri in issuer metadata');
   }
-  const keyset = (await fetchJson(fetchImpl, wellKnown.jwks_uri)) as JSONWebKeySet;
+  const keyset = await fetchJson(fetchImpl, wellKnown.jwks_uri);
+  if (!isJsonWebKeySet(keyset)) {
+    throw new Error('Invalid JWKS payload');
+  }
   return {
     jwksUri: wellKnown.jwks_uri,
     kids: extractKids(keyset),
@@ -87,9 +112,11 @@ async function maybeRefetchForUnknownKid(
   entry.lastRefetchAt = currentTime;
   entry.inflightFetch = (async () => {
     try {
-      const keyset = (await fetchJson(fetchImpl, entry.jwksUri)) as JSONWebKeySet;
-      entry.jwks = createLocalJWKSet(keyset);
-      entry.kids = extractKids(keyset);
+      const keyset = await fetchJson(fetchImpl, entry.jwksUri);
+      if (isJsonWebKeySet(keyset)) {
+        entry.jwks = createLocalJWKSet(keyset);
+        entry.kids = extractKids(keyset);
+      }
     } catch {
       // Retain existing keyset on transient JWKS endpoint errors
     } finally {
@@ -202,7 +229,7 @@ export async function verifyAccessJwtWithJwks<TSubjects extends SubjectMap>(
       clientName: typeof payload.client_name === 'string' ? payload.client_name : undefined,
       subject: {
         type: payload.type,
-        properties: validated.value as Record<string, string>,
+        properties: extractStringRecord(validated.value),
       },
     };
   } catch {

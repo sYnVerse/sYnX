@@ -4,9 +4,11 @@ import { getCloudflareContext } from '../../services/context.server';
 import { getRequestApiAuth } from '../../services/auth-context.server';
 import {
   computeListAccess,
+  isListRow,
   prepareListAccess,
   type ListRow,
 } from '../../services/api-helpers.server';
+import { isRecordRow } from '../../services/d1-batch.server';
 import { batchPair } from '../../services/d1-batch.server';
 import { InvalidReorderTaskIdsError, TodoManager } from '../../services/to-do-manager';
 import { internalServerError, parseJsonBody } from '../../services/request-body.server';
@@ -27,7 +29,9 @@ async function loadReorderAccessAndParent(
     const listRow = await prepareListAccess(db, params.listId).first<ListRow>();
     return { access: computeListAccess(listRow, params.userId), parentExists: true };
   }
-  const [listRows, parentRows] = await batchPair<ListRow, { id: string }>(
+  const isIdRow = (row: unknown): row is { id: string } =>
+    isRecordRow(row) && typeof row.id === 'string';
+  const [listRows, parentRows] = await batchPair(
     db,
     prepareListAccess(db, params.listId),
     db
@@ -40,6 +44,8 @@ async function loadReorderAccessAndParent(
            )`,
       )
       .bind(params.parentId, params.listId, params.listId, params.userId),
+    isListRow,
+    isIdRow,
   );
   return {
     access: computeListAccess(listRows[0] ?? null, params.userId),
@@ -53,7 +59,7 @@ export async function action({ request, context }: ApiRouteArgs) {
   }
 
   const { env, ctx: cfCtx } = getCloudflareContext(context);
-  const db = env.DB as D1Database;
+  const db = env.DB;
   const user = await getRequestApiAuth(request, context);
   if (!user) {
     return Response.json({ error: 'Unauthorized' }, { status: 401 });

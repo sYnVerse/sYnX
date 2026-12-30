@@ -131,11 +131,22 @@ function applyNativeUpdateHeaders(
  * floor, without running the route handler. Exempt paths (version + download)
  * return null so they keep working for older clients.
  */
+function toEnvRecord(env: unknown): Record<string, string | undefined> | null {
+  if (typeof env !== 'object' || env === null) return null;
+  const record: Record<string, string | undefined> = {};
+  for (const [key, value] of Object.entries(env)) {
+    if (typeof value === 'string' || value === undefined) {
+      record[key] = value;
+    }
+  }
+  return record;
+}
+
 export function maybeNativeUpgradeRequiredResponse(
   request: Request,
   env?: unknown,
 ): Response | null {
-  const envRecord = (env as Record<string, string | undefined>) ?? null;
+  const envRecord = toEnvRecord(env);
   const pathname = new URL(request.url).pathname;
   if (isNativeUpdateExemptPath(pathname)) {
     return null;
@@ -162,7 +173,7 @@ export function finalizeWorkerResponse(
   response: Response,
   env?: unknown,
 ): Response {
-  const envRecord = (env as Record<string, string | undefined>) ?? null;
+  const envRecord = toEnvRecord(env);
   const nativeCheck = evaluateNativeUpdateHeaders(request, envRecord);
   const pathname = new URL(request.url).pathname;
 
@@ -175,14 +186,13 @@ export function finalizeWorkerResponse(
   applyNativeUpdateHeaders(headers, nativeCheck);
 
   if (response.status === 101) {
-    const responseWithSocket = response as Response & { webSocket?: WebSocket };
-    if (responseWithSocket.webSocket) {
+    if (response.webSocket) {
       return new Response(null, {
         status: 101,
         statusText: response.statusText,
         headers,
-        webSocket: responseWithSocket.webSocket,
-      } as ResponseInit);
+        webSocket: response.webSocket,
+      });
     }
     return response;
   }
