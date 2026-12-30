@@ -162,11 +162,13 @@ type RetriableConfig = InternalAxiosRequestConfig & {
   accountUserId?: string | null;
 };
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
 function readErrorStatus(err: unknown): number | undefined {
-  if (!err || typeof err !== 'object' || !('response' in err)) return undefined;
-  const response = err.response;
-  if (!response || typeof response !== 'object' || !('status' in response)) return undefined;
-  return typeof response.status === 'number' ? response.status : undefined;
+  if (!isRecord(err) || !isRecord(err.response)) return undefined;
+  return typeof err.response.status === 'number' ? err.response.status : undefined;
 }
 
 function readLegacyConstantsVersion(constants: unknown): LegacyConstantsVersion {
@@ -901,15 +903,10 @@ export async function registerMobileSession(
       });
     }
     return sessionId;
-  } catch (err) {
-    const errData: unknown = axios.isAxiosError(err) ? err.response?.data : undefined;
-    const errorMessage =
-      errData && typeof errData === 'object' && 'error' in errData ? errData.error : undefined;
-    if (
-      axios.isAxiosError(err) &&
-      err.response?.status === 401 &&
-      errorMessage === 'Session revoked'
-    ) {
+  } catch (err: unknown) {
+    const response = isRecord(err) && isRecord(err.response) ? err.response : null;
+    const errData = response && isRecord(response.data) ? response.data : null;
+    if (response?.status === 401 && errData?.error === 'Session revoked') {
       const tokenUserId =
         expectedAccountId ??
         (accessToken ? (tryDecodeMobileJwtUser(accessToken)?.userId ?? null) : null);

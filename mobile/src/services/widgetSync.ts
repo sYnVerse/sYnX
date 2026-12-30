@@ -141,28 +141,33 @@ export function resetWidgetsLoggedOut(): void {
 // Number of in-flight startup waits for native widget snapshots to become readable.
 let awaitingNativeSnapshotCount = 0;
 
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return value && typeof value === 'object' && !Array.isArray(value)
-    ? Object.fromEntries(Object.entries(value))
-    : null;
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function getRecordProp(value: unknown, key: string): Record<string, unknown> | null {
+  if (!isRecord(value)) return null;
+  const nested = value[key];
+  return isRecord(nested) ? nested : null;
 }
 
 function getWidgetErrorMessage(err: unknown): string | undefined {
-  const msg = asRecord(err)?.message;
-  return typeof msg === 'string' ? msg : undefined;
+  if (err instanceof Error) return err.message;
+  return isRecord(err) && typeof err.message === 'string' ? err.message : undefined;
 }
 
 function isRemovedListError(err: unknown): boolean {
-  const response = asRecord(asRecord(err)?.response);
+  const response = getRecordProp(err, 'response');
   const status = response?.status;
-  const data = asRecord(response?.data);
+  const data = getRecordProp(response, 'data');
   return status === 404 || (status === 403 && data?.requiresAuth !== true);
 }
 
 function readWidgetSnapshot(widget: InteractiveWidgetHandle): Record<string, unknown> | null {
   if (Platform.OS !== 'android') return null;
   try {
-    return asRecord(widget.getSnapshot?.());
+    const snap: unknown = widget.getSnapshot?.();
+    return isRecord(snap) ? snap : null;
   } catch {
     return null;
   }
@@ -221,7 +226,7 @@ function getLatestPendingCompletedAt(tasks: unknown): number | null {
   if (!Array.isArray(tasks)) return null;
   let latest: number | null = null;
   for (const item of tasks) {
-    const pendingAt = asRecord(item)?.pendingCompletedAt;
+    const pendingAt = isRecord(item) ? item.pendingCompletedAt : undefined;
     if (typeof pendingAt === 'number' && (latest === null || pendingAt > latest)) {
       latest = pendingAt;
     }
@@ -891,8 +896,8 @@ function readSnapshotForDiagnostics(widget: { getSnapshot?: () => unknown }): {
     return { snapshot: null, error: 'getSnapshot() unavailable' };
   }
   try {
-    const snap = asRecord(widget.getSnapshot());
-    return { snapshot: snap };
+    const snap: unknown = widget.getSnapshot();
+    return { snapshot: isRecord(snap) ? snap : null };
   } catch (err) {
     return { snapshot: null, error: getDiagnosticErrorMessage(err) };
   }

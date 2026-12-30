@@ -52,15 +52,22 @@ function buildR2ObjectApiUrl(accountId, bucket, objectKey) {
   return `https://api.cloudflare.com/client/v4/accounts/${acct}/r2/buckets/${bkt}/objects/${key}`;
 }
 
-/** @param {{ appVersion?: string | null, buildId?: string | null, prefix?: string }} [options] */
+/** @param {unknown} value */
+function coerceScalarString(value) {
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number') return String(value);
+  return '';
+}
+
+/** @param {{ appVersion?: string | number | null, buildId?: string | number | null, prefix?: string }} [options] */
 function buildApkObjectKey({ appVersion, buildId, prefix = DEFAULT_R2_PREFIX } = {}) {
   const normalizedPrefix = normalizePrefix(prefix);
   const shortBuildId =
-    (buildId || '')
+    coerceScalarString(buildId)
       .trim()
       .replace(/[^a-zA-Z0-9_-]/g, '')
       .slice(0, 8) || 'unknown';
-  const cleanVersion = (appVersion || '')
+  const cleanVersion = coerceScalarString(appVersion)
     .trim()
     .replace(/^v/i, '')
     .replace(/[^a-zA-Z0-9._-]/g, '');
@@ -76,10 +83,10 @@ function buildApkObjectKey({ appVersion, buildId, prefix = DEFAULT_R2_PREFIX } =
  * @param {unknown} [baseUrl]
  */
 function buildPublicApkUrl(objectKey, baseUrl = DEFAULT_R2_PUBLIC_BASE_URL) {
-  const cleanBase = (typeof baseUrl === 'string' && baseUrl ? baseUrl : DEFAULT_R2_PUBLIC_BASE_URL)
+  const cleanBase = (coerceScalarString(baseUrl) || DEFAULT_R2_PUBLIC_BASE_URL)
     .trim()
     .replace(/\/+$/, '');
-  const cleanKey = (typeof objectKey === 'string' ? objectKey : '').trim().replace(/^\/+/, '');
+  const cleanKey = coerceScalarString(objectKey).trim().replace(/^\/+/, '');
   if (!cleanKey) {
     throw new Error('objectKey is required to build public APK URL');
   }

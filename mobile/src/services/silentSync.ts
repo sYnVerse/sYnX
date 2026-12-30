@@ -32,10 +32,14 @@ import { syncAllWidgets } from './widgetSync';
 
 const SILENT_SYNC_FETCH_TIMEOUT_MS = 8000;
 
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return value && typeof value === 'object' && !Array.isArray(value)
-    ? Object.fromEntries(Object.entries(value))
-    : null;
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function getRecordProp(value: unknown, key: string): Record<string, unknown> | null {
+  if (!isRecord(value)) return null;
+  const nested = value[key];
+  return isRecord(nested) ? nested : null;
 }
 
 function nonEmptyString(value: unknown): string | undefined {
@@ -55,14 +59,13 @@ function parseFiniteTimestamp(value: unknown): number | null {
 }
 
 function extractNotificationData(content: unknown): Record<string, unknown> | null {
-  const contentObj = asRecord(content);
-  if (!contentObj) return null;
-  let data = asRecord(contentObj.data);
-  if (typeof contentObj.dataString === 'string') {
+  if (!isRecord(content)) return null;
+  let data = isRecord(content.data) ? content.data : null;
+  if (typeof content.dataString === 'string') {
     try {
-      const parsed = asRecord(JSON.parse(contentObj.dataString));
-      if (parsed) {
-        data = { ...(parsed ?? {}), ...(data ?? {}) };
+      const parsed: unknown = JSON.parse(content.dataString);
+      if (isRecord(parsed)) {
+        data = { ...parsed, ...(data ?? {}) };
       }
     } catch {
       // Ignore malformed dataString
@@ -72,12 +75,11 @@ function extractNotificationData(content: unknown): Record<string, unknown> | nu
 }
 
 function extractTriggerTimestampMs(trigger: unknown): number | null {
-  const triggerObj = asRecord(trigger);
-  if (!triggerObj) return null;
+  if (!isRecord(trigger)) return null;
   return (
-    parseFiniteTimestamp(triggerObj.value) ??
-    parseFiniteTimestamp(triggerObj.date) ??
-    parseFiniteTimestamp(triggerObj.timestamp)
+    parseFiniteTimestamp(trigger.value) ??
+    parseFiniteTimestamp(trigger.date) ??
+    parseFiniteTimestamp(trigger.timestamp)
   );
 }
 
@@ -139,15 +141,12 @@ function collectCachedTaskIdsForList(
 }
 
 function getErrorStatus(err: unknown): number | undefined {
-  const obj = asRecord(err);
-  const response = asRecord(obj?.response);
+  const response = getRecordProp(err, 'response');
   return typeof response?.status === 'number' ? response.status : undefined;
 }
 
 function isRequiresAuthError(err: unknown): boolean {
-  const obj = asRecord(err);
-  const response = asRecord(obj?.response);
-  const data = asRecord(response?.data);
+  const data = getRecordProp(getRecordProp(err, 'response'), 'data');
   return data?.requiresAuth === true;
 }
 

@@ -26,23 +26,22 @@ function hasCachedListEntry(queryClient: QueryClient, listId: string): boolean {
   return Boolean(allLists?.some((l) => l.id === listId && !l.isArchived));
 }
 
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return value && typeof value === 'object' && !Array.isArray(value)
-    ? Object.fromEntries(Object.entries(value))
-    : null;
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
 function isMissingListError(err: unknown): boolean {
-  const response = asRecord(asRecord(err)?.response);
-  const status = response?.status;
+  if (!isRecord(err) || !isRecord(err.response)) return false;
+  const status = err.response.status;
   return status === 403 || status === 404;
 }
 
 function extractErrorMessage(err: unknown, fallback: string): string {
-  const errObj = asRecord(err);
-  const dataObj = asRecord(asRecord(errObj?.response)?.data);
-  if (typeof dataObj?.error === 'string' && dataObj.error) return dataObj.error;
-  if (typeof errObj?.message === 'string' && errObj.message) return errObj.message;
+  if (isRecord(err)) {
+    const data = isRecord(err.response) && isRecord(err.response.data) ? err.response.data : null;
+    if (typeof data?.error === 'string' && data.error) return data.error;
+    if (typeof err.message === 'string' && err.message) return err.message;
+  }
   return fallback;
 }
 

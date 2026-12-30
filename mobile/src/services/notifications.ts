@@ -504,10 +504,29 @@ export function resetNotificationActionDedupForTests(): void {
   handledActionKeys.clear();
 }
 
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return value && typeof value === 'object' && !Array.isArray(value)
-    ? Object.fromEntries(Object.entries(value))
-    : null;
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function getRecordProp(value: unknown, key: string): Record<string, unknown> | null {
+  if (!isRecord(value)) return null;
+  const nested = value[key];
+  return isRecord(nested) ? nested : null;
+}
+
+function readErrorInfo(err: unknown): {
+  status: number | undefined;
+  code: string | undefined;
+  openSubtaskCount: number | undefined;
+} {
+  const response = getRecordProp(err, 'response');
+  const data = getRecordProp(response, 'data');
+  return {
+    status: typeof response?.status === 'number' ? response.status : undefined,
+    code: typeof data?.code === 'string' ? data.code : undefined,
+    openSubtaskCount:
+      typeof data?.openSubtaskCount === 'number' ? data.openSubtaskCount : undefined,
+  };
 }
 
 function getActionDedupKey(
@@ -516,9 +535,10 @@ function getActionDedupKey(
   todoId: string,
   actionIdentifier: string,
 ): string {
-  const root = asRecord(rawEvent);
-  const event = root && typeof root.actionIdentifier === 'string' ? root : asRecord(root?.data);
-  const notification = asRecord(event?.notification);
+  const root = isRecord(rawEvent) ? rawEvent : null;
+  const event =
+    root && typeof root.actionIdentifier === 'string' ? root : getRecordProp(root, 'data');
+  const notification = getRecordProp(event, 'notification');
   const dateTag = typeof notification?.date === 'number' ? String(notification.date) : '';
   return `${notificationId || todoId}:${actionIdentifier}:${dateTag}`;
 }
@@ -605,14 +625,12 @@ async function findTodoInPersistedCache(
     const raw = await AsyncStorage.getItem(QUERY_CACHE_STORAGE_KEY);
     if (!raw) return undefined;
     const parsed: unknown = JSON.parse(raw);
-    const parsedObj = asRecord(parsed);
-    const clientState = asRecord(parsedObj?.clientState);
+    const clientState = getRecordProp(parsed, 'clientState');
     const queries = Array.isArray(clientState?.queries) ? clientState.queries : [];
     const todoLists = queries
-      .map((q) => asRecord(q))
       .filter(
         (q): q is Record<string, unknown> =>
-          q !== null && Array.isArray(q.queryKey) && q.queryKey[0] === 'todos',
+          isRecord(q) && Array.isArray(q.queryKey) && q.queryKey[0] === 'todos',
       )
       .sort((a, b) => {
         // Prefer the reminder's own list.
@@ -621,12 +639,10 @@ async function findTodoInPersistedCache(
         return aOwn - bOwn;
       });
     for (const q of todoLists) {
-      const state = asRecord(q.state);
+      const state = getRecordProp(q, 'state');
       const list = state?.data;
       if (!Array.isArray(list)) continue;
-      const typedList: TodoItem[] = list.filter(
-        (item): item is TodoItem => asRecord(item) !== null,
-      );
+      const typedList: TodoItem[] = list.filter((item): item is TodoItem => isRecord(item));
       const todo = findTodoInList(typedList, todoId);
       if (todo) return { todo, listTodos: typedList };
     }
@@ -959,12 +975,8 @@ export async function handleReminderNotificationAction(
         await applySyncedTodoSideEffects(updatedTodo, effectiveListId, scopedQueryClient);
       }
     } catch (err: unknown) {
-      const responseData = asRecord(asRecord(err)?.response);
-      const dataObj = asRecord(responseData?.data);
-      const classification = classifyOutboxReplayError(
-        typeof responseData?.status === 'number' ? responseData.status : undefined,
-        typeof dataObj?.code === 'string' ? dataObj.code : undefined,
-      );
+      const { status, code } = readErrorInfo(err);
+      const classification = classifyOutboxReplayError(status, code);
       if (classification === 'retry') {
         await enqueueOfflineOutboxOp(
           fromPendingNotificationOp({
@@ -1070,12 +1082,8 @@ export async function handleReminderNotificationAction(
         await applySyncedTodoSideEffects(updatedTodo, effectiveListId, scopedQueryClient);
       }
     } catch (err: unknown) {
-      const responseData = asRecord(asRecord(err)?.response);
-      const dataObj = asRecord(responseData?.data);
-      const classification = classifyOutboxReplayError(
-        typeof responseData?.status === 'number' ? responseData.status : undefined,
-        typeof dataObj?.code === 'string' ? dataObj.code : undefined,
-      );
+      const { status, code, openSubtaskCount } = readErrorInfo(err);
+      const classification = classifyOutboxReplayError(status, code);
       if (classification === 'open_subtasks') {
         if (!accountAuth.isNonActiveAccount) {
           invalidateTodoCaches(scopedQueryClient, effectiveListId);
@@ -1086,8 +1094,7 @@ export async function handleReminderNotificationAction(
           listId: effectiveListId,
           accountUserId: payload.accountUserId,
           taskText: local?.todo.text ?? payload.title,
-          openCount:
-            typeof dataObj?.openSubtaskCount === 'number' ? dataObj.openSubtaskCount : undefined,
+          openCount: openSubtaskCount,
         });
         return true;
       }
@@ -1165,8 +1172,7 @@ export async function handleReminderNotificationAction(
         await applySyncedTodoSideEffects(updatedTodo, payload.listId, scopedQueryClient);
       }
     } catch (err: unknown) {
-      const responseData = asRecord(asRecord(err)?.response);
-      const status = typeof responseData?.status === 'number' ? responseData.status : undefined;
+      const { status } = readErrorInfo(err);
       if (classifyOutboxReplayError(status) === 'retry') {
         await enqueueOfflineOutboxOp(
           fromPendingNotificationOp({

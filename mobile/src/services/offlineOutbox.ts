@@ -283,10 +283,12 @@ async function fetchServerTodosForOutbox(
  *   completed, or its `reminderAt` already moved away from `op.expectedReminderAt`. Legacy
  *   queued snoozes without `expectedReminderAt` still replay when the task is open.
  */
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
 function isConflictTodo(value: unknown): value is TodoItem {
-  return (
-    value !== null && typeof value === 'object' && 'id' in value && typeof value.id === 'string'
-  );
+  return isRecord(value) && typeof value.id === 'string';
 }
 
 export async function replayOutboxOp(op: OutboxOp): Promise<OutboxReplayOutcome> {
@@ -382,15 +384,8 @@ export async function replayOutboxOp(op: OutboxOp): Promise<OutboxReplayOutcome>
     }
     return { op, status: 'applied', todo };
   } catch (err: unknown) {
-    const errObj = err && typeof err === 'object' ? Object.fromEntries(Object.entries(err)) : null;
-    const responseData =
-      errObj?.response && typeof errObj.response === 'object'
-        ? Object.fromEntries(Object.entries(errObj.response))
-        : undefined;
-    const dataObj =
-      responseData?.data && typeof responseData.data === 'object'
-        ? Object.fromEntries(Object.entries(responseData.data))
-        : undefined;
+    const responseData = isRecord(err) && isRecord(err.response) ? err.response : undefined;
+    const dataObj = responseData && isRecord(responseData.data) ? responseData.data : undefined;
     const errStatus = typeof responseData?.status === 'number' ? responseData.status : undefined;
     const errCode = typeof dataObj?.code === 'string' ? dataObj.code : undefined;
     const status = classifyOutboxReplayError(errStatus, errCode);

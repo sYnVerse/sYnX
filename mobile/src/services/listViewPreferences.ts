@@ -27,30 +27,33 @@ export function getListsSectionStorageKey(userId?: string): string {
     : LISTS_SECTIONS_STORAGE_KEY;
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
 export function parseListsSectionPreferences(raw: string | null): ListsSectionPreferences {
   if (!raw) return { ...DEFAULT_LISTS_SECTION_PREFERENCES };
   try {
     const parsed: unknown = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    if (!isRecord(parsed)) {
       return { ...DEFAULT_LISTS_SECTION_PREFERENCES };
     }
-    const obj: Record<string, unknown> = Object.fromEntries(Object.entries(parsed));
     return {
       smartViewsExpanded:
-        typeof obj.smartViewsExpanded === 'boolean'
-          ? obj.smartViewsExpanded
+        typeof parsed.smartViewsExpanded === 'boolean'
+          ? parsed.smartViewsExpanded
           : DEFAULT_LISTS_SECTION_PREFERENCES.smartViewsExpanded,
       myListsExpanded:
-        typeof obj.myListsExpanded === 'boolean'
-          ? obj.myListsExpanded
+        typeof parsed.myListsExpanded === 'boolean'
+          ? parsed.myListsExpanded
           : DEFAULT_LISTS_SECTION_PREFERENCES.myListsExpanded,
       sharedListsExpanded:
-        typeof obj.sharedListsExpanded === 'boolean'
-          ? obj.sharedListsExpanded
+        typeof parsed.sharedListsExpanded === 'boolean'
+          ? parsed.sharedListsExpanded
           : DEFAULT_LISTS_SECTION_PREFERENCES.sharedListsExpanded,
       archivedListsExpanded:
-        typeof obj.archivedListsExpanded === 'boolean'
-          ? obj.archivedListsExpanded
+        typeof parsed.archivedListsExpanded === 'boolean'
+          ? parsed.archivedListsExpanded
           : DEFAULT_LISTS_SECTION_PREFERENCES.archivedListsExpanded,
     };
   } catch {
