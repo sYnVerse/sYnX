@@ -28,6 +28,6 @@ sYnX exposes an OAuth-protected remote Streamable HTTP Model Context Protocol (M
 - App: https://synx.christran.io/
 - Features: https://synx.christran.io/features
 - Source Code: https://github.com/sYnVerse/sYnX
-- Privacy Policy: https://christran.io/privacy
+- Privacy Policy: https://synx.christran.io/privacy
 - Terms of Service: https://christran.io/terms
 - Support: https://christran.io/support

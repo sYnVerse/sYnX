@@ -322,14 +322,9 @@ function FeaturesFooter() {
           >
             GitHub
           </a>
-          <a
-            href="https://christran.io/privacy"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="hover:text-emerald-300 transition-colors"
-          >
+          <Link to="/privacy" className="hover:text-emerald-300 transition-colors">
             Privacy
-          </a>
+          </Link>
           <a
             href="https://christran.io/terms"
             target="_blank"

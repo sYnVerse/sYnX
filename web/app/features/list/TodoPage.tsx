@@ -3545,14 +3545,12 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
                 Features
               </Link>
               <span>•</span>
-              <a
-                href="https://christran.io/privacy"
-                target="_blank"
-                rel="noopener noreferrer"
+              <Link
+                to="/privacy"
                 className="hover:text-themeAccentText transition-colors duration-200"
               >
                 Privacy Policy
-              </a>
+              </Link>
               <span>•</span>
               <a
                 href="https://christran.io/terms"
