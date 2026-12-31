@@ -6,7 +6,7 @@ export const meta: Route.MetaFunction = () =>
   buildDefaultMeta({
     title: 'Privacy Policy | sYnX',
     description:
-      'How sYnX handles your account data, encrypted tokens, and Google Tasks API Limited Use disclosures.',
+      'How sYnX handles your account data, encrypted tokens, error monitoring diagnostics, and Google Tasks API Limited Use disclosures.',
     canonicalUrl: `${SITE_URL}/privacy`,
   });
 
@@ -49,6 +49,46 @@ function AccountDataSection() {
         Guest mode lists stay locally in your browser unless you explicitly share a list or sign in
         to migrate your data.
       </p>
+    </section>
+  );
+}
+
+function ErrorMonitoringSection() {
+  return (
+    <section
+      id="error-monitoring"
+      className="rounded-2xl border border-white/[0.08] bg-white/[0.03] p-6 space-y-3"
+    >
+      <h2 className="text-lg font-bold text-white">Error Monitoring &amp; Diagnostics</h2>
+      <p className="text-sm text-slate-300 leading-relaxed">
+        sYnX uses{' '}
+        <a
+          href="https://sentry.io/privacy/"
+          target="_blank"
+          rel="noreferrer"
+          className="text-indigo-300 underline hover:text-indigo-200"
+        >
+          Sentry
+        </a>{' '}
+        (Functional Software, Inc.) for error monitoring and crash diagnostics across web, API/MCP,
+        and mobile strictly to identify and fix bugs and improve reliability&mdash;never for
+        advertising, cross-app tracking, or data resale.
+      </p>
+      <ul className="space-y-2 text-sm text-slate-300 list-disc pl-5">
+        <li>
+          <strong className="text-white">What is sent:</strong> Error stack traces, basic
+          app/runtime metadata, and&mdash;for signed-in users only&mdash;an opaque internal sYnID
+          account UUID (
+          <code className="px-1.5 py-0.5 rounded bg-black/40 text-indigo-200 text-xs">user.id</code>
+          ) to measure user impact and troubleshoot failures.
+        </li>
+        <li>
+          <strong className="text-white">What is stripped:</strong> Emails, display names, IP
+          addresses, auth tokens, URL query parameters, request/response bodies, and task/list
+          contents are scrubbed before events leave the app or worker. Guest and unauthenticated
+          sessions do not attach any user ID.
+        </li>
+      </ul>
     </section>
   );
 }
@@ -144,14 +184,16 @@ export default function PrivacyPolicyPage() {
             <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-white">
               sYnX Privacy Policy
             </h1>
-            <p className="text-sm text-slate-400">Last updated: December 26, 2026</p>
+            <p className="text-sm text-slate-400">Last updated: December 30, 2026</p>
             <p className="text-slate-300 leading-relaxed">
               sYnX is built to keep your lists, tasks, and optional integrations private, minimal,
-              and under your control. This policy explains what data sYnX stores and how optional
-              Google Tasks synchronization uses Google user data.
+              and under your control. This policy explains what data sYnX stores, how error
+              monitoring diagnostics work, and how optional Google Tasks synchronization uses Google
+              user data.
             </p>
           </div>
           <AccountDataSection />
+          <ErrorMonitoringSection />
           <GoogleTasksDisclosureSection />
           <RevocationSection />
           <footer className="pt-4 border-t border-white/[0.08] flex flex-wrap items-center justify-between gap-4 text-xs text-slate-400">
