@@ -1,5 +1,5 @@
 import { isValidTimeZone } from '@synx/shared';
-import { executeD1Reads } from './d1-batch.server';
+import { executeD1Reads, isRecordRow } from './d1-batch.server';
 
 /** Default display name when unset — never derived from email. */
 export const DEFAULT_DISPLAY_NAME = 'sYnX user';
@@ -50,17 +50,12 @@ export async function getDisplayNameForUser(db: D1Database, userId: string): Pro
   return resolveDisplayName(row?.display_name);
 }
 
-export type DisplayNameRow = { user_id: string; display_name: string | null };
+export type DisplayNameRow = { user_id: string; display_name?: string | null };
 
 export function isDisplayNameRow(row: unknown): row is DisplayNameRow {
-  return (
-    row !== null &&
-    typeof row === 'object' &&
-    'user_id' in row &&
-    typeof row.user_id === 'string' &&
-    'display_name' in row &&
-    (typeof row.display_name === 'string' || row.display_name === null)
-  );
+  if (!isRecordRow(row) || typeof row.user_id !== 'string') return false;
+  const name = row.display_name;
+  return name === undefined || name === null || typeof name === 'string';
 }
 
 export function prepareDisplayNamesForUsers(

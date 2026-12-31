@@ -2,6 +2,8 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { env } from 'cloudflare:test';
 import {
   DEFAULT_DISPLAY_NAME,
+  buildDisplayNamesMap,
+  isDisplayNameRow,
   resolveDisplayName,
   sanitizeDisplayNameInput,
   syncUserProfileOnSignIn,
@@ -35,6 +37,28 @@ describe('display name helpers', () => {
     const payload = ownerPayload('Chris');
     expect(payload).toEqual({ displayName: 'Chris' });
     expect(Object.keys(payload)).toEqual(['displayName']);
+  });
+
+  it('isDisplayNameRow accepts omitted, null, and string display_name and rejects wrong types', () => {
+    expect(isDisplayNameRow({ user_id: 'u-1' })).toBe(true);
+    expect(isDisplayNameRow({ user_id: 'u-1', display_name: undefined })).toBe(true);
+    expect(isDisplayNameRow({ user_id: 'u-1', display_name: null })).toBe(true);
+    expect(isDisplayNameRow({ user_id: 'u-1', display_name: 'Ada' })).toBe(true);
+    expect(isDisplayNameRow({ user_id: 'u-1', display_name: 99 })).toBe(false);
+    expect(isDisplayNameRow({ user_id: 'u-1', display_name: {} })).toBe(false);
+    expect(isDisplayNameRow({ user_id: 'u-1', display_name: true })).toBe(false);
+
+    const names = buildDisplayNamesMap(
+      ['u-1', 'u-2', 'u-3'],
+      [
+        { user_id: 'u-1' },
+        { user_id: 'u-2', display_name: null },
+        { user_id: 'u-3', display_name: 'Ada' },
+      ],
+    );
+    expect(names.get('u-1')).toBe(DEFAULT_DISPLAY_NAME);
+    expect(names.get('u-2')).toBe(DEFAULT_DISPLAY_NAME);
+    expect(names.get('u-3')).toBe('Ada');
   });
 });
 

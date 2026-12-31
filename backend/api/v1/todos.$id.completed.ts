@@ -7,6 +7,7 @@ import {
   isTodoReminderOwnerRow,
   mapTodoConcurrencyError,
   type ListAccessResult,
+  type TodoReminderOwnerRow,
 } from '../../services/api-helpers.server';
 import { logListActivity } from '../../services/list-activity.server';
 import { getUserTimeZone } from '../../services/user-profile.server';
@@ -41,7 +42,7 @@ export async function action({ request, params, context }: ApiRouteArgs<{ id: st
     return Response.json({ error: 'Todo ID is required' }, { status: 400 });
   }
 
-  let todoRow: { list_id: string; reminder_user_id: string | null } | null;
+  let todoRow: TodoReminderOwnerRow | null;
   let access: ListAccessResult;
   try {
     const loaded = await getTodoWithListAccess(

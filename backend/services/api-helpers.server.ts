@@ -207,15 +207,13 @@ function stripJoinedListColumns<TRow extends object>(row: TRow): TRow {
 
 export interface TodoReminderOwnerRow {
   list_id: string;
-  reminder_user_id: string | null;
+  reminder_user_id?: string | null;
 }
 
 export function isTodoReminderOwnerRow(row: unknown): row is TodoReminderOwnerRow {
-  return (
-    isRecordRow(row) &&
-    typeof row.list_id === 'string' &&
-    (typeof row.reminder_user_id === 'string' || row.reminder_user_id === null)
-  );
+  if (!isRecordRow(row) || typeof row.list_id !== 'string') return false;
+  const owner = row.reminder_user_id;
+  return owner === undefined || owner === null || typeof owner === 'string';
 }
 
 /**

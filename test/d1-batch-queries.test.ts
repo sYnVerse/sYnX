@@ -14,7 +14,10 @@ import { action as rescheduleOverdueAction } from '../backend/api/v1/todos.resch
 import { listActivityForOwner } from '../backend/services/list-activity.server';
 import { pendingTaskDeleteIdsForLists } from '../backend/services/pending-deletes.server';
 import { getArchivedListMap } from '../backend/services/list-archives.server';
-import { getTodoWithListAccess } from '../backend/services/api-helpers.server';
+import {
+  getTodoWithListAccess,
+  isTodoReminderOwnerRow,
+} from '../backend/services/api-helpers.server';
 import { TodoManager } from '../backend/services/to-do-manager';
 
 let mockUser: { userId: string; email: string; token: string } | null = null;
@@ -647,6 +650,16 @@ describe('batched D1 hot-path queries', () => {
       expect(access.canEdit).toBe(true);
       expect(todo).toEqual({ id: 't-priv-1', list_id: 'list-priv', text: 'Secret task' });
       expect(Object.keys(todo ?? {}).filter((k) => k.startsWith('__list_'))).toEqual([]);
+    });
+
+    it('isTodoReminderOwnerRow accepts omitted, null, and string reminder_user_id and rejects wrong types', () => {
+      expect(isTodoReminderOwnerRow({ list_id: 'list-1' })).toBe(true);
+      expect(isTodoReminderOwnerRow({ list_id: 'list-1', reminder_user_id: undefined })).toBe(true);
+      expect(isTodoReminderOwnerRow({ list_id: 'list-1', reminder_user_id: null })).toBe(true);
+      expect(isTodoReminderOwnerRow({ list_id: 'list-1', reminder_user_id: 'user-1' })).toBe(true);
+      expect(isTodoReminderOwnerRow({ list_id: 'list-1', reminder_user_id: 42 })).toBe(false);
+      expect(isTodoReminderOwnerRow({ list_id: 'list-1', reminder_user_id: {} })).toBe(false);
+      expect(isTodoReminderOwnerRow({ list_id: 'list-1', reminder_user_id: true })).toBe(false);
     });
   });
 

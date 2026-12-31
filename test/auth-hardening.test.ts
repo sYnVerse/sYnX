@@ -300,6 +300,31 @@ describe('Issue #252 sYnID hardening', () => {
       expect(res3?.subject.properties.id).toBe('user_hardening');
       expect(jwksFetches).toBe(4);
     });
+
+    it('preserves string subject properties and omits non-string validated properties', async () => {
+      const mixedSubjects = {
+        user: {
+          '~standard': {
+            validate: (value: unknown) => ({
+              value:
+                typeof value === 'object' && value !== null
+                  ? { ...value, roleLevel: 3, isAdmin: true, meta: { ok: true } }
+                  : value,
+            }),
+          },
+        },
+      };
+      const token = await signEs256Token(key1.privateKey, 'kid-1', { nonce: 'mixed-props' });
+      const verified = await verifyAccessJwtWithJwks(token, {
+        issuer: ISSUER,
+        subjects: mixedSubjects,
+        now: () => fakeNow,
+      });
+      expect(verified?.subject.properties).toEqual({
+        id: 'user_hardening',
+        email: 'hardening@example.com',
+      });
+    });
   });
 
   describe('Anchored cookie parsing and guest_session Secure attribute', () => {

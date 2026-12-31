@@ -2,7 +2,10 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { createExecutionContext, env } from 'cloudflare:test';
 import { RouterContextProvider } from 'react-router';
 import { action as devicesAction } from '../backend/api/v1/devices';
-import { action as updateNotifyAction } from '../backend/api/v1/mobile.update-notify';
+import {
+  action as updateNotifyAction,
+  toUpdateNotifyEnv,
+} from '../backend/api/v1/mobile.update-notify';
 import { handleApiRequest } from '../backend/api/router';
 import { cloudflareContext } from '../backend/services/context.server';
 import { shouldResolveApiAuth } from '../backend/services/auth-context.server';
@@ -910,5 +913,30 @@ describe('OTA and native build push notifications', () => {
       buildVersion: 32,
       downloadUrl: 'https://apk.christran.io/synx/synx-4.2.0-bld-32.apk',
     });
+  });
+
+  it('toUpdateNotifyEnv preserves extra/future env bindings and narrows MOBILE_UPDATE_NOTIFY_SECRET', () => {
+    const futureBinding = { enabled: true };
+    const rawEnv: Env = Object.assign({}, env, {
+      MOBILE_UPDATE_NOTIFY_SECRET: 'notify-secret',
+      FUTURE_NOTIFY_FLAG: 'on',
+      FUTURE_NOTIFY_BINDING: futureBinding,
+    });
+
+    const result = toUpdateNotifyEnv(rawEnv);
+    expect(result.DB).toBe(env.DB);
+    expect(result.MOBILE_UPDATE_NOTIFY_SECRET).toBe('notify-secret');
+    expect(Reflect.get(result, 'FUTURE_NOTIFY_FLAG')).toBe('on');
+    expect(Reflect.get(result, 'FUTURE_NOTIFY_BINDING')).toBe(futureBinding);
+
+    const nonStringSecretEnv: Env = Object.assign({}, env, { FUTURE_NOTIFY_FLAG: 'still-here' });
+    Object.defineProperty(nonStringSecretEnv, 'MOBILE_UPDATE_NOTIFY_SECRET', {
+      value: 12345,
+      enumerable: true,
+    });
+
+    const narrowed = toUpdateNotifyEnv(nonStringSecretEnv);
+    expect(narrowed.MOBILE_UPDATE_NOTIFY_SECRET).toBeUndefined();
+    expect(Reflect.get(narrowed, 'FUTURE_NOTIFY_FLAG')).toBe('still-here');
   });
 });
