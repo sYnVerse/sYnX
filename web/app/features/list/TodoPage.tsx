@@ -339,6 +339,34 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
   const inputRef = useRef<HTMLInputElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const location = useLocation();
+  const taskParam = location.search ? new URLSearchParams(location.search).get('task') : null;
+  const initialTaskParam =
+    !isIndexRedirecting && taskParam && todos.some((t) => t.id === taskParam) ? taskParam : null;
+  const urlDeepLinkParams = useMemo(() => {
+    if (isIndexRedirecting || !location.search) {
+      return {
+        q: null as string | null,
+        date: null as string | null,
+        action: null as string | null,
+      };
+    }
+    const params = new URLSearchParams(location.search);
+    return {
+      q: params.get('q'),
+      date: params.get('date'),
+      action: params.get('action'),
+    };
+  }, [isIndexRedirecting, location.search]);
+  const currentDeepLinkKey =
+    urlDeepLinkParams.q !== null ||
+    urlDeepLinkParams.date !== null ||
+    urlDeepLinkParams.action === 'newTask'
+      ? `${location.pathname}|${location.search}`
+      : null;
+  const initialDeepLinkDate =
+    urlDeepLinkParams.date && isValidDeepLinkDate(urlDeepLinkParams.date)
+      ? `${urlDeepLinkParams.date.trim()}T09:00`
+      : '';
   const [showKeyboardShortcuts, setShowKeyboardShortcuts] = useState(false);
   const [showGlobalSearch, setShowGlobalSearch] = useState(false);
   const { activeSmartView, activeTimeInsights } = useMemo(
@@ -386,9 +414,11 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
   const [newPriority, setNewPriority] = useState<'low' | 'medium' | 'high' | 'none'>('none');
   const [newDurationMinutes, setNewDurationMinutes] = useState<number | null>(null);
   const [showDurationPicker, setShowDurationPicker] = useState<boolean>(false);
-  const [reminderMode, setReminderMode] = useState<'none' | 'duration' | 'specific'>('none');
+  const [reminderMode, setReminderMode] = useState<'none' | 'duration' | 'specific'>(() =>
+    initialDeepLinkDate ? 'specific' : 'none',
+  );
   const [reminderDuration, setReminderDuration] = useState<number>(5);
-  const [reminderDateTime, setReminderDateTime] = useState<string>('');
+  const [reminderDateTime, setReminderDateTime] = useState<string>(() => initialDeepLinkDate);
   const [showReminderPanel, setShowReminderPanel] = useState<boolean>(false);
 
   const [toast, setToast] = useState<{
@@ -513,7 +543,7 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
       setSnowmanBounceSeq((s) => s + 1);
     }
   }, [festiveAnimationsActive]);
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery, setSearchQuery] = useState(() => urlDeepLinkParams.q?.trim() || '');
   // Each list remembers its "Sort by" choice in this browser (Reminder Time
   // until one is picked). The server render and hydration use the default.
   const [savedSortBy, setSavedSortBy] = useStoredValue(
@@ -524,7 +554,7 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
   const sharePopoverRef = useRef<HTMLDivElement>(null);
 
   const [showActivityModal, setShowActivityModal] = useState(false);
-  const [detailsTodoId, setDetailsTodoId] = useState<string | null>(null);
+  const [detailsTodoId, setDetailsTodoId] = useState<string | null>(() => initialTaskParam);
   const [reopenInlineDraft, setReopenInlineDraft] = useState<{
     todoId: string;
     text: string;
@@ -599,22 +629,6 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
   useEffect(() => {
     rawListsRef.current = rawLists;
   });
-  const [prevRawListsForUnarchive, setPrevRawListsForUnarchive] = useState(rawLists);
-  if (rawLists !== prevRawListsForUnarchive) {
-    setPrevRawListsForUnarchive(rawLists);
-    if (optimisticallyUnarchivedLists.size > 0) {
-      const next = new Map(optimisticallyUnarchivedLists);
-      let changed = false;
-      for (const [id, archivedAtWhenUnarchived] of optimisticallyUnarchivedLists.entries()) {
-        const match = rawLists.find((l) => l.id === id);
-        if (!match || !match.archived_at || match.archived_at !== archivedAtWhenUnarchived) {
-          next.delete(id);
-          changed = true;
-        }
-      }
-      if (changed) setOptimisticallyUnarchivedLists(next);
-    }
-  }
 
   const lists = useMemo(() => {
     if (optimisticallyUnarchivedLists.size === 0) return rawLists;
@@ -636,10 +650,20 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
     const currentArchivedAt = rawListsRef.current.find((l) => l.id === listId)?.archived_at;
     if (!currentArchivedAt) return;
     setOptimisticallyUnarchivedLists((prev) => {
-      if (prev.get(listId) === currentArchivedAt) return prev;
+      let changed = false;
       const next = new Map(prev);
-      next.set(listId, currentArchivedAt);
-      return next;
+      for (const [id, archivedAtWhenUnarchived] of prev.entries()) {
+        const match = rawListsRef.current.find((l) => l.id === id);
+        if (!match || !match.archived_at || match.archived_at !== archivedAtWhenUnarchived) {
+          next.delete(id);
+          changed = true;
+        }
+      }
+      if (next.get(listId) !== currentArchivedAt) {
+        next.set(listId, currentArchivedAt);
+        changed = true;
+      }
+      return changed ? next : prev;
     });
   }, []);
 
@@ -1373,8 +1397,7 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
   useBrowserReminders({ lists, userId });
   useWebMcpTools({ activeListId, todos, createFetcher });
 
-  const taskParam = location.search ? new URLSearchParams(location.search).get('task') : null;
-  const [handledTaskParam, setHandledTaskParam] = useState<string | null>(null);
+  const [handledTaskParam, setHandledTaskParam] = useState<string | null>(() => initialTaskParam);
   if (!taskParam && handledTaskParam !== null) {
     setHandledTaskParam(null);
   } else if (taskParam && taskParam !== handledTaskParam && todos.some((t) => t.id === taskParam)) {
@@ -1392,29 +1415,9 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
     });
   }, [handledTaskParam, location.pathname, location.search, navigate, taskParam]);
 
-  const urlDeepLinkParams = useMemo(() => {
-    if (isIndexRedirecting || !location.search) {
-      return {
-        q: null as string | null,
-        date: null as string | null,
-        action: null as string | null,
-      };
-    }
-    const params = new URLSearchParams(location.search);
-    return {
-      q: params.get('q'),
-      date: params.get('date'),
-      action: params.get('action'),
-    };
-  }, [isIndexRedirecting, location.search]);
-
-  const [handledDeepLinkKey, setHandledDeepLinkKey] = useState<string | null>(null);
-  const currentDeepLinkKey =
-    urlDeepLinkParams.q !== null ||
-    urlDeepLinkParams.date !== null ||
-    urlDeepLinkParams.action === 'newTask'
-      ? `${location.pathname}|${location.search}`
-      : null;
+  const [handledDeepLinkKey, setHandledDeepLinkKey] = useState<string | null>(
+    () => currentDeepLinkKey,
+  );
 
   if (!currentDeepLinkKey && handledDeepLinkKey !== null) {
     setHandledDeepLinkKey(null);
@@ -1640,51 +1643,7 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
   );
   const [pendingBulkDeleteController] = useState(() => createPendingBulkDeleteController());
   const pendingBulkDeleteControllerRef = useRef(pendingBulkDeleteController);
-  const [committedBulkDeleteIds, setCommittedBulkDeleteIds] = useState<Set<string>>(
-    () => new Set(),
-  );
-  const [prevTrackedTodos, setPrevTrackedTodos] = useState(todosWithOptimisticReorder);
-  const [prevTrackedSmartGroups, setPrevTrackedSmartGroups] = useState(smartViewGroups);
-
-  if (
-    todosWithOptimisticReorder !== prevTrackedTodos ||
-    smartViewGroups !== prevTrackedSmartGroups
-  ) {
-    setPrevTrackedTodos(todosWithOptimisticReorder);
-    setPrevTrackedSmartGroups(smartViewGroups);
-    if (committedBulkDeleteIds.size > 0) {
-      const presentIds = new Set<string>();
-      for (const t of todosWithOptimisticReorder) {
-        presentIds.add(t.id);
-      }
-      for (const group of Object.values(smartViewGroups)) {
-        for (const t of group) {
-          presentIds.add(t.id);
-        }
-      }
-      const idsToPrune: string[] = [];
-      for (const id of committedBulkDeleteIds) {
-        if (!presentIds.has(id)) {
-          idsToPrune.push(id);
-        }
-      }
-      if (idsToPrune.length > 0) {
-        setCommittedBulkDeleteIds((prev) => {
-          const next = new Set(prev);
-          for (const id of idsToPrune) next.delete(id);
-          return next;
-        });
-        setPendingBulkDeleteHiddenIds((prev) => {
-          let changed = false;
-          const next = new Set(prev);
-          for (const id of idsToPrune) {
-            if (next.delete(id)) changed = true;
-          }
-          return changed ? next : prev;
-        });
-      }
-    }
-  }
+  const committedBulkDeleteIdsRef = useRef<Set<string>>(new Set());
 
   const todosWithoutPendingBulkDelete = useMemo(() => {
     if (pendingBulkDeleteHiddenIds.size === 0) return todosWithOptimisticReorder;
@@ -2539,8 +2498,29 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
     const idsToDelete = confirmState.ids;
     const idSet = new Set(idsToDelete);
 
+    const idsToPrune: string[] = [];
+    const committed = committedBulkDeleteIdsRef.current;
+    if (committed.size > 0) {
+      const presentIds = new Set<string>();
+      for (const t of todosWithOptimisticReorder) {
+        presentIds.add(t.id);
+      }
+      for (const group of Object.values(smartViewGroups)) {
+        for (const t of group) {
+          presentIds.add(t.id);
+        }
+      }
+      for (const id of committed) {
+        if (!presentIds.has(id)) {
+          committed.delete(id);
+          idsToPrune.push(id);
+        }
+      }
+    }
+
     setPendingBulkDeleteHiddenIds((prev) => {
       const next = new Set(prev);
+      for (const id of idsToPrune) next.delete(id);
       for (const id of idsToDelete) next.add(id);
       return next;
     });
@@ -2577,12 +2557,8 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
         if (result.deletedIds.length > 0) {
           for (const id of result.deletedIds) {
             dismissOptimisticCreateById(id);
+            committedBulkDeleteIdsRef.current.add(id);
           }
-          setCommittedBulkDeleteIds((prev) => {
-            const next = new Set(prev);
-            for (const id of result.deletedIds) next.add(id);
-            return next;
-          });
         }
         const nonDeletedIds = commitIds.filter((id) => !deletedIdSet.has(id));
         if (nonDeletedIds.length > 0) {
@@ -2628,6 +2604,8 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
     });
   }, [
     bulkDeleteConfirmState,
+    todosWithOptimisticReorder,
+    smartViewGroups,
     exitSelectionMode,
     executeBatchMutation,
     refreshAfterBatch,

@@ -38,6 +38,9 @@ interface UseGuestListsOptions {
   isIndexRedirecting?: boolean;
 }
 
+const EMPTY_GUEST_LISTS: GuestList[] = [];
+const EMPTY_TODOS: Todo[] = [];
+
 export function useGuestLists({
   isLoggedIn,
   userId,
@@ -50,7 +53,7 @@ export function useGuestLists({
 
   // Guest lists live in localStorage, so they are empty until hydration.
   const guestLists = useMemo(
-    () => (hydrated && !isLoggedIn ? parseGuestLists(storedGuestLists, userId) : []),
+    () => (hydrated && !isLoggedIn ? parseGuestLists(storedGuestLists, userId) : EMPTY_GUEST_LISTS),
     [hydrated, isLoggedIn, storedGuestLists, userId],
   );
 
@@ -59,7 +62,7 @@ export function useGuestLists({
     () =>
       hydrated && isLoggedIn && !isIndexRedirecting
         ? parseImportableGuestLists(storedGuestLists)
-        : [],
+        : EMPTY_GUEST_LISTS,
     [hydrated, isLoggedIn, isIndexRedirecting, storedGuestLists],
   );
 
@@ -70,7 +73,7 @@ export function useGuestLists({
   const activeListMeta = lists.find((l) => l.id === activeListId) || lists[0];
   const effectiveActiveListId = activeListMeta ? activeListMeta.id : activeListId;
   const activeTodos: Todo[] | undefined = activeListMeta?.todos;
-  const todos: Todo[] = useMemo(() => activeTodos || [], [activeTodos]);
+  const todos: Todo[] = activeTodos ?? EMPTY_TODOS;
 
   const handleGuestAction = useCallback(
     (intent: string, payload: GuestActionPayload = {}): boolean => {

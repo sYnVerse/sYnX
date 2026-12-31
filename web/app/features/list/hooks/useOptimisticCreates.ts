@@ -272,6 +272,10 @@ function usePrunedEntriesOnLoaderChange(params: {
 }) {
   const { entries, serverTodos, activeListId, activeListRevision, seenOrDismissedIds } = params;
   const [prevKey, setPrevKey] = useState({ serverTodos, activeListId, activeListRevision });
+  // Skip render-time loader comparisons when there are no optimistic entries
+  // (including SSR, where React Compiler's non-caching useMemoCache would
+  // otherwise risk synchronous re-render loops on memoized arrays).
+  if (entries.length === 0) return;
   const changed =
     prevKey.serverTodos !== serverTodos ||
     prevKey.activeListId !== activeListId ||
