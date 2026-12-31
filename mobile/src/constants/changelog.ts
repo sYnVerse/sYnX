@@ -11,7 +11,7 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
     changes: [
       {
         type: 'FIX',
-        text: 'Fixed Android Edit Task and sibling bottom sheets where scroll content could bleed behind footer buttons or ghost the sheet during scrolling, and deferred deep-linked task opens from home-screen widgets until after app resume settles.',
+        text: 'Fixed scrolling overlap and visual glitches in the Edit Task sheet and other bottom sheets on Android, including when opening a task from a home screen widget.',
       },
     ],
   },

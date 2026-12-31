@@ -129,9 +129,14 @@ function flushRaf() {
   for (const cb of callbacks) cb(0);
 }
 
+function HookHarness(options: UseDeferredOpenTaskRequestOptions) {
+  useDeferredOpenTaskRequest(options);
+  return null;
+}
+
 function renderHook(options: UseDeferredOpenTaskRequestOptions) {
   mocks.beginRender();
-  useDeferredOpenTaskRequest(options);
+  HookHarness(options);
   mocks.flushEffects();
 }
 

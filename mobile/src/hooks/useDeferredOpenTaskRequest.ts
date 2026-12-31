@@ -20,14 +20,28 @@ export interface UseDeferredOpenTaskRequestOptions {
   onHandled?: () => void;
 }
 
-function getPendingOpenRequest(
-  listId: string,
-  requestId: number | null,
-  requestTaskId: string | null,
-  isComplete: boolean,
-  ready: boolean,
-  handledRequestId: number | null,
-): { id: number; taskId: string } | null {
+interface PendingOpenRequest {
+  id: number;
+  taskId: string;
+}
+
+interface GetPendingOpenRequestArgs {
+  listId: string;
+  requestId: number | null;
+  requestTaskId: string | null;
+  isComplete: boolean;
+  ready: boolean;
+  handledRequestId: number | null;
+}
+
+function getPendingOpenRequest({
+  listId,
+  requestId,
+  requestTaskId,
+  isComplete,
+  ready,
+  handledRequestId,
+}: GetPendingOpenRequestArgs): PendingOpenRequest | null {
   if (!listId) return null;
   if (!ready) return null;
   if (isComplete) return null;
@@ -98,6 +112,60 @@ function runWhenAppActive(onActive: () => void): () => void {
   };
 }
 
+interface ScheduleDeferredOpenArgs {
+  pending: PendingOpenRequest;
+  canOpen: boolean;
+  isCurrentList: () => boolean;
+  isHandled: (id: number) => boolean;
+  markHandled: (id: number) => void;
+  resolveTask: (taskId: string) => TodoItem | undefined;
+  onOpenTask: (task: TodoItem) => void;
+  onHandled?: () => void;
+}
+
+function scheduleDeferredOpen({
+  pending,
+  canOpen,
+  isCurrentList,
+  isHandled,
+  markHandled,
+  resolveTask,
+  onOpenTask,
+  onHandled,
+}: ScheduleDeferredOpenArgs): (() => void) | undefined {
+  if (!canOpen || !resolveTask(pending.taskId)) {
+    markHandled(pending.id);
+    onHandled?.();
+    return undefined;
+  }
+
+  let cancelled = false;
+  let cancelScheduled = () => {};
+
+  const commit = () => {
+    if (cancelled) return;
+    if (!isCurrentList()) return;
+    if (isHandled(pending.id)) return;
+    markHandled(pending.id);
+    const latestTask = resolveTask(pending.taskId);
+    if (latestTask) onOpenTask(latestTask);
+    onHandled?.();
+  };
+
+  const cancelWait = runWhenAppActive(() => {
+    if (cancelled) return;
+    scheduleAfterFrame(commit, (cancel) => {
+      cancelScheduled = cancel;
+    });
+  });
+
+  return () => {
+    cancelled = true;
+    cancelWait();
+    cancelScheduled();
+  };
+}
+
 /**
  * Defers opening TaskModal for deep-linked `openTaskRequest` entries (such as
  * tapping a task in PinnedListWidget) out of render until the app is active
@@ -134,52 +202,27 @@ export function useDeferredOpenTaskRequest({
 
   useEffect(() => {
     activeListIdRef.current = listId;
-    const pending = getPendingOpenRequest(
+    const pending = getPendingOpenRequest({
       listId,
       requestId,
       requestTaskId,
       isComplete,
       ready,
-      handledRequestIdRef.current,
-    );
-    if (!pending) {
-      return undefined;
-    }
-
-    const { id, taskId } = pending;
-
-    if (!canOpen || !resolveTaskRef.current(taskId)) {
-      handledRequestIdRef.current = id;
-      onHandledRef.current?.();
-      return undefined;
-    }
-
-    let cancelled = false;
-    let cancelScheduled = () => {};
-
-    const commit = () => {
-      if (cancelled) return;
-      if (activeListIdRef.current !== listId) return;
-      if (handledRequestIdRef.current === id) return;
-      handledRequestIdRef.current = id;
-      const latestTask = resolveTaskRef.current(taskId);
-      if (latestTask) {
-        onOpenTaskRef.current(latestTask);
-      }
-      onHandledRef.current?.();
-    };
-
-    const cancelWait = runWhenAppActive(() => {
-      if (cancelled) return;
-      scheduleAfterFrame(commit, (cancel) => {
-        cancelScheduled = cancel;
-      });
+      handledRequestId: handledRequestIdRef.current,
     });
+    if (!pending) return undefined;
 
-    return () => {
-      cancelled = true;
-      cancelWait();
-      cancelScheduled();
-    };
+    return scheduleDeferredOpen({
+      pending,
+      canOpen,
+      isCurrentList: () => activeListIdRef.current === listId,
+      isHandled: (id) => handledRequestIdRef.current === id,
+      markHandled: (id) => {
+        handledRequestIdRef.current = id;
+      },
+      resolveTask: (taskId) => resolveTaskRef.current(taskId),
+      onOpenTask: (task) => onOpenTaskRef.current(task),
+      onHandled: () => onHandledRef.current?.(),
+    });
   }, [listId, requestId, requestTaskId, isComplete, ready, canOpen]);
 }
