@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   RESTRICTIVE_DATA_COLLECTION,
+  isValidSentryUserId,
   scrubBreadcrumb,
   scrubContexts,
   scrubEvent,
@@ -9,9 +10,13 @@ import {
   scrubRequest,
   scrubSpan,
   scrubString,
+  scrubUser,
   scrubValue,
   stripUrlQueryAndHash,
 } from '@synx/shared/sentry-scrub';
+
+const VALID_USER_UUID = '550e8400-e29b-41d4-a716-446655440000';
+const UPPERCASE_USER_UUID = '550E8400-E29B-41D4-A716-446655440000';
 
 const FAKE_JWT =
   'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ1c2VyXzEyMzQ1NiJ9.signature_abcdef1234';
@@ -264,6 +269,80 @@ describe('sentry-scrub', () => {
         'mcp.protocol.version': '2025-06-18',
       },
     });
+  });
+
+  it('validates opaque sYnID user UUIDs and rejects emails, guest IDs, and non-strings', () => {
+    expect(isValidSentryUserId(VALID_USER_UUID)).toBe(true);
+    expect(isValidSentryUserId(UPPERCASE_USER_UUID)).toBe(true);
+
+    for (const invalid of [
+      'user@example.com',
+      'guest_550e8400-e29b-41d4-a716-446655440000',
+      'guest-550e8400-e29b-41d4-a716-446655440000',
+      'u1',
+      '',
+      ` ${VALID_USER_UUID} `,
+      '550e8400-e29b-41d4-a716-44665544000g',
+      null,
+      undefined,
+      12345,
+      { id: VALID_USER_UUID },
+    ]) {
+      expect(isValidSentryUserId(invalid), JSON.stringify(invalid)).toBe(false);
+    }
+  });
+
+  it('preserves only { id } for valid UUID users and strips all PII fields', () => {
+    const scrubbed = scrubUser({
+      id: VALID_USER_UUID,
+      email: 'user@example.com',
+      username: 'alice',
+      ip_address: '203.0.113.10',
+      name: 'Alice Example',
+      geo: { city: 'San Francisco', country_code: 'US' },
+      segment: 'beta',
+    });
+    expect(scrubbed).toEqual({ id: VALID_USER_UUID });
+    expect(Object.keys(scrubbed ?? {})).toEqual(['id']);
+
+    expect(scrubUser({ id: UPPERCASE_USER_UUID, email: 'upper@example.com' })).toEqual({
+      id: UPPERCASE_USER_UUID,
+    });
+
+    const event = scrubEvent({
+      user: {
+        id: VALID_USER_UUID,
+        email: 'user@example.com',
+        username: 'alice',
+        ip_address: '203.0.113.10',
+        name: 'Alice Example',
+        geo: { city: 'San Francisco' },
+      },
+      message: 'Boom',
+    });
+    expect(event.user).toEqual({ id: VALID_USER_UUID });
+    expect(Object.keys(event.user ?? {})).toEqual(['id']);
+  });
+
+  it('deletes event.user when id is missing, non-string, or not a valid UUID', () => {
+    for (const badUser of [
+      undefined,
+      null,
+      VALID_USER_UUID,
+      [VALID_USER_UUID],
+      {},
+      { email: 'user@example.com' },
+      { id: 'user@example.com' },
+      { id: 'guest_550e8400-e29b-41d4-a716-446655440000' },
+      { id: 'guest-123' },
+      { id: '' },
+      { id: 123 },
+      { id: ` ${VALID_USER_UUID} ` },
+    ]) {
+      expect(scrubUser(badUser)).toBeUndefined();
+      const event = scrubEvent({ user: badUser, message: 'Boom' });
+      expect('user' in event, JSON.stringify(badUser)).toBe(false);
+    }
   });
 
   it('scrubs full error events end-to-end', () => {

@@ -7,12 +7,15 @@ const mockState = vi.hoisted(() => {
     setStatus: ReturnType<typeof vi.fn>;
   }> = [];
   const capturedExceptions: Array<{ err: unknown; hint?: unknown }> = [];
+  const setUserCalls: Array<unknown> = [];
   return {
     spans,
     capturedExceptions,
+    setUserCalls,
     reset() {
       spans.length = 0;
       capturedExceptions.length = 0;
+      setUserCalls.length = 0;
     },
   };
 });
@@ -32,6 +35,9 @@ vi.mock('@sentry/cloudflare', async (importOriginal) => {
     captureException: (err: unknown, hint?: unknown) => {
       mockState.capturedExceptions.push({ err, hint });
       return 'event-id';
+    },
+    setUser: (user: unknown) => {
+      mockState.setUserCalls.push(user);
     },
   };
 });
@@ -388,6 +394,65 @@ describe('handleMcpRequest Sentry instrumentation', () => {
     expect(mockState.spans[0].options.attributes?.['mcp.tool.name']).toBeUndefined();
     expect(mockState.capturedExceptions).toHaveLength(0);
     assertNoSensitiveLeak(mockState.spans);
+  });
+
+  it('sets opaque sYnID UUID on Sentry user scope for authenticated MCP requests and clears otherwise (#629)', async () => {
+    const validUuid = '550e8400-e29b-41d4-a716-446655440000';
+    mockState.reset();
+    resetMcpRateLimitForTests();
+
+    // Valid UUID sets { id }
+    vi.spyOn(authServer, 'verifyMcpAccessToken').mockResolvedValueOnce({
+      userId: validUuid,
+      email: 'mcp@example.com',
+      scopes: ['mcp:read'],
+      clientId: VERIFIED_CLIENT_ID,
+      clientName: 'Claude Desktop',
+    });
+    const okRes = await handleMcpRequest(
+      makeMcpRequest({ body: { jsonrpc: '2.0', id: 1, method: 'ping' } }),
+      makeEnv(),
+    );
+    expect(okRes.status).toBe(200);
+    expect(mockState.setUserCalls).toEqual([{ id: validUuid }]);
+
+    // Unauthenticated clears user
+    mockState.reset();
+    const unauthRes = await handleMcpRequest(
+      new Request(MCP_RESOURCE_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'ping' }),
+      }),
+      makeEnv(),
+    );
+    expect(unauthRes.status).toBe(401);
+    expect(mockState.setUserCalls).toEqual([null]);
+
+    // OPTIONS preflight clears user
+    mockState.reset();
+    const optRes = await handleMcpRequest(
+      new Request(MCP_RESOURCE_URL, { method: 'OPTIONS' }),
+      makeEnv(),
+    );
+    expect(optRes.status).toBe(204);
+    expect(mockState.setUserCalls).toEqual([null]);
+
+    // Non-UUID userId clears user
+    mockState.reset();
+    vi.spyOn(authServer, 'verifyMcpAccessToken').mockResolvedValueOnce({
+      userId: 'non-uuid-mcp-user',
+      email: 'mcp@example.com',
+      scopes: ['mcp:read'],
+      clientId: VERIFIED_CLIENT_ID,
+      clientName: 'Claude Desktop',
+    });
+    const nonUuidRes = await handleMcpRequest(
+      makeMcpRequest({ body: { jsonrpc: '2.0', id: 3, method: 'ping' } }),
+      makeEnv(),
+    );
+    expect(nonUuidRes.status).toBe(200);
+    expect(mockState.setUserCalls).toEqual([null]);
   });
 });
 

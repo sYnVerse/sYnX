@@ -56,6 +56,8 @@ const URL_DATA_KEYS = /^(url|from|to|http\.url|url\.full|href)$/i;
 
 const INLINE_URL_QUERY_OR_HASH_PATTERN = /https?:\/\/[^\s"'<>?#]+[?#][^\s"'<>]*/gi;
 
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 const SENSITIVE_VALUE_PATTERNS: RegExp[] = [
   /Bearer\s+[A-Za-z0-9\-._~+/]+=*/gi,
   /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g,
@@ -239,6 +241,17 @@ export function scrubSpan<T extends ScrubbableSpan>(span: T): T {
   };
 }
 
+export function isValidSentryUserId(value: unknown): value is string {
+  return typeof value === 'string' && UUID_PATTERN.test(value);
+}
+
+export function scrubUser(user: unknown): { id: string } | undefined {
+  if (!isPlainObject(user)) return undefined;
+  const id = user.id;
+  if (!isValidSentryUserId(id)) return undefined;
+  return { id };
+}
+
 function scrubEventCollections(event: ScrubbableEvent): void {
   event.extra = event.extra ? scrubRecord(event.extra) : event.extra;
   event.contexts = event.contexts ? scrubContexts(event.contexts) : event.contexts;
@@ -247,7 +260,12 @@ function scrubEventCollections(event: ScrubbableEvent): void {
 }
 
 export function scrubEvent<T extends ScrubbableEvent>(event: T): T {
-  delete event.user;
+  const scrubbedUser = scrubUser(event.user);
+  if (scrubbedUser) {
+    event.user = scrubbedUser;
+  } else {
+    delete event.user;
+  }
   event.message = scrubOptionalString(event.message);
   if (event.exception?.values) {
     event.exception.values = scrubExceptionValues(event.exception.values);

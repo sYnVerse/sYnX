@@ -7,7 +7,12 @@ import {
 } from './auth.server';
 import { getCloudflareContext } from './context.server';
 import { isGuestId } from './guest-access.server';
-import { isTrackedMcpMethod, runWithMcpSpan, type McpErrorReporter } from './mcp-sentry.server';
+import {
+  isTrackedMcpMethod,
+  runWithMcpSpan,
+  setMcpSentryUser,
+  type McpErrorReporter,
+} from './mcp-sentry.server';
 import {
   MCP_TOOL_DEFINITIONS,
   MCP_TOOL_REQUIRED_SCOPES,
@@ -940,13 +945,18 @@ export async function handleMcpRequest(
 ): Promise<Response> {
   const method = request.method.toUpperCase();
   if (method === 'OPTIONS') {
+    setMcpSentryUser(null);
     const headers = applyMcpCorsHeaders(applySecurityHeaders(new Headers()));
     return new Response(null, { status: 204, headers });
   }
 
   // Strictly require a valid sYnID Bearer token for all non-preflight methods.
   const user = await authenticateMcpBearerRequest(request, env);
-  if (!user) return buildUnauthorizedResponse();
+  if (!user) {
+    setMcpSentryUser(null);
+    return buildUnauthorizedResponse();
+  }
+  setMcpSentryUser(user.userId);
 
   if (method === 'GET' || method === 'DELETE') {
     // Stateless Streamable HTTP server: no unsolicited SSE stream or session termination.
@@ -997,16 +1007,19 @@ export async function handleMcpWorkerRequest(
   }
 
   if (pathname === OAUTH_PROTECTED_RESOURCE_PATH) {
+    setMcpSentryUser(null);
     const { env } = getCloudflareContext(context);
     return handleOAuthProtectedResourceMetadata(request, env);
   }
 
   if (pathname === MCP_SERVER_CARD_PATH) {
+    setMcpSentryUser(null);
     const { env } = getCloudflareContext(context);
     return handleMcpServerCard(request, env);
   }
 
   if (pathname === MCP_MANIFEST_PATH) {
+    setMcpSentryUser(null);
     const { env } = getCloudflareContext(context);
     return handleMcpManifest(request, env);
   }

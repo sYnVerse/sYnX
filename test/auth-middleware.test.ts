@@ -1,6 +1,18 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { RouterContextProvider } from 'react-router';
 import { createExecutionContext, env as workerEnv } from 'cloudflare:test';
+const sentryMocks = vi.hoisted(() => ({
+  setUser: vi.fn(),
+}));
+
+vi.mock('@sentry/cloudflare', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@sentry/cloudflare')>();
+  return {
+    ...actual,
+    setUser: sentryMocks.setUser,
+  };
+});
+
 import * as authServer from '../backend/services/auth.server';
 import { cloudflareContext } from '../backend/services/context.server';
 import {
@@ -29,6 +41,7 @@ function createProvider(env: Partial<Env> = {}): RouterContextProvider {
 describe('React Router auth middleware (#165)', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+    sentryMocks.setUser.mockClear();
   });
 
   it('classifies web, protected API, public API, and auth paths accurately', () => {
@@ -214,5 +227,107 @@ describe('React Router auth middleware (#165)', () => {
     expect(response?.status).toBe(204);
     expect(prepare).toHaveBeenCalledWith('DELETE FROM device_tokens WHERE token = ?');
     expect(bind).toHaveBeenCalledWith('push-abc');
+    expect(sentryMocks.setUser).toHaveBeenLastCalledWith(null);
+  });
+
+  it('sets opaque sYnID UUID on Sentry scope for signed-in web/API middleware requests (#629)', async () => {
+    const validUuid = '550e8400-e29b-41d4-a716-446655440000';
+    const run = (url: string, pattern: string, env: Partial<Env> = {}) => {
+      const request = new Request(url);
+      return authMiddleware(
+        { request, params: {}, context: createProvider(env), url: new URL(url), pattern },
+        async () => new Response('ok'),
+      );
+    };
+
+    vi.spyOn(authServer, 'getOptionalUser').mockResolvedValueOnce({
+      userId: validUuid,
+      email: 'signed-in@example.com',
+      isLoggedIn: true,
+      guestId: null,
+      isNewGuest: false,
+      accessToken: 'tok-web',
+    });
+    await run('http://127.0.0.1:8787/list-1', '/:id', { DB: workerEnv.DB });
+    expect(sentryMocks.setUser).toHaveBeenLastCalledWith({ id: validUuid });
+
+    vi.spyOn(authServer, 'getOptionalUser').mockResolvedValueOnce({
+      userId: validUuid,
+      email: 'Guest User',
+      isLoggedIn: false,
+      guestId: 'guest_123',
+      isNewGuest: true,
+      accessToken: null,
+    });
+    await run('http://127.0.0.1:8787/list-2', '/:id', { DB: workerEnv.DB });
+    expect(sentryMocks.setUser).toHaveBeenLastCalledWith(null);
+
+    vi.spyOn(authServer, 'verifyBearerToken').mockResolvedValueOnce({
+      userId: validUuid,
+      email: 'api@example.com',
+      token: 'tok-api',
+    });
+    await run('http://127.0.0.1:8787/api/v1/lists', '/api/v1/lists');
+    expect(sentryMocks.setUser).toHaveBeenLastCalledWith({ id: validUuid });
+
+    vi.spyOn(authServer, 'verifyBearerToken').mockResolvedValueOnce(null);
+    await run('http://127.0.0.1:8787/api/v1/lists', '/api/v1/lists');
+    expect(sentryMocks.setUser).toHaveBeenLastCalledWith(null);
+  });
+
+  it('clears Sentry user for non-UUID IDs and skipped paths, and sets it on direct helpers (#629)', async () => {
+    const validUuid = '550e8400-e29b-41d4-a716-446655440000';
+
+    vi.spyOn(authServer, 'verifyBearerToken').mockResolvedValueOnce({
+      userId: 'not-a-uuid',
+      email: 'bad@example.com',
+      token: 'tok-bad',
+    });
+    const nonUuidReq = new Request('http://127.0.0.1:8787/api/v1/lists');
+    await authMiddleware(
+      {
+        request: nonUuidReq,
+        params: {},
+        context: createProvider(),
+        url: new URL(nonUuidReq.url),
+        pattern: '/api/v1/lists',
+      },
+      async () => new Response('ok'),
+    );
+    expect(sentryMocks.setUser).toHaveBeenLastCalledWith(null);
+
+    sentryMocks.setUser.mockClear();
+    const loginReq = new Request('http://127.0.0.1:8787/login');
+    await authMiddleware(
+      {
+        request: loginReq,
+        params: {},
+        context: createProvider(),
+        url: new URL(loginReq.url),
+        pattern: '/login',
+      },
+      async () => new Response('ok'),
+    );
+    expect(sentryMocks.setUser).toHaveBeenCalledWith(null);
+
+    sentryMocks.setUser.mockClear();
+    vi.spyOn(authServer, 'getOptionalUser').mockResolvedValueOnce({
+      userId: validUuid,
+      email: 'direct@example.com',
+      isLoggedIn: true,
+      guestId: null,
+      isNewGuest: false,
+      accessToken: 'tok-direct',
+    });
+    await getRequestWebAuth(new Request('http://127.0.0.1:8787/'), createProvider());
+    expect(sentryMocks.setUser).toHaveBeenLastCalledWith({ id: validUuid });
+
+    vi.spyOn(authServer, 'verifyBearerToken').mockResolvedValueOnce({
+      userId: validUuid,
+      email: 'direct-api@example.com',
+      token: 'tok-direct-api',
+    });
+    await getRequestApiAuth(new Request('http://127.0.0.1:8787/api/v1/lists'), createProvider());
+    expect(sentryMocks.setUser).toHaveBeenLastCalledWith({ id: validUuid });
   });
 });

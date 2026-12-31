@@ -992,6 +992,9 @@ vi.mock('../mobile/src/components/StickyActiveTimerBar', () => ({
 vi.mock('../mobile/src/components/ForgottenTimerModal', () => ({
   ForgottenTimerModal: () => null,
 }));
+vi.mock('@sentry/react-native', () => ({
+  setUser: vi.fn(),
+}));
 vi.mock('../mobile/src/services/activeTimerNotification', () => ({
   syncActiveTimerNotifications: vi.fn(async () => {}),
   clearActiveTimerNotification: vi.fn(async () => {}),

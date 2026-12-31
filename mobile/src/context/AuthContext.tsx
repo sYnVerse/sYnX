@@ -1,3 +1,4 @@
+import * as Sentry from '@sentry/react-native';
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { AppState, Platform, type AppStateStatus } from 'react-native';
 import * as WebBrowser from 'expo-web-browser';
@@ -41,6 +42,7 @@ import {
 } from '../shared/mobile-session';
 import { useToast } from './ToastContext';
 import { API_ENDPOINTS } from '../shared';
+import { isValidSentryUserId } from '../shared/sentry-scrub';
 import { checkHomeTimeZone, resetTimeZoneSync } from '../services/timeZoneSync';
 import {
   maybePromptDisplayNameSuggestion,
@@ -179,6 +181,10 @@ async function fetchSessionUser(): Promise<(AuthUser & { displayName?: string | 
   return stored ? tryDecodeJwtUser(stored) : null;
 }
 
+function syncMobileSentryUser(userId: string | null): void {
+  Sentry.setUser(isValidSentryUserId(userId) ? { id: userId } : null);
+}
+
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { showToast } = useToast();
   const [token, setToken] = useState<string | null>(null);
@@ -187,6 +193,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const userRef = useRef<AuthUser | null>(null);
   const tokenRef = useRef<string | null>(null);
+  const activeUserId = user?.userId ?? null;
+  useEffect(() => {
+    syncMobileSentryUser(activeUserId);
+  }, [activeUserId]);
   useEffect(() => {
     userRef.current = user;
     tokenRef.current = token;
