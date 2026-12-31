@@ -745,12 +745,12 @@ describe('Google Tasks sync engine and API', () => {
   });
 
   it('enforces per-user daily quota and retries queued deletes via cron', async () => {
-    const today = new Date().toISOString().slice(0, 10);
+    const now = Date.UTC(2026, 5, 15, 12, 0, 0);
+    const today = new Date(now).toISOString().slice(0, 10);
     await seedConnection(TEST_USER, {
       dailyCount: GOOGLE_TASKS_DAILY_USER_QUOTA,
       dailyDate: today,
     });
-    const now = Date.now();
     globalThis.fetch = vi.fn(async () => {
       throw new Error('Should not call Google when daily quota is exhausted');
     }) as typeof fetch;

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { findFirst } from './helpers/jsxTree';
 
 const mocks = vi.hoisted(() => {
@@ -377,9 +377,15 @@ function readRowIds(data: unknown): string[] {
 
 describe('CalendarScreen completed task filtering (#602)', () => {
   beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 5, 15, 12, 0, 0));
     mocks.resetHooks();
     mocks.queryState.isRefetching = false;
     mocks.queryState.refetch.mockReset().mockResolvedValue({});
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   it('excludes completed tasks from markedDates and default schedule', () => {
