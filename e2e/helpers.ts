@@ -61,6 +61,23 @@ export async function signInAs(
   return resolved;
 }
 
+export function formatSameDayReminderLocal(date: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T23:59`;
+}
+
+export async function getSameDayReminderLocal(page: Page): Promise<string> {
+  const { year, month, day } = await page.evaluate(() => {
+    const now = new Date();
+    return {
+      year: now.getFullYear(),
+      month: now.getMonth(),
+      day: now.getDate(),
+    };
+  });
+  return formatSameDayReminderLocal(new Date(year, month, day));
+}
+
 export async function addTask(page: Page, text: string): Promise<void> {
   await waitForHydration(page);
   const taskInput = page.getByPlaceholder('What needs to be done?');
