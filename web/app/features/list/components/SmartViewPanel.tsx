@@ -270,9 +270,13 @@ export function SmartViewPanel({
             const canEdit = task.canEdit !== false && !isOptimisticPending;
             const isSelected = Boolean(selectedIds?.has(task.id));
             const prio =
-              task.priority && task.priority !== 'none'
-                ? priorityConfig[task.priority as keyof typeof priorityConfig]
-                : null;
+              task.priority === 'low'
+                ? priorityConfig.low
+                : task.priority === 'medium'
+                  ? priorityConfig.medium
+                  : task.priority === 'high'
+                    ? priorityConfig.high
+                    : null;
             const isRunning = task.startedAt != null;
             const subtasks = subtasksByParentId?.[task.id] ?? [];
             const hasSubtasks = subtasks.length > 0;
@@ -311,19 +315,7 @@ export function SmartViewPanel({
                 <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3">
                   <div className="flex items-start gap-3 min-w-0 flex-1">
                     {isSelectionMode ? (
-                      <button
-                        type="button"
-                        role="checkbox"
-                        aria-checked={isSelected}
-                        aria-label={`Select "${task.text}"`}
-                        data-testid={`smart-view-select-checkbox-${task.id}`}
-                        disabled={!canEdit}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          if (!canEdit || !onToggleSelect) return;
-                          if (e.shiftKey) e.preventDefault();
-                          onToggleSelect(task.id, { shiftKey: e.shiftKey });
-                        }}
+                      <label
                         className={`mt-0.5 w-5 h-5 rounded border-2 flex items-center justify-center shrink-0 transition-colors ${
                           !canEdit
                             ? 'border-slate-700 bg-slate-800/40 opacity-40 cursor-not-allowed'
@@ -332,6 +324,20 @@ export function SmartViewPanel({
                               : 'border-slate-400 hover:border-themeAccentRing bg-slate-900/60 cursor-pointer'
                         }`}
                       >
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          aria-label={`Select "${task.text}"`}
+                          data-testid={`smart-view-select-checkbox-${task.id}`}
+                          disabled={!canEdit}
+                          onChange={() => {}}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (!canEdit || !onToggleSelect) return;
+                            onToggleSelect(task.id, { shiftKey: e.shiftKey });
+                          }}
+                          className="sr-only"
+                        />
                         {isSelected && (
                           <svg
                             className="w-3 h-3 text-white"
@@ -343,7 +349,7 @@ export function SmartViewPanel({
                             <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
                           </svg>
                         )}
-                      </button>
+                      </label>
                     ) : (
                       <div className="relative mt-0.5 shrink-0">
                         <button

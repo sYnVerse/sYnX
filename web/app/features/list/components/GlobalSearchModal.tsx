@@ -152,7 +152,7 @@ export function GlobalSearchModal({
   }
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) return undefined;
 
     const focusTimer = setTimeout(() => {
       inputRef.current?.focus();
@@ -168,7 +168,7 @@ export function GlobalSearchModal({
         if (!res.ok) {
           throw new Error('Failed to load tasks');
         }
-        return (await res.json()) as { todos?: GlobalSearchTodo[] };
+        return res.json<{ todos?: GlobalSearchTodo[] }>();
       })
       .then((data) => {
         if (!cancelled) {
@@ -255,7 +255,7 @@ export function GlobalSearchModal({
     <WebModal
       open={open}
       onRequestClose={onClose}
-      role="dialog"
+      asDialog
       aria-modal="true"
       aria-labelledby="global-search-title"
       panelClassName="max-w-xl w-full p-0 overflow-hidden"

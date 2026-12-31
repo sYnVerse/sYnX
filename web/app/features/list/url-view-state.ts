@@ -37,16 +37,20 @@ export function buildOpenInAppHref(options: {
   return buildTabDeepLink('tasks');
 }
 
-const VALID_SMART_VIEWS = new Set<SmartViewKind>(['today', 'upcoming', 'overdue', 'unscheduled']);
+function isSmartViewKind(value: string): value is SmartViewKind {
+  return (
+    value === 'today' || value === 'upcoming' || value === 'overdue' || value === 'unscheduled'
+  );
+}
 
 export function parseUrlView(search: string): ParsedUrlViewState {
   const view = new URLSearchParams(search).get('view');
   if (view === 'insights') {
     return { activeSmartView: null, activeTimeInsights: true };
   }
-  if (view && VALID_SMART_VIEWS.has(view as SmartViewKind)) {
+  if (view && isSmartViewKind(view)) {
     return {
-      activeSmartView: view as SmartViewKind,
+      activeSmartView: view,
       activeTimeInsights: false,
     };
   }

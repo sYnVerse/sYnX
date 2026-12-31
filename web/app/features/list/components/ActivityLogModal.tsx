@@ -1,6 +1,33 @@
 import { Suspense, useState } from 'react';
 import { Await, type FetcherWithComponents } from 'react-router';
-import { describeListActivityAction, type ListActivityEntry } from '@synx/shared';
+import {
+  describeListActivityAction,
+  type ListActivityAction,
+  type ListActivityEntry,
+} from '@synx/shared';
+
+const VALID_LIST_ACTIVITY_ACTIONS = new Set<string>([
+  'task_created',
+  'task_edited',
+  'task_completed',
+  'task_uncompleted',
+  'task_deleted',
+  'clear_completed',
+  'list_renamed',
+  'list_settings_changed',
+  'list_archived',
+  'list_unarchived',
+  'list_deleted',
+  'delete_requested',
+  'delete_approved',
+  'delete_declined',
+  'gift_claimed',
+  'gift_unclaimed',
+]);
+
+function isListActivityAction(value: string): value is ListActivityAction {
+  return VALID_LIST_ACTIVITY_ACTIONS.has(value);
+}
 import { WebModal } from '~/components/WebModal';
 import { formatActivityWhen } from '../format';
 
@@ -76,9 +103,8 @@ export function ActivityLogModal({
 
 function ActivityLogLoadingSkeleton() {
   return (
-    <div
-      className="max-h-[60vh] overflow-y-auto pr-1 space-y-3 custom-scrollbar mb-4 animate-pulse"
-      role="status"
+    <output
+      className="block max-h-[60vh] overflow-y-auto pr-1 space-y-3 custom-scrollbar mb-4 animate-pulse"
       aria-label="Loading activity"
     >
       {[1, 2, 3].map((i) => (
@@ -93,8 +119,62 @@ function ActivityLogLoadingSkeleton() {
           <div className="h-2.5 bg-white/5 rounded w-44" />
         </div>
       ))}
-    </div>
+    </output>
   );
+}
+
+function getOptionalString(record: object, key: string): string | null {
+  if (!(key in record)) return null;
+  const value: unknown = Reflect.get(record, key);
+  return typeof value === 'string' ? value : null;
+}
+
+function parseActivityEntry(item: unknown): ListActivityEntry | null {
+  if (typeof item !== 'object' || item === null) return null;
+  const id = getOptionalString(item, 'id');
+  const listId = getOptionalString(item, 'listId');
+  const action = getOptionalString(item, 'action');
+  const actorId = getOptionalString(item, 'actorId');
+  const actorType = getOptionalString(item, 'actorType');
+  const actorLabel = getOptionalString(item, 'actorLabel');
+  const createdAt: unknown = 'createdAt' in item ? Reflect.get(item, 'createdAt') : undefined;
+  if (
+    id === null ||
+    listId === null ||
+    action === null ||
+    !isListActivityAction(action) ||
+    actorId === null ||
+    (actorType !== 'owner' && actorType !== 'collaborator' && actorType !== 'guest') ||
+    actorLabel === null ||
+    typeof createdAt !== 'number'
+  ) {
+    return null;
+  }
+  return {
+    id,
+    listId,
+    taskId: getOptionalString(item, 'taskId'),
+    action,
+    actorId,
+    actorType,
+    actorLabel,
+    summary: getOptionalString(item, 'summary'),
+    clientIp: getOptionalString(item, 'clientIp'),
+    userAgent: getOptionalString(item, 'userAgent'),
+    createdAt,
+  };
+}
+
+function parseActivityFetcherEntries(rawData: unknown): ListActivityEntry[] | null {
+  if (typeof rawData !== 'object' || rawData === null) return null;
+  if (!('success' in rawData) || rawData.success !== true) return null;
+  if (!('entries' in rawData) || !Array.isArray(rawData.entries)) return null;
+  const parsed: ListActivityEntry[] = [];
+  for (const item of rawData.entries as unknown[]) {
+    const entry = parseActivityEntry(item);
+    if (entry) parsed.push(entry);
+  }
+  return parsed;
 }
 
 function ActivityLogContent({
@@ -119,13 +199,11 @@ function ActivityLogContent({
   const [syncedFetcherData, setSyncedFetcherData] = useState(activityFetcher.data);
   if (activityFetcher.state === 'idle' && activityFetcher.data !== syncedFetcherData) {
     setSyncedFetcherData(activityFetcher.data);
-    const data = activityFetcher.data as
-      | { success?: boolean; entries?: ListActivityEntry[] }
-      | undefined;
-    if (data?.success && Array.isArray(data.entries)) {
+    const nextEntries = parseActivityFetcherEntries(activityFetcher.data);
+    if (nextEntries) {
       const seen = new Set(entries.map((e) => e.id));
-      setEntries([...entries, ...data.entries.filter((e) => !seen.has(e.id))]);
-      setHasMore(data.entries.length >= 50);
+      setEntries([...entries, ...nextEntries.filter((e) => !seen.has(e.id))]);
+      setHasMore(nextEntries.length >= 50);
     }
   }
 
@@ -174,7 +252,7 @@ function ActivityLogContent({
           onClick={() => {
             const oldest = entries[entries.length - 1]?.createdAt;
             if (oldest == null) return;
-            activityFetcher.submit(
+            void activityFetcher.submit(
               {
                 intent: 'listActivity',
                 listId: activeListId || '',

@@ -89,7 +89,7 @@ function WishlistItemModalBody({
         credentials: 'include',
         body: JSON.stringify({ url: cleanedUrl }),
       });
-      const data = (await res.json()) as UnfurlWishlistResult;
+      const data = await res.json<UnfurlWishlistResult>();
       if (data.url) {
         setItemUrl(data.url);
       }

@@ -66,8 +66,11 @@ function submitFetcherSafely(
 ): Promise<void> {
   try {
     const result = submitFn(payload, action ? { method: 'post', action } : { method: 'post' });
-    return result && typeof (result as Promise<void>).then === 'function'
-      ? (result as Promise<void>)
+    return result !== null &&
+      (typeof result === 'object' || typeof result === 'function') &&
+      'then' in result &&
+      typeof result.then === 'function'
+      ? Promise.resolve(result).then(() => undefined)
       : Promise.resolve();
   } catch (err) {
     return Promise.reject(err);

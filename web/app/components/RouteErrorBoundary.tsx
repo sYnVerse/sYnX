@@ -71,14 +71,16 @@ function extractResponseDetail(data: unknown): string | null {
     }
     return trimmed;
   }
-  if (data && typeof data === 'object') {
-    const record = data as Record<string, unknown>;
-    for (const key of ['error', 'message'] as const) {
-      if (typeof record[key] === 'string' && record[key].trim()) {
-        const trimmed = record[key].trim();
-        return isFrameworkDebugString(trimmed) ? null : trimmed;
-      }
-    }
+  if (!data || typeof data !== 'object') {
+    return null;
+  }
+  for (const key of ['error', 'message'] as const) {
+    if (!(key in data)) continue;
+    const value: unknown = Reflect.get(data, key);
+    if (typeof value !== 'string') continue;
+    const trimmed = value.trim();
+    if (!trimmed) continue;
+    return isFrameworkDebugString(trimmed) ? null : trimmed;
   }
   return null;
 }
@@ -124,7 +126,7 @@ export function describeRouteError(
   preset: RouteErrorPreset = 'root',
 ): DescribedRouteError {
   if (isRouteErrorResponse(error)) {
-    const isInternal = (error as { internal?: boolean }).internal === true;
+    const isInternal = 'internal' in error && error.internal === true;
     const detail = isInternal ? null : extractResponseDetail(error.data);
     return describeHttpError(error.status, error.statusText, detail, preset);
   }

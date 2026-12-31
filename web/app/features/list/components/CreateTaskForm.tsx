@@ -99,7 +99,7 @@ export function CreateTaskForm({
   }
 
   useEffect(() => {
-    if (!canEdit) return;
+    if (!canEdit) return undefined;
     let timer: ReturnType<typeof setTimeout>;
     const tick = () => {
       setNow(Date.now());
@@ -209,7 +209,7 @@ export function CreateTaskForm({
       className="shrink-0 mb-3 full:mb-6"
       onFocus={() => setIsFocusedWithin(true)}
       onBlur={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+        if (!e.currentTarget.contains(e.relatedTarget)) {
           setIsFocusedWithin(false);
         }
       }}
@@ -281,7 +281,7 @@ export function CreateTaskForm({
           resetFormAfterOptimisticCreate();
           return;
         }
-        createFetcher.submit(
+        void createFetcher.submit(
           submitData,
           targetAction ? { method: 'post', action: targetAction } : { method: 'post' },
         );
@@ -391,7 +391,10 @@ export function CreateTaskForm({
               value={effectivePriority}
               onChange={(e) => {
                 setManualPrioritySet(true);
-                setNewPriority(e.target.value as 'low' | 'medium' | 'high' | 'none');
+                const val = e.target.value;
+                if (val === 'none' || val === 'low' || val === 'medium' || val === 'high') {
+                  setNewPriority(val);
+                }
               }}
               className="h-full w-full max-w-full rounded-xl bg-white/[0.04] border border-white/[0.06] text-slate-350 text-xs px-3 py-2.5 full:py-3 focus:outline-none focus:ring-1 focus:ring-themeAccentRing/50 transition-all duration-200 cursor-pointer appearance-none bg-slate-900 pr-6"
             >
@@ -506,9 +509,8 @@ export function CreateTaskForm({
       </div>
 
       {chips.length > 0 && (
-        <div
-          className="mt-2 flex flex-wrap gap-1.5"
-          role="group"
+        <fieldset
+          className="mt-2 flex flex-wrap gap-1.5 border-0 p-0 m-0"
           aria-label="Detected task details"
         >
           {chips.map((chip) => (
@@ -531,7 +533,7 @@ export function CreateTaskForm({
               </span>
             </button>
           ))}
-        </div>
+        </fieldset>
       )}
 
       {!canSetReminders && (

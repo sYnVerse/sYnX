@@ -39,7 +39,7 @@ export function GuestImportModal({
         if (!isImporting) onSkip();
       }}
       dismissible={false}
-      role="dialog"
+      asDialog
       aria-modal="true"
       aria-labelledby="guest-import-modal-title"
       panelClassName="max-w-md w-full shadow-2xl p-6"

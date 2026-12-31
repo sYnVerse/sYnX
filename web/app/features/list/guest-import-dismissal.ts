@@ -13,13 +13,17 @@ function isDefaultEmptyList(gList: { name?: unknown; todos?: unknown }): boolean
  * prompting the user to import after sign-in (ignoring an untouched empty
  * default "My Tasks" list).
  */
+function isGuestListRecord(item: unknown): item is GuestList {
+  return typeof item === 'object' && item !== null;
+}
+
 export function parseImportableGuestLists(raw: string | null | undefined): GuestList[] {
   if (!raw) return [];
   try {
-    const parsed = JSON.parse(raw) as unknown;
+    const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed) || parsed.length === 0) return [];
-    return parsed.filter((item): item is GuestList =>
-      Boolean(item && typeof item === 'object' && !isDefaultEmptyList(item as GuestList)),
+    return parsed.filter(
+      (item): item is GuestList => isGuestListRecord(item) && !isDefaultEmptyList(item),
     );
   } catch {
     return [];
@@ -56,8 +60,8 @@ export function removeImportedGuestLists(
   try {
     const parsed = JSON.parse(raw) as unknown;
     if (!Array.isArray(parsed)) return null;
-    const remaining = parsed.filter((item): item is GuestList =>
-      Boolean(item && typeof item === 'object' && !importedSet.has(String((item as GuestList).id))),
+    const remaining = parsed.filter(
+      (item): item is GuestList => isGuestListRecord(item) && !importedSet.has(item.id),
     );
     const stillImportable = remaining.filter((item) => !isDefaultEmptyList(item));
     return stillImportable.length > 0 ? JSON.stringify(remaining) : null;
@@ -74,7 +78,7 @@ export function parseDismissedImportSignatures(
     const parsed = JSON.parse(raw) as unknown;
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
     const out: Record<string, string> = {};
-    for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+    for (const [k, v] of Object.entries(parsed)) {
       if (typeof v === 'string' && v) out[k] = v;
     }
     return out;

@@ -11,9 +11,17 @@ const CANONICAL_URL = `${SITE_URL}/download/android`;
 
 function tryGetEnv(context: unknown): Record<string, string | undefined> | null {
   try {
-    return (
-      (getCloudflareContext(context).env as unknown as Record<string, string | undefined>) ?? null
-    );
+    const env: unknown = getCloudflareContext(context).env;
+    if (typeof env === 'object' && env !== null) {
+      const record: Record<string, string | undefined> = {};
+      for (const [k, v] of Object.entries(env)) {
+        if (typeof v === 'string' || v === undefined) {
+          record[k] = v;
+        }
+      }
+      return record;
+    }
+    return null;
   } catch {
     return null;
   }

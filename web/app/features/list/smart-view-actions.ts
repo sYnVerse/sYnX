@@ -40,15 +40,22 @@ async function handleCompleteConflict(
   task: SmartViewTask,
   callbacks: CompleteSmartViewTaskCallbacks,
 ): Promise<void> {
-  const errData = (await res.json().catch(() => null)) as {
-    code?: string;
-    openSubtaskCount?: number;
-    pendingDeleteCount?: number;
-  } | null;
-  if (errData?.code === 'open_subtasks' && callbacks.onOpenSubtasksError) {
-    const openCount = typeof errData.openSubtaskCount === 'number' ? errData.openSubtaskCount : 1;
+  const rawErr: unknown = await res.json().catch(() => null);
+  const errData = typeof rawErr === 'object' && rawErr !== null ? rawErr : null;
+  if (
+    errData &&
+    'code' in errData &&
+    errData.code === 'open_subtasks' &&
+    callbacks.onOpenSubtasksError
+  ) {
+    const openCount =
+      'openSubtaskCount' in errData && typeof errData.openSubtaskCount === 'number'
+        ? errData.openSubtaskCount
+        : 1;
     const pendingDeleteCount =
-      typeof errData.pendingDeleteCount === 'number' ? errData.pendingDeleteCount : undefined;
+      'pendingDeleteCount' in errData && typeof errData.pendingDeleteCount === 'number'
+        ? errData.pendingDeleteCount
+        : undefined;
     callbacks.onOpenSubtasksError(task, openCount, pendingDeleteCount);
     return;
   }
@@ -99,10 +106,26 @@ export async function completeSmartViewTask(
       return;
     }
 
-    const data = (await res.json().catch(() => null)) as {
-      completion?: CompletionSummary | null;
-    } | null;
-    maybeNotifyForgottenTimer(task, data, callbacks.onForgottenTimer);
+    const rawData: unknown = await res.json().catch(() => null);
+    let completion: CompletionSummary | null | undefined;
+    if (
+      typeof rawData === 'object' &&
+      rawData !== null &&
+      'completion' in rawData &&
+      typeof rawData.completion === 'object' &&
+      rawData.completion !== null &&
+      'id' in rawData.completion &&
+      typeof rawData.completion.id === 'string' &&
+      'durationSeconds' in rawData.completion &&
+      (rawData.completion.durationSeconds === null ||
+        typeof rawData.completion.durationSeconds === 'number')
+    ) {
+      completion = {
+        id: rawData.completion.id,
+        durationSeconds: rawData.completion.durationSeconds,
+      };
+    }
+    maybeNotifyForgottenTimer(task, { completion }, callbacks.onForgottenTimer);
     callbacks.onSuccess();
   } catch {
     callbacks.onError("Couldn't update task");
@@ -177,7 +200,7 @@ export async function saveSmartViewBatchEdit(
       ...(input.updateRecurrenceAnchor !== undefined
         ? { updateRecurrenceAnchor: input.updateRecurrenceAnchor }
         : {}),
-      ...(input.changes as Record<string, unknown>),
+      ...input.changes,
     });
     return;
   }

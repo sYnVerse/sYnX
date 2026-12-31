@@ -74,7 +74,7 @@ export function SignOutConfirmModal({
       open={Boolean(pendingSignOut)}
       onRequestClose={onCancel}
       dismissible={false}
-      role="dialog"
+      asDialog
       aria-modal={true}
       aria-labelledby="sign-out-unsaved-title"
       zIndexClassName="z-[60]"

@@ -29,7 +29,7 @@ export const action = async ({ request, context }: Route.ActionArgs) => {
   const contentType = request.headers.get('Content-Type') || '';
   if (contentType.includes('application/json')) {
     try {
-      const body = (await request.json()) as { targetUserId?: unknown } | null;
+      const body = await request.json<{ targetUserId?: unknown } | null>();
       if (typeof body?.targetUserId === 'string') {
         targetUserId = body.targetUserId.trim();
       }

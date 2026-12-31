@@ -53,11 +53,11 @@ test.describe('Web recurrence anchor scope (#435)', () => {
     await expect(scopeGroup1).toBeVisible();
     const updateRadio1 = scopeGroup1.getByRole('radio', { name: 'Update recurring schedule' });
     const oneOffRadio1 = scopeGroup1.getByRole('radio', { name: 'This occurrence only' });
-    await expect(updateRadio1).toHaveAttribute('aria-checked', 'true');
-    await expect(oneOffRadio1).toHaveAttribute('aria-checked', 'false');
+    await expect(updateRadio1).toBeChecked();
+    await expect(oneOffRadio1).not.toBeChecked();
 
     await oneOffRadio1.click();
-    await expect(oneOffRadio1).toHaveAttribute('aria-checked', 'true');
+    await expect(oneOffRadio1).toBeChecked();
     await dialog.getByRole('button', { name: 'Save Changes' }).click();
     await expect(dialog).not.toBeVisible();
 
@@ -100,7 +100,7 @@ test.describe('Web recurrence anchor scope (#435)', () => {
     await expect(scopeGroup2).toBeVisible();
     await expect(
       scopeGroup2.getByRole('radio', { name: 'Update recurring schedule' }),
-    ).toHaveAttribute('aria-checked', 'true');
+    ).toBeChecked();
     await dialog.getByRole('button', { name: 'Save Changes' }).click();
     await expect(dialog).not.toBeVisible();
 

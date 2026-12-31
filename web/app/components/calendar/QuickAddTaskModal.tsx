@@ -133,7 +133,7 @@ export function QuickAddTaskModal({
       !quickState.matchedListId.startsWith('guest_')
         ? href('/:id', { id: quickState.matchedListId })
         : undefined;
-    fetcher.submit(
+    void fetcher.submit(
       submitData,
       targetAction ? { method: 'post', action: targetAction } : { method: 'post' },
     );
@@ -192,9 +192,8 @@ export function QuickAddTaskModal({
               className="w-full rounded-xl bg-white/[0.04] border border-white/[0.06] text-slate-200 placeholder-slate-500 px-4 py-2.5 text-xs focus:outline-none focus:ring-1 focus:ring-themeAccentRing/50 transition duration-200"
             />
             {quickState.chips.length > 0 && (
-              <div
-                className="mt-1.5 flex flex-wrap gap-1.5"
-                role="group"
+              <fieldset
+                className="mt-1.5 flex flex-wrap gap-1.5 border-0 p-0 m-0"
                 aria-label="Detected task details"
               >
                 {quickState.chips.map((chip) => (
@@ -217,7 +216,7 @@ export function QuickAddTaskModal({
                     </span>
                   </button>
                 ))}
-              </div>
+              </fieldset>
             )}
           </div>
 

@@ -26,6 +26,23 @@ export interface ListActionContext {
 
 export type ListActionHandler = (ctx: ListActionContext) => unknown;
 
+export function getFormString(formData: FormData, key: string): string {
+  const value = formData.get(key);
+  return typeof value === 'string' ? value : '';
+}
+
+export function getOptionalFormString(formData: FormData, key: string): string | undefined {
+  const value = formData.get(key);
+  return typeof value === 'string' ? value : undefined;
+}
+
+export function parsePriorityLevel(raw: unknown): 'low' | 'medium' | 'high' | 'none' {
+  if (raw === 'low' || raw === 'medium' || raw === 'high' || raw === 'none') {
+    return raw;
+  }
+  return 'none';
+}
+
 export function parseConcurrencyOptions<
   TSchema extends v.BaseSchema<unknown, unknown, v.BaseIssue<unknown>>,
 >(

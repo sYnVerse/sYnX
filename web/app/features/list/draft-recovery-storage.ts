@@ -76,11 +76,7 @@ export function removeRecoveredDraftFromStorage(
 }
 
 function isNonGuestDraftStorageKey(key: string | null): key is string {
-  return (
-    Boolean(key) &&
-    isRecoveredDraftStorageKey(key as string) &&
-    !isGuestRecoveredDraftStorageKey(key as string)
-  );
+  return key !== null && isRecoveredDraftStorageKey(key) && !isGuestRecoveredDraftStorageKey(key);
 }
 
 function countAllNonGuestDrafts(now: number): number {
@@ -267,22 +263,28 @@ export function useTaskDraftAutoSave(options: UseTaskDraftAutoSaveOptions) {
   }, [cancelPendingSave]);
 
   useEffect(() => {
-    if (!enabled || !isDirty) return;
+    if (!enabled || !isDirty) return undefined;
     return subscribeDraftFlushListeners(flushNow);
   }, [enabled, isDirty, flushNow]);
 
+  const savedChangeKeyRef = useRef<string | null>(null);
   useEffect(() => {
     cancelPendingSave();
-    if (!enabled) return;
+    if (!enabled) return undefined;
     if (!isDirty) {
+      savedChangeKeyRef.current = null;
       if (autoSavedByUsRef.current && !preserveExistingDraft) {
         autoSavedByUsRef.current = false;
         clearDraftFromTarget(latestRef.current.onClearDraft, fallbackStorageKey, todoId);
       }
-      return;
+      return undefined;
+    }
+    if (savedChangeKeyRef.current === changeKey) {
+      return undefined;
     }
     timerRef.current = setTimeout(() => {
       timerRef.current = null;
+      savedChangeKeyRef.current = changeKey;
       flushNow();
     }, debounceMs);
     return () => cancelPendingSave();

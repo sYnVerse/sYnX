@@ -255,12 +255,13 @@ describe('WebModal', () => {
 
   it('forwards aria attributes and children to the panel', () => {
     const { tree, marker } = renderDialog({
-      role: 'dialog',
+      asDialog: true,
       'aria-modal': 'true',
       'aria-labelledby': 'dlg-title',
     });
-    const panel = findAll(tree, (el) => el.props.role === 'dialog')[0];
+    const panel = findAll(tree, (el) => el.type === 'dialog')[0];
     expect(panel).toBeDefined();
+    expect(panel.props.open).toBe(true);
     expect(panel.props['aria-modal']).toBe('true');
     expect(panel.props['aria-labelledby']).toBe('dlg-title');
     expect(findAll(panel, (el) => Object.is(el, marker))).toHaveLength(1);
@@ -272,9 +273,9 @@ describe('UnsavedChangesModal', () => {
     const { tree } = renderPrompt();
     expect(dismissButton(tree)).toBeUndefined();
     expect(keydownListeners).toHaveLength(0);
-    const modal = findFirst(tree, (el) => el.props.role === 'dialog');
+    const modal = findFirst(tree, (el) => el.type === 'dialog');
     expect(modal).not.toBeNull();
-    expect(modal!.props.role).toBe('dialog');
+    expect(modal!.props.open).toBe(true);
     expect(modal!.props['aria-modal']).toBe('true');
   });
 

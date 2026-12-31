@@ -68,11 +68,14 @@ function isInsideContentEditable(el: EditableElementLike): boolean {
  * Returns true when the event target is a form control or contenteditable element
  * where single-key shortcuts must be suppressed.
  */
+function isEditableElementLike(target: object): target is EditableElementLike {
+  return 'tagName' in target || 'isContentEditable' in target || 'getAttribute' in target;
+}
+
 export function isEditableTarget(target: EventTarget | null): boolean {
-  if (!target || typeof target !== 'object') return false;
-  const el = target as EditableElementLike;
-  if (hasEditableTag(el) || el.isContentEditable) return true;
-  return hasContentEditableAttribute(el) || isInsideContentEditable(el);
+  if (!target || typeof target !== 'object' || !isEditableElementLike(target)) return false;
+  if (hasEditableTag(target) || target.isContentEditable) return true;
+  return hasContentEditableAttribute(target) || isInsideContentEditable(target);
 }
 
 /**
@@ -240,7 +243,7 @@ export function useKeyboardShortcuts({
   });
 
   useEffect(() => {
-    if (!enabled || typeof document === 'undefined') return;
+    if (!enabled || typeof document === 'undefined') return undefined;
 
     const handleKeyDown = (e: KeyboardEvent) => {
       const domModalOpen = hasOpenModalInDom(document);

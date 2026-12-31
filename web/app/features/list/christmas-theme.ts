@@ -117,8 +117,7 @@ const subscribeDocumentHidden = (onStoreChange: () => void) => {
   return () => document.removeEventListener('visibilitychange', onStoreChange);
 };
 
-const getDocumentHiddenSnapshot = () =>
-  typeof document !== 'undefined' ? Boolean(document.hidden) : false;
+const getDocumentHiddenSnapshot = () => (typeof document !== 'undefined' ? document.hidden : false);
 
 export function useDocumentHidden(): boolean {
   return useSyncExternalStore(

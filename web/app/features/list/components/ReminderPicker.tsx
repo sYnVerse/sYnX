@@ -41,7 +41,7 @@ export function ReminderPicker({ todo }: { todo: Todo }) {
     if (!isLoggedIn) {
       onGuestAction('updateReminder', { id: todo.id, reminderAt: timeMs });
     }
-    fetcher.submit(
+    void fetcher.submit(
       {
         intent: 'updateReminder',
         id: todo.id,
@@ -56,7 +56,7 @@ export function ReminderPicker({ todo }: { todo: Todo }) {
     if (!isLoggedIn) {
       onGuestAction('updateReminder', { id: todo.id, reminderAt: undefined });
     }
-    fetcher.submit(
+    void fetcher.submit(
       {
         intent: 'updateReminder',
         id: todo.id,
@@ -75,7 +75,7 @@ export function ReminderPicker({ todo }: { todo: Todo }) {
     if (!isLoggedIn) {
       onGuestAction('updateReminder', { id: todo.id, reminderAt: timeMs });
     }
-    fetcher.submit(
+    void fetcher.submit(
       {
         intent: 'updateReminder',
         id: todo.id,

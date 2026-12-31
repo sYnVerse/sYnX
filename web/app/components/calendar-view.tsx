@@ -49,6 +49,15 @@ interface CalendarViewProps {
   onOpenAllListsUnscheduled?: () => void;
 }
 
+function getLocalDateString(timestamp?: number): string {
+  if (!timestamp) return '';
+  const date = new Date(timestamp);
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
 export function CalendarView({
   todos,
   activeListId,
@@ -87,7 +96,11 @@ export function CalendarView({
   // onGuestAction as well as the server (which ignores them). Guests on
   // someone else's shared list can't schedule tasks there.
   const { isLoggedIn, canSetReminders, onGuestAction } = useContext(GuestContext);
-  const [loggedTodaySeconds, setLoggedTodaySeconds] = useState(0);
+  const [loggedTodayState, setLoggedTodayState] = useState<{
+    signature: string;
+    seconds: number;
+  }>({ signature: '', seconds: 0 });
+  const loggedTodaySeconds = loggedTodayState.seconds;
 
   const completedTasksSignature = useMemo(() => {
     const completedIds = todos
@@ -98,18 +111,21 @@ export function CalendarView({
   }, [todos]);
 
   useEffect(() => {
-    if (!isLoggedIn) return;
+    if (!isLoggedIn) return undefined;
     const controller = new AbortController();
     let cancelled = false;
     const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
     const params = new URLSearchParams({ range: '7d' });
     if (tz) params.set('tz', tz);
     callWebApi(API_ENDPOINTS.stats.time(params), { signal: controller.signal })
-      .then(async (res) => (res.ok ? ((await res.json()) as TimeStatsResponse) : null))
+      .then(async (res) => (res.ok ? res.json<TimeStatsResponse>() : null))
       .then((data) => {
         if (cancelled || !data?.dailySeries?.length) return;
         const last = data.dailySeries[data.dailySeries.length - 1];
-        setLoggedTodaySeconds(last?.totalSeconds ?? 0);
+        setLoggedTodayState({
+          signature: completedTasksSignature,
+          seconds: last?.totalSeconds ?? 0,
+        });
       })
       .catch(() => {});
     return () => {
@@ -143,15 +159,18 @@ export function CalendarView({
   // recomputes when the pending toggle actually changes.
   const isPendingSetCompleted =
     fetcher.state !== 'idle' && fetcher.formData?.get('intent') === 'setCompleted';
-  const pendingCompleteId = isPendingSetCompleted ? String(fetcher.formData?.get('id') || '') : '';
+  const rawPendingCompleteId = isPendingSetCompleted ? fetcher.formData?.get('id') : null;
+  const pendingCompleteId = typeof rawPendingCompleteId === 'string' ? rawPendingCompleteId : '';
   const pendingCompleted = isPendingSetCompleted && fetcher.formData?.get('completed') === 'true';
 
-  const timerIntent =
-    timerFetcher.state !== 'idle' ? String(timerFetcher.formData?.get('intent') || '') : '';
-  const pendingTimerId =
+  const rawTimerIntent =
+    timerFetcher.state !== 'idle' ? timerFetcher.formData?.get('intent') : null;
+  const timerIntent = typeof rawTimerIntent === 'string' ? rawTimerIntent : '';
+  const rawPendingTimerId =
     timerIntent === 'start' || timerIntent === 'cancelStart'
-      ? String(timerFetcher.formData?.get('id') || '')
-      : '';
+      ? timerFetcher.formData?.get('id')
+      : null;
+  const pendingTimerId = typeof rawPendingTimerId === 'string' ? rawPendingTimerId : '';
   const rawPendingStartedAt =
     timerIntent === 'start' ? Number(timerFetcher.formData?.get('startedAt') || 0) : null;
 
@@ -315,16 +334,6 @@ export function CalendarView({
     });
   }, [currentYear, currentMonth]);
 
-  // Helper to convert timestamp to local YYYY-MM-DD string
-  const getLocalDateString = (timestamp?: number) => {
-    if (!timestamp) return '';
-    const date = new Date(timestamp);
-    const y = date.getFullYear();
-    const m = String(date.getMonth() + 1).padStart(2, '0');
-    const d = String(date.getDate()).padStart(2, '0');
-    return `${y}-${m}-${d}`;
-  };
-
   // Categorize todos into Scheduled (group by day) and Unscheduled
   // Exclude subtasks (todos with parentId) from main rendering, as they render inside their parents
   const { scheduledMap, unscheduledList } = useMemo(() => {
@@ -383,7 +392,7 @@ export function CalendarView({
         updateRecurrenceAnchor: false,
       });
     }
-    fetcher.submit(
+    void fetcher.submit(
       {
         intent: 'updateReminder',
         id: todoId,
@@ -402,7 +411,7 @@ export function CalendarView({
     if (!isLoggedIn) {
       onGuestAction('updateReminder', { id: todoId, reminderAt: undefined });
     }
-    fetcher.submit(
+    void fetcher.submit(
       {
         intent: 'updateReminder',
         id: todoId,
@@ -426,7 +435,7 @@ export function CalendarView({
     if (!isLoggedIn) {
       onGuestAction('setCompleted', { id: todoId, completed: nextCompleted });
     }
-    fetcher.submit(
+    void fetcher.submit(
       {
         intent: 'setCompleted',
         id: todoId,
@@ -446,7 +455,7 @@ export function CalendarView({
       if (!isLoggedIn) {
         onGuestAction('cancelStart', { id: todo.id });
       }
-      timerFetcher.submit(
+      void timerFetcher.submit(
         {
           intent: 'cancelStart',
           id: todo.id,
@@ -458,7 +467,7 @@ export function CalendarView({
       if (!isLoggedIn) {
         onGuestAction('start', { id: todo.id, startedAt: nowMs });
       }
-      timerFetcher.submit(
+      void timerFetcher.submit(
         {
           intent: 'start',
           id: todo.id,
@@ -477,9 +486,11 @@ export function CalendarView({
         <div className="flex items-center justify-between gap-4 mb-4 pb-3 border-b border-themeBorder">
           <div className="flex items-center gap-1.5">
             <button
+              type="button"
               onClick={handlePrevMonth}
               className="p-1.5 rounded-lg border border-themeBorder bg-white/[0.02] hover:bg-themeCardHover text-slate-400 hover:text-white transition cursor-pointer flex items-center justify-center"
               title="Previous Month"
+              aria-label="Previous Month"
             >
               <svg
                 className="w-4 h-4"
@@ -492,9 +503,11 @@ export function CalendarView({
               </svg>
             </button>
             <button
+              type="button"
               onClick={handleNextMonth}
               className="p-1.5 rounded-lg border border-themeBorder bg-white/[0.02] hover:bg-themeCardHover text-slate-400 hover:text-white transition cursor-pointer flex items-center justify-center"
               title="Next Month"
+              aria-label="Next Month"
             >
               <svg
                 className="w-4 h-4"
@@ -587,9 +600,11 @@ export function CalendarView({
                     {/* Plus button to quick-add (adds a dated task, so not for guests on shared lists) */}
                     {canSetReminders && (
                       <button
+                        type="button"
                         onClick={() => canEdit && setQuickAddDate(date)}
                         className="opacity-0 group-hover:opacity-100 text-slate-500 hover:text-themeAccentText hover:bg-white/[0.04] p-0.5 rounded transition duration-150 cursor-pointer flex items-center justify-center"
                         title="Add task on this day"
+                        aria-label="Add task on this day"
                       >
                         <svg
                           className="w-3.5 h-3.5"

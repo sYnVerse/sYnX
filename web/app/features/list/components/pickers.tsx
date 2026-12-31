@@ -8,6 +8,7 @@ import {
   extractCustomRecurrenceParts,
   formatRecurrenceLabel,
   normalizeCustomRecurrence,
+  normalizeRecurrence,
   type CustomRecurrenceUnit,
   type RecurrencePattern,
 } from '@synx/shared';
@@ -106,7 +107,11 @@ export function RecurrencePicker({
   const [customUnit, setCustomUnit] = useState<CustomRecurrenceUnit>(initialCustom.unit);
   const buttonRef = useRef<HTMLButtonElement>(null);
 
-  const optimisticRecurrence = fetcher.formData?.get('recurrence') as RecurrencePattern | null;
+  const rawOptimisticRecurrence = fetcher.formData?.get('recurrence');
+  const optimisticRecurrence =
+    typeof rawOptimisticRecurrence === 'string'
+      ? normalizeRecurrence(rawOptimisticRecurrence)
+      : null;
   const displayRecurrence = optimisticRecurrence || currentRecurrence;
 
   const recurrenceEmoji: Record<string, string> = {
@@ -121,7 +126,7 @@ export function RecurrencePicker({
     if (!isLoggedIn) {
       onGuestAction('updateRecurrence', { id: todoId, recurrence: next });
     }
-    fetcher.submit(
+    void fetcher.submit(
       { intent: 'updateRecurrence', id: todoId, recurrence: next },
       { method: 'post' },
     );
@@ -196,7 +201,12 @@ export function RecurrencePicker({
             />
             <select
               value={customUnit}
-              onChange={(e) => setCustomUnit(e.target.value as CustomRecurrenceUnit)}
+              onChange={(e) => {
+                const val = e.target.value;
+                if (val === 'days' || val === 'weeks' || val === 'months' || val === 'years') {
+                  setCustomUnit(val);
+                }
+              }}
               aria-label="Custom repeat unit"
               className="flex-1 rounded-md bg-slate-900 border border-white/[0.1] px-1.5 py-1 text-xs text-slate-200 focus:outline-none focus:ring-1 focus:ring-themeAccentRing/50"
             >
@@ -291,7 +301,7 @@ export function DurationPicker({
                 if (!isLoggedIn) {
                   onGuestAction('updateDuration', { id: todoId, durationMinutes: null });
                 }
-                fetcher.submit(
+                void fetcher.submit(
                   { intent: 'updateDuration', id: todoId, durationMinutes: '' },
                   { method: 'post' },
                 );
@@ -317,7 +327,7 @@ export function DurationPicker({
                 if (!isLoggedIn) {
                   onGuestAction('updateDuration', { id: todoId, durationMinutes: mins });
                 }
-                fetcher.submit(
+                void fetcher.submit(
                   { intent: 'updateDuration', id: todoId, durationMinutes: String(mins) },
                   { method: 'post' },
                 );
