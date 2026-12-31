@@ -1,10 +1,21 @@
 import type { ReleaseNote } from '@synx/shared/changelog';
 
-export const WEB_VERSION = 'v7.9.2';
+export const WEB_VERSION = 'v7.9.3';
 
 export const WEB_CHANGELOG: ReleaseNote[] = [
   {
     version: WEB_VERSION,
+    date: '2026-12-30',
+    title: "What's new?",
+    changes: [
+      {
+        type: 'IMPR',
+        text: 'Improved PWA installability for Microsoft Edge and mobile browsers with a lightweight non-caching service worker and richer app manifest screenshots.',
+      },
+    ],
+  },
+  {
+    version: 'v7.9.2',
     date: '2026-12-29',
     title: "What's new?",
     changes: [
