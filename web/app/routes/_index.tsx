@@ -250,7 +250,7 @@ export default function Index() {
     // Softly sync client-side route without triggering a document navigation
     const qs = buildIndexForwardSearch(location.search);
     const target = href('/:id', { id: activeListId });
-    navigate(qs ? `${target}?${qs}` : target, { replace: true });
+    void navigate(qs ? `${target}?${qs}` : target, { replace: true });
   }, [navigate, shouldRedirectToList, activeListId, location.search]);
 
   return <TodoPage isIndexRedirecting={shouldRedirectToList} />;

@@ -11,13 +11,13 @@ interface UseWebMcpToolsOptions {
 export function useWebMcpTools({ activeListId, todos, createFetcher }: UseWebMcpToolsOptions) {
   const submitCreate = createFetcher.submit;
   useEffect(() => {
-    if (typeof window === 'undefined') return;
+    if (typeof window === 'undefined') return undefined;
     const nav = window.navigator as Navigator & {
       modelContext?: {
         registerTool?: (tool: Record<string, unknown>, options?: { signal?: AbortSignal }) => void;
       };
     };
-    if (!nav?.modelContext?.registerTool) return;
+    if (!nav?.modelContext?.registerTool) return undefined;
 
     const controller = new AbortController();
     const { signal } = controller;
@@ -44,7 +44,7 @@ export function useWebMcpTools({ activeListId, todos, createFetcher }: UseWebMcp
           form.append('text', text);
           form.append('priority', priority ?? 'medium');
           if (activeListId) form.append('listId', activeListId);
-          submitCreate(form, { method: 'post' });
+          void submitCreate(form, { method: 'post' });
           return { success: true, task: text };
         },
       },

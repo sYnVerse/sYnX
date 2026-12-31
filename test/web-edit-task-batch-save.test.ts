@@ -949,7 +949,7 @@ describe('Web Stage 1c: EditTaskModal batch save, Reopen draft recovery, and inl
     const banner = harness.findAll(
       (n) => n.kind === 'host' && n.props?.['data-testid'] === 'edit-modal-conflict-banner',
     )[0];
-    expect(banner.props.role).toBe('status');
+    expect(banner.type).toBe('output');
     const keepTextBtn = harness.findAll(
       (n) => n.kind === 'host' && n.props?.['data-testid'] === 'conflict-keep-mine-text',
     )[0];

@@ -70,8 +70,13 @@ function submitFetcherSafely(
 ): Promise<void> {
   try {
     const result = submitFn(payload, { method: 'post' });
-    if (result && typeof (result as Promise<void>).then === 'function') {
-      return result as Promise<void>;
+    if (
+      result !== null &&
+      (typeof result === 'object' || typeof result === 'function') &&
+      'then' in result &&
+      typeof result.then === 'function'
+    ) {
+      return Promise.resolve(result).then(() => undefined);
     }
     return Promise.resolve();
   } catch (err) {
@@ -271,7 +276,7 @@ export function useEditTaskBatchSave({
     () =>
       hydrated
         ? parseRecoveredTaskDraftMap(storedDraftsRaw, referenceNow, RECOVERED_DRAFT_TTL_MS)
-        : { drafts: {} as Record<string, RecoveredTaskDraft>, pruned: false },
+        : { drafts: {}, pruned: false },
     [hydrated, referenceNow, storedDraftsRaw],
   );
 

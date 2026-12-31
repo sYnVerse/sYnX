@@ -27,7 +27,7 @@ export function SubtaskCompletionModal({
       blur="md"
       zIndexClassName="z-[60]"
       panelClassName="max-w-md w-full p-6"
-      role="dialog"
+      asDialog
       aria-modal="true"
       aria-labelledby="subtask-completion-prompt-title"
     >

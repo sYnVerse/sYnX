@@ -121,10 +121,7 @@ function DisplayNameField({
         Display name
       </h4>
       {pendingNameSuggestion && !displayNameInput.trim() && (
-        <div
-          role="status"
-          className="mb-2.5 rounded-lg border border-themeAccentRing/30 bg-themeAccentBg p-3 text-left"
-        >
+        <output className="block mb-2.5 rounded-lg border border-themeAccentRing/30 bg-themeAccentBg p-3 text-left">
           <p className="text-xs text-slate-200">
             Use <span className="font-semibold">&ldquo;{pendingNameSuggestion}&rdquo;</span> as your
             display name? It will be visible to people you share lists with.
@@ -145,7 +142,7 @@ function DisplayNameField({
               No thanks
             </button>
           </div>
-        </div>
+        </output>
       )}
       <input
         type="text"
@@ -192,7 +189,9 @@ function HomeTimeZoneField({
       />
       <datalist id="home-time-zone-options">
         {timeZoneOptions.map((z) => (
-          <option key={z} value={z} />
+          <option key={z} value={z}>
+            {z}
+          </option>
         ))}
       </datalist>
       {browserTimeZone && browserTimeZone !== trimmedZone && (

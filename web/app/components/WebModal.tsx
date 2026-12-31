@@ -20,6 +20,7 @@ export interface WebModalProps {
   blur?: 'sm' | 'md';
   zIndexClassName?: string;
   panelClassName?: string;
+  asDialog?: boolean;
   role?: 'presentation' | 'dialog';
   'aria-modal'?: boolean | 'true' | 'false';
   'aria-labelledby'?: string;
@@ -47,13 +48,14 @@ export function WebModal({
   blur = 'sm',
   zIndexClassName = 'z-50',
   panelClassName = 'max-w-md w-full p-6',
+  asDialog = false,
   role = 'presentation',
   'aria-modal': ariaModal,
   'aria-labelledby': ariaLabelledBy,
   children,
 }: WebModalProps) {
   useEffect(() => {
-    if (!open || !dismissible || !closeOnEscape) return;
+    if (!open || !dismissible || !closeOnEscape) return undefined;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -73,14 +75,9 @@ export function WebModal({
     layout === 'scroll'
       ? 'flex justify-center overflow-y-auto'
       : 'flex items-center justify-center';
-
-  return (
-    <div
-      role={role}
-      aria-modal={ariaModal}
-      aria-labelledby={ariaLabelledBy}
-      className={`fixed inset-0 ${VARIANT_SCRIM[variant]} ${blurClass} ${zIndexClassName} ${layoutClass} p-4 transition-all duration-300`}
-    >
+  const overlayClassName = `fixed inset-0 m-0 h-full w-full max-w-none max-h-none border-0 ${VARIANT_SCRIM[variant]} ${blurClass} ${zIndexClassName} ${layoutClass} p-4 transition-all duration-300`;
+  const inner = (
+    <>
       {dismissible ? (
         <button
           type="button"
@@ -96,6 +93,30 @@ export function WebModal({
       >
         {children}
       </div>
+    </>
+  );
+
+  if (asDialog || role === 'dialog') {
+    return (
+      <dialog
+        open
+        aria-modal={ariaModal}
+        aria-labelledby={ariaLabelledBy}
+        className={overlayClassName}
+      >
+        {inner}
+      </dialog>
+    );
+  }
+
+  return (
+    <div
+      role={role}
+      aria-modal={ariaModal}
+      aria-labelledby={ariaLabelledBy}
+      className={overlayClassName}
+    >
+      {inner}
     </div>
   );
 }

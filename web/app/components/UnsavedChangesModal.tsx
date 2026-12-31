@@ -32,7 +32,7 @@ export function UnsavedChangesModal({
       blur="md"
       zIndexClassName="z-[60]"
       panelClassName="max-w-md w-full p-6"
-      role="dialog"
+      asDialog
       aria-modal="true"
     >
       <h3 className="text-base font-bold text-slate-100 font-display mb-2">{title}</h3>

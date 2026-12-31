@@ -226,7 +226,7 @@ export function ListDialogs({
         payload.isWishlist = 'true';
         payload.hideClaimsFromOwner = newHideClaims ? 'true' : 'false';
       }
-      listFetcher.submit(payload, { method: 'post' });
+      void listFetcher.submit(payload, { method: 'post' });
       closeCreateClean();
     }
   };
@@ -238,7 +238,7 @@ export function ListDialogs({
     if (!isLoggedIn && !isSharedServerList) {
       handleGuestAction('renameList', { listId: listToRename.id, newName: trimmedName });
     } else {
-      listFetcher.submit(
+      void listFetcher.submit(
         { intent: 'renameList', listId: listToRename.id, newName: trimmedName },
         { method: 'post' },
       );
@@ -270,7 +270,7 @@ export function ListDialogs({
         payload.isWishlist = editIsWishlist ? 'true' : 'false';
         payload.hideClaimsFromOwner = editHideClaims ? 'true' : 'false';
       }
-      listFetcher.submit(payload, { method: 'post' });
+      void listFetcher.submit(payload, { method: 'post' });
     }
     setListToEditCategory(null);
   };
@@ -285,7 +285,7 @@ export function ListDialogs({
         blur="md"
         zIndexClassName="z-[60]"
         panelClassName="max-w-md w-full p-6"
-        role="dialog"
+        asDialog
         aria-modal="true"
       >
         <h3 className="text-base font-bold text-slate-100 font-display mb-2">
@@ -394,7 +394,7 @@ export function ListDialogs({
               onRequestClose={() => setListToDelete(null)}
               dismissible={false}
               panelClassName="max-w-sm w-full p-6"
-              role="dialog"
+              asDialog
               aria-modal="true"
             >
               <h3 className="text-base font-bold text-slate-200 mb-2 font-display">
@@ -441,7 +441,7 @@ export function ListDialogs({
                       }
                       setListToDelete(null);
                     } else {
-                      listFetcher.submit(
+                      void listFetcher.submit(
                         { intent: 'deleteList', listId: listToDelete.id },
                         { method: 'post' },
                       );

@@ -119,6 +119,35 @@ const mocks = vi.hoisted(() => {
     }
   };
 
+  let inDataRouter = true;
+  const dataRouterContext = { contextId: Symbol('UNSAFE_DataRouterContext'), defaultValue: null };
+  const dataRouterStateContext = {
+    contextId: Symbol('UNSAFE_DataRouterStateContext'),
+    defaultValue: null,
+  };
+  let blockerImpl: (fn: BlockerPredicate) => unknown = () => ({
+    state: 'unblocked',
+    proceed: vi.fn(),
+    reset: vi.fn(),
+  });
+  const getRouterContext = () =>
+    inDataRouter
+      ? {
+          router: {
+            getBlocker: (key: string, fn: BlockerPredicate) => {
+              const res = blockerImpl(fn);
+              if (res) {
+                const blockers = new Map<string, unknown>([[key, res]]);
+                contexts.set(dataRouterStateContext.contextId, { blockers });
+              }
+              return res;
+            },
+            deleteBlocker: vi.fn(),
+          },
+          basename: '/',
+        }
+      : null;
+
   const react: Record<string, unknown> = {
     jsx,
     jsxs: jsx,
@@ -127,19 +156,17 @@ const mocks = vi.hoisted(() => {
     createElement,
     createContext,
     useContext: (ctx: { contextId: symbol; defaultValue: unknown }) =>
-      contexts.has(ctx.contextId) ? contexts.get(ctx.contextId) : ctx.defaultValue,
+      ctx === dataRouterContext
+        ? getRouterContext()
+        : contexts.has(ctx.contextId)
+          ? contexts.get(ctx.contextId)
+          : ctx.defaultValue,
     useState,
     useCallback: <T extends (...args: unknown[]) => unknown>(fn: T) => fn,
     useMemo: <T>(fn: () => T) => fn(),
     useRef,
     useEffect,
   };
-
-  let blockerImpl: (fn: BlockerPredicate) => unknown = () => ({
-    state: 'unblocked',
-    proceed: vi.fn(),
-    reset: vi.fn(),
-  });
 
   return {
     react,
@@ -151,6 +178,15 @@ const mocks = vi.hoisted(() => {
     setBlockerImpl: (fn: typeof blockerImpl) => {
       blockerImpl = fn;
     },
+    setInDataRouter: (val: boolean) => {
+      inDataRouter = val;
+      if (!val) {
+        contexts.delete(dataRouterStateContext.contextId);
+      }
+    },
+    getRouterContext,
+    dataRouterContext,
+    dataRouterStateContext,
   };
 });
 
@@ -158,8 +194,8 @@ vi.mock('react', () => mocks.react);
 vi.mock('react/jsx-runtime', () => mocks.react);
 vi.mock('react/jsx-dev-runtime', () => mocks.react);
 vi.mock('react-router', () => ({
-  useBlocker: (fn: Parameters<ReturnType<typeof mocks.getBlockerImpl>>[0]) =>
-    mocks.getBlockerImpl()(fn),
+  UNSAFE_DataRouterContext: mocks.dataRouterContext,
+  UNSAFE_DataRouterStateContext: mocks.dataRouterStateContext,
 }));
 
 import {
@@ -255,6 +291,9 @@ describe('useUnsavedChangesGuard', () => {
     });
 
     mocks.beginRender();
+    useUnsavedChangesBlocker(true);
+    mocks.flushEffects();
+    mocks.beginRender();
     const guard = useUnsavedChangesBlocker(true);
     expect(guard.isBlocked).toBe(true);
     expect(capturedPredicate).not.toBeNull();
@@ -314,6 +353,10 @@ describe('useUnsavedChangesGuard', () => {
       return { state: 'unblocked', proceed: vi.fn(), reset: vi.fn() };
     });
 
+    mocks.setInDataRouter(true);
+    mocks.beginRender();
+    useUnsavedChangesBlocker(false);
+    mocks.flushEffects();
     mocks.beginRender();
     const cleanGuard = useUnsavedChangesBlocker(false);
     expect(cleanGuard.isBlocked).toBe(false);
@@ -324,14 +367,13 @@ describe('useUnsavedChangesGuard', () => {
       }),
     ).toBe(false);
 
-    mocks.setBlockerImpl(() => {
-      throw new Error('useBlocker must be used within a data router');
-    });
+    mocks.setInDataRouter(false);
     mocks.beginRender();
     const fallbackGuard = useUnsavedChangesBlocker(true);
     expect(fallbackGuard.isBlocked).toBe(false);
     expect(() => fallbackGuard.proceed()).not.toThrow();
     expect(() => fallbackGuard.reset()).not.toThrow();
+    mocks.setInDataRouter(true);
   });
 
   it('aggregates dirty state across multiple registered sources', () => {

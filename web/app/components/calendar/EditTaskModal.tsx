@@ -102,6 +102,7 @@ function TaskCompletionHistoryPanel({
 
   useEffect(() => {
     let cancelled = false;
+    const activeRequestKey = `${todoId}:${refreshKey}`;
 
     void callWebApi(API_ENDPOINTS.todos.completions(todoId, 20), {
       credentials: 'same-origin',
@@ -110,17 +111,19 @@ function TaskCompletionHistoryPanel({
         if (!res.ok) {
           throw new Error("Couldn't load completion history");
         }
-        const data = (await res.json()) as {
+        const data = await res.json<{
           success?: boolean;
           stats?: TaskCompletionStats;
           error?: string;
-        };
+        }>();
         if (cancelled) return;
+        setLoadedKey(activeRequestKey);
         setEntries(data.stats?.entries ?? []);
         setError(null);
       })
       .catch(() => {
         if (cancelled) return;
+        setLoadedKey(activeRequestKey);
         setError("Couldn't load completion history");
         setEntries(null);
       })
@@ -266,17 +269,17 @@ export function EditTaskModal({
   const computeOpenSnapshot = () => {
     const serverBase = {
       text: todo.text,
-      priority: (todo.priority || 'none') as PriorityLevel,
+      priority: todo.priority || 'none',
       reminderAt: todo.reminderAt ?? null,
       reminderInputVal: getDatetimeInputValue(todo.reminderAt),
-      recurrence: (todo.recurrence || 'none') as RecurrencePattern,
+      recurrence: todo.recurrence || 'none',
       durationMinutes: todo.durationMinutes ?? null,
     };
     const saveBase = resolveModalSaveBaseValues(serverBase, activeDraft, conflictFields);
     const initialValues = activeDraft
       ? applyRecoveredDraftToValues(serverBase, activeDraft)
       : serverBase;
-    const effRecurrence = (initialValues.recurrence || 'none') as RecurrencePattern;
+    const effRecurrence = initialValues.recurrence || 'none';
     const effParts = extractCustomRecurrenceParts(effRecurrence);
     const hasDraftReminder = Boolean(activeDraft && activeDraft.dirtyFields.includes('reminderAt'));
     const effDateTime = hasDraftReminder
@@ -294,7 +297,7 @@ export function EditTaskModal({
       fromDraftSavedAt: activeDraft?.savedAt,
       draftReminderSnapshot,
       text: initialValues.text ?? serverBase.text,
-      priority: (initialValues.priority || 'none') as PriorityLevel,
+      priority: initialValues.priority || 'none',
       recurrence: effRecurrence,
       showCustomRecurrence: isCustomRecurrence(effRecurrence),
       customRecurrenceInterval: String(effParts.interval),
@@ -338,8 +341,8 @@ export function EditTaskModal({
   const [updateRecurrenceAnchor, setUpdateRecurrenceAnchor] = useState(
     initialSnapshot.updateRecurrenceAnchor,
   );
-  const updateScheduleRadioRef = useRef<HTMLButtonElement | null>(null);
-  const thisOccurrenceRadioRef = useRef<HTMLButtonElement | null>(null);
+  const updateScheduleRadioRef = useRef<HTMLInputElement | null>(null);
+  const thisOccurrenceRadioRef = useRef<HTMLInputElement | null>(null);
   const [targetListId, setTargetListId] = useState(todo.listId);
   const [conflictChoices, setConflictChoices] = useState<
     Partial<Record<EditableTodoField, ConflictResolutionChoice>>
@@ -622,10 +625,9 @@ export function EditTaskModal({
           <span className="text-amber-200 font-medium truncate">Mine: {draftLabel}</span>
           <span className="text-slate-300 truncate">Latest: {latestLabel}</span>
         </div>
-        <div
-          role="group"
+        <fieldset
           aria-label={`${fieldLabel} conflict resolution`}
-          className="flex items-center gap-1.5 shrink-0"
+          className="flex items-center gap-1.5 shrink-0 border-0 p-0 m-0"
         >
           <button
             type="button"
@@ -655,7 +657,7 @@ export function EditTaskModal({
           >
             {USE_LATEST_LABEL}
           </button>
-        </div>
+        </fieldset>
       </div>
     );
   };
@@ -718,7 +720,7 @@ export function EditTaskModal({
     });
     if (confirm(message)) {
       if (!isLoggedIn) onGuestAction('delete', { id: todo.id });
-      deleteFetcher.submit({ intent: 'delete', id: todo.id }, { method: 'post' });
+      void deleteFetcher.submit({ intent: 'delete', id: todo.id }, { method: 'post' });
       if (deleteNeedsApproval) {
         onNotify?.('Delete request sent to list owner for approval');
       }
@@ -745,7 +747,7 @@ export function EditTaskModal({
         variant="calendar"
         layout="scroll"
         closeOnEscape={!showDiscardPrompt}
-        role="dialog"
+        asDialog
         aria-modal="true"
         aria-labelledby="edit-task-modal-title"
         panelClassName="relative w-full max-w-md p-5 z-10 flex flex-col gap-4 animate-fade-in animate-scale-up"
@@ -769,19 +771,17 @@ export function EditTaskModal({
 
         <form onSubmit={handleSave} className="flex flex-col gap-4">
           {hasConflictUI && (
-            <div
-              role="status"
+            <output
               data-testid="edit-modal-conflict-banner"
-              className="rounded-xl bg-amber-500/10 border border-amber-400/35 px-3.5 py-2.5 text-[11px] text-amber-200"
+              className="block rounded-xl bg-amber-500/10 border border-amber-400/35 px-3.5 py-2.5 text-[11px] text-amber-200"
             >
               Changed on another device. Pick Keep mine or Use latest for each highlighted field
               before saving.
-            </div>
+            </output>
           )}
 
           {hasRestoredDraftOnOpen && Boolean(activeDraft) && !hasConflictUI && (
-            <div
-              role="status"
+            <output
               data-testid="edit-modal-restored-draft-banner"
               className="flex items-center justify-between gap-3 rounded-xl bg-amber-500/10 border border-amber-400/30 px-3.5 py-2 text-[11px] text-amber-200"
             >
@@ -794,7 +794,7 @@ export function EditTaskModal({
               >
                 Discard
               </button>
-            </div>
+            </output>
           )}
 
           <div
@@ -1019,9 +1019,8 @@ export function EditTaskModal({
                   )}
                 </div>
                 {canEdit && canSetReminders && (
-                  <div
-                    className="flex flex-wrap gap-1.5 pt-1"
-                    role="group"
+                  <fieldset
+                    className="flex flex-wrap gap-1.5 pt-1 border-0 p-0 m-0"
                     aria-label="Quick reminder presets"
                   >
                     {QUICK_REMINDER_PRESETS.map((preset) => (
@@ -1040,7 +1039,7 @@ export function EditTaskModal({
                         {preset.label}
                       </button>
                     ))}
-                  </div>
+                  </fieldset>
                 )}
                 {canEdit && !canSetReminders && (
                   <p className="text-[10px] text-slate-500">
@@ -1158,7 +1157,14 @@ export function EditTaskModal({
                             disabled={!canEdit || !canSetReminders}
                             value={customRecurrenceUnit}
                             onChange={(e) => {
-                              const nextUnit = e.target.value as CustomRecurrenceUnit;
+                              const rawUnit = e.target.value;
+                              const nextUnit: CustomRecurrenceUnit =
+                                rawUnit === 'days' ||
+                                rawUnit === 'weeks' ||
+                                rawUnit === 'months' ||
+                                rawUnit === 'years'
+                                  ? rawUnit
+                                  : customRecurrenceUnit;
                               setCustomRecurrenceUnit(nextUnit);
                               const n = /^\d+$/.test(customRecurrenceInterval.trim())
                                 ? Number(customRecurrenceInterval.trim())
@@ -1194,9 +1200,7 @@ export function EditTaskModal({
                     Reschedule Scope
                   </span>
                   {(() => {
-                    const handleAnchorScopeKeyDown = (
-                      e: React.KeyboardEvent<HTMLButtonElement>,
-                    ) => {
+                    const handleAnchorScopeKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
                       if (
                         e.key !== 'ArrowLeft' &&
                         e.key !== 'ArrowRight' &&
@@ -1219,38 +1223,42 @@ export function EditTaskModal({
                         aria-label="Reschedule scope"
                         className="grid grid-cols-2 gap-1.5 rounded-xl bg-white/[0.03] border border-white/[0.06] p-1"
                       >
-                        <button
-                          ref={updateScheduleRadioRef}
-                          type="button"
-                          role="radio"
-                          aria-checked={updateRecurrenceAnchor}
-                          tabIndex={updateRecurrenceAnchor ? 0 : -1}
-                          onClick={() => setUpdateRecurrenceAnchor(true)}
-                          onKeyDown={handleAnchorScopeKeyDown}
-                          className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition-all cursor-pointer ${
+                        <label
+                          className={`relative px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition-all cursor-pointer text-center ${
                             updateRecurrenceAnchor
                               ? 'bg-themeAccent/25 text-themeAccentText border border-themeAccent/40'
                               : 'text-slate-400 hover:text-slate-200 border border-transparent'
                           }`}
                         >
+                          <input
+                            ref={updateScheduleRadioRef}
+                            type="radio"
+                            name={`anchor-scope-${todo.id}`}
+                            checked={updateRecurrenceAnchor}
+                            onChange={() => setUpdateRecurrenceAnchor(true)}
+                            onKeyDown={handleAnchorScopeKeyDown}
+                            className="absolute inset-0 m-0 opacity-0 cursor-pointer"
+                          />
                           Update recurring schedule
-                        </button>
-                        <button
-                          ref={thisOccurrenceRadioRef}
-                          type="button"
-                          role="radio"
-                          aria-checked={!updateRecurrenceAnchor}
-                          tabIndex={!updateRecurrenceAnchor ? 0 : -1}
-                          onClick={() => setUpdateRecurrenceAnchor(false)}
-                          onKeyDown={handleAnchorScopeKeyDown}
-                          className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition-all cursor-pointer ${
+                        </label>
+                        <label
+                          className={`relative px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition-all cursor-pointer text-center ${
                             !updateRecurrenceAnchor
                               ? 'bg-themeAccent/25 text-themeAccentText border border-themeAccent/40'
                               : 'text-slate-400 hover:text-slate-200 border border-transparent'
                           }`}
                         >
+                          <input
+                            ref={thisOccurrenceRadioRef}
+                            type="radio"
+                            name={`anchor-scope-${todo.id}`}
+                            checked={!updateRecurrenceAnchor}
+                            onChange={() => setUpdateRecurrenceAnchor(false)}
+                            onKeyDown={handleAnchorScopeKeyDown}
+                            className="absolute inset-0 m-0 opacity-0 cursor-pointer"
+                          />
                           This occurrence only
-                        </button>
+                        </label>
                       </div>
                     );
                   })()}
@@ -1331,7 +1339,9 @@ export function EditTaskModal({
           {isSubtask && todo.parentId && onOpenTodo && (
             <button
               type="button"
-              onClick={() => requestOpenTodo(todo.parentId as string)}
+              onClick={() => {
+                if (todo.parentId) requestOpenTodo(todo.parentId);
+              }}
               className="self-start text-[11px] font-semibold text-themeAccentText hover:underline cursor-pointer"
             >
               ← Back to parent task

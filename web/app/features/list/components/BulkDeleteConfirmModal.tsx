@@ -39,7 +39,7 @@ export function BulkDeleteConfirmModal({
       blur="md"
       zIndexClassName="z-[60]"
       panelClassName="max-w-md w-full p-6"
-      role="dialog"
+      asDialog
       aria-modal="true"
       aria-labelledby="bulk-delete-confirm-title"
       data-testid="bulk-delete-confirm-modal"

@@ -8,7 +8,12 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { useBlocker } from 'react-router';
+import {
+  UNSAFE_DataRouterContext,
+  UNSAFE_DataRouterStateContext,
+  type Blocker,
+  type BlockerFunction,
+} from 'react-router';
 
 /**
  * Attaches a `beforeunload` listener ONLY while `hasUnsavedChanges` is true,
@@ -16,7 +21,7 @@ import { useBlocker } from 'react-router';
  */
 export function useUnsavedChangesWarning(hasUnsavedChanges: boolean): void {
   useEffect(() => {
-    if (!hasUnsavedChanges || typeof window === 'undefined') return;
+    if (!hasUnsavedChanges || typeof window === 'undefined') return undefined;
 
     const handleBeforeUnload = (event: BeforeUnloadEvent) => {
       event.preventDefault();
@@ -36,29 +41,57 @@ export interface UnsavedChangesBlockerState {
   reset: () => void;
 }
 
+let nextBlockerId = 0;
+
+function stripBasename(pathname: string, basename: string): string {
+  if (basename === '/') return pathname;
+  if (!pathname.toLowerCase().startsWith(basename.toLowerCase())) return pathname;
+  const startIndex = basename.endsWith('/') ? basename.length - 1 : basename.length;
+  const nextChar = pathname.charAt(startIndex);
+  if (nextChar && nextChar !== '/') return pathname;
+  return pathname.slice(startIndex) || '/';
+}
+
 /**
- * Wraps React Router's `useBlocker` for in-app SPA navigation while
+ * Wraps React Router's data-router blocker for in-app SPA navigation while
  * `hasUnsavedChanges` is true. Safely no-ops if rendered outside a data router
- * (e.g. in standalone unit tests).
+ * (e.g. in standalone unit tests) without calling hooks conditionally or in try/catch.
  */
 export function useUnsavedChangesBlocker(
   hasUnsavedChanges: boolean | (() => boolean),
 ): UnsavedChangesBlockerState {
-  let blocker: ReturnType<typeof useBlocker> | undefined;
-  try {
-    // eslint-disable-next-line react-hooks/rules-of-hooks
-    blocker = useBlocker(({ currentLocation, nextLocation }) => {
+  const dataRouterContext = useContext(UNSAFE_DataRouterContext);
+  const dataRouterState = useContext(UNSAFE_DataRouterStateContext);
+  const router = dataRouterContext?.router ?? null;
+  const basename = dataRouterContext?.basename ?? '/';
+  const [blockerKey] = useState(() => `synx-blocker-${++nextBlockerId}`);
+
+  const shouldBlock = useCallback<BlockerFunction>(
+    ({ currentLocation, nextLocation }) => {
       const dirty =
         typeof hasUnsavedChanges === 'function' ? hasUnsavedChanges() : hasUnsavedChanges;
-      return (
-        dirty &&
-        (currentLocation.pathname !== nextLocation.pathname ||
-          currentLocation.search !== nextLocation.search)
-      );
-    });
-  } catch {
-    blocker = undefined;
-  }
+      const currentPath =
+        basename === '/'
+          ? currentLocation.pathname
+          : stripBasename(currentLocation.pathname, basename);
+      const nextPath =
+        basename === '/' ? nextLocation.pathname : stripBasename(nextLocation.pathname, basename);
+      return dirty && (currentPath !== nextPath || currentLocation.search !== nextLocation.search);
+    },
+    [basename, hasUnsavedChanges],
+  );
+
+  useEffect(() => {
+    if (!router) return undefined;
+    router.getBlocker(blockerKey, shouldBlock);
+    return () => {
+      router.deleteBlocker(blockerKey);
+    };
+  }, [router, blockerKey, shouldBlock]);
+
+  const blocker: Blocker | undefined = dataRouterState?.blockers.has(blockerKey)
+    ? dataRouterState.blockers.get(blockerKey)
+    : undefined;
 
   const proceed = useCallback(() => {
     blocker?.proceed?.();
@@ -149,7 +182,7 @@ export function useRegisterUnsavedChanges(sourceId: string, isDirty: boolean): (
   const actions = useContext(UnsavedChangesActionsContext);
 
   useEffect(() => {
-    if (!actions) return;
+    if (!actions) return undefined;
     actions.setSourceDirty(sourceId, isDirty);
     return () => {
       actions.setSourceDirty(sourceId, false);

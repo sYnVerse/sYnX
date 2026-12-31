@@ -48,7 +48,7 @@ export function TimeInsightsPanel({
   const isLoading = isLoggedIn && loadedKey !== requestKey;
 
   useEffect(() => {
-    if (!isLoggedIn) return;
+    if (!isLoggedIn) return undefined;
     const controller = new AbortController();
     let cancelled = false;
 
@@ -64,7 +64,7 @@ export function TimeInsightsPanel({
         if (!res.ok) {
           throw new Error(`Failed to load insights (${res.status})`);
         }
-        return (await res.json()) as TimeStatsResponse & { success?: boolean };
+        return res.json<TimeStatsResponse & { success?: boolean }>();
       })
       .then((data) => {
         if (cancelled) return;
@@ -454,6 +454,7 @@ export function TimeInsightsPanel({
                         key={item.listId}
                         type="button"
                         disabled={isDeleted}
+                        aria-label={`${item.listName} (${formatDurationCompact(item.totalSeconds)}, ${item.sharePercent}%)`}
                         onClick={() => {
                           if (!isDeleted) {
                             setSelectedListId(isFiltered ? null : item.listId);

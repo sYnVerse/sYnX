@@ -300,19 +300,19 @@ describe('useGuestLists recurrence anchor', () => {
       recoveredDraft: parsed!,
       onClose: vi.fn(),
     });
-    const radios = findAll(tree, (n) => n.props.role === 'radio');
+    const radios = findAll(tree, (n) => n.type === 'input' && n.props.type === 'radio');
     expect(radios).toHaveLength(2);
     const updateScheduleRadio = findFirst(
       tree,
-      (n) => n.props.role === 'radio' && n.props.tabIndex === -1,
+      (n) => n.type === 'input' && n.props.type === 'radio' && n.props.checked === false,
     );
     const thisOccurrenceRadio = findFirst(
       tree,
-      (n) => n.props.role === 'radio' && n.props['aria-checked'] === true,
+      (n) => n.type === 'input' && n.props.type === 'radio' && n.props.checked === true,
     );
     expect(updateScheduleRadio).toBeTruthy();
-    expect(updateScheduleRadio!.props['aria-checked']).toBe(false);
+    expect(updateScheduleRadio!.props.checked).toBe(false);
     expect(thisOccurrenceRadio).toBeTruthy();
-    expect(thisOccurrenceRadio!.props['aria-checked']).toBe(true);
+    expect(thisOccurrenceRadio!.props.checked).toBe(true);
   });
 });

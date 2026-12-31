@@ -17,6 +17,10 @@ export function formatSaveError(detail?: string | null): string {
   return `${ROLLBACK_ERROR_MESSAGE}: ${trimmed}`;
 }
 
+type OptimisticFetcherData<TData extends OptimisticActionData> = ReturnType<
+  typeof useFetcher<TData>
+>['data'];
+
 export interface UseOptimisticFieldOptions<TValue, TData extends OptimisticActionData> {
   /** Authoritative server value from loader props. */
   serverValue: TValue;
@@ -25,11 +29,11 @@ export interface UseOptimisticFieldOptions<TValue, TData extends OptimisticActio
   /** Invoked when a write fails or returns an error so the revert is never silent. */
   onError?: (message: string) => void;
   /** Optional handler receiving structured error responses; returning true suppresses onError toast. */
-  onErrorData?: (data: TData) => boolean;
+  onErrorData?: (data: NonNullable<OptimisticFetcherData<TData>>) => boolean;
   /** Optional handler receiving either structured error data or undefined (network error); returning true suppresses onError toast. */
-  onFailure?: (data?: TData) => boolean;
+  onFailure?: (data?: OptimisticFetcherData<TData>) => boolean;
   /** Invoked once when an in-flight write settles cleanly with `{ success: true }`. */
-  onSuccess?: (data: TData) => void;
+  onSuccess?: (data: NonNullable<OptimisticFetcherData<TData>>) => void;
   /** Override slow-pending threshold (ms) for tests; defaults to 10s. */
   slowPendingMs?: number;
 }
@@ -79,7 +83,7 @@ export function useOptimisticField<
   const isPending = fetcher.state !== 'idle';
 
   useEffect(() => {
-    if (!isPending) return;
+    if (!isPending) return undefined;
     const currentGen = submitGen;
     const timer = setTimeout(() => {
       setSlowGen(currentGen);
@@ -88,11 +92,11 @@ export function useOptimisticField<
   }, [isPending, submitGen, slowPendingMs]);
 
   useEffect(() => {
-    if (isPending || activeSeqRef.current !== null) return;
+    if (isPending || activeSeqRef.current !== null || submitGen === 0 || settledGen === 0) return;
     if (handledSeqRef.current >= latestSeqRef.current) return;
     handledSeqRef.current = latestSeqRef.current;
 
-    const data = fetcher.data as TData | undefined;
+    const data = fetcher.data;
     if (data?.error) {
       if (!onFailureRef.current?.(data) && !onErrorDataRef.current?.(data)) {
         onErrorRef.current?.(formatSaveError(data.error));

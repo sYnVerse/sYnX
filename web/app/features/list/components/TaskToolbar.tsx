@@ -134,11 +134,11 @@ export function TaskToolbar({
   const hasMobileMenuBadge = sortBy !== DEFAULT_TASK_SORT_MODE || pendingClearCompleted;
 
   useEffect(() => {
-    if (!mobileMenuOpen) return;
+    if (!mobileMenuOpen) return undefined;
     const handlePointerDown = (e: MouseEvent) => {
-      const target = e.target as Node | null;
+      const target = e.target;
       if (
-        target &&
+        target instanceof Node &&
         !mobileMenuRef.current?.contains(target) &&
         !mobileMoreBtnRef.current?.contains(target)
       ) {
@@ -233,7 +233,7 @@ export function TaskToolbar({
                         : 'bg-white/[0.02] border-white/[0.04] text-slate-400 hover:bg-white/[0.04] hover:text-slate-200'
                     }`}
                   onClick={() => {
-                    listFetcher.submit(
+                    void listFetcher.submit(
                       {
                         intent: 'updateShareMode',
                         listId: activeListId || '',
@@ -274,7 +274,7 @@ export function TaskToolbar({
                     type="checkbox"
                     checked={hideClaimsFromOwner}
                     onChange={(e) => {
-                      listFetcher.submit(
+                      void listFetcher.submit(
                         {
                           intent: 'updateWishlistSettings',
                           listId: activeListId || '',
@@ -309,7 +309,7 @@ export function TaskToolbar({
               const url = activeListId
                 ? `${window.location.origin}${href('/list/:id', { id: activeListId })}`
                 : window.location.href;
-              navigator.clipboard.writeText(url).then(() => {
+              void navigator.clipboard.writeText(url).then(() => {
                 showToast('✓ Link copied to clipboard!');
               });
               setShowSharePopover(false);
@@ -415,7 +415,12 @@ export function TaskToolbar({
               aria-label="Activity"
               onClick={() => {
                 if (setActivityEntries && Array.isArray(loaderListActivity)) {
-                  setActivityEntries(loaderListActivity as ListActivityEntry[]);
+                  setActivityEntries(
+                    loaderListActivity.filter(
+                      (item): item is ListActivityEntry =>
+                        typeof item === 'object' && item !== null && 'id' in item,
+                    ),
+                  );
                   setActivityHasMore?.(loaderListActivity.length >= 50);
                 }
                 setShowActivityModal(true);
@@ -691,7 +696,12 @@ export function TaskToolbar({
             type="button"
             onClick={() => {
               if (setActivityEntries && Array.isArray(loaderListActivity)) {
-                setActivityEntries(loaderListActivity as ListActivityEntry[]);
+                setActivityEntries(
+                  loaderListActivity.filter(
+                    (item): item is ListActivityEntry =>
+                      typeof item === 'object' && item !== null && 'id' in item,
+                  ),
+                );
                 setActivityHasMore?.(loaderListActivity.length >= 50);
               }
               setShowActivityModal(true);

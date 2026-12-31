@@ -1,4 +1,11 @@
-import { mapConcurrencyError, parseConcurrencyOptions, type ListActionContext } from './context';
+import {
+  getFormString,
+  getOptionalFormString,
+  mapConcurrencyError,
+  parseConcurrencyOptions,
+  parsePriorityLevel,
+  type ListActionContext,
+} from './context';
 import {
   formatRecurrenceLabel,
   normalizeRecurrence,
@@ -38,7 +45,7 @@ export async function handleUpdatePriority(ctx: ListActionContext) {
   if (typeof priorityRaw !== 'string' || !VALID_PRIORITIES.has(priorityRaw)) {
     return Response.json({ error: 'Invalid priority' }, { status: 400 });
   }
-  const priority = priorityRaw as 'low' | 'medium' | 'high' | 'none';
+  const priority = parsePriorityLevel(priorityRaw);
   const concurrency = parseConcurrencyOptions(formData, TodoBaseFieldsSchema);
   if (!concurrency.ok) return concurrency.response;
   let todo;
@@ -170,7 +177,7 @@ export async function handleUpdateReminder(ctx: ListActionContext) {
     actorClientId,
     actorDeviceId,
   } = ctx;
-  const id = formData.get('id') as string;
+  const id = getFormString(formData, 'id');
   const reminderAtVal = formData.get('reminderAt');
   const reminderAt = reminderAtVal ? Number(reminderAtVal) : undefined;
   const updateRecurrenceAnchor = formData.get('updateRecurrenceAnchor') !== 'false';
@@ -214,7 +221,7 @@ export async function handleUpdateReminder(ctx: ListActionContext) {
 
 export async function handleMarkReminderSent(ctx: ListActionContext) {
   const { formData, todoManager } = ctx;
-  const id = formData.get('id') as string;
+  const id = getFormString(formData, 'id');
   await todoManager.markReminderSent(id);
   return { success: true };
 }
@@ -286,7 +293,7 @@ export async function handleUpdateDuration(ctx: ListActionContext) {
     actorClientId,
     actorDeviceId,
   } = ctx;
-  const id = formData.get('id') as string;
+  const id = getFormString(formData, 'id');
   const durationMinutesVal = formData.get('durationMinutes');
   const durationMinutes = durationMinutesVal ? Number(durationMinutesVal) : null;
   const concurrency = parseConcurrencyOptions(formData, TodoBaseFieldsSchema);
@@ -361,7 +368,7 @@ export async function handleUpdateTodoFields(ctx: ListActionContext) {
     if (typeof rawPriority !== 'string' || !VALID_PRIORITIES.has(rawPriority)) {
       return Response.json({ error: 'Invalid priority' }, { status: 400 });
     }
-    priority = rawPriority as PriorityLevel;
+    priority = parsePriorityLevel(rawPriority);
   }
 
   let reminderAt: number | null | undefined;
@@ -482,12 +489,18 @@ export async function handleUpdateTodoFields(ctx: ListActionContext) {
   }
 
   const wishlistValidation = validateWishlistItemFields({
-    itemUrl: formData.has('itemUrl') ? String(formData.get('itemUrl') ?? '') : undefined,
-    itemPrice: formData.has('itemPrice') ? String(formData.get('itemPrice') ?? '') : undefined,
-    itemImageUrl: formData.has('itemImageUrl')
-      ? String(formData.get('itemImageUrl') ?? '')
+    itemUrl: formData.has('itemUrl')
+      ? (getOptionalFormString(formData, 'itemUrl') ?? '')
       : undefined,
-    itemNotes: formData.has('itemNotes') ? String(formData.get('itemNotes') ?? '') : undefined,
+    itemPrice: formData.has('itemPrice')
+      ? (getOptionalFormString(formData, 'itemPrice') ?? '')
+      : undefined,
+    itemImageUrl: formData.has('itemImageUrl')
+      ? (getOptionalFormString(formData, 'itemImageUrl') ?? '')
+      : undefined,
+    itemNotes: formData.has('itemNotes')
+      ? (getOptionalFormString(formData, 'itemNotes') ?? '')
+      : undefined,
   });
   if (!wishlistValidation.ok) {
     return Response.json({ error: wishlistValidation.error }, { status: 400 });
@@ -523,7 +536,7 @@ export async function handleUpdateTodoFields(ctx: ListActionContext) {
   const existingRecurrence = normalizeRecurrence(existing.recurrence || 'none') ?? 'none';
   const recurrenceChanged = recurrence !== undefined && recurrence !== existingRecurrence;
 
-  if (Number(todo.version ?? 1) !== Number(existing.version ?? 1)) {
+  if ((todo.version ?? 1) !== (existing.version ?? 1)) {
     const summaryParts: string[] = [];
     if (textChanged && text !== undefined) {
       summaryParts.push(existing.text ? `${existing.text} → ${text}` : text);
@@ -592,8 +605,7 @@ export async function handleUpdateTodoFields(ctx: ListActionContext) {
     }
 
     const reminderAffected =
-      reminderChanged ||
-      Boolean(existing.reminder_at != null && (recurrenceChanged || textChanged));
+      reminderChanged || (existing.reminder_at != null && (recurrenceChanged || textChanged));
     broadcastListUpdate({ waitUntil }, env, {
       listId: activeListId,
       ownerId: listOwnerId ?? undefined,

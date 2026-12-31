@@ -79,9 +79,8 @@ export function BulkActionBar({
   };
 
   return (
-    <div
+    <section
       data-testid="bulk-action-bar"
-      role="region"
       aria-label="Bulk actions"
       className={`fixed ${positionClass} left-1/2 -translate-x-1/2 z-30 w-[calc(100%-1.5rem)] max-w-2xl rounded-2xl bg-slate-900/95 backdrop-blur-xl border border-themeAccentRing/35 shadow-2xl px-3.5 py-2.5 transition-all`}
     >
@@ -327,6 +326,6 @@ export function BulkActionBar({
           </button>
         </div>
       </div>
-    </div>
+    </section>
   );
 }

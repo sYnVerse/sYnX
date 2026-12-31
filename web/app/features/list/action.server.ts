@@ -15,7 +15,7 @@ export async function action({ request, context, params }: ActionFunctionArgs) {
   const { env, ctx: execCtx } = getCloudflareContext(context);
   const { userId, email, isLoggedIn } = await getRequestWebAuth(request, context);
   const db = env.DB;
-  const activeListId = params.id as string;
+  const activeListId = params.id ?? '';
   const waitUntil = execCtx?.waitUntil?.bind(execCtx);
 
   const formData = await request.formData();

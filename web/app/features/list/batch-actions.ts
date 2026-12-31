@@ -113,6 +113,10 @@ function buildChunkBody(payload: BatchActionPayload, chunkIds: string[]): BatchT
         action: 'delete',
         ids: chunkIds,
       };
+    default: {
+      const exhaustive: never = payload;
+      throw new Error(`Unhandled batch action: ${String(exhaustive)}`);
+    }
   }
 }
 
@@ -183,7 +187,7 @@ export async function executeBatchTodoAction(
     if (!res.ok) {
       let errorMessage = `Request failed (${res.status})`;
       try {
-        const errData = (await res.json()) as { error?: string } | null;
+        const errData = await res.json<{ error?: string } | null>();
         if (errData?.error) errorMessage = errData.error;
       } catch {
         // Keep HTTP status fallback
@@ -194,7 +198,7 @@ export async function executeBatchTodoAction(
 
     let data: BatchTodoResponse;
     try {
-      data = (await res.json()) as BatchTodoResponse;
+      data = await res.json<BatchTodoResponse>();
     } catch {
       result.failedError = 'Invalid server response';
       break;
@@ -360,6 +364,10 @@ export function formatBatchResultToast(result: AggregatedBatchResult): string {
       }
       parts.push(...skipParts);
       return parts.length > 0 ? parts.join('; ') : 'No tasks deleted';
+    }
+    default: {
+      const exhaustive: never = result.action;
+      throw new Error(`Unhandled batch result action: ${String(exhaustive)}`);
     }
   }
 }

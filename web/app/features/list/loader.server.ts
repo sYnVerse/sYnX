@@ -15,10 +15,10 @@ import { getRequestWebAuth } from '@synx/backend/services/auth-context.server';
 import {
   DEFAULT_DISPLAY_NAME,
   buildDisplayNamesMap,
+  isDisplayNameRow,
   prepareDisplayNamesForUsers,
   resolveDisplayName,
   syncUserProfileOnSignIn,
-  type DisplayNameRow,
 } from '@synx/backend/services/user-profile.server';
 import {
   providerProfileFields,
@@ -32,14 +32,14 @@ import {
 import {
   buildArchivedListMap,
   getArchivedListMap,
+  isArchivedListRow,
   prepareGetArchivedListMapForLists,
-  type ArchivedListRow,
 } from '@synx/backend/services/list-archives.server';
 import {
   listPendingDeletesForOwner,
+  isPendingDeleteRow,
   mapPendingDeleteRow,
   prepareListPendingDeletesForList,
-  type PendingDeleteRow,
 } from '@synx/backend/services/pending-deletes.server';
 import { listActivityForOwner } from '@synx/backend/services/list-activity.server';
 import {
@@ -51,10 +51,11 @@ import {
   type ShareMode,
   type TaskCompletionStats,
 } from '@synx/shared';
-import type { ListRow } from '@synx/backend/services/api-helpers.server';
-import type { D1QueryResult } from '@synx/backend/services/d1-batch.server';
+import { isListRow, type ListRow } from '@synx/backend/services/api-helpers.server';
+import { isRecordRow, type D1QueryResult } from '@synx/backend/services/d1-batch.server';
 import {
   buildListCompletionStats,
+  isTodoRow,
   prepareListCompletionStats,
   type ListCompletionStatsRow,
   type Todo,
@@ -123,7 +124,7 @@ function mapSettingsRow(settingsVal: UserSettingsRow | null | undefined): Loader
     phoneCarrier: settingsVal.phone_carrier || '',
     discordWebhookUrl: settingsVal.discord_webhook_url || '',
     displayName: resolveDisplayName(settingsVal.display_name),
-    displayNameSet: Boolean(settingsVal.display_name && String(settingsVal.display_name).trim()),
+    displayNameSet: Boolean(settingsVal.display_name && settingsVal.display_name.trim()),
     timeZone: settingsVal.time_zone || null,
     archiveSuggestionsEnabled:
       settingsVal.archive_suggestions_enabled === undefined ||
@@ -134,17 +135,47 @@ function mapSettingsRow(settingsVal: UserSettingsRow | null | undefined): Loader
   };
 }
 
+function parsePriorityLevel(raw: unknown): 'low' | 'medium' | 'high' | 'none' {
+  if (raw === 'low' || raw === 'medium' || raw === 'high' || raw === 'none') {
+    return raw;
+  }
+  return 'none';
+}
+
+function parseShareMode(raw: unknown): ShareMode {
+  if (raw === 'private' || raw === 'public_read' || raw === 'public_edit') {
+    return raw;
+  }
+  return 'private';
+}
+
 interface BatchReadGroup {
   label: string;
   statements: D1PreparedStatement[];
 }
 
-function flattenGroupRows<T>(groupResults: ReadonlyArray<D1QueryResult<unknown>> | null): T[] {
+function isUserSettingsRow(row: unknown): row is UserSettingsRow {
+  return isRecordRow(row);
+}
+
+function isVaultAccountSummaryRow(row: unknown): row is VaultAccountSummaryRow {
+  return isRecordRow(row) && typeof row.user_id === 'string' && typeof row.email === 'string';
+}
+
+function isListCompletionStatsRow(row: unknown): row is ListCompletionStatsRow {
+  return isRecordRow(row) && typeof row.todo_id === 'string';
+}
+
+function flattenGroupRows<T>(
+  groupResults: ReadonlyArray<D1QueryResult> | null,
+  isRow: (row: unknown) => row is T,
+): T[] {
   if (!groupResults) return [];
   const rows: T[] = [];
   for (const res of groupResults) {
-    for (const row of (res?.results || []) as T[]) {
-      rows.push(row);
+    if (!Array.isArray(res?.results)) continue;
+    for (const row of res.results) {
+      if (isRow(row)) rows.push(row);
     }
   }
   return rows;
@@ -158,7 +189,7 @@ function flattenGroupRows<T>(groupResults: ReadonlyArray<D1QueryResult<unknown>>
 async function executeGroupedBatchWithFallback(
   db: D1Database,
   groups: readonly BatchReadGroup[],
-): Promise<Array<D1QueryResult<unknown>[] | null>> {
+): Promise<Array<D1QueryResult[] | null>> {
   const allStatements: D1PreparedStatement[] = [];
   const ranges: Array<{ start: number; count: number }> = [];
   for (const group of groups) {
@@ -169,10 +200,8 @@ async function executeGroupedBatchWithFallback(
     return groups.map(() => []);
   }
   try {
-    const results =
-      allStatements.length === 1
-        ? [await allStatements[0].all<unknown>()]
-        : ((await db.batch(allStatements)) as unknown as Array<D1QueryResult<unknown>>);
+    const results: D1QueryResult[] =
+      allStatements.length === 1 ? [await allStatements[0].all()] : await db.batch(allStatements);
     return ranges.map(({ start, count }) => results.slice(start, start + count));
   } catch {
     return Promise.all(
@@ -180,9 +209,10 @@ async function executeGroupedBatchWithFallback(
         if (group.statements.length === 0) return [];
         try {
           if (group.statements.length === 1) {
-            return [await group.statements[0].all<unknown>()];
+            return [await group.statements[0].all()];
           }
-          return (await db.batch(group.statements)) as unknown as Array<D1QueryResult<unknown>>;
+          const batchResults: D1QueryResult[] = await db.batch(group.statements);
+          return batchResults;
         } catch (e) {
           console.error(`Failed to ${group.label}:`, e);
           return null;
@@ -246,13 +276,13 @@ async function loadSignedInBootstrap(
     groups,
   );
 
-  const lists: LoaderListRow[] = flattenGroupRows<ListRow>(ownedRes);
+  const lists: LoaderListRow[] = flattenGroupRows(ownedRes, isListRow);
   const ownedIds = new Set(lists.map((l) => l.id));
-  for (const row of flattenGroupRows<ListRow>(sharedRes)) {
+  for (const row of flattenGroupRows(sharedRes, isListRow)) {
     if (!ownedIds.has(row.id)) lists.push(row);
   }
 
-  const settings = mapSettingsRow(flattenGroupRows<UserSettingsRow>(settingsRes)[0]);
+  const settings = mapSettingsRow(flattenGroupRows(settingsRes, isUserSettingsRow)[0]);
 
   const activeSummary: WebAccountSummary = {
     userId,
@@ -262,7 +292,7 @@ async function loadSignedInBootstrap(
   };
   let signedInAccounts: WebAccountSummary[];
   if (vaultId && vaultRes !== null) {
-    const vaultAccounts = mapVaultAccountRows(flattenGroupRows<VaultAccountSummaryRow>(vaultRes));
+    const vaultAccounts = mapVaultAccountRows(flattenGroupRows(vaultRes, isVaultAccountSummaryRow));
     signedInAccounts = vaultAccounts.some((acc) => acc.userId === userId)
       ? vaultAccounts
       : [activeSummary, ...vaultAccounts];
@@ -318,24 +348,24 @@ async function loadListDetailsBatch(
 
   const ownerNames =
     namesRes !== null
-      ? buildDisplayNamesMap(displayNamesPrep.unique, flattenGroupRows<DisplayNameRow>(namesRes))
+      ? buildDisplayNamesMap(displayNamesPrep.unique, flattenGroupRows(namesRes, isDisplayNameRow))
       : null;
   const lists = input.lists.map((l) => ({
     ...l,
     owner_display_name: ownerNames?.get(l.owner_id) || DEFAULT_DISPLAY_NAME,
   }));
 
-  const allTodos = flattenGroupRows<TodoRow>(todosRes);
+  const allTodos = flattenGroupRows(todosRes, isTodoRow);
   const archivedByListId =
     isLoggedIn && listIds.length > 0
-      ? buildArchivedListMap(flattenGroupRows<ArchivedListRow>(archivesRes))
+      ? buildArchivedListMap(flattenGroupRows(archivesRes, isArchivedListRow))
       : new Map<string, number>();
   const pendingDeleteRequests = activeListId
-    ? flattenGroupRows<PendingDeleteRow>(pendingRes).map(mapPendingDeleteRow)
+    ? flattenGroupRows(pendingRes, isPendingDeleteRow).map(mapPendingDeleteRow)
     : [];
   const completionStatsByTodoId =
     isLoggedIn && activeListId
-      ? buildListCompletionStats(flattenGroupRows<ListCompletionStatsRow>(statsRes))
+      ? buildListCompletionStats(flattenGroupRows(statsRes, isListCompletionStatsRow))
       : {};
 
   return {
@@ -378,25 +408,23 @@ function buildListsWithTodos(input: {
         listId: t.list_id,
         text: t.text,
         completed: Boolean(t.completed),
-        createdAt: Number(t.created_at),
-        priority: (t.priority || 'none') as 'low' | 'medium' | 'high' | 'none',
-        reminderAt: t.reminder_at ? Number(t.reminder_at) : undefined,
+        createdAt: t.created_at,
+        priority: parsePriorityLevel(t.priority),
+        reminderAt: t.reminder_at ? t.reminder_at : undefined,
         reminderSent: t.reminder_sent !== null ? Boolean(t.reminder_sent) : undefined,
         reminderUserId: t.reminder_user_id || undefined,
         parentId: t.parent_id || undefined,
         recurrence: normalizeRecurrence(t.recurrence || 'none') ?? 'none',
         durationMinutes:
           t.duration_minutes !== null && t.duration_minutes !== undefined
-            ? Number(t.duration_minutes)
+            ? t.duration_minutes
             : undefined,
-        startedAt:
-          t.started_at !== null && t.started_at !== undefined ? Number(t.started_at) : undefined,
+        startedAt: t.started_at !== null && t.started_at !== undefined ? t.started_at : undefined,
         startedBy: t.started_by || undefined,
-        sortOrder:
-          t.sort_order !== null && t.sort_order !== undefined ? Number(t.sort_order) : undefined,
+        sortOrder: t.sort_order !== null && t.sort_order !== undefined ? t.sort_order : undefined,
         pendingDelete: pendingTaskIds.has(t.id),
         createdBy: t.created_by || undefined,
-        version: Number(t.version ?? 1),
+        version: t.version ?? 1,
         itemUrl: t.item_url ?? null,
         itemPrice: t.item_price ?? null,
         itemImageUrl: t.item_image_url ?? null,
@@ -412,7 +440,7 @@ function buildListsWithTodos(input: {
           userId: isLoggedIn ? userId : null,
           isOwner: isLoggedIn && list.owner_id === userId,
           canEdit: canEditList(
-            (list.share_mode || 'private') as ShareMode,
+            parseShareMode(list.share_mode),
             isLoggedIn && list.owner_id === userId,
             isLoggedIn,
           ),
@@ -433,7 +461,7 @@ function buildListsWithTodos(input: {
         list.hide_claims_from_owner === undefined || list.hide_claims_from_owner === null
           ? true
           : Boolean(list.hide_claims_from_owner),
-      revision: Number(list.revision ?? 0),
+      revision: list.revision ?? 0,
       archived_at: archivedByListId.get(list.id) ?? null,
       todos: listTodos,
     };

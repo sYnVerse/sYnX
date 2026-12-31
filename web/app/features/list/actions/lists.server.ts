@@ -1,6 +1,5 @@
 import { href } from 'react-router';
-import type { ListActionContext } from './context';
-import { redirect } from './context';
+import { getFormString, redirect, type ListActionContext } from './context';
 import { categoryError, listNameError, normalizeOptionalCategory } from '@synx/shared/write-limits';
 import { getListAccess } from '@synx/backend/services/api-helpers.server';
 import {
@@ -35,8 +34,8 @@ export async function handleUpdateShareMode(ctx: ListActionContext) {
     actorDeviceId,
     scheduleActivityLog,
   } = ctx;
-  const listId = formData.get('listId') as string;
-  const shareMode = formData.get('shareMode') as string;
+  const listId = getFormString(formData, 'listId');
+  const shareMode = getFormString(formData, 'shareMode');
   if (shareMode !== 'private' && shareMode !== 'public_read' && shareMode !== 'public_edit') {
     return Response.json({ error: 'Invalid share mode' }, { status: 400 });
   }
@@ -48,7 +47,7 @@ export async function handleUpdateShareMode(ctx: ListActionContext) {
     return Response.json({ error: 'Unauthorized access to list' }, { status: 403 });
   }
   const previousMode = ownRow.share_mode || 'private';
-  let nextRevision = Number(ownRow.revision ?? 0);
+  let nextRevision = ownRow.revision ?? 0;
   if (shareMode !== previousMode) {
     const updatedRow = await db
       .prepare(
@@ -57,7 +56,7 @@ export async function handleUpdateShareMode(ctx: ListActionContext) {
       .bind(shareMode, listId)
       .first<{ revision: number }>();
     if (updatedRow) {
-      nextRevision = Number(updatedRow.revision ?? nextRevision + 1);
+      nextRevision = updatedRow.revision ?? nextRevision + 1;
     } else {
       nextRevision += 1;
     }
@@ -139,9 +138,9 @@ export async function handleRenameList(ctx: ListActionContext) {
     actorDeviceId,
     scheduleActivityLog,
   } = ctx;
-  const listId = formData.get('listId') as string;
-  const newName = formData.get('newName') as string;
-  if (typeof newName !== 'string' || !newName.trim()) {
+  const listId = getFormString(formData, 'listId');
+  const newName = getFormString(formData, 'newName');
+  if (!newName.trim()) {
     return Response.json({ error: 'Invalid list name' }, { status: 400 });
   }
   const nameError = listNameError(newName.trim());
@@ -193,7 +192,7 @@ export async function handleUpdateListCategory(ctx: ListActionContext) {
     actorDeviceId,
     scheduleActivityLog,
   } = ctx;
-  const listId = formData.get('listId') as string;
+  const listId = getFormString(formData, 'listId');
   const rawCategory = formData.get('category');
   const category = normalizeOptionalCategory(rawCategory);
   const catError = categoryError(category);
@@ -291,7 +290,7 @@ export async function handleUpdateWishlistSettings(ctx: ListActionContext) {
     actorDeviceId,
     scheduleActivityLog,
   } = ctx;
-  const listId = formData.get('listId') as string;
+  const listId = getFormString(formData, 'listId');
   const ownRow = await db
     .prepare(
       'SELECT share_mode, is_wishlist, hide_claims_from_owner FROM lists WHERE id = ? AND owner_id = ?',
@@ -363,7 +362,7 @@ export async function handleDeleteList(ctx: ListActionContext) {
     actorDeviceId,
     scheduleActivityLog,
   } = ctx;
-  const listId = formData.get('listId') as string;
+  const listId = getFormString(formData, 'listId');
   const listAccess = await db
     .prepare('SELECT owner_id, share_mode, name FROM lists WHERE id = ?')
     .bind(listId)
@@ -463,7 +462,7 @@ export async function handleArchiveList(ctx: ListActionContext) {
   if (!isLoggedIn) {
     return Response.json({ error: 'Sign in required' }, { status: 401 });
   }
-  const listId = ((formData.get('listId') as string) || activeListId || '').trim();
+  const listId = (getFormString(formData, 'listId') || activeListId || '').trim();
   if (!listId) {
     return Response.json({ error: 'List ID is required' }, { status: 400 });
   }
@@ -491,7 +490,7 @@ export async function handleArchiveList(ctx: ListActionContext) {
       userId,
       listId,
       archived: true,
-      revision: Number(access.list.revision ?? 0),
+      revision: access.list.revision ?? 0,
       actorClientId,
       actorDeviceId,
     });
@@ -534,7 +533,7 @@ export async function handleUnarchiveList(ctx: ListActionContext) {
   if (!isLoggedIn) {
     return Response.json({ error: 'Sign in required' }, { status: 401 });
   }
-  const listId = ((formData.get('listId') as string) || activeListId || '').trim();
+  const listId = (getFormString(formData, 'listId') || activeListId || '').trim();
   if (!listId) {
     return Response.json({ error: 'List ID is required' }, { status: 400 });
   }
@@ -559,7 +558,7 @@ export async function handleUnarchiveList(ctx: ListActionContext) {
       userId,
       listId,
       archived: false,
-      revision: Number(access.list.revision ?? 0),
+      revision: access.list.revision ?? 0,
       actorClientId,
       actorDeviceId,
     });

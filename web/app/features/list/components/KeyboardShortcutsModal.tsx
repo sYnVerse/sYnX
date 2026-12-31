@@ -25,7 +25,7 @@ export function KeyboardShortcutsModal({ open, onClose }: KeyboardShortcutsModal
     <WebModal
       open={open}
       onRequestClose={onClose}
-      role="dialog"
+      asDialog
       aria-modal="true"
       aria-labelledby="keyboard-shortcuts-title"
       panelClassName="max-w-md w-full p-6"
