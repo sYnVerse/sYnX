@@ -1,6 +1,20 @@
+import * as Sentry from '@sentry/cloudflare';
+import { isValidSentryUserId } from '@synx/shared/sentry-scrub';
 import { createContext, type MiddlewareFunction, type RouterContextProvider } from 'react-router';
 import { getOptionalUser, verifyBearerToken, type OptionalUserResult } from './auth.server';
 import { getCloudflareContext } from './context.server';
+
+function setRequestSentryUser(userId: string | null | undefined): void {
+  Sentry.setUser(isValidSentryUserId(userId) ? { id: userId } : null);
+}
+
+function setRequestSentryWebUser(auth: OptionalUserResult): void {
+  setRequestSentryUser(auth.isLoggedIn ? auth.userId : null);
+}
+
+function setRequestSentryApiUser(user: VerifiedBearerUser | null): void {
+  setRequestSentryUser(user?.userId);
+}
 
 export interface VerifiedBearerUser {
   userId: string;
@@ -79,7 +93,10 @@ export async function resolveApiAuthInContext(
 ): Promise<void> {
   const { env } = getCloudflareContext(context);
 
-  if (!shouldResolveApiAuth(pathname)) return;
+  if (!shouldResolveApiAuth(pathname)) {
+    setRequestSentryUser(null);
+    return;
+  }
 
   let user: VerifiedBearerUser | null = null;
   if (request.method === 'DELETE' && pathname === '/api/v1/devices') {
@@ -88,6 +105,7 @@ export async function resolveApiAuthInContext(
     user = await verifyBearerToken(request, env);
   }
   context.set(apiAuthContext, { user });
+  setRequestSentryApiUser(user);
 }
 
 /**
@@ -103,6 +121,9 @@ export const authMiddleware: MiddlewareFunction<Response> = async ({ request, co
   } else if (shouldResolveWebAuth(pathname)) {
     const auth = await getOptionalUser(request, env);
     context.set(webAuthContext, auth);
+    setRequestSentryWebUser(auth);
+  } else {
+    setRequestSentryUser(null);
   }
 
   return next();
@@ -122,10 +143,13 @@ export async function getRequestWebAuth(
     const { env } = getCloudflareContext(context);
     const resolved = await getOptionalUser(request, env);
     context.set(webAuthContext, resolved);
+    setRequestSentryWebUser(resolved);
     return resolved;
   }
   const { env } = getCloudflareContext(context);
-  return getOptionalUser(request, env);
+  const resolved = await getOptionalUser(request, env);
+  setRequestSentryWebUser(resolved);
+  return resolved;
 }
 
 /**
@@ -143,8 +167,11 @@ export async function getRequestApiAuth(
     const { env } = getCloudflareContext(context);
     const user = await verifyBearerToken(request, env);
     context.set(apiAuthContext, { user });
+    setRequestSentryApiUser(user);
     return user;
   }
   const { env } = getCloudflareContext(context);
-  return verifyBearerToken(request, env);
+  const user = await verifyBearerToken(request, env);
+  setRequestSentryApiUser(user);
+  return user;
 }

@@ -1,4 +1,5 @@
 import * as Sentry from '@sentry/cloudflare';
+import { isValidSentryUserId } from '@synx/shared/sentry-scrub';
 import { sanitizeMcpClientId } from './auth.server';
 
 const TRACKED_MCP_METHODS = new Set([
@@ -20,6 +21,14 @@ export interface McpSpanOptions {
   clientId?: string | null;
   protocolVersion?: string | null;
   run: (reportError: McpErrorReporter) => Promise<Response>;
+}
+
+/**
+ * Attaches the opaque sYnID user UUID to the current request's Sentry isolation
+ * scope, or clears it (`null`) for unauthenticated / non-UUID callers.
+ */
+export function setMcpSentryUser(userId: string | null | undefined): void {
+  Sentry.setUser(isValidSentryUserId(userId) ? { id: userId } : null);
 }
 
 /**

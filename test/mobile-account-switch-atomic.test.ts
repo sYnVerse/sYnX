@@ -540,6 +540,13 @@ vi.mock('../mobile/src/services/widgetPreferences', () => ({
   getPinnedWidgetConfigState: vi.fn(async () => ({ status: 'missing' })),
   getWidgetSelectionsState: vi.fn(async () => ({ status: 'ok', selections: {} })),
 }));
+const sentryMocks = vi.hoisted(() => ({
+  setUser: vi.fn(),
+}));
+
+vi.mock('@sentry/react-native', () => ({
+  setUser: sentryMocks.setUser,
+}));
 vi.mock('../mobile/src/services/widgetSync', () => ({
   resetWidgetsLoggedOut: mocks.resetWidgetsLoggedOut,
   syncAllWidgets: mocks.syncAllWidgets,
@@ -1250,5 +1257,60 @@ describe('mobile atomic account switch & stale refresh protection (#341)', () =>
       Reflect.apply(switchRow!.props.onPress, undefined, []);
     }
     expect(mocks.handleSwitchAccount).toHaveBeenCalledWith('user-2');
+  });
+
+  it('syncs opaque sYnID UUID to Sentry on restore, account switch, and sign-out (#629)', async () => {
+    const uuidA = '550e8400-e29b-41d4-a716-446655440001';
+    const uuidB = '550e8400-e29b-41d4-a716-446655440002';
+    const tokA = makeJwt(uuidA, 'a@example.com');
+    const tokB = makeJwt(uuidB, 'b@example.com');
+
+    mocks.secureStoreMap.set(MOBILE_ACCESS_TOKEN_KEY, tokA);
+    mocks.secureStoreMap.set(MOBILE_REFRESH_TOKEN_KEY, 'rt-a');
+    mocks.secureStoreMap.set(
+      MOBILE_ACCOUNTS_STORE_KEY,
+      serializeMobileAccountStore({
+        activeUserId: uuidA,
+        accounts: [
+          {
+            userId: uuidA,
+            email: 'a@example.com',
+            accessToken: tokA,
+            refreshToken: 'rt-a',
+            sessionId: 'sess-a',
+            updatedAt: 1000,
+          },
+          {
+            userId: uuidB,
+            email: 'b@example.com',
+            accessToken: tokB,
+            refreshToken: 'rt-b',
+            sessionId: 'sess-b',
+            updatedAt: 900,
+          },
+        ],
+      }),
+    );
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+      const body = typeof init?.body === 'string' ? init.body : '';
+      if (body.includes('refresh_token=rt-b')) {
+        return jsonResponse({ access_token: tokB, refresh_token: 'rt-b-fresh' });
+      }
+      return jsonResponse({ access_token: tokA, refresh_token: 'rt-a-fresh' });
+    });
+
+    const getAuth = mountAuth();
+    await flushAsync();
+    expect(sentryMocks.setUser).toHaveBeenLastCalledWith({ id: uuidA });
+
+    const switchRes = await getAuth().switchAccount(uuidB);
+    expect(switchRes.ok).toBe(true);
+    await flushAsync();
+    expect(sentryMocks.setUser).toHaveBeenLastCalledWith({ id: uuidB });
+
+    await getAuth().logoutAll();
+    await flushAsync();
+    expect(sentryMocks.setUser).toHaveBeenLastCalledWith(null);
   });
 });

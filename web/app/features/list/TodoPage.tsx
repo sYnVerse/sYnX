@@ -1,3 +1,4 @@
+import * as Sentry from '@sentry/react-router';
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Await,
@@ -55,6 +56,7 @@ import {
   type SubtaskCompletionAction,
   type TimeStatsResponse,
 } from '@synx/shared';
+import { isValidSentryUserId } from '@synx/shared/sentry-scrub';
 import { MAX_LIST_NAME_LENGTH } from '@synx/shared/write-limits';
 import type { CompletionSummary, Todo } from '@synx/backend/services/to-do-manager';
 import {
@@ -229,6 +231,10 @@ export default function TodoPage({
   );
 }
 
+export function syncWebSentryUser(isLoggedIn: boolean, userId: string | null | undefined): void {
+  Sentry.setUser(isLoggedIn && isValidSentryUserId(userId) ? { id: userId } : null);
+}
+
 function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: boolean }) {
   const {
     userId,
@@ -245,6 +251,10 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
     providerProfile,
     listActivity: loaderListActivity,
   } = useLoaderData<typeof listLoader>();
+
+  useEffect(() => {
+    syncWebSentryUser(isLoggedIn, userId);
+  }, [isLoggedIn, userId]);
 
   const profileLabel = getProfileLabel({
     email,
