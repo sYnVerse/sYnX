@@ -43,6 +43,14 @@ Tests that import mobile/React Native code belong in `test/tsconfig.mobile.json`
 - **Changelog order**: Within each version in `shared/changelog.ts`, items go `NEW` -> `IMPR` -> `FIX` with plain Pacific calendar dates (`America/Los_Angeles`, no timezone). Enforced by `test/changelog-order.test.ts`.
 - **Pre-finish checklist**: version file -> `cd mobile && npm run sync-version` -> changelog -> tests.
 
+### MCP Versioning
+
+`MCP_SERVER_VERSION` in `backend/services/mcp-server.server.ts` follows independent SemVer paired with `docs/mcp-changelog.md` (Pacific `YYYY-MM-DD` dates). MCP-only changes do **not** require bumping `WEB_VERSION` or `MOBILE_VERSION`.
+
+- **Patch (`1.0.x`)**: Bug fixes, validation/error message fixes, or telemetry/internal improvements with no tool schema changes.
+- **Minor (`1.x.0`)**: New MCP tools, optional parameters, new resources/prompts, or new supported MCP protocol versions.
+- **Major (`x.0.0`)**: Breaking tool renames, removed tools, or incompatible schema/auth changes.
+
 ## Database Schema (D1 Migrations)
 
 Schema lives in `backend/migrations/` (numbered SQL files, baseline `0000_baseline.sql`):

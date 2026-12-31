@@ -44,12 +44,14 @@ export const MCP_SCOPES_SUPPORTED = [
   'tasks:write',
 ] as const;
 
+export const MCP_SERVER_VERSION = '1.1.0';
+
 export const MCP_SERVER_INFO = {
   name: 'synx-mcp',
   title: 'sYnX Task & Wishlist Server',
   description: 'Real-time collaborative task lists, smart scheduling, and spoiler-free wishlists.',
   websiteUrl: 'https://synx.christran.io',
-  version: '1.0.0',
+  version: MCP_SERVER_VERSION,
   icons: [
     {
       src: 'https://synx.christran.io/icon-192.png',
