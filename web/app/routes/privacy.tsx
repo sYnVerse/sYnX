@@ -191,6 +191,21 @@ export default function PrivacyPolicyPage() {
               monitoring diagnostics work, and how optional Google Tasks synchronization uses Google
               user data.
             </p>
+            <p className="text-sm text-slate-300 leading-relaxed">
+              This page covers sYnX-specific disclosures. For ecosystem-wide details&mdash;including
+              sYnID SSO, Cloudflare Turnstile and infrastructure, mobile push notification tokens,
+              optional calendar access, third-party OAuth/MCP clients, 30-day account deletion, and
+              privacy contact information&mdash;see the full{' '}
+              <a
+                href="https://christran.io/privacy"
+                target="_blank"
+                rel="noreferrer"
+                className="text-indigo-300 underline hover:text-indigo-200"
+              >
+                sYnVerse Privacy Policy at christran.io/privacy
+              </a>
+              .
+            </p>
           </div>
           <AccountDataSection />
           <ErrorMonitoringSection />
@@ -199,6 +214,14 @@ export default function PrivacyPolicyPage() {
           <footer className="pt-4 border-t border-white/[0.08] flex flex-wrap items-center justify-between gap-4 text-xs text-slate-400">
             <span>sYnX · synx.christran.io</span>
             <div className="flex items-center gap-4">
+              <a
+                href="https://christran.io/privacy"
+                target="_blank"
+                rel="noreferrer"
+                className="hover:text-white transition-colors"
+              >
+                Full Privacy Policy
+              </a>
               <Link to="/features" className="hover:text-white transition-colors">
                 Features
               </Link>
