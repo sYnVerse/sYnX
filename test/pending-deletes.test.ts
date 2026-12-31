@@ -4,8 +4,10 @@ import {
   approvePendingDelete,
   declinePendingDelete,
   deleteTasksById,
+  isPendingDeleteRow,
   listPendingDeletesForList,
   requestOrPerformDelete,
+  toGoogleTasksEnv,
 } from '../backend/services/pending-deletes.server';
 
 const ownerId = 'user-owner-pending';
@@ -540,6 +542,69 @@ describe('pending delete requests (collaborative lists)', () => {
       const changedOnDelete = await deleteTasksById(db, listId, seededIds);
       expect(changedOnDelete).toBe(true);
       expect(await getRevision()).toBe((initialRevision ?? 0) + 1);
+    });
+  });
+
+  describe('row guards and env forwarding regressions', () => {
+    it('isPendingDeleteRow accepts task, list, and clear_completed rows and rejects unknown target types', () => {
+      const base = {
+        id: 'req-1',
+        list_id: 'list-1',
+        list_name: 'Groceries',
+        requester_id: collaboratorId,
+        target_id: '',
+        target_label: null,
+        created_at: Date.now(),
+      };
+      expect(isPendingDeleteRow({ ...base, target_type: 'task', target_id: 'todo-1' })).toBe(true);
+      expect(isPendingDeleteRow({ ...base, target_type: 'list' })).toBe(true);
+      expect(isPendingDeleteRow({ ...base, target_type: 'clear_completed' })).toBe(true);
+      expect(isPendingDeleteRow({ ...base, target_type: 'unknown_type' })).toBe(false);
+    });
+
+    it('toGoogleTasksEnv preserves LIST_SYNC_DO, FCM, APNs, and Google Tasks bindings', () => {
+      const result = toGoogleTasksEnv(db, {
+        LIST_SYNC_DO: env.LIST_SYNC_DO,
+        FIREBASE_SERVICE_ACCOUNT_JSON: '{"project_id":"demo"}',
+        APNS_KEY_ID: 'key-1',
+        APNS_TEAM_ID: 'team-1',
+        APNS_PRIVATE_KEY: 'pem',
+        APNS_BUNDLE_ID: 'io.christran.synx',
+        APNS_USE_SANDBOX: 'true',
+        GOOGLE_TASKS_CLIENT_ID: 'cid',
+        GOOGLE_TASKS_CLIENT_SECRET: 'csec',
+        GOOGLE_TASKS_TOKEN_KEY: 'tkey',
+        GOOGLE_TASKS_REDIRECT_URI: 'https://synx.test/cb',
+      });
+      expect(result.DB).toBe(db);
+      expect(result.LIST_SYNC_DO).toBe(env.LIST_SYNC_DO);
+      expect(result.FIREBASE_SERVICE_ACCOUNT_JSON).toBe('{"project_id":"demo"}');
+      expect(result.APNS_KEY_ID).toBe('key-1');
+      expect(result.APNS_BUNDLE_ID).toBe('io.christran.synx');
+      expect(result.GOOGLE_TASKS_CLIENT_ID).toBe('cid');
+      expect(result.GOOGLE_TASKS_REDIRECT_URI).toBe('https://synx.test/cb');
+    });
+
+    it('allows a collaborator to directly delete their own task even if completed is NULL in SQLite', async () => {
+      const listId = 'list-null-completed-own';
+      await seedCollaborativeList(listId);
+      await db
+        .prepare(
+          'INSERT INTO todos (id, list_id, text, completed, created_at, created_by) VALUES (?, ?, ?, NULL, ?, ?)',
+        )
+        .bind('todo-null-completed', listId, 'Own null-completed task', Date.now(), collaboratorId)
+        .run();
+
+      const res = await requestOrPerformDelete(db, {
+        listId,
+        userId: collaboratorId,
+        isOwner: false,
+        canEdit: true,
+        targetType: 'task',
+        targetId: 'todo-null-completed',
+      });
+      expect(res.kind).toBe('deleted');
+      expect(await todoExists('todo-null-completed')).toBe(false);
     });
   });
 });

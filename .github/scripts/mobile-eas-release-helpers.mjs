@@ -100,16 +100,46 @@ export function isVersionIncrement(previousVersion, currentVersion) {
 }
 
 /**
+ * Coerces an untyped JS input (string, Buffer, primitive, nullish) to a trimmed string.
+ *
+ * @param {unknown} value
+ * @returns {string}
+ */
+function toTrimmedString(value) {
+  switch (typeof value) {
+    case 'string':
+      return value.trim();
+    case 'number':
+    case 'boolean':
+    case 'bigint':
+      return String(value).trim();
+    default:
+      return value instanceof Uint8Array ? new TextDecoder().decode(value).trim() : '';
+  }
+}
+
+/**
+ * Parses string or binary EAS CLI output as JSON while leaving pre-parsed objects untouched.
+ *
+ * @param {unknown} raw
+ * @param {string} label
+ * @returns {any}
+ */
+function parseRawEasOutput(raw, label) {
+  return typeof raw === 'string' || raw instanceof Uint8Array ? parseJsonOutput(raw, label) : raw;
+}
+
+/**
  * Parses JSON output from an EAS CLI `--json` command.
  * Tolerates leading/trailing non-JSON log lines if EAS CLI prints notices
  * around a JSON array or object payload.
  *
- * @param {string} raw
+ * @param {unknown} raw
  * @param {string} [label]
  * @returns {any}
  */
 export function parseJsonOutput(raw, label = 'EAS CLI output') {
-  const text = (raw ?? '').trim();
+  const text = toTrimmedString(raw);
   if (!text) {
     throw new Error(`Empty ${label}`);
   }
@@ -143,11 +173,11 @@ export function parseJsonOutput(raw, label = 'EAS CLI output') {
  * fingerprint hash matches the computed Android fingerprintHash.
  *
  * @param {Array<Record<string, any>>} builds
- * @param {string} fingerprintHash
+ * @param {unknown} fingerprintHash
  * @returns {Record<string, any> | null}
  */
 export function findMatchingAndroidBuild(builds, fingerprintHash) {
-  const target = (fingerprintHash ?? '').trim();
+  const target = toTrimmedString(fingerprintHash);
   if (!target || !Array.isArray(builds)) {
     return null;
   }
@@ -176,12 +206,12 @@ export function findMatchingAndroidBuild(builds, fingerprintHash) {
  * Extracts normalized update metadata from `eas update --json` output.
  * Supports an array of updates, an `{ updates: [...] }` wrapper, or a single object.
  *
- * @param {string | Array<Record<string, any>> | Record<string, any>} raw
- * @param {string} [platform]
+ * @param {unknown} raw
+ * @param {unknown} [platform]
  * @returns {{ updateId: string, groupId: string, runtimeVersion: string, platform: string }}
  */
 export function parseEasUpdateOutput(raw, platform = 'android') {
-  const parsed = typeof raw === 'string' ? parseJsonOutput(raw, 'eas update --json') : raw;
+  const parsed = parseRawEasOutput(raw, 'eas update --json');
   const list = Array.isArray(parsed)
     ? parsed
     : Array.isArray(parsed?.updates)
@@ -194,7 +224,7 @@ export function parseEasUpdateOutput(raw, platform = 'android') {
     throw new Error('No updates found in eas update --json output');
   }
 
-  const normalizedPlatform = (platform || 'android').trim().toLowerCase();
+  const normalizedPlatform = toTrimmedString(platform).toLowerCase() || 'android';
   const match =
     list.find(
       (entry) =>
@@ -225,11 +255,11 @@ export function parseEasUpdateOutput(raw, platform = 'android') {
  * Extracts normalized build metadata from `eas build --json` output.
  * Supports either a single build object or a 1-element array.
  *
- * @param {string | Array<Record<string, any>> | Record<string, any>} raw
+ * @param {unknown} raw
  * @returns {{ buildId: string, status: string, runtimeVersion: string, appVersion: string, appBuildVersion: string }}
  */
 export function parseEasBuildOutput(raw) {
-  const parsed = typeof raw === 'string' ? parseJsonOutput(raw, 'eas build --json') : raw;
+  const parsed = parseRawEasOutput(raw, 'eas build --json');
   const build = Array.isArray(parsed) ? parsed[0] : parsed;
 
   if (!build || typeof build !== 'object') {
@@ -254,13 +284,13 @@ export function parseEasBuildOutput(raw) {
  * Resolves whether the workflow should publish an OTA update or build an APK.
  *
  * @param {object} params
- * @param {string} [params.mode] - "auto" | "ota" | "apk"
- * @param {string} [params.matchedBuildId]
+ * @param {unknown} [params.mode] - "auto" | "ota" | "apk"
+ * @param {unknown} [params.matchedBuildId]
  * @returns {"ota" | "apk"}
  */
 export function resolveReleaseAction({ mode = 'auto', matchedBuildId = '' } = {}) {
-  const normalized = (mode || 'auto').trim().toLowerCase();
+  const normalized = toTrimmedString(mode).toLowerCase() || 'auto';
   if (normalized === 'ota') return 'ota';
   if (normalized === 'apk') return 'apk';
-  return (matchedBuildId || '').trim() ? 'ota' : 'apk';
+  return toTrimmedString(matchedBuildId) ? 'ota' : 'apk';
 }

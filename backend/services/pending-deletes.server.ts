@@ -71,6 +71,8 @@ export async function loadTaskCreators(
   return mapTaskCreatorRows(results);
 }
 
+export type PendingDeleteEnv = Partial<GoogleTasksEnv>;
+
 export type PendingDeleteRow = {
   id: string;
   list_id: string;
@@ -81,6 +83,12 @@ export type PendingDeleteRow = {
   target_label: string | null;
   created_at: number;
 };
+
+const DELETE_TARGET_TYPES = new Set<unknown>(['task', 'list', 'clear_completed']);
+
+function isDeleteTargetType(value: unknown): value is DeleteTargetType {
+  return DELETE_TARGET_TYPES.has(value);
+}
 
 function isStringOrNull(value: unknown): value is string | null {
   return value === null || typeof value === 'string';
@@ -104,7 +112,7 @@ export function isPendingDeleteRow(row: unknown): row is PendingDeleteRow {
   return (
     isRecordRow(row) &&
     hasPendingDeleteStrings(row) &&
-    (row.target_type === 'task' || row.target_type === 'list') &&
+    isDeleteTargetType(row.target_type) &&
     isStringOrNull(row.target_label) &&
     typeof row.created_at === 'number'
   );
@@ -120,7 +128,7 @@ function isTaskCreatorRow(row: unknown): row is TaskCreatorRow {
   return (
     isStringOrNull(row.parent_id) &&
     isStringOrNullish(row.created_by) &&
-    (completedType === 'number' || completedType === 'boolean')
+    (row.completed === null || completedType === 'number' || completedType === 'boolean')
   );
 }
 
@@ -187,7 +195,7 @@ async function handleClearCompletedRequest(
   db: D1Database,
   listId: string,
   userId: string,
-  env?: unknown,
+  env?: PendingDeleteEnv,
   waitUntil?: (promise: Promise<unknown>) => void,
 ): Promise<{ done: true } | { done: false; deletedOwnCount: number; deletedOwnBumped: boolean }> {
   const tasks = await loadTaskCreators(db, listId);
@@ -257,7 +265,7 @@ async function createOrReusePendingDeleteRequest(params: {
   targetId: string;
   deletedOwnCount?: number;
   deletedOwnBumped: boolean;
-  env?: unknown;
+  env?: PendingDeleteEnv;
   waitUntil?: (promise: Promise<unknown>) => void;
 }): Promise<RequestOrPerformDeleteResult> {
   const {
@@ -342,7 +350,7 @@ export async function requestOrPerformDelete(
     canEdit: boolean;
     targetType: DeleteTargetType;
     targetId?: string | null;
-    env?: unknown;
+    env?: PendingDeleteEnv;
     waitUntil?: (promise: Promise<unknown>) => void;
   },
 ): Promise<RequestOrPerformDeleteResult> {
@@ -391,20 +399,8 @@ export async function requestOrPerformDelete(
   });
 }
 
-function readStringEnv(env: Record<string, unknown>, key: string): string | undefined {
-  const value = env[key];
-  return typeof value === 'string' ? value : undefined;
-}
-
-function toGoogleTasksEnv(db: D1Database, env: unknown): GoogleTasksEnv {
-  if (!isRecordRow(env)) return { DB: db };
-  return {
-    DB: db,
-    GOOGLE_TASKS_CLIENT_ID: readStringEnv(env, 'GOOGLE_TASKS_CLIENT_ID'),
-    GOOGLE_TASKS_CLIENT_SECRET: readStringEnv(env, 'GOOGLE_TASKS_CLIENT_SECRET'),
-    GOOGLE_TASKS_TOKEN_KEY: readStringEnv(env, 'GOOGLE_TASKS_TOKEN_KEY'),
-    GOOGLE_TASKS_REDIRECT_URI: readStringEnv(env, 'GOOGLE_TASKS_REDIRECT_URI'),
-  };
+export function toGoogleTasksEnv(db: D1Database, env?: PendingDeleteEnv): GoogleTasksEnv {
+  return { ...env, DB: db };
 }
 
 /** Delete specific tasks (and, by cascade, their subtasks) and any task delete requests for them. */
@@ -412,7 +408,7 @@ export async function deleteTasksById(
   db: D1Database,
   listId: string,
   ids: string[],
-  env?: unknown,
+  env?: PendingDeleteEnv,
   waitUntil?: (p: Promise<unknown>) => void,
 ): Promise<boolean> {
   if (ids.length === 0) return false;
@@ -458,7 +454,7 @@ async function deleteTaskAndCleanupRequests(
     listId: string;
     targetId: string;
     approvedRequestId?: string;
-    env?: unknown;
+    env?: PendingDeleteEnv;
     gCtx: { waitUntil: (p: Promise<unknown>) => void } | null;
   },
 ): Promise<boolean> {
@@ -504,7 +500,7 @@ async function performDelete(
   targetType: DeleteTargetType,
   targetId: string,
   approvedRequestId?: string,
-  env?: unknown,
+  env?: PendingDeleteEnv,
   waitUntil?: (p: Promise<unknown>) => void,
 ): Promise<boolean> {
   const manager = new TodoManager(db, listId);
@@ -610,7 +606,7 @@ async function loadDeleteNotificationContext(
 
 async function notifyOwnerOfDeleteRequest(
   db: D1Database,
-  env: unknown,
+  env: PendingDeleteEnv | undefined,
   listId: string,
   targetType: DeleteTargetType,
   targetId: string,
@@ -637,10 +633,7 @@ async function notifyOwnerOfDeleteRequest(
     body: `Someone asked to delete ${summary} on "${list.name}"`,
     data: { listId, accountUserId: list.owner_id, type: 'delete_request' },
   };
-  const pushEnv = env as PushDispatchEnv;
-  await Promise.all(
-    tokens.map((device) => sendPlatformPushNotification(device, pushPayload, pushEnv)),
-  );
+  await Promise.all(tokens.map((device) => sendPlatformPushNotification(device, pushPayload, env)));
 }
 
 const SELECT_WITH_LABEL = `
@@ -732,7 +725,7 @@ export async function approvePendingDelete(
   db: D1Database,
   requestId: string,
   ownerId: string,
-  env?: unknown,
+  env?: PendingDeleteEnv,
   waitUntil?: (p: Promise<unknown>) => void,
 ): Promise<
   | { kind: 'approved'; listId: string; targetType: DeleteTargetType }

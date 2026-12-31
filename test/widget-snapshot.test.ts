@@ -440,6 +440,12 @@ describe('toNativeWidgetProps (Android bridge safety)', () => {
       d: { e: null, f: null, g: null },
     });
   });
+
+  it('preserves top-level arrays while sanitizing nested entries', () => {
+    const clean = toNativeWidgetProps([1, undefined, NaN, { x: undefined, y: 'ok' }]);
+    expect(Array.isArray(clean)).toBe(true);
+    expect(clean).toEqual([1, null, { y: 'ok' }]);
+  });
 });
 
 describe('list widget title', () => {

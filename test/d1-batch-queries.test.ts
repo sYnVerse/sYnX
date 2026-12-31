@@ -292,6 +292,31 @@ describe('batched D1 hot-path queries', () => {
       ]);
     });
 
+    it('preserves todos whose legacy completed column is NULL in D1', async () => {
+      await rawDb
+        .prepare(
+          'INSERT INTO todos (id, list_id, text, completed, created_at) VALUES (?, ?, ?, NULL, ?)',
+        )
+        .bind('t-priv-null-completed', 'list-priv', 'Legacy null completed', Date.now())
+        .run();
+
+      stats.reset();
+      const res = await todosLoader(
+        makeLoaderArgs('https://synx.test/api/v1/todos?listId=list-priv', db),
+      );
+      expect(res.status).toBe(200);
+      const data = await res.json<{
+        todos: Array<{ id: string; text: string; completed: boolean }>;
+      }>();
+      expect(data.todos).toContainEqual(
+        expect.objectContaining({
+          id: 't-priv-null-completed',
+          text: 'Legacy null completed',
+          completed: false,
+        }),
+      );
+    });
+
     it('returns empty arrays for an empty list in 1 D1 batch round trip', async () => {
       const res = await todosLoader(
         makeLoaderArgs('https://synx.test/api/v1/todos?listId=list-empty', db),
@@ -486,6 +511,44 @@ describe('batched D1 hot-path queries', () => {
         403,
         [[1, 0]],
       );
+    });
+
+    it('returns clear_completed and list pending delete requests alongside task requests', async () => {
+      const now = Date.now();
+      await rawDb.batch([
+        rawDb
+          .prepare(
+            `INSERT INTO pending_delete_requests (id, list_id, requester_id, target_type, target_id, created_at)
+             VALUES (?, ?, ?, 'clear_completed', '', ?)`,
+          )
+          .bind('pd-priv-clear', 'list-priv', OTHER, now + 1),
+        rawDb
+          .prepare(
+            `INSERT INTO pending_delete_requests (id, list_id, requester_id, target_type, target_id, created_at)
+             VALUES (?, ?, ?, 'list', '', ?)`,
+          )
+          .bind('pd-priv-list', 'list-priv', OTHER, now + 2),
+      ]);
+
+      stats.reset();
+      const res = await deleteRequestsLoader(
+        makeLoaderArgs('https://synx.test/api/v1/delete-requests?listId=list-priv', db),
+      );
+      expect(res.status).toBe(200);
+      expect(stats.totalRoundTrips()).toBe(1);
+      const data = await res.json<{
+        requests: Array<{ id: string; targetType: string; targetId: string }>;
+      }>();
+      expect(data.requests.map((r) => r.targetType).sort()).toEqual([
+        'clear_completed',
+        'list',
+        'task',
+      ]);
+      expect(data.requests.find((r) => r.targetType === 'clear_completed')).toMatchObject({
+        id: 'pd-priv-clear',
+        targetType: 'clear_completed',
+        targetId: '',
+      });
     });
   });
 
