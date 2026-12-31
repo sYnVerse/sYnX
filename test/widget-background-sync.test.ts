@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import plugin from '../mobile/plugins/withWidgetBackgroundSync.js';
 
 const mocks = vi.hoisted(() => ({
+  appState: { currentState: 'background' },
   registeredTasks: new Map<string, (data?: Record<string, unknown>) => Promise<void>>(),
   drainAndReplayPendingWidgetOps: vi.fn(async () => undefined),
   syncAllWidgets: vi.fn(async () => undefined),
@@ -10,6 +11,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('react-native', () => ({
   Platform: { OS: 'android' },
+  AppState: mocks.appState,
   AppRegistry: {
     registerHeadlessTask: vi.fn(
       (name: string, factory: () => (data?: Record<string, unknown>) => Promise<void>) => {
@@ -48,7 +50,8 @@ import {
 
 const {
   WORK_MANAGER_DEP,
-  WORK_NAME,
+  WORK_NAME_OPS,
+  WORK_NAME_SWITCH,
   HEADLESS_TASK_NAME,
   WIDGET_UNDO_DELAY_SECONDS,
   buildSchedulerKotlin,
@@ -58,17 +61,26 @@ const {
 } = plugin;
 
 describe('withWidgetBackgroundSync Expo config plugin', () => {
-  it('generates scheduler with 5s delay for complete:, expedited 0s for switch/undo, and skips toggle-picker', () => {
+  it('generates scheduler with distinct work names for ops vs switches, 5s delay for complete:, and skips toggle-picker', () => {
     const kt = buildSchedulerKotlin('io.christran.synx');
     expect(kt).toContain('package io.christran.synx.widgets');
-    expect(kt).toContain(`const val WORK_NAME = "${WORK_NAME}"`);
+    expect(WORK_NAME_OPS).toBe('synx_widget_ops_sync');
+    expect(WORK_NAME_SWITCH).toBe('synx_widget_switch_sync');
+    expect(WORK_NAME_OPS).not.toBe(WORK_NAME_SWITCH);
+    expect(kt).toContain(`const val WORK_NAME_OPS = "${WORK_NAME_OPS}"`);
+    expect(kt).toContain(`const val WORK_NAME_SWITCH = "${WORK_NAME_SWITCH}"`);
     expect(kt).toContain(`const val HEADLESS_TASK_NAME = "${HEADLESS_TASK_NAME}"`);
     expect(kt).toContain(`const val UNDO_DELAY_SECONDS = ${WIDGET_UNDO_DELAY_SECONDS}L`);
     expect(kt).toContain('if (target == "toggle-picker")');
+    expect(kt).toContain(
+      'val isListSwitch = target.startsWith("select-list:") || target.startsWith("cycle-list:")',
+    );
+    expect(kt).toContain('val workName = if (isListSwitch) WORK_NAME_SWITCH else WORK_NAME_OPS');
     expect(kt).toContain('target.startsWith("complete:")');
     expect(kt).toContain('builder.setInitialDelay(UNDO_DELAY_SECONDS, TimeUnit.SECONDS)');
     expect(kt).toContain('OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST');
     expect(kt).toContain('ExistingWorkPolicy.REPLACE');
+    expect(kt).toContain('enqueueUniqueWork(\n        workName,');
     // WorkManager forbids combining setExpedited with setInitialDelay.
     const completeBranch = kt.slice(kt.indexOf('if (isDelayedComplete)'), kt.indexOf('} else if'));
     expect(completeBranch).not.toContain('builder.setExpedited(');
@@ -112,12 +124,21 @@ class CurrentListWidgetProvider : ExpoWidgetsAppWidgetProvider("CurrentListWidge
 describe('SynxWidgetHeadlessSync JS handler', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.appState.currentState = 'background';
     mocks.getActiveAccountId.mockResolvedValue('user-1');
   });
 
   it('registers the headless task under the exact name expected by SynxWidgetSyncWorker', () => {
     expect(WIDGET_HEADLESS_SYNC_TASK).toBe(HEADLESS_TASK_NAME);
     expect(mocks.registeredTasks.has(HEADLESS_TASK_NAME)).toBe(true);
+  });
+
+  it('skips headless sync when the app is active in the foreground', async () => {
+    mocks.appState.currentState = 'active';
+    await runWidgetHeadlessSync({ source: 'CurrentListWidget', target: 'complete:t-1' });
+    await runWidgetHeadlessSync({ source: 'PinnedListWidget', target: 'select-list:list-2' });
+    expect(mocks.drainAndReplayPendingWidgetOps).not.toHaveBeenCalled();
+    expect(mocks.syncAllWidgets).not.toHaveBeenCalled();
   });
 
   it('skips toggle-picker completely', async () => {

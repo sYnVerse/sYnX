@@ -18,7 +18,8 @@ const WORK_MANAGER_DEP = 'androidx.work:work-runtime-ktx:2.10.0';
 const WIDGET_INTERACTION_ACTION = 'expo.modules.widgets.ACTION_WIDGET_INTERACTION';
 const WIDGET_SOURCE_EXTRA = 'expo.modules.widgets.extra.SOURCE';
 const WIDGET_TARGET_EXTRA = 'expo.modules.widgets.extra.TARGET';
-const WORK_NAME = 'synx_widget_immediate_sync';
+const WORK_NAME_OPS = 'synx_widget_ops_sync';
+const WORK_NAME_SWITCH = 'synx_widget_switch_sync';
 const HEADLESS_TASK_NAME = 'SynxWidgetHeadlessSync';
 const WIDGET_UNDO_DELAY_SECONDS = 5;
 const PATCH_MARKER = 'WidgetSyncBackgroundScheduler.enqueueSync';
@@ -44,7 +45,8 @@ import java.util.concurrent.TimeUnit
  */
 object WidgetSyncBackgroundScheduler {
   private const val TAG = "WidgetSyncBgScheduler"
-  const val WORK_NAME = "${WORK_NAME}"
+  const val WORK_NAME_OPS = "${WORK_NAME_OPS}"
+  const val WORK_NAME_SWITCH = "${WORK_NAME_SWITCH}"
   const val HEADLESS_TASK_NAME = "${HEADLESS_TASK_NAME}"
   const val KEY_SOURCE = "source"
   const val KEY_TARGET = "target"
@@ -56,7 +58,9 @@ object WidgetSyncBackgroundScheduler {
     }
 
     return try {
+      val isListSwitch = target.startsWith("select-list:") || target.startsWith("cycle-list:")
       val isDelayedComplete = target.startsWith("complete:")
+      val workName = if (isListSwitch) WORK_NAME_SWITCH else WORK_NAME_OPS
       val builder = OneTimeWorkRequestBuilder<SynxWidgetSyncWorker>()
         .setInputData(workDataOf(KEY_SOURCE to source, KEY_TARGET to target))
 
@@ -68,7 +72,7 @@ object WidgetSyncBackgroundScheduler {
       }
 
       WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(
-        WORK_NAME,
+        workName,
         ExistingWorkPolicy.REPLACE,
         builder.build(),
       )
@@ -397,7 +401,8 @@ function withWidgetBackgroundSync(config) {
 
 module.exports = withWidgetBackgroundSync;
 module.exports.WORK_MANAGER_DEP = WORK_MANAGER_DEP;
-module.exports.WORK_NAME = WORK_NAME;
+module.exports.WORK_NAME_OPS = WORK_NAME_OPS;
+module.exports.WORK_NAME_SWITCH = WORK_NAME_SWITCH;
 module.exports.HEADLESS_TASK_NAME = HEADLESS_TASK_NAME;
 module.exports.WIDGET_UNDO_DELAY_SECONDS = WIDGET_UNDO_DELAY_SECONDS;
 module.exports.buildSchedulerKotlin = buildSchedulerKotlin;

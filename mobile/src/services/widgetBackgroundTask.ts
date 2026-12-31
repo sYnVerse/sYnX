@@ -1,7 +1,7 @@
 import * as TaskManager from 'expo-task-manager';
 import * as BackgroundTask from 'expo-background-task';
 import { BackgroundTaskResult } from 'expo-background-task';
-import { AppRegistry, Platform } from 'react-native';
+import { AppRegistry, AppState, Platform } from 'react-native';
 import { getActiveAccountId } from '../api/client';
 import { drainAndReplayPendingNotificationOps } from './notifications';
 import { drainAndReplayPendingWidgetOps, syncAllWidgets } from './widgetSync';
@@ -65,6 +65,7 @@ function chooseNextHeadlessPayload(
  */
 export async function runWidgetHeadlessSync(payload?: WidgetHeadlessSyncPayload): Promise<void> {
   if (Platform.OS !== 'android') return;
+  if (AppState.currentState === 'active') return;
   const normalized = payload ?? {};
   if (normalized.target === 'toggle-picker') return;
 
