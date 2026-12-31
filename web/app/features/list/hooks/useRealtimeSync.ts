@@ -552,9 +552,6 @@ export function useRealtimeSync({
       return undefined;
     }
 
-    if (userId) {
-      // Switching signed-in accounts must tear down and reopen the list socket.
-    }
     const clientId = getWebSyncClientId();
     const userCtrl = createChannelController();
     userCtrlRef.current = userCtrl;

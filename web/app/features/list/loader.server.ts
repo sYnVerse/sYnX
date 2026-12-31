@@ -171,14 +171,9 @@ function flattenGroupRows<T>(
   isRow: (row: unknown) => row is T,
 ): T[] {
   if (!groupResults) return [];
-  const rows: T[] = [];
-  for (const res of groupResults) {
-    if (!Array.isArray(res?.results)) continue;
-    for (const row of res.results) {
-      if (isRow(row)) rows.push(row);
-    }
-  }
-  return rows;
+  return groupResults.flatMap((res) =>
+    Array.isArray(res?.results) ? res.results.filter(isRow) : [],
+  );
 }
 
 /**

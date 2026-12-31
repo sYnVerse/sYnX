@@ -71,16 +71,16 @@ function extractResponseDetail(data: unknown): string | null {
     }
     return trimmed;
   }
-  if (data && typeof data === 'object') {
-    for (const key of ['error', 'message'] as const) {
-      if (key in data) {
-        const value: unknown = Reflect.get(data, key);
-        if (typeof value === 'string' && value.trim()) {
-          const trimmed = value.trim();
-          return isFrameworkDebugString(trimmed) ? null : trimmed;
-        }
-      }
-    }
+  if (!data || typeof data !== 'object') {
+    return null;
+  }
+  for (const key of ['error', 'message'] as const) {
+    if (!(key in data)) continue;
+    const value: unknown = Reflect.get(data, key);
+    if (typeof value !== 'string') continue;
+    const trimmed = value.trim();
+    if (!trimmed) continue;
+    return isFrameworkDebugString(trimmed) ? null : trimmed;
   }
   return null;
 }

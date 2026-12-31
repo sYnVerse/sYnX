@@ -123,6 +123,60 @@ function ActivityLogLoadingSkeleton() {
   );
 }
 
+function getOptionalString(record: object, key: string): string | null {
+  if (!(key in record)) return null;
+  const value: unknown = Reflect.get(record, key);
+  return typeof value === 'string' ? value : null;
+}
+
+function parseActivityEntry(item: unknown): ListActivityEntry | null {
+  if (typeof item !== 'object' || item === null) return null;
+  const id = getOptionalString(item, 'id');
+  const listId = getOptionalString(item, 'listId');
+  const action = getOptionalString(item, 'action');
+  const actorId = getOptionalString(item, 'actorId');
+  const actorType = getOptionalString(item, 'actorType');
+  const actorLabel = getOptionalString(item, 'actorLabel');
+  const createdAt: unknown = 'createdAt' in item ? Reflect.get(item, 'createdAt') : undefined;
+  if (
+    id === null ||
+    listId === null ||
+    action === null ||
+    !isListActivityAction(action) ||
+    actorId === null ||
+    (actorType !== 'owner' && actorType !== 'collaborator' && actorType !== 'guest') ||
+    actorLabel === null ||
+    typeof createdAt !== 'number'
+  ) {
+    return null;
+  }
+  return {
+    id,
+    listId,
+    taskId: getOptionalString(item, 'taskId'),
+    action,
+    actorId,
+    actorType,
+    actorLabel,
+    summary: getOptionalString(item, 'summary'),
+    clientIp: getOptionalString(item, 'clientIp'),
+    userAgent: getOptionalString(item, 'userAgent'),
+    createdAt,
+  };
+}
+
+function parseActivityFetcherEntries(rawData: unknown): ListActivityEntry[] | null {
+  if (typeof rawData !== 'object' || rawData === null) return null;
+  if (!('success' in rawData) || rawData.success !== true) return null;
+  if (!('entries' in rawData) || !Array.isArray(rawData.entries)) return null;
+  const parsed: ListActivityEntry[] = [];
+  for (const item of rawData.entries as unknown[]) {
+    const entry = parseActivityEntry(item);
+    if (entry) parsed.push(entry);
+  }
+  return parsed;
+}
+
 function ActivityLogContent({
   initialEntries,
   activityFetcher,
@@ -145,55 +199,8 @@ function ActivityLogContent({
   const [syncedFetcherData, setSyncedFetcherData] = useState(activityFetcher.data);
   if (activityFetcher.state === 'idle' && activityFetcher.data !== syncedFetcherData) {
     setSyncedFetcherData(activityFetcher.data);
-    const rawData: unknown = activityFetcher.data;
-    if (
-      typeof rawData === 'object' &&
-      rawData !== null &&
-      'success' in rawData &&
-      rawData.success === true &&
-      'entries' in rawData &&
-      Array.isArray(rawData.entries)
-    ) {
-      const nextEntries: ListActivityEntry[] = [];
-      for (const item of rawData.entries as unknown[]) {
-        if (
-          typeof item === 'object' &&
-          item !== null &&
-          'id' in item &&
-          typeof item.id === 'string' &&
-          'listId' in item &&
-          typeof item.listId === 'string' &&
-          'action' in item &&
-          typeof item.action === 'string' &&
-          isListActivityAction(item.action) &&
-          'actorId' in item &&
-          typeof item.actorId === 'string' &&
-          'actorType' in item &&
-          (item.actorType === 'owner' ||
-            item.actorType === 'collaborator' ||
-            item.actorType === 'guest') &&
-          'actorLabel' in item &&
-          typeof item.actorLabel === 'string' &&
-          'createdAt' in item &&
-          typeof item.createdAt === 'number'
-        ) {
-          nextEntries.push({
-            id: item.id,
-            listId: item.listId,
-            taskId: 'taskId' in item && typeof item.taskId === 'string' ? item.taskId : null,
-            action: item.action,
-            actorId: item.actorId,
-            actorType: item.actorType,
-            actorLabel: item.actorLabel,
-            summary: 'summary' in item && typeof item.summary === 'string' ? item.summary : null,
-            clientIp:
-              'clientIp' in item && typeof item.clientIp === 'string' ? item.clientIp : null,
-            userAgent:
-              'userAgent' in item && typeof item.userAgent === 'string' ? item.userAgent : null,
-            createdAt: item.createdAt,
-          });
-        }
-      }
+    const nextEntries = parseActivityFetcherEntries(activityFetcher.data);
+    if (nextEntries) {
       const seen = new Set(entries.map((e) => e.id));
       setEntries([...entries, ...nextEntries.filter((e) => !seen.has(e.id))]);
       setHasMore(nextEntries.length >= 50);
