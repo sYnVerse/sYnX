@@ -3,7 +3,7 @@ import path from 'node:path';
 import { defineConfig } from 'vitest/config';
 import { cloudflareTest, readD1Migrations } from '@cloudflare/vitest-plugin';
 
-const NODE_ONLY_TESTS = ['test/no-circular-imports.test.ts'];
+const NODE_ONLY_TESTS = ['test/no-circular-imports.test.ts', 'test/web-pwa-manifest.test.ts'];
 const CROSS_CUTTING_MOBILE_NAMED_TESTS = new Set([
   'mobile-callback-route.test.ts',
   'mobile-version-endpoint.test.ts',

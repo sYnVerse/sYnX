@@ -1,8 +1,10 @@
 {
+  "id": "/",
   "name": "sYnX",
   "short_name": "sYnX",
   "description": "Sync your tasks. Execute your day. Real-time collaborative to-do lists and spoiler-free wishlists.",
   "start_url": "/",
+  "scope": "/",
   "theme_color": "#0B1021",
   "background_color": "#0F172A",
   "display": "standalone",
@@ -22,6 +24,22 @@
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
+    }
+  ],
+  "screenshots": [
+    {
+      "src": "/screenshots/desktop-wide.png",
+      "sizes": "1280x720",
+      "type": "image/png",
+      "form_factor": "wide",
+      "label": "sYnX desktop task workspace with Smart Views, priorities, and reminders"
+    },
+    {
+      "src": "/screenshots/mobile-narrow.png",
+      "sizes": "390x844",
+      "type": "image/png",
+      "form_factor": "narrow",
+      "label": "sYnX mobile web task list with compact controls and live sync"
     }
   ]
 }

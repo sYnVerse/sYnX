@@ -117,7 +117,12 @@ test.describe('Lighthouse & SEO Phase 1', () => {
   });
 
   test('static discovery assets return 200 with expected content types', async ({ request }) => {
-    const assets: Array<{ path: string; contentType: RegExp; contains?: string }> = [
+    const assets: Array<{
+      path: string;
+      contentType: RegExp;
+      contains?: string;
+      cacheControl?: RegExp;
+    }> = [
       {
         path: '/robots.txt',
         contentType: /text\/plain/i,
@@ -134,6 +139,14 @@ test.describe('Lighthouse & SEO Phase 1', () => {
         contentType: /(manifest\+json|json)/i,
         contains: '"short_name": "sYnX"',
       },
+      {
+        path: '/sw.js',
+        contentType: /(text|application)\/javascript/i,
+        contains: 'self.skipWaiting()',
+        cacheControl: /\bno-cache\b/i,
+      },
+      { path: '/screenshots/desktop-wide.png', contentType: /image\/png/i },
+      { path: '/screenshots/mobile-narrow.png', contentType: /image\/png/i },
       { path: '/favicon.svg', contentType: /image\/svg\+xml/i, contains: '<svg' },
       { path: '/favicon.ico', contentType: /image\/(x-icon|vnd\.microsoft\.icon)/i },
       { path: '/favicon-16x16.png', contentType: /image\/png/i },
@@ -158,6 +171,11 @@ test.describe('Lighthouse & SEO Phase 1', () => {
       const ct = res.headers()['content-type'] || '';
       expect(ct, `${asset.path} content-type (${ct})`).toMatch(asset.contentType);
       expect(ct, `${asset.path} should not be HTML`).not.toMatch(/text\/html/i);
+      if (asset.cacheControl) {
+        expect(res.headers()['cache-control'] || '', `${asset.path} cache-control`).toMatch(
+          asset.cacheControl,
+        );
+      }
       if (asset.contains) {
         expect(await res.text(), `${asset.path} body`).toContain(asset.contains);
       }
