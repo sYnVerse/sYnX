@@ -6,6 +6,29 @@ export { MOBILE_APP_VERSION, MOBILE_VERSION };
 export const MOBILE_CHANGELOG: ReleaseNote[] = [
   {
     version: MOBILE_VERSION,
+    date: '2026-12-30',
+    title: "What's new?",
+    changes: [
+      {
+        type: 'NEW',
+        text: 'Added an inline list picker to Task List 1, Task List 2, and Progress home-screen widgets so you can switch lists (or choose Active List / Up Next) directly from the widget without opening the app.',
+      },
+      {
+        type: 'IMPR',
+        text: 'Unified Active List and Pinned List into two independent list widget slots ("sYnX: Task List 1" and "sYnX: Task List 2") defaulting to Active List (Auto) and Up Next, automatically migrating any previously pinned list.',
+      },
+      {
+        type: 'IMPR',
+        text: 'Reduced the home-screen widget check-off undo window from 10 seconds to 5 seconds and added immediate background sync when switching lists on a widget (including when the app process is closed on Android).',
+      },
+      {
+        type: 'IMPR',
+        text: 'Replaced standalone "Pin to widget" actions in Lists and Tasks with a unified widget list picker sheet accessible from any widget ("More lists in sYnX...").',
+      },
+    ],
+  },
+  {
+    version: 'v5.10.3',
     date: '2026-12-29',
     title: "What's new?",
     changes: [

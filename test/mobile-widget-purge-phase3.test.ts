@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReactNode } from 'react';
 import {
-  PINNED_WIDGET_UNPINNED_SENTINEL,
   STORAGE_KEY_LAST_ACTIVE_LIST_ID,
   STORAGE_KEY_PINNED_WIDGET_CONFIG,
+  STORAGE_KEY_WIDGET_SELECTIONS_PREFIX,
 } from '../mobile/src/services/widgetPreferences';
 
 const mocks = vi.hoisted(() => {
@@ -205,7 +205,7 @@ describe('Stage 3B Mobile: widgetSync 404/403 purge vs transient error preservat
     vi.restoreAllMocks();
   });
 
-  it('clears pinned config and active list snapshots when list endpoints return 404 or 403', async () => {
+  it('migrates legacy pinned config, falls back to Up Next when list is missing/404, and clears stale lastActiveListId', async () => {
     mocks.asyncMap.set(STORAGE_KEY_LAST_ACTIVE_LIST_ID, 'list-gone');
     mocks.asyncMap.set(
       STORAGE_KEY_PINNED_WIDGET_CONFIG,
@@ -213,12 +213,6 @@ describe('Stage 3B Mobile: widgetSync 404/403 purge vs transient error preservat
     );
 
     mocks.apiClient.get.mockImplementation(async (url: string) => {
-      if (url === '/api/v1/lists/list-gone') {
-        throw { response: { status: 404 } };
-      }
-      if (url === '/api/v1/lists/list-pinned-gone') {
-        throw { response: { status: 403 } };
-      }
       if (url === '/api/v1/lists') {
         return { data: { lists: [] } };
       }
@@ -228,23 +222,20 @@ describe('Stage 3B Mobile: widgetSync 404/403 purge vs transient error preservat
     await syncAllWidgets();
 
     expect(mocks.asyncMap.get(STORAGE_KEY_LAST_ACTIVE_LIST_ID)).toBeUndefined();
-    expect(mocks.asyncMap.get(`${STORAGE_KEY_PINNED_WIDGET_CONFIG}:user-a`)).toBe(
-      PINNED_WIDGET_UNPINNED_SENTINEL,
-    );
     expect(mocks.asyncMap.has(STORAGE_KEY_PINNED_WIDGET_CONFIG)).toBe(false);
+    const savedRaw = mocks.asyncMap.get(`${STORAGE_KEY_WIDGET_SELECTIONS_PREFIX}user-a`);
+    expect(savedRaw).toBeDefined();
+    const saved = JSON.parse(savedRaw!) as Record<string, { selectedMode: string }>;
+    expect(saved.PinnedListWidget.selectedMode).toBe('up-next');
     expect(currentListWidgetHandle.getSnapshot()?.listId).toBe('');
-    expect(pinnedListWidgetHandle.getSnapshot()?.listId).toBe('');
+    expect(pinnedListWidgetHandle.getSnapshot()?.selectedMode).toBe('up-next');
     expect(listProgressWidgetHandle.getSnapshot()?.listId).toBe('');
   });
 
-  it('falls back active list widgets to another active list on 404/403 when one exists', async () => {
+  it('falls back active list widgets to another active list when previous active list is gone', async () => {
     mocks.asyncMap.set(STORAGE_KEY_LAST_ACTIVE_LIST_ID, 'list-gone');
-    mocks.asyncMap.set(STORAGE_KEY_PINNED_WIDGET_CONFIG, PINNED_WIDGET_UNPINNED_SENTINEL);
 
     mocks.apiClient.get.mockImplementation(async (url: string) => {
-      if (url === '/api/v1/lists/list-gone') {
-        throw { response: { status: 404 } };
-      }
       if (url === '/api/v1/lists') {
         return {
           data: {
@@ -286,7 +277,7 @@ describe('Stage 3B Mobile: widgetSync 404/403 purge vs transient error preservat
     expect(listProgressWidgetHandle.getSnapshot()?.listId).toBe('list-fallback');
   });
 
-  it('preserves widget snapshots and preferences on transient 500 or network errors', async () => {
+  it('preserves widget snapshots and migrated selections on transient 500 or network errors', async () => {
     mocks.asyncMap.set(STORAGE_KEY_LAST_ACTIVE_LIST_ID, 'list-gone');
     const pinnedRaw = JSON.stringify({ mode: 'list', listId: 'list-pinned-gone' });
     mocks.asyncMap.set(STORAGE_KEY_PINNED_WIDGET_CONFIG, pinnedRaw);
@@ -296,61 +287,136 @@ describe('Stage 3B Mobile: widgetSync 404/403 purge vs transient error preservat
     await syncAllWidgets();
 
     expect(mocks.asyncMap.get(STORAGE_KEY_LAST_ACTIVE_LIST_ID)).toBe('list-gone');
-    expect(mocks.asyncMap.get(`${STORAGE_KEY_PINNED_WIDGET_CONFIG}:user-a`)).toBe(pinnedRaw);
+    const migrated = JSON.parse(
+      mocks.asyncMap.get(`${STORAGE_KEY_WIDGET_SELECTIONS_PREFIX}user-a`)!,
+    ) as Record<string, { selectedMode: string; selectedListId?: string }>;
+    expect(migrated.PinnedListWidget).toMatchObject({
+      selectedMode: 'list',
+      selectedListId: 'list-pinned-gone',
+    });
     expect(currentListWidgetHandle.getSnapshot()?.listId).toBe('list-gone');
     expect(pinnedListWidgetHandle.getSnapshot()?.listId).toBe('list-pinned-gone');
   });
 
-  it("does not purge an auth-expired 403 or another account's pin", async () => {
-    const keyA = `${STORAGE_KEY_PINNED_WIDGET_CONFIG}:user-a`;
-    const keyB = `${STORAGE_KEY_PINNED_WIDGET_CONFIG}:user-b`;
-    const pinA = JSON.stringify({ mode: 'list', listId: 'needs-auth' });
-    const pinB = JSON.stringify({ mode: 'list', listId: 'other-account' });
-    mocks.asyncMap.set(keyA, pinA);
-    mocks.asyncMap.set(keyB, pinB);
+  it("does not purge an auth-expired 403 or another account's selection", async () => {
+    const keyA = `${STORAGE_KEY_WIDGET_SELECTIONS_PREFIX}user-a`;
+    const keyB = `${STORAGE_KEY_WIDGET_SELECTIONS_PREFIX}user-b`;
+    const selA = JSON.stringify({
+      PinnedListWidget: {
+        selectedMode: 'list',
+        selectedListId: 'needs-auth',
+        selectedChangedAt: 10,
+      },
+    });
+    const selB = JSON.stringify({
+      PinnedListWidget: {
+        selectedMode: 'list',
+        selectedListId: 'other-account',
+        selectedChangedAt: 10,
+      },
+    });
+    mocks.asyncMap.set(keyA, selA);
+    mocks.asyncMap.set(keyB, selB);
     mocks.apiClient.get.mockRejectedValue({
       response: { status: 403, data: { requiresAuth: true } },
     });
 
     await syncAllWidgets(undefined, undefined, 'user-a');
 
-    expect(mocks.asyncMap.get(keyA)).toBe(pinA);
-    expect(mocks.asyncMap.get(keyB)).toBe(pinB);
+    expect(mocks.asyncMap.get(keyA)).toBe(selA);
+    expect(mocks.asyncMap.get(keyB)).toBe(selB);
   });
 
-  it("purges only the affected account's pin after a genuine 404", async () => {
-    const keyA = `${STORAGE_KEY_PINNED_WIDGET_CONFIG}:user-a`;
-    const keyB = `${STORAGE_KEY_PINNED_WIDGET_CONFIG}:user-b`;
-    const pinA = JSON.stringify({ mode: 'list', listId: 'gone-for-a' });
-    const pinB = JSON.stringify({ mode: 'list', listId: 'valid-for-b' });
-    mocks.asyncMap.set(keyA, pinA);
-    mocks.asyncMap.set(keyB, pinB);
-    mocks.apiClient.get.mockImplementation(async (url: string) => {
-      if (url === '/api/v1/lists/gone-for-a') throw { response: { status: 404 } };
-      return { data: { lists: [] } };
+  it("resets only the affected account's selection when its list is missing from active lists", async () => {
+    const keyA = `${STORAGE_KEY_WIDGET_SELECTIONS_PREFIX}user-a`;
+    const keyB = `${STORAGE_KEY_WIDGET_SELECTIONS_PREFIX}user-b`;
+    const selA = JSON.stringify({
+      PinnedListWidget: {
+        selectedMode: 'list',
+        selectedListId: 'gone-for-a',
+        selectedChangedAt: 10,
+      },
     });
+    const selB = JSON.stringify({
+      PinnedListWidget: {
+        selectedMode: 'list',
+        selectedListId: 'valid-for-b',
+        selectedChangedAt: 10,
+      },
+    });
+    mocks.asyncMap.set(keyA, selA);
+    mocks.asyncMap.set(keyB, selB);
+    mocks.apiClient.get.mockResolvedValue({ data: { lists: [] } });
 
     await syncAllWidgets(undefined, undefined, 'user-a');
 
-    expect(mocks.asyncMap.get(keyA)).toBe(PINNED_WIDGET_UNPINNED_SENTINEL);
-    expect(mocks.asyncMap.get(keyB)).toBe(pinB);
+    expect(
+      (JSON.parse(mocks.asyncMap.get(keyA)!) as Record<string, { selectedMode: string }>)
+        .PinnedListWidget.selectedMode,
+    ).toBe('up-next');
+    expect(mocks.asyncMap.get(keyB)).toBe(selB);
   });
 
-  it('preserves snapListId when AsyncStorage is missing unless isAccountSwitch is true', async () => {
+  it('reconciles a newer home-screen list pick via selectedChangedAt unless isAccountSwitch is true', async () => {
+    const keyA = `${STORAGE_KEY_WIDGET_SELECTIONS_PREFIX}user-a`;
+    mocks.asyncMap.set(
+      keyA,
+      JSON.stringify({
+        PinnedListWidget: {
+          selectedMode: 'list',
+          selectedListId: 'list-old',
+          selectedChangedAt: 100,
+        },
+      }),
+    );
+    pinnedListWidgetHandle.updateSnapshot({
+      ...initialPinnedListSnapshot,
+      selectedMode: 'list',
+      selectedListId: 'list-new',
+      selectedChangedAt: 500,
+      listId: 'list-new',
+      tasks: [],
+    });
     mocks.apiClient.get.mockImplementation(async (url: string) => {
-      if (url === '/api/v1/lists/list-pinned-gone') {
-        return { data: { id: 'list-pinned-gone', name: 'Pinned Gone' } };
-      }
       if (url === '/api/v1/lists') {
-        return { data: { lists: [] } };
+        return {
+          data: {
+            lists: [
+              {
+                id: 'list-old',
+                name: 'Old',
+                ownerId: 'user-a',
+                shareMode: 'private',
+                createdAt: 1,
+              },
+              {
+                id: 'list-new',
+                name: 'New',
+                ownerId: 'user-a',
+                shareMode: 'private',
+                createdAt: 2,
+              },
+            ],
+          },
+        };
       }
       return { data: { todos: [] } };
     });
 
     await syncAllWidgets(undefined, undefined, 'user-a');
-    expect(pinnedListWidgetHandle.getSnapshot()?.listId).toBe('list-pinned-gone');
+    expect(pinnedListWidgetHandle.getSnapshot()?.listId).toBe('list-new');
+    const persisted = JSON.parse(mocks.asyncMap.get(keyA)!) as Record<
+      string,
+      { selectedMode: string; selectedListId?: string; selectedChangedAt: number }
+    >;
+    expect(persisted.PinnedListWidget).toEqual({
+      selectedMode: 'list',
+      selectedListId: 'list-new',
+      selectedChangedAt: 500,
+    });
 
+    // Account switch ignores the previous account's native snapshot selection.
     await syncAllWidgets(undefined, { isAccountSwitch: true }, 'user-b');
-    expect(pinnedListWidgetHandle.getSnapshot()?.listId).toBe('');
+    expect(pinnedListWidgetHandle.getSnapshot()?.selectedMode).toBe('up-next');
   });
 });

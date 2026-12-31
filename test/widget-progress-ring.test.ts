@@ -27,6 +27,7 @@ const uiMocks = vi.hoisted(() => {
     Column: makePrimitive('Column'),
     Text: makePrimitive('Text'),
     Button: makePrimitive('Button'),
+    LazyColumn: makePrimitive('LazyColumn'),
     Image: makePrimitive('Image'),
     LinearProgressIndicator: makePrimitive('LinearProgressIndicator'),
   };
@@ -43,6 +44,7 @@ const uiMocks = vi.hoisted(() => {
     fillMaxSize: () => ({ $type: 'fillMaxSize' }),
     fillMaxWidth: () => ({ $type: 'fillMaxWidth' }),
     size: (width: number, height: number) => ({ $type: 'size', width, height }),
+    width: (width: number) => ({ $type: 'width', width }),
     background: (color: string) => ({ $type: 'background', color }),
     cornerRadius: (radius: number) => ({ $type: 'cornerRadius', radius }),
     openURL: (url: string) => ({ $type: 'openURL', url }),
@@ -197,10 +199,10 @@ describe('ListProgressWidget rendered tree', () => {
     expect(collectText(loggedOutTree)).toContain('Open sYnX');
   });
 
-  it('wires native openURL modifiers for 2x2 and 2x1 deep links without legacy open: targets', () => {
+  it('wires inline picker toggle in 2x2 and cycle handler in 2x1 alongside native openURL modifiers', () => {
     const fullTree = ListProgressWidget(baseSnapshot, { colorScheme: 'dark', height: 180 });
     const fullButtons = findAll(fullTree, (el) => el.type === 'Button');
-    expect(fullButtons.every((b) => b.props.target === undefined)).toBe(true);
+    expect(fullButtons[0].props.target).toBe('toggle-picker');
     const fullUrls = fullButtons.flatMap((b) =>
       Array.isArray(b.props.modifiers)
         ? b.props.modifiers
@@ -220,10 +222,106 @@ describe('ListProgressWidget rendered tree', () => {
 
     const compactTree = ListProgressWidget(baseSnapshot, { colorScheme: 'dark', height: 90 });
     const compactButtons = findAll(compactTree, (el) => el.type === 'Button');
-    expect(compactButtons).toHaveLength(1);
-    expect(compactButtons[0].props.target).toBeUndefined();
-    expect(compactButtons[0].props.modifiers).toEqual(
+    expect(compactButtons).toHaveLength(2);
+    expect(compactButtons[0].props.target).toBe('cycle-list:auto');
+    expect(compactButtons[1].props.target).toBeUndefined();
+    expect(compactButtons[1].props.modifiers).toEqual(
       expect.arrayContaining([{ $type: 'openURL', url: 'synx://list/list-1?action=newTask' }]),
     );
+  });
+
+  it('toggles inline picker in 2x2 and cycles lists inline in 2x1', () => {
+    const withLists: ProgressWidgetSnapshot = {
+      ...baseSnapshot,
+      selectedMode: 'auto',
+      autoListId: 'list-1',
+      availableLists: [
+        {
+          listId: 'list-1',
+          listTitle: 'Work',
+          categoryEmoji: '💼',
+          canEdit: true,
+          doneCount: 13,
+          totalCount: 20,
+          progressPercent: 65,
+          nextTaskText: 'Ship release',
+        },
+        {
+          listId: 'list-2',
+          listTitle: 'Home',
+          categoryEmoji: '🏠',
+          canEdit: false,
+          doneCount: 1,
+          totalCount: 4,
+          progressPercent: 25,
+        },
+      ],
+    };
+
+    const fullTree = ListProgressWidget(withLists, { colorScheme: 'dark', height: 180 });
+    const toggleBtn = findAll(
+      fullTree,
+      (el) => el.type === 'Button' && el.props.target === 'toggle-picker',
+    )[0];
+    const opened = {
+      ...withLists,
+      ...(toggleBtn.props.onClick as () => Partial<ProgressWidgetSnapshot>)(),
+    };
+    expect(opened.pickerOpen).toBe(true);
+
+    const pickerTree = ListProgressWidget(opened, { colorScheme: 'dark', height: 180 });
+    expect(collectText(pickerTree)).toContain('Auto');
+    expect(collectText(pickerTree)).toContain('Home');
+    expect(collectText(pickerTree)).toContain('More lists in sYnX...');
+
+    const selectHomeBtn = findAll(
+      pickerTree,
+      (el) => el.type === 'Button' && el.props.target === 'select-list:list-2',
+    )[0];
+    const onHome = {
+      ...opened,
+      ...(selectHomeBtn.props.onClick as () => Partial<ProgressWidgetSnapshot>)(),
+    };
+    expect(onHome.pickerOpen).toBe(false);
+    expect(onHome.selectedMode).toBe('list');
+    expect(onHome.selectedListId).toBe('list-2');
+    expect(onHome.progressPercent).toBe(25);
+
+    // 2x1 compact strip cycles Auto -> list-1 -> list-2 -> Auto
+    const strip1 = ListProgressWidget(withLists, { colorScheme: 'dark', height: 90 });
+    const cycle1 = findAll(
+      strip1,
+      (el) => el.type === 'Button' && el.props.target === 'cycle-list:list-1',
+    )[0];
+    const after1 = {
+      ...withLists,
+      ...(cycle1.props.onClick as () => Partial<ProgressWidgetSnapshot>)(),
+    };
+    expect(after1.selectedMode).toBe('list');
+    expect(after1.selectedListId).toBe('list-1');
+
+    const strip2 = ListProgressWidget(after1, { colorScheme: 'dark', height: 90 });
+    const cycle2 = findAll(
+      strip2,
+      (el) => el.type === 'Button' && el.props.target === 'cycle-list:list-2',
+    )[0];
+    const after2 = {
+      ...after1,
+      ...(cycle2.props.onClick as () => Partial<ProgressWidgetSnapshot>)(),
+    };
+    expect(after2.selectedMode).toBe('list');
+    expect(after2.selectedListId).toBe('list-2');
+
+    const strip3 = ListProgressWidget(after2, { colorScheme: 'dark', height: 90 });
+    const cycle3 = findAll(
+      strip3,
+      (el) => el.type === 'Button' && el.props.target === 'cycle-list:auto',
+    )[0];
+    const after3 = {
+      ...after2,
+      ...(cycle3.props.onClick as () => Partial<ProgressWidgetSnapshot>)(),
+    };
+    expect(after3.selectedMode).toBe('auto');
+    expect(after3.selectedListId).toBe('');
   });
 });

@@ -1,13 +1,118 @@
 import * as TaskManager from 'expo-task-manager';
 import * as BackgroundTask from 'expo-background-task';
 import { BackgroundTaskResult } from 'expo-background-task';
-import { Platform } from 'react-native';
+import { AppRegistry, AppState, Platform } from 'react-native';
 import { getActiveAccountId } from '../api/client';
 import { drainAndReplayPendingNotificationOps } from './notifications';
 import { drainAndReplayPendingWidgetOps, syncAllWidgets } from './widgetSync';
 import { drainPendingWatchCompletions, syncWearTodayTasks } from './wearSync';
 
 export const WIDGET_BACKGROUND_SYNC_TASK = 'synx-widget-background-sync';
+export const WIDGET_HEADLESS_SYNC_TASK = 'SynxWidgetHeadlessSync';
+
+export interface WidgetHeadlessSyncPayload {
+  source?: string;
+  target?: string;
+}
+
+let activeHeadlessSync: Promise<void> | null = null;
+let pendingHeadlessPayload: WidgetHeadlessSyncPayload | null = null;
+
+function isListSwitchTarget(target: string): boolean {
+  return target.startsWith('select-list:') || target.startsWith('cycle-list:');
+}
+
+async function performWidgetHeadlessSyncPass(payload?: WidgetHeadlessSyncPayload): Promise<void> {
+  const target = typeof payload?.target === 'string' ? payload.target : '';
+  if (target === 'toggle-picker') return;
+
+  const userId = await getActiveAccountId().catch(() => null);
+  if (isListSwitchTarget(target)) {
+    try {
+      await syncAllWidgets(undefined, undefined, userId);
+    } catch (error) {
+      console.warn('[widgetBackgroundTask] Headless widget switch sync failed:', error);
+    }
+    return;
+  }
+
+  try {
+    await drainAndReplayPendingWidgetOps();
+  } catch (error) {
+    console.warn('[widgetBackgroundTask] Headless widget op drain failed:', error);
+  }
+  try {
+    await syncAllWidgets(undefined, undefined, userId);
+  } catch (error) {
+    console.warn('[widgetBackgroundTask] Headless widget refresh failed:', error);
+  }
+}
+
+function chooseNextHeadlessPayload(
+  existing: WidgetHeadlessSyncPayload | null,
+  incoming: WidgetHeadlessSyncPayload,
+): WidgetHeadlessSyncPayload {
+  if (!existing || isListSwitchTarget(existing.target ?? '')) {
+    return incoming;
+  }
+  return existing;
+}
+
+/**
+ * Runs a cold-process widget sync woken by `SynxWidgetSyncWorker` (WorkManager).
+ * Serializes concurrent invocations and performs a follow-up pass if another
+ * widget interaction arrives mid-flight. Never throws on unauthenticated/offline.
+ */
+export async function runWidgetHeadlessSync(payload?: WidgetHeadlessSyncPayload): Promise<void> {
+  if (Platform.OS !== 'android') return;
+  if (AppState.currentState === 'active') return;
+  const normalized = payload ?? {};
+  if (normalized.target === 'toggle-picker') return;
+
+  if (activeHeadlessSync) {
+    pendingHeadlessPayload = chooseNextHeadlessPayload(pendingHeadlessPayload, normalized);
+    await activeHeadlessSync;
+    return;
+  }
+
+  pendingHeadlessPayload = normalized;
+  activeHeadlessSync = (async () => {
+    try {
+      while (pendingHeadlessPayload !== null) {
+        const next = pendingHeadlessPayload;
+        pendingHeadlessPayload = null;
+        await performWidgetHeadlessSyncPass(next);
+      }
+    } catch (error) {
+      console.warn('[widgetBackgroundTask] Headless widget sync failed:', error);
+    } finally {
+      activeHeadlessSync = null;
+    }
+  })();
+
+  await activeHeadlessSync;
+}
+
+let isHeadlessTaskRegistered = false;
+
+/**
+ * Registers the `SynxWidgetHeadlessSync` headless JS task with React Native's
+ * AppRegistry so `SynxWidgetSyncWorker` can run widget drain + refresh when the
+ * app process has been killed. Safe to call repeatedly.
+ */
+export function registerWidgetHeadlessSyncTask(): void {
+  if (isHeadlessTaskRegistered) return;
+  if (Platform.OS !== 'android' || typeof AppRegistry?.registerHeadlessTask !== 'function') return;
+  isHeadlessTaskRegistered = true;
+  AppRegistry.registerHeadlessTask(
+    WIDGET_HEADLESS_SYNC_TASK,
+    () => async (taskData?: WidgetHeadlessSyncPayload) => {
+      await runWidgetHeadlessSync(taskData);
+    },
+  );
+}
+
+registerWidgetHeadlessSyncTask();
 
 // Define the task outside of components (required by expo-task-manager)
 TaskManager.defineTask(WIDGET_BACKGROUND_SYNC_TASK, async () => {

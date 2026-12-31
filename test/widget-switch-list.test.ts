@@ -1,6 +1,11 @@
 import { describe, it, expect, vi } from 'vitest';
 import type { ReactNode } from 'react';
-import { PICK_PINNED_LIST_URL, parseDeepLinkUrl } from '../shared';
+import {
+  PICK_PINNED_LIST_URL,
+  PICK_WIDGET_LIST_URL,
+  buildPickWidgetListDeepLink,
+  parseDeepLinkUrl,
+} from '../shared';
 import type { ListWidgetSnapshot } from '../shared/widget-snapshot';
 import { findAll, collectText } from './helpers/jsxTree';
 
@@ -90,6 +95,8 @@ import { PinnedListWidget } from '../mobile/src/widgets/PinnedListWidget';
 import { CurrentListWidget } from '../mobile/src/widgets/CurrentListWidget';
 
 const baseSnapshot: ListWidgetSnapshot = {
+  widgetName: 'CurrentListWidget',
+  selectedMode: 'auto',
   listId: 'list-1',
   listTitle: 'Work',
   categoryEmoji: '',
@@ -102,6 +109,71 @@ const baseSnapshot: ListWidgetSnapshot = {
   doneCount: 0,
   isLoggedIn: true,
   lastUpdated: 1_700_000_000_000,
+  autoListId: 'list-1',
+  availableLists: [
+    {
+      listId: 'list-1',
+      listTitle: 'Work',
+      categoryEmoji: '💼',
+      canEdit: true,
+      isOwner: true,
+      ownershipLabel: 'Yours',
+      tasks: [
+        {
+          id: 'w-1',
+          text: 'Ship inline picker',
+          completed: false,
+          priority: 'high',
+          recurrence: 'none',
+        },
+      ],
+      doneCount: 0,
+      totalCount: 1,
+    },
+    {
+      listId: 'list-2',
+      listTitle: 'Groceries',
+      categoryEmoji: '🛒',
+      canEdit: true,
+      isOwner: true,
+      ownershipLabel: 'Yours',
+      tasks: [
+        {
+          id: 'g-1',
+          text: 'Milk',
+          completed: false,
+          priority: 'none',
+          recurrence: 'none',
+        },
+      ],
+      doneCount: 1,
+      totalCount: 2,
+    },
+  ],
+  upNextEntry: {
+    listId: '',
+    listTitle: 'Up Next',
+    categoryEmoji: '⏰',
+    canEdit: true,
+    isOwner: true,
+    ownershipLabel: '',
+    tasks: [
+      {
+        id: 'u-1',
+        text: 'Call dentist',
+        completed: false,
+        priority: 'medium',
+        recurrence: 'none',
+        listId: 'list-1',
+        listTitle: 'Work',
+        listEmoji: '💼',
+        canEdit: true,
+      },
+    ],
+    doneCount: 0,
+    totalCount: 1,
+  },
+  hasMoreLists: true,
 };
 
 function getOpenUrl(button: { props: Record<string, unknown> }): string | undefined {
@@ -119,8 +191,30 @@ function getOpenUrl(button: { props: Record<string, unknown> }): string | undefi
   return mod?.url;
 }
 
-describe("switching the Pinned List widget's list (#108)", () => {
-  it("parses the widget's switch link as a pick request, not as a list ID", () => {
+function pressTarget(
+  widgetFn: typeof CurrentListWidget,
+  snapshot: ListWidgetSnapshot,
+  target: string,
+  now = 1_700_000_001_000,
+): ListWidgetSnapshot {
+  const spy = vi.spyOn(Date, 'now').mockReturnValue(now);
+  try {
+    const tree = widgetFn(snapshot, { colorScheme: 'dark', width: 320 });
+    const btn = findAll(tree, (el) => el.type === 'Button' && el.props.target === target)[0];
+    expect(btn, `Expected button with target=${target}`).toBeDefined();
+    const fn = btn.props.onButtonPressed as
+      | (() => Partial<ListWidgetSnapshot> | undefined)
+      | undefined;
+    expect(typeof fn).toBe('function');
+    const updated = fn?.();
+    return updated ? { ...snapshot, ...updated } : snapshot;
+  } finally {
+    spy.mockRestore();
+  }
+}
+
+describe('widget list picker deep links & unified inline picker', () => {
+  it('parses the legacy pick-pinned-list link as a backwards-compatible alias', () => {
     expect(parseDeepLinkUrl(PICK_PINNED_LIST_URL)).toEqual({
       listId: null,
       action: 'pickPinnedList',
@@ -133,16 +227,39 @@ describe("switching the Pinned List widget's list (#108)", () => {
       listId: null,
       action: 'pickPinnedList',
     });
-  });
-
-  it("doesn't treat look-alike links as a pick request", () => {
-    expect(parseDeepLinkUrl('synx://pick-pinned-lists').action).not.toBe('pickPinnedList');
-  });
-
-  it('supports the pick-pinned-list Android App Link', () => {
     expect(parseDeepLinkUrl('https://synx.christran.io/pick-pinned-list')).toEqual({
       listId: null,
       action: 'pickPinnedList',
+    });
+    expect(parseDeepLinkUrl('synx://pick-pinned-lists').action).not.toBe('pickPinnedList');
+  });
+
+  it('parses generalized synx://pick-widget-list?widget=<widgetName> deep links', () => {
+    expect(buildPickWidgetListDeepLink('CurrentListWidget')).toBe(
+      `${PICK_WIDGET_LIST_URL}?widget=CurrentListWidget`,
+    );
+    expect(parseDeepLinkUrl(buildPickWidgetListDeepLink('PinnedListWidget'))).toEqual({
+      listId: null,
+      action: 'pickWidgetList',
+      widgetName: 'PinnedListWidget',
+    });
+    expect(parseDeepLinkUrl(buildPickWidgetListDeepLink('ListProgressWidget'))).toEqual({
+      listId: null,
+      action: 'pickWidgetList',
+      widgetName: 'ListProgressWidget',
+    });
+    expect(
+      parseDeepLinkUrl('https://synx.christran.io/pick-widget-list?widget=PinnedListWidget'),
+    ).toEqual({
+      listId: null,
+      action: 'pickWidgetList',
+      widgetName: 'PinnedListWidget',
+    });
+    // Unknown widget defaults safely to CurrentListWidget.
+    expect(parseDeepLinkUrl('synx://pick-widget-list?widget=Bogus')).toEqual({
+      listId: null,
+      action: 'pickWidgetList',
+      widgetName: 'CurrentListWidget',
     });
   });
 
@@ -155,53 +272,112 @@ describe("switching the Pinned List widget's list (#108)", () => {
     });
   });
 
-  it('gives the Pinned List widget a switch button that opens the pick link and keeps list title link', () => {
-    const tree = PinnedListWidget(baseSnapshot, { colorScheme: 'dark' });
-    const buttons = findAll(tree, (el) => el.type === 'Button');
-    const openUrls = buttons.map((b) => getOpenUrl(b));
+  it.each([
+    ['CurrentListWidget', CurrentListWidget],
+    ['PinnedListWidget', PinnedListWidget],
+  ] as const)(
+    '%s exposes inline picker toggle and switches between Auto, Up Next, and lists without app launch',
+    (widgetName, WidgetFn) => {
+      const startSnap: ListWidgetSnapshot = { ...baseSnapshot, widgetName };
+      const closedTree = WidgetFn(startSnap, { colorScheme: 'dark', width: 320 });
+      const toggleButtons = findAll(
+        closedTree,
+        (el) => el.type === 'Button' && el.props.target === 'toggle-picker',
+      );
+      expect(toggleButtons.length).toBeGreaterThanOrEqual(2); // title + ⇄ button
 
-    expect(
-      buttons.every(
-        (b) => typeof b.props.target !== 'string' || !b.props.target.startsWith('open:'),
-      ),
-    ).toBe(true);
-    expect(openUrls).toContain(PICK_PINNED_LIST_URL);
-    expect(openUrls).toContain(`synx://list/${baseSnapshot.listId}`);
+      // Open picker inline
+      const opened = pressTarget(WidgetFn, startSnap, 'toggle-picker', 1_700_000_001_000);
+      expect(opened.pickerOpen).toBe(true);
+      const pickerTree = WidgetFn(opened, { colorScheme: 'dark', width: 320 });
+      expect(collectText(pickerTree)).toContain('Active List (Auto)');
+      expect(collectText(pickerTree)).toContain('Up Next');
+      expect(collectText(pickerTree)).toContain('Groceries');
+      expect(collectText(pickerTree)).toContain('More lists in sYnX...');
+      const moreBtn = findAll(pickerTree, (el) => el.type === 'Button').find((b) =>
+        collectText(b).includes('More lists in sYnX...'),
+      );
+      expect(getOpenUrl(moreBtn!)).toBe(buildPickWidgetListDeepLink(widgetName));
+
+      // Select specific list inline
+      const onGroceries = pressTarget(WidgetFn, opened, 'select-list:list-2', 1_700_000_002_000);
+      expect(onGroceries.pickerOpen).toBe(false);
+      expect(onGroceries.selectedMode).toBe('list');
+      expect(onGroceries.selectedListId).toBe('list-2');
+      expect(onGroceries.selectedChangedAt).toBe(1_700_000_002_000);
+      expect(onGroceries.listTitle).toBe('Groceries');
+      expect(onGroceries.tasks.map((t) => t.id)).toEqual(['g-1']);
+
+      // Select Up Next inline
+      const opened2 = pressTarget(WidgetFn, onGroceries, 'toggle-picker', 1_700_000_003_000);
+      const onUpNext = pressTarget(WidgetFn, opened2, 'select-list:up-next', 1_700_000_004_000);
+      expect(onUpNext.selectedMode).toBe('up-next');
+      expect(onUpNext.listTitle).toBe('Up Next');
+      expect(onUpNext.tasks.map((t) => t.id)).toEqual(['u-1']);
+
+      // Return to Active List (Auto)
+      const opened3 = pressTarget(WidgetFn, onUpNext, 'toggle-picker', 1_700_000_005_000);
+      const onAuto = pressTarget(WidgetFn, opened3, 'select-list:auto', 1_700_000_006_000);
+      expect(onAuto.selectedMode).toBe('auto');
+      expect(onAuto.listId).toBe('list-1');
+      expect(onAuto.listTitle).toBe('Work');
+    },
+  );
+
+  it('preserves optimistic checkoffs across List A -> List B -> List A switches', () => {
+    const startSnap: ListWidgetSnapshot = {
+      ...baseSnapshot,
+      tasks: baseSnapshot.availableLists![0].tasks,
+      doneCount: 0,
+      totalCount: 1,
+    };
+    const checked = pressTarget(CurrentListWidget, startSnap, 'complete:w-1', 1_700_000_001_000);
+    expect(checked.pendingOps).toHaveLength(1);
+    expect(checked.pendingOps[0]).toMatchObject({
+      todoId: 'w-1',
+      listId: 'list-1',
+      completed: true,
+    });
+    expect(checked.availableLists![0].doneCount).toBe(1);
+    expect(checked.availableLists![0].tasks[0].pendingCompletedAt).toBe(1_700_000_001_000);
+    expect(checked.upNextEntry?.tasks[0].listId).toBe('list-1');
+
+    // Switch to List B (Groceries)
+    const open1 = pressTarget(CurrentListWidget, checked, 'toggle-picker', 1_700_000_002_000);
+    const onB = pressTarget(CurrentListWidget, open1, 'select-list:list-2', 1_700_000_003_000);
+    expect(onB.listId).toBe('list-2');
+    expect(onB.pendingOps).toHaveLength(1);
+
+    // Switch back to List A (Work) — optimistic checkoff and doneCount must still be there!
+    const open2 = pressTarget(CurrentListWidget, onB, 'toggle-picker', 1_700_000_004_000);
+    const backOnA = pressTarget(CurrentListWidget, open2, 'select-list:list-1', 1_700_000_005_000);
+    expect(backOnA.listId).toBe('list-1');
+    expect(backOnA.doneCount).toBe(1);
+    expect(backOnA.tasks[0].completed).toBe(true);
+    expect(backOnA.tasks[0].pendingCompletedAt).toBe(1_700_000_001_000);
   });
 
-  it('routes the signed-in unpinned state CTA to the pick link instead of the generic root link', () => {
-    const unpinnedTree = PinnedListWidget(
-      { ...baseSnapshot, isLoggedIn: true, listId: '' },
+  it('routes signed-in empty state without bundled lists to the generalized pick-widget-list link', () => {
+    const emptyTree = PinnedListWidget(
+      {
+        ...baseSnapshot,
+        widgetName: 'PinnedListWidget',
+        isLoggedIn: true,
+        listId: '',
+        availableLists: [],
+      },
       { colorScheme: 'dark' },
     );
-    const unpinnedButtons = findAll(unpinnedTree, (el) => el.type === 'Button');
-    expect(unpinnedButtons).toHaveLength(1);
-    expect(unpinnedButtons[0].props.target).toBeUndefined();
-    expect(getOpenUrl(unpinnedButtons[0])).toBe(PICK_PINNED_LIST_URL);
-    expect(collectText(unpinnedButtons[0])).toContain('Choose a list');
+    const buttons = findAll(emptyTree, (el) => el.type === 'Button');
+    expect(buttons).toHaveLength(1);
+    expect(getOpenUrl(buttons[0])).toBe(buildPickWidgetListDeepLink('PinnedListWidget'));
+    expect(collectText(buttons[0])).toContain('Choose a list');
 
     const signedOutTree = PinnedListWidget(
       { ...baseSnapshot, isLoggedIn: false, listId: '' },
       { colorScheme: 'dark' },
     );
     const signedOutButtons = findAll(signedOutTree, (el) => el.type === 'Button');
-    expect(signedOutButtons).toHaveLength(1);
-    expect(signedOutButtons[0].props.target).toBeUndefined();
     expect(getOpenUrl(signedOutButtons[0])).toBe('synx://');
-    expect(collectText(signedOutButtons[0])).toContain('Open sYnX');
-  });
-
-  it('leaves the Active List widget without a switch button', () => {
-    const tree = CurrentListWidget(baseSnapshot, { colorScheme: 'dark' });
-    const buttons = findAll(tree, (el) => el.type === 'Button');
-    const openUrls = buttons.map((b) => getOpenUrl(b));
-
-    expect(
-      buttons.every(
-        (b) => typeof b.props.target !== 'string' || !b.props.target.startsWith('open:'),
-      ),
-    ).toBe(true);
-    expect(openUrls).not.toContain(PICK_PINNED_LIST_URL);
-    expect(openUrls).toContain(`synx://list/${baseSnapshot.listId}`);
   });
 });

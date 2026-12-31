@@ -106,6 +106,21 @@ const mocks = vi.hoisted(() => {
     mode: 'list' as const,
     listId: 'list-pinned',
   }));
+  const getWidgetSelectionsState = vi.fn(async () => ({
+    status: 'ok' as const,
+    selections: {
+      PinnedListWidget: {
+        selectedMode: 'list' as const,
+        selectedListId: 'list-pinned',
+        selectedChangedAt: 10,
+      },
+    },
+  }));
+  const setWidgetSelection = vi.fn(async () => undefined);
+  const getDefaultWidgetSelection = (widgetName: string) =>
+    widgetName === 'PinnedListWidget'
+      ? { selectedMode: 'up-next' as const, selectedChangedAt: 0 }
+      : { selectedMode: 'auto' as const, selectedChangedAt: 0 };
   const getLastActiveListId = vi.fn(async (): Promise<string | null> => 'list-active');
   const getAgendaIncludeSharedLists = vi.fn(async () => true);
   const replayOutboxOp = vi.fn();
@@ -124,6 +139,9 @@ const mocks = vi.hoisted(() => {
     getAccessToken,
     getPinnedWidgetConfigState,
     getPinnedWidgetConfig,
+    getWidgetSelectionsState,
+    setWidgetSelection,
+    getDefaultWidgetSelection,
     getLastActiveListId,
     getAgendaIncludeSharedLists,
     replayOutboxOp,
@@ -151,6 +169,9 @@ vi.mock('../mobile/src/services/widgetPreferences', () => ({
   getLastActiveListId: mocks.getLastActiveListId,
   getPinnedWidgetConfig: mocks.getPinnedWidgetConfig,
   getPinnedWidgetConfigState: mocks.getPinnedWidgetConfigState,
+  getWidgetSelectionsState: mocks.getWidgetSelectionsState,
+  setWidgetSelection: mocks.setWidgetSelection,
+  getDefaultWidgetSelection: mocks.getDefaultWidgetSelection,
   setLastActiveListId: vi.fn(async () => undefined),
   setPinnedWidgetConfig: vi.fn(async () => undefined),
 }));
@@ -216,6 +237,16 @@ describe('refreshWidgetsWithDiagnostics', () => {
     mocks.getPinnedWidgetConfig.mockResolvedValue({
       mode: 'list',
       listId: 'list-pinned',
+    });
+    mocks.getWidgetSelectionsState.mockResolvedValue({
+      status: 'ok',
+      selections: {
+        PinnedListWidget: {
+          selectedMode: 'list',
+          selectedListId: 'list-pinned',
+          selectedChangedAt: 10,
+        },
+      },
     });
     mocks.getAgendaIncludeSharedLists.mockResolvedValue(true);
     mocks.callMobileApi.mockResolvedValue({ data: {} });
@@ -344,10 +375,10 @@ describe('refreshWidgetsWithDiagnostics', () => {
 
     expect(report.summary).toContain(`sYnX Widget Diagnostics (${MOBILE_VERSION})`);
     expect(report.summary).toContain('Device: Google Pixel 9 (Android 16)');
-    expect(report.summary).toContain('CurrentListWidget: readable');
+    expect(report.summary).toContain('CurrentListWidget (Task List 1): readable');
     expect(report.summary).toContain('List: Groceries (list-active)');
     expect(report.summary).toContain('Progress: 1/2 | Pending ops: 0');
-    expect(report.summary).toContain('PinnedListWidget: readable');
+    expect(report.summary).toContain('PinnedListWidget (Task List 2): readable');
     expect(report.summary).toContain('ListProgressWidget: readable');
     expect(report.summary).toContain('AgendaWidget: readable');
     expect(report.summary).toContain('Items: 2 (total: 2) | Pending ops: 0');
@@ -390,7 +421,7 @@ describe('refreshWidgetsWithDiagnostics', () => {
 
     expect(report.summary).toContain('Drain Error: Replay network down');
     expect(report.summary).toContain('Sync Error: Account store unavailable');
-    expect(report.summary).toContain('PinnedListWidget: unreadable');
+    expect(report.summary).toContain('PinnedListWidget (Task List 2): unreadable');
     expect(report.summary).toContain('Error: Native snapshot bridge crashed');
     expect(report.summary).toContain('AgendaWidget: unreadable');
   });
@@ -529,7 +560,6 @@ describe('refreshWidgetsWithDiagnostics', () => {
         { colorScheme: 'dark', width: 320 },
       ),
     );
-    expect(currentUrls).toContain('synx://list/list-cur');
     expect(currentUrls).toContain('synx://list/list-cur?action=newTask');
     expect(currentUrls).toContain('synx://list/list-cur?task=t-cur');
     expect(currentUrls).toContain('synx://list/list-cur?task=t-cur&action=completeTask');
@@ -558,8 +588,6 @@ describe('refreshWidgetsWithDiagnostics', () => {
         { colorScheme: 'dark', width: 320 },
       ),
     );
-    expect(pinnedUrls).toContain('synx://list/list-pin');
-    expect(pinnedUrls).toContain('synx://pick-pinned-list');
     expect(pinnedUrls).toContain('synx://list/list-pin?action=newTask');
     expect(pinnedUrls).toContain('synx://list/list-pin?task=t-pin');
     expect(pinnedUrls).toContain('synx://list/list-pin?task=t-pin&action=completeTask');
@@ -582,14 +610,11 @@ describe('refreshWidgetsWithDiagnostics', () => {
     expect(progressUrls).toContain('synx://list/list-prog?action=newTask');
   });
 
-  it('surfaces list metadata API errors on CurrentListWidget and PinnedListWidget', async () => {
+  it('surfaces list fetch API errors under syncError in unified syncAllWidgets', async () => {
     mocks.callMobileApi.mockImplementation(async (endpoint?: { path?: string } | string) => {
       const path = typeof endpoint === 'string' ? endpoint : (endpoint?.path ?? '');
-      if (path.includes('list-active')) {
-        throw new Error('Active list fetch failed');
-      }
-      if (path.includes('list-pinned')) {
-        throw new Error('Pinned list fetch failed');
+      if (path === '/api/v1/lists') {
+        throw new Error('Lists fetch failed');
       }
       return { data: { lists: [] } };
     });
@@ -598,12 +623,8 @@ describe('refreshWidgetsWithDiagnostics', () => {
       now: fixedNow,
     });
 
-    expect(report.widgets.currentListWidget.error).toContain('Active list fetch failed');
-    expect(report.widgets.pinnedListWidget.error).toContain('Pinned list fetch failed');
-    expect(report.syncError).toContain('CurrentListWidget: Active list fetch failed');
-    expect(report.syncError).toContain('PinnedListWidget: Pinned list fetch failed');
-    expect(report.summary).toContain('Error: Active list fetch failed');
-    expect(report.summary).toContain('Error: Pinned list fetch failed');
+    expect(report.syncError).toContain('Lists fetch failed');
+    expect(report.summary).toContain('Sync Error: Lists fetch failed');
   });
 
   it('attributes listProgressWidget.updateSnapshot throws to listProgressWidget instead of currentListWidget', async () => {
@@ -947,8 +968,8 @@ describe('refreshWidgetsWithDiagnostics', () => {
     });
 
     expect(summary).not.toContain('Before refresh:');
-    expect(summary).toContain('CurrentListWidget: readable');
-    expect(summary).toContain('PinnedListWidget: unreadable');
+    expect(summary).toContain('CurrentListWidget (Task List 1): readable');
+    expect(summary).toContain('PinnedListWidget (Task List 2): unreadable');
     expect(summary).toContain('ListProgressWidget: readable');
     expect(summary).toContain('AgendaWidget: readable');
   });

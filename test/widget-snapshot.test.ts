@@ -3,6 +3,8 @@ import {
   buildListWidgetSnapshot,
   buildUpNextWidgetSnapshot,
   buildProgressWidgetSnapshot,
+  buildWidgetListBundles,
+  mergePendingOpsIntoSnapshot,
   applyWidgetTaskCompletion,
   classifyWidgetReplayError,
   extractPendingWidgetOps,
@@ -10,6 +12,8 @@ import {
   reconcileWidgetPendingOps,
   removeHandledWidgetOps,
   toNativeWidgetProps,
+  WIDGET_BUNDLE_MAX_LISTS,
+  WIDGET_BUNDLE_MAX_TASKS_PER_LIST,
   type WidgetTaskItem,
 } from '../shared/widget-snapshot';
 import type { TodoItem, TodoList } from '../shared';
@@ -683,5 +687,126 @@ describe("widgets follow the list's task sort", () => {
     expect(classifyWidgetReplayError(429)).toBe('retry');
     expect(classifyWidgetReplayError(503)).toBe('retry');
     expect(classifyWidgetReplayError(undefined)).toBe('retry');
+  });
+
+  describe('multi-list widget bundles & size bounds', () => {
+    it('caps availableLists and tasks per list, sets hasMoreLists, prioritizes selected lists, and stays compact in JSON', () => {
+      const entries = Array.from({ length: 16 }, (_, listIdx) => {
+        const list: TodoList = {
+          id: `list-${listIdx}`,
+          name: `Project List ${listIdx}`,
+          category: 'Work',
+          ownerId: 'user-1',
+          createdAt: 1000 + listIdx,
+          shareMode: 'private',
+          isOwner: true,
+          canEdit: true,
+        };
+        const todos: TodoItem[] = Array.from({ length: 15 }, (_, taskIdx) => ({
+          id: `l${listIdx}-t${taskIdx}`,
+          listId: list.id,
+          text: `Deliver milestone item #${taskIdx} for project ${listIdx}`,
+          completed: false,
+          priority: taskIdx % 3 === 0 ? 'high' : 'none',
+          recurrence: 'none',
+          reminderAt: taskIdx < 2 ? now + (listIdx * 10 + taskIdx) * 60_000 : undefined,
+          reminderSent: false,
+          createdAt: 2000 + taskIdx,
+        }));
+        return { list, todos };
+      });
+
+      const bundles = buildWidgetListBundles(entries, {
+        now,
+        prioritizeListIds: ['list-15'],
+      });
+
+      expect(bundles.hasMoreLists).toBe(true);
+      expect(bundles.availableLists).toHaveLength(WIDGET_BUNDLE_MAX_LISTS);
+      expect(bundles.progressLists).toHaveLength(WIDGET_BUNDLE_MAX_LISTS);
+      expect(bundles.availableLists[0].listId).toBe('list-15');
+      expect(bundles.progressLists[0].listId).toBe('list-15');
+      for (const entry of bundles.availableLists) {
+        expect(entry.tasks.length).toBeLessThanOrEqual(WIDGET_BUNDLE_MAX_TASKS_PER_LIST);
+      }
+      for (const summary of bundles.progressLists) {
+        expect('tasks' in summary).toBe(false);
+      }
+      expect(bundles.upNextEntry.tasks.length).toBeLessThanOrEqual(
+        WIDGET_BUNDLE_MAX_TASKS_PER_LIST,
+      );
+      expect(bundles.upNextEntry.totalCount).toBe(32);
+
+      // Measure worst-case serialized JSON payload size for Android Binder/Glance safety.
+      const listSnap = toNativeWidgetProps({
+        ...buildListWidgetSnapshot(entries[0].list, entries[0].todos, { now }),
+        widgetName: 'CurrentListWidget' as const,
+        selectedMode: 'auto' as const,
+        availableLists: bundles.availableLists,
+        upNextEntry: bundles.upNextEntry,
+        hasMoreLists: bundles.hasMoreLists,
+      });
+      const listBytes = Buffer.byteLength(JSON.stringify(listSnap), 'utf8');
+      const progressSnap = toNativeWidgetProps({
+        ...buildProgressWidgetSnapshot(entries[0].list, entries[0].todos, { now }),
+        widgetName: 'ListProgressWidget' as const,
+        selectedMode: 'auto' as const,
+        availableLists: bundles.progressLists,
+        hasMoreLists: bundles.hasMoreLists,
+      });
+      const progressBytes = Buffer.byteLength(JSON.stringify(progressSnap), 'utf8');
+
+      console.log(
+        `[widget-bundle-size] max ListWidgetSnapshot=${listBytes}B, ProgressWidgetSnapshot=${progressBytes}B`,
+      );
+      expect(listBytes).toBeLessThan(64 * 1024);
+      expect(progressBytes).toBeLessThan(16 * 1024);
+    });
+
+    it('merges queued pending ops into bundled availableLists entries during snapshot rebuilds', () => {
+      const listA: TodoList = {
+        id: 'list-a',
+        name: 'List A',
+        category: 'Work',
+        ownerId: 'user-1',
+        createdAt: 1000,
+        shareMode: 'private',
+        isOwner: true,
+        canEdit: true,
+      };
+      const listB: TodoList = { ...listA, id: 'list-b', name: 'List B' };
+      const todoA: TodoItem = {
+        id: 'a-1',
+        listId: 'list-a',
+        text: 'Task A',
+        completed: false,
+        priority: 'none',
+        recurrence: 'none',
+        reminderSent: false,
+        createdAt: 1000,
+      };
+      const todoB: TodoItem = { ...todoA, id: 'b-1', listId: 'list-b', text: 'Task B' };
+
+      const bundles = buildWidgetListBundles(
+        [
+          { list: listA, todos: [todoA] },
+          { list: listB, todos: [todoB] },
+        ],
+        { now },
+      );
+      const freshSnap = {
+        ...buildListWidgetSnapshot(listB, [todoB], { now }),
+        availableLists: bundles.availableLists,
+        upNextEntry: bundles.upNextEntry,
+      };
+      const merged = mergePendingOpsIntoSnapshot(
+        freshSnap,
+        [{ todoId: 'a-1', listId: 'list-a', completed: true, at: now + 500 }],
+        { now: now + 1000 },
+      );
+      const bundledA = merged.availableLists?.find((e) => e.listId === 'list-a');
+      expect(bundledA?.doneCount).toBe(1);
+      expect(bundledA?.tasks[0]).toMatchObject({ id: 'a-1', completed: true });
+    });
   });
 });

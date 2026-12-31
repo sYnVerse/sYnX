@@ -52,7 +52,7 @@ import {
   requestPushRegistrationForAccounts,
   setAccountSwitchHandler,
 } from '../services/accountSwitchBridge';
-import { clearWidgetPreferences, getPinnedWidgetConfigState } from '../services/widgetPreferences';
+import { clearWidgetPreferences, getWidgetSelectionsState } from '../services/widgetPreferences';
 import { resetWidgetsLoggedOut, syncAllWidgets } from '../services/widgetSync';
 import { pauseAppLock, resumeAppLock } from '../services/appLock';
 
@@ -596,7 +596,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
 
         if (activeAccountIdRef.current) {
-          await getPinnedWidgetConfigState(activeAccountIdRef.current);
+          await getWidgetSelectionsState(activeAccountIdRef.current);
         }
 
         const refreshToken = await SecureStore.getItemAsync(REFRESH_TOKEN_KEY);

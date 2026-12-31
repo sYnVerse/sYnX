@@ -18,6 +18,8 @@ const mocks = vi.hoisted(() => {
 
 vi.mock('react-native', () => ({
   Platform: mocks.platform,
+  AppState: { currentState: 'active' },
+  AppRegistry: { registerHeadlessTask: vi.fn() },
 }));
 
 vi.mock('expo-task-manager', () => ({

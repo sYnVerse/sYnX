@@ -866,18 +866,4 @@ describe('TasksScreen list archive and delete success callbacks', () => {
     );
     mocks.setMockTodos([]);
   });
-
-  it('reloads pinned widget config when switching lists', () => {
-    // Both the pinned-config effect (line 289) and widget sync effect (line 499) read config on listId change.
-    void renderTasksScreen({ listId: 'list-1' });
-    expect(mocks.getPinnedWidgetConfig).toHaveBeenCalledTimes(2);
-
-    // Re-rendering the same listId does not re-run either effect.
-    void renderTasksScreen({ listId: 'list-1' });
-    expect(mocks.getPinnedWidgetConfig).toHaveBeenCalledTimes(2);
-
-    // Switching listId re-runs both effects.
-    void renderTasksScreen({ listId: 'list-2' });
-    expect(mocks.getPinnedWidgetConfig).toHaveBeenCalledTimes(4);
-  });
 });

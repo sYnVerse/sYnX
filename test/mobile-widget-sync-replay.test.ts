@@ -150,6 +150,21 @@ const mocks = vi.hoisted(() => {
       status: 'pinned',
       config: { mode: 'list', listId: 'list-pinned' },
     })),
+    getWidgetSelectionsState: vi.fn(async () => ({
+      status: 'ok' as const,
+      selections: {
+        PinnedListWidget: {
+          selectedMode: 'list' as const,
+          selectedListId: 'list-pinned',
+          selectedChangedAt: 100,
+        },
+      },
+    })),
+    setWidgetSelection: vi.fn(async () => undefined),
+    getDefaultWidgetSelection: (widgetName: string) =>
+      widgetName === 'PinnedListWidget'
+        ? { selectedMode: 'up-next' as const, selectedChangedAt: 0 }
+        : { selectedMode: 'auto' as const, selectedChangedAt: 0 },
     getAccessToken: vi.fn<() => Promise<string | null>>(async () => 'mock-token'),
   };
 });
@@ -192,6 +207,9 @@ vi.mock('../mobile/src/services/widgetPreferences', () => ({
   getPinnedWidgetConfig: mocks.getPinnedWidgetConfig,
   setPinnedWidgetConfig: mocks.setPinnedWidgetConfig,
   getPinnedWidgetConfigState: mocks.getPinnedWidgetConfigState,
+  getWidgetSelectionsState: mocks.getWidgetSelectionsState,
+  setWidgetSelection: mocks.setWidgetSelection,
+  getDefaultWidgetSelection: mocks.getDefaultWidgetSelection,
   getAgendaIncludeSharedLists: vi.fn(async () => true),
 }));
 vi.mock('../mobile/src/services/subtaskPromptNotification', () => ({
@@ -293,6 +311,7 @@ function simulateNativeWidgetTap(target: string, at: number): void {
 
 function createFakeQueryClient(initialList: TodoList, initialTodos: TodoItem[]) {
   const qc = new QueryClient();
+  qc.setQueryData(['lists', 'all'], [initialList]);
   qc.setQueryData(['list_meta', initialList.id], initialList);
   qc.setQueryData(['todos', initialList.id], initialTodos);
   const data = {
@@ -409,7 +428,7 @@ describe('mobile widgetSync replay & undo window timing (#254)', () => {
     });
   });
 
-  it('holds home-screen check-offs for the ~10s undo window and reconciles undo to completed:false', async () => {
+  it('holds home-screen check-offs for the ~5s undo window and reconciles undo to completed:false', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(baseTime);
     const { qc } = createFakeQueryClient(sampleList, sampleTodos);
@@ -431,7 +450,7 @@ describe('mobile widgetSync replay & undo window timing (#254)', () => {
       await vi.advanceTimersByTimeAsync(2_000);
       expect(mocks.apiClient.post).not.toHaveBeenCalled();
 
-      // Tap Undo inside the 10-second window.
+      // Tap Undo inside the 5-second window.
       simulateNativeWidgetTap('undo:p-1', baseTime + 2_500);
       for (const listener of mocks.interactionListeners) {
         listener({ source: 'PinnedListWidget', target: 'undo:p-1', timestamp: baseTime + 2_500 });
@@ -448,7 +467,7 @@ describe('mobile widgetSync replay & undo window timing (#254)', () => {
     }
   });
 
-  it('flushes pending check-offs immediately when opening the app instead of waiting 10s', async () => {
+  it('flushes pending check-offs immediately when opening the app instead of waiting 5s', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(baseTime);
     const { qc } = createFakeQueryClient(sampleList, sampleTodos);
@@ -468,7 +487,7 @@ describe('mobile widgetSync replay & undo window timing (#254)', () => {
       await vi.advanceTimersByTimeAsync(1_000);
       expect(mocks.apiClient.post).not.toHaveBeenCalled();
 
-      // User opens the app before 10 seconds elapse.
+      // User opens the app before 5 seconds elapse.
       mocks.reactNative.AppState.currentState = 'active';
       for (const cb of mocks.appStateListeners) {
         cb('active');
@@ -494,7 +513,7 @@ describe('mobile widgetSync replay & undo window timing (#254)', () => {
     }
   });
 
-  it('auto-drains pending check-offs once the 10s undo window timer elapses', async () => {
+  it('auto-drains pending check-offs once the 5s undo window timer elapses', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(baseTime);
     const { qc } = createFakeQueryClient(sampleList, sampleTodos);
@@ -524,22 +543,86 @@ describe('mobile widgetSync replay & undo window timing (#254)', () => {
     }
   });
 
-  it('clears the pinned widget when explicitly unpinned, while still preserving snapListId when storage is missing', async () => {
+  it('ignores toggle-picker without cancelling undo timer and immediately syncs select-list:/cycle-list:', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(baseTime);
     const { qc } = createFakeQueryClient(sampleList, sampleTodos);
-    pinnedListWidgetHandle.updateSnapshot(
-      buildListWidgetSnapshot(sampleList, sampleTodos, { now: baseTime }),
+    mocks.apiClient.post.mockResolvedValue({
+      data: { success: true, todo: { ...sampleTodos[0], completed: true } },
+    });
+
+    const stop = startWidgetSyncService(qc);
+    try {
+      await vi.advanceTimersByTimeAsync(10);
+      mocks.apiClient.post.mockClear();
+      mocks.setWidgetSelection.mockClear();
+
+      // Queue a complete tap with 5s undo window.
+      simulateNativeWidgetTap('complete:p-1', baseTime + 100);
+      for (const listener of mocks.interactionListeners) {
+        listener({ source: 'PinnedListWidget', target: 'complete:p-1', timestamp: baseTime + 100 });
+      }
+
+      // Opening/closing the picker at +2s must neither flush nor reset the undo timer.
+      await vi.advanceTimersByTimeAsync(2_000);
+      for (const listener of mocks.interactionListeners) {
+        listener({
+          source: 'PinnedListWidget',
+          target: 'toggle-picker',
+          timestamp: baseTime + 2_100,
+        });
+      }
+      expect(mocks.apiClient.post).not.toHaveBeenCalled();
+
+      // Switching list triggers immediate syncAllWidgets (persists selectedChangedAt) without waiting 5s.
+      pinnedListWidgetHandle.updateSnapshot({
+        ...getPinnedSnapshot(),
+        selectedMode: 'up-next',
+        selectedListId: '',
+        selectedChangedAt: baseTime + 2_500,
+      });
+      for (const listener of mocks.interactionListeners) {
+        listener({
+          source: 'PinnedListWidget',
+          target: 'select-list:up-next',
+          timestamp: baseTime + 2_500,
+        });
+      }
+      await vi.advanceTimersByTimeAsync(20);
+      expect(mocks.setWidgetSelection).toHaveBeenCalledWith(
+        'PinnedListWidget',
+        { selectedMode: 'up-next', selectedChangedAt: baseTime + 2_500 },
+        'user-1',
+      );
+      // The pending complete tap is STILL waiting for its original 5s timer.
+      expect(mocks.apiClient.post).not.toHaveBeenCalled();
+
+      // Original 5s timer fires at +5s (only ~3s left after +2s).
+      await vi.advanceTimersByTimeAsync(3_050);
+      expect(mocks.apiClient.post).toHaveBeenCalledTimes(1);
+    } finally {
+      stop();
+    }
+  });
+
+  it('adopts a newer home-screen widget selection via selectedChangedAt and switches to Up Next when selected', async () => {
+    const { qc } = createFakeQueryClient(sampleList, sampleTodos);
+    pinnedListWidgetHandle.updateSnapshot({
+      ...buildListWidgetSnapshot(sampleList, sampleTodos, { now: baseTime }),
+      selectedMode: 'up-next',
+      selectedListId: '',
+      selectedChangedAt: 500,
+    });
+
+    await syncAllWidgets(qc);
+    expect(mocks.setWidgetSelection).toHaveBeenCalledWith(
+      'PinnedListWidget',
+      { selectedMode: 'up-next', selectedChangedAt: 500 },
+      'user-1',
     );
-
-    mocks.getPinnedWidgetConfigState.mockResolvedValueOnce({ status: 'missing' });
-    await syncAllWidgets(qc);
-    expect(getPinnedSnapshot().listId).toBe('list-pinned');
-
-    mocks.getPinnedWidgetConfigState.mockResolvedValueOnce({ status: 'unpinned' });
-    await syncAllWidgets(qc);
-    expect(getPinnedSnapshot().listId).toBe('');
+    expect(getPinnedSnapshot().selectedMode).toBe('up-next');
     expect(getPinnedSnapshot().isLoggedIn).toBe(true);
 
-    mocks.getPinnedWidgetConfigState.mockResolvedValueOnce({ status: 'unpinned' });
     mocks.getAccessToken.mockResolvedValueOnce(null);
     await syncAllWidgets(qc);
     expect(getPinnedSnapshot().listId).toBe('');

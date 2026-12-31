@@ -33,9 +33,14 @@ vi.mock('../mobile/src/services/recoveredDraftStorage', () => ({
 }));
 
 import {
+  getDefaultWidgetSelection,
   getPinnedWidgetConfig,
+  getWidgetSelection,
+  getWidgetSelections,
   setPinnedWidgetConfig,
+  setWidgetSelection,
   STORAGE_KEY_PINNED_WIDGET_CONFIG,
+  STORAGE_KEY_WIDGET_SELECTIONS_PREFIX,
 } from '../mobile/src/services/widgetPreferences';
 import { clearSignedOutDeviceData } from '../mobile/src/services/signOutCleanup';
 
@@ -80,5 +85,58 @@ describe('per-account pinned widget preferences', () => {
 
     await clearSignedOutDeviceData({ allAccountsPush: true });
     expect(await getPinnedWidgetConfig('user-b')).toBeNull();
+  });
+
+  it('migrates legacy pinnedConfig once into PinnedListWidget selection and defaults Slot 1 to auto / Slot 2 to up-next', async () => {
+    expect(getDefaultWidgetSelection('CurrentListWidget')).toEqual({
+      selectedMode: 'auto',
+      selectedChangedAt: 0,
+    });
+    expect(getDefaultWidgetSelection('PinnedListWidget')).toEqual({
+      selectedMode: 'up-next',
+      selectedChangedAt: 0,
+    });
+    expect(getDefaultWidgetSelection('ListProgressWidget')).toEqual({
+      selectedMode: 'auto',
+      selectedChangedAt: 0,
+    });
+
+    await setPinnedWidgetConfig({ mode: 'reminders', listId: 'rem-list' }, 'user-m');
+    const migrated = await getWidgetSelection('PinnedListWidget', 'user-m');
+    expect(migrated).toEqual({
+      selectedMode: 'up-next',
+      selectedListId: 'rem-list',
+      selectedChangedAt: 1,
+    });
+    // Legacy per-user key consumed after migration so subsequent changes are never overwritten.
+    expect(storage.values.has(`${STORAGE_KEY_PINNED_WIDGET_CONFIG}:user-m`)).toBe(false);
+    expect(storage.values.has(`${STORAGE_KEY_WIDGET_SELECTIONS_PREFIX}user-m`)).toBe(true);
+
+    // Updating PinnedListWidget persists independently per widget & per user.
+    await setWidgetSelection(
+      'PinnedListWidget',
+      { selectedMode: 'auto', selectedChangedAt: 200 },
+      'user-m',
+    );
+    await setWidgetSelection(
+      'CurrentListWidget',
+      { selectedMode: 'list', selectedListId: 'work', selectedChangedAt: 300 },
+      'user-m',
+    );
+    const allM = await getWidgetSelections('user-m');
+    expect(allM.PinnedListWidget).toEqual({ selectedMode: 'auto', selectedChangedAt: 200 });
+    expect(allM.CurrentListWidget).toEqual({
+      selectedMode: 'list',
+      selectedListId: 'work',
+      selectedChangedAt: 300,
+    });
+    expect(await getWidgetSelection('PinnedListWidget', 'user-other')).toEqual({
+      selectedMode: 'up-next',
+      selectedChangedAt: 0,
+    });
+
+    // Sign-out clears only the signed-out user's widget selections.
+    await clearSignedOutDeviceData({ signedOutUserId: 'user-m' });
+    expect(storage.values.has(`${STORAGE_KEY_WIDGET_SELECTIONS_PREFIX}user-m`)).toBe(false);
   });
 });

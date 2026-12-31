@@ -186,6 +186,10 @@ run_offline_widget() {
     exit 1
   fi
 
+  # Kill the background process immediately so its pooled keep-alive sockets
+  # cannot flush the 5s undo timer while Maestro's JVM is starting up.
+  adb shell am force-stop io.christran.synx
+
   maestro test .maestro/offline-complete-wait.yaml --debug-output "$DEBUG_DIR/offline-wait"
 
   LIST_ID="$WIDGET_LIST_ID" run_api_node '

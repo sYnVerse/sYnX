@@ -5,8 +5,10 @@ import {
   clearAgendaIncludeSharedForUser,
   clearAllAgendaIncludeSharedConfigs,
   clearAllPinnedWidgetConfigs,
+  clearAllWidgetSelections,
   clearPinnedWidgetConfigForUser,
   clearWidgetPreferences,
+  clearWidgetSelectionsForUser,
 } from './widgetPreferences';
 import { resetWidgetsLoggedOut } from './widgetSync';
 import { clearWearTasksLoggedOut } from './wearSync';
@@ -46,9 +48,11 @@ export async function clearSignedOutDeviceData(
   await clearWidgetPreferences();
   if (options?.allAccountsPush) {
     await clearAllPinnedWidgetConfigs();
+    await clearAllWidgetSelections();
     await clearAllAgendaIncludeSharedConfigs();
   } else if (options?.signedOutUserId) {
     await clearPinnedWidgetConfigForUser(options.signedOutUserId);
+    await clearWidgetSelectionsForUser(options.signedOutUserId);
     await clearAgendaIncludeSharedForUser(options.signedOutUserId);
   }
   await clearSnoozePreferences();

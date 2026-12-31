@@ -486,11 +486,22 @@ vi.mock('../mobile/src/services/archivePreferences', () => ({
 vi.mock('../mobile/src/services/widgetPreferences', () => ({
   getPinnedWidgetConfig: vi.fn(async () => null),
   setPinnedWidgetConfig: vi.fn(async () => {}),
+  getDefaultWidgetSelection: (widgetName: string) =>
+    widgetName === 'PinnedListWidget'
+      ? { selectedMode: 'up-next', selectedChangedAt: 0 }
+      : { selectedMode: 'auto', selectedChangedAt: 0 },
+  getWidgetSelection: vi.fn(async (widgetName: string) =>
+    widgetName === 'PinnedListWidget'
+      ? { selectedMode: 'up-next', selectedChangedAt: 0 }
+      : { selectedMode: 'auto', selectedChangedAt: 0 },
+  ),
+  setWidgetSelection: vi.fn(async () => {}),
 }));
 vi.mock('../mobile/src/services/recoveredDraftStorage', () => ({
   loadRecoveredDraftCountsByList: mocks.loadRecoveredDraftCountsByList,
 }));
 vi.mock('../mobile/src/services/widgetSync', () => ({
+  syncAllWidgets: vi.fn(async () => {}),
   syncPinnedList: vi.fn(async () => {}),
 }));
 vi.mock('../mobile/src/utils/appAlert', () => ({
@@ -756,14 +767,21 @@ describe('ListsScreen decluttered menu rows & collapsible sections (#462)', () =
     invokeProp(insightsRow, 'onPress');
     expect(onSelectTimeInsights).toHaveBeenCalledWith(false);
 
-    // Picking pinned list mode hides Archived section (render twice to flush render-phase prop sync)
+    // Widget list picker sheet opens from generalized pickWidgetListRequest
     mocks.resetHooks();
-    void renderListsScreen({ pickPinnedListRequestId: 1 });
-    const pickerTree = renderListsScreen({ pickPinnedListRequestId: 1 });
-    expect(
-      findFirst(pickerTree, (n) => n.props.testID === 'lists-section-toggle-archived'),
-    ).toBeNull();
-    expect(collectText(pickerTree)).toContain('Tap a list to show it on your Pinned List widget');
+    void renderListsScreen({
+      pickWidgetListRequest: { id: 1, widgetName: 'PinnedListWidget' },
+    });
+    const pickerTree = renderListsScreen({
+      pickWidgetListRequest: { id: 1, widgetName: 'PinnedListWidget' },
+    });
+    const pickerSheet = findFirst(
+      pickerTree,
+      (n) => typeof n.type === 'function' && n.type.name === 'WidgetListPickerSheet',
+    );
+    expect(pickerSheet).not.toBeNull();
+    expect(pickerSheet?.props.visible).toBe(true);
+    expect(pickerSheet?.props.widgetName).toBe('PinnedListWidget');
 
     // Active search renders GlobalSearchResults instead of SectionList
     mocks.resetHooks();

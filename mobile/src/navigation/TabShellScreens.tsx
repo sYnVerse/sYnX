@@ -26,7 +26,7 @@ import type {
   SmartViewTask,
 } from '../shared';
 import { isTabRouteName, type TabRouteName } from './navigationRoutes';
-import type { NewTaskRequest, OpenTaskRequest } from './useDeepLinkRouting';
+import type { NewTaskRequest, OpenTaskRequest, PickWidgetListRequest } from './useDeepLinkRouting';
 import type { SettingsDirtyActions } from './useUpdatePrompts';
 
 export interface NavigatorShellContextValue {
@@ -42,8 +42,8 @@ export interface NavigatorShellContextValue {
   onSelectTimeInsights: (active: boolean) => void;
   selectOwnedOrOtherList: (id: string, options?: { stayOnListsTab?: boolean }) => void;
   onOpenTaskFromLists: (listId: string, taskId: string) => void;
-  pickPinnedListRequest: number | null;
-  clearPickPinnedListRequest: () => void;
+  pickWidgetListRequest: PickWidgetListRequest | null;
+  clearPickWidgetListRequest: () => void;
   listsSearchQueryRequest: { id: number; query: string } | null;
   clearListsSearchQueryRequest: () => void;
   newListRequestId: number | null;
@@ -124,8 +124,8 @@ const ListsPaneContent: React.FC = () => {
       }}
       onSelectList={buildListsSelectHandler(shell)}
       onSelectTask={shell.onOpenTaskFromLists}
-      pickPinnedListRequestId={shell.pickPinnedListRequest}
-      onPickPinnedListHandled={shell.clearPickPinnedListRequest}
+      pickWidgetListRequest={shell.pickWidgetListRequest}
+      onPickWidgetListHandled={shell.clearPickWidgetListRequest}
       searchQueryRequest={shell.listsSearchQueryRequest}
       onSearchQueryRequestHandled={shell.clearListsSearchQueryRequest}
       newListRequestId={shell.newListRequestId}
