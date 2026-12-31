@@ -71,7 +71,7 @@ export interface TodoRow {
   id: string;
   list_id: string;
   text: string;
-  completed: number | boolean;
+  completed: number | boolean | null;
   created_at: number;
   priority: string | null;
   reminder_at: number | null;
@@ -107,7 +107,7 @@ export function isTodoRow(row: unknown): row is TodoRow {
     hasFieldType(row, 'id', 'string') &&
     hasFieldType(row, 'list_id', 'string') &&
     hasFieldType(row, 'text', 'string') &&
-    (completedType === 'number' || completedType === 'boolean') &&
+    (row.completed === null || completedType === 'number' || completedType === 'boolean') &&
     hasFieldType(row, 'created_at', 'number')
   );
 }

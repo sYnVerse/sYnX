@@ -1,10 +1,25 @@
 import type { ReleaseNote } from '@synx/shared/changelog';
 
-export const WEB_VERSION = 'v7.9.3';
+export const WEB_VERSION = 'v7.9.4';
 
 export const WEB_CHANGELOG: ReleaseNote[] = [
   {
     version: WEB_VERSION,
+    date: '2026-12-30',
+    title: "What's new?",
+    changes: [
+      {
+        type: 'FIX',
+        text: 'Fixed pending "Clear completed" delete requests not showing up on shared lists.',
+      },
+      {
+        type: 'FIX',
+        text: 'Fixed edit-conflict recovery losing the latest server version of a task after reloading the page when the task has no reminder.',
+      },
+    ],
+  },
+  {
+    version: 'v7.9.3',
     date: '2026-12-30',
     title: "What's new?",
     changes: [

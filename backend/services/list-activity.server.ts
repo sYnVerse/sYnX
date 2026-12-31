@@ -228,7 +228,7 @@ async function fetchOwnerActivityBatch(
   db: D1Database,
   query: { listId: string; ownerId: string; limit: number; before: number | null },
 ): Promise<{
-  list: { id: string; name: string; owner_id: string; share_mode: string | null } | null;
+  list: { id: string; name: string; owner_id: string; share_mode?: string | null } | null;
   rows: ActivityRow[];
 }> {
   const listStmt = db
@@ -317,15 +317,15 @@ export async function listActivityForOwner(
   return { kind: 'ok', entries, listName: list.name };
 }
 
-function isActivityListRow(
+export function isActivityListRow(
   row: unknown,
-): row is { id: string; name: string; owner_id: string; share_mode: string | null } {
+): row is { id: string; name: string; owner_id: string; share_mode?: string | null } {
+  if (!isRecordRow(row)) return false;
+  const hasStrings =
+    typeof row.id === 'string' && typeof row.name === 'string' && typeof row.owner_id === 'string';
+  const shareMode = row.share_mode;
   return (
-    isRecordRow(row) &&
-    typeof row.id === 'string' &&
-    typeof row.name === 'string' &&
-    typeof row.owner_id === 'string' &&
-    (typeof row.share_mode === 'string' || row.share_mode === null)
+    hasStrings && (shareMode === undefined || shareMode === null || typeof shareMode === 'string')
   );
 }
 

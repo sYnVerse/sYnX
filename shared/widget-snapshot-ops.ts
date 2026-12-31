@@ -192,7 +192,12 @@ export function applyWidgetTaskCompletion(
  * Drops undefined fields, removes undefined array items, and converts
  * non-finite numbers to null recursively.
  */
-export function toNativeWidgetProps<T extends object>(value: T): T {
+export function toNativeWidgetProps<T>(value: readonly T[]): T[];
+export function toNativeWidgetProps<T extends object>(value: T): T;
+export function toNativeWidgetProps(value: object): object {
+  if (Array.isArray(value)) {
+    return value.map(sanitizeWidgetValue).filter((item) => item !== undefined);
+  }
   const out = { ...value };
   for (const key of Object.keys(out)) {
     const clean = sanitizeWidgetValue(Reflect.get(out, key));

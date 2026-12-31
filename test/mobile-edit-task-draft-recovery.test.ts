@@ -1936,4 +1936,61 @@ describe('Mobile Stage 1c: TaskModal / SubtaskEditModal dirty save, AsyncStorage
     expect(Object.keys(parsedMap.drafts)).toEqual(['todo-rec']);
     expect(({} as Record<string, unknown>).draftValues).toBeUndefined();
   });
+
+  it('preserves serverTodo on persisted 409 conflict drafts when reminderSent is omitted or null', () => {
+    const now = Date.now();
+    const serverTodoNoReminder = {
+      id: 'todo-no-rem',
+      listId: 'list-1',
+      text: 'Server version without reminder',
+      completed: false,
+      createdAt: now - 5_000,
+      priority: 'high',
+      recurrence: 'none',
+      version: 3,
+    };
+    const conflictDraft = {
+      version: 1,
+      kind: 'modal',
+      todoId: 'todo-no-rem',
+      listId: 'list-1',
+      dirtyFields: ['text'],
+      draftValues: { text: 'My local edit' },
+      baseFields: { text: 'Original' },
+      isConflict: true,
+      conflictingFields: ['text'],
+      serverTodo: serverTodoNoReminder,
+      savedAt: now,
+    };
+
+    const parsedDraft = parseRecoveredTaskDraft(JSON.stringify(conflictDraft), now);
+    expect(parsedDraft?.serverTodo).toEqual(serverTodoNoReminder);
+
+    const parsedMap = parseRecoveredTaskDraftMap(
+      JSON.stringify({ version: 1, drafts: { 'todo-no-rem': conflictDraft } }),
+      now,
+    );
+    expect(parsedMap.drafts['todo-no-rem']?.serverTodo).toEqual(serverTodoNoReminder);
+
+    const parsedNullReminderSent = parseRecoveredTaskDraft(
+      JSON.stringify({
+        ...conflictDraft,
+        serverTodo: { ...serverTodoNoReminder, reminderSent: null },
+      }),
+      now,
+    );
+    expect(parsedNullReminderSent?.serverTodo).toEqual({
+      ...serverTodoNoReminder,
+      reminderSent: null,
+    });
+
+    const parsedInvalidReminderSent = parseRecoveredTaskDraft(
+      JSON.stringify({
+        ...conflictDraft,
+        serverTodo: { ...serverTodoNoReminder, reminderSent: 'yes' },
+      }),
+      now,
+    );
+    expect(parsedInvalidReminderSent?.serverTodo).toBeUndefined();
+  });
 });

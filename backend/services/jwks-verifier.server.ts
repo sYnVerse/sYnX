@@ -47,6 +47,9 @@ function isJsonWebKeySet(value: unknown): value is JSONWebKeySet {
   );
 }
 
+// Callers (verifyAccessToken, verifyMcpAccessToken) require Record<string, string>
+// for `properties.id` and `properties.email` without casts. Non-string fields on
+// future subject schemas are intentionally omitted here until callers widen their types.
 function extractStringRecord(value: object): Record<string, string> {
   const result: Record<string, string> = {};
   for (const [key, entry] of Object.entries(value)) {

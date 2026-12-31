@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { env } from 'cloudflare:test';
 import {
   deleteRequestActivitySummary,
+  isActivityListRow,
   listActivityForOwner,
   logListActivity,
 } from '../backend/services/list-activity.server';
@@ -189,5 +190,16 @@ describe('list activity log', () => {
     if (asOwner.kind !== 'ok') return;
     expect(asOwner.entries).toHaveLength(1);
     expect(asOwner.entries[0].action).toBe('task_completed');
+  });
+
+  it('isActivityListRow accepts omitted, null, and string share_mode and rejects wrong types', () => {
+    const base = { id: 'list-1', name: 'Groceries', owner_id: ownerId };
+    expect(isActivityListRow(base)).toBe(true);
+    expect(isActivityListRow({ ...base, share_mode: undefined })).toBe(true);
+    expect(isActivityListRow({ ...base, share_mode: null })).toBe(true);
+    expect(isActivityListRow({ ...base, share_mode: 'public_edit' })).toBe(true);
+    expect(isActivityListRow({ ...base, share_mode: 123 })).toBe(false);
+    expect(isActivityListRow({ ...base, share_mode: {} })).toBe(false);
+    expect(isActivityListRow({ ...base, share_mode: false })).toBe(false);
   });
 });

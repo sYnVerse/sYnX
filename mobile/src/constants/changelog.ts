@@ -10,6 +10,21 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
     title: "What's new?",
     changes: [
       {
+        type: 'FIX',
+        text: 'Fixed pending "Clear completed" delete requests not showing up on shared lists.',
+      },
+      {
+        type: 'FIX',
+        text: 'Fixed edit-conflict recovery losing the latest server version of a task after restarting the app when the task has no reminder.',
+      },
+    ],
+  },
+  {
+    version: 'v5.11.0',
+    date: '2026-12-30',
+    title: "What's new?",
+    changes: [
+      {
         type: 'NEW',
         text: 'Added an inline list picker to Task List 1, Task List 2, and Progress home-screen widgets so you can switch lists (or choose Active List / Up Next) directly from the widget without opening the app.',
       },

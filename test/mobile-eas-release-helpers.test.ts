@@ -29,7 +29,13 @@ describe('mobile-eas-release-helpers', () => {
 
     it('throws on empty or invalid output', () => {
       expect(() => parseJsonOutput('')).toThrow(/Empty/);
+      expect(() => parseJsonOutput(null)).toThrow(/Empty/);
+      expect(() => parseJsonOutput(undefined)).toThrow(/Empty/);
       expect(() => parseJsonOutput('no json here')).toThrow(/Failed to parse JSON/);
+    });
+
+    it('accepts Buffer input from child_process output', () => {
+      expect(parseJsonOutput(Buffer.from('{"id":"from-buffer"}'))).toEqual({ id: 'from-buffer' });
     });
   });
 
@@ -48,6 +54,13 @@ describe('mobile-eas-release-helpers', () => {
       expect(findMatchingAndroidBuild(builds, 'fp-missing')).toBeNull();
       expect(findMatchingAndroidBuild([], 'fp-1')).toBeNull();
       expect(findMatchingAndroidBuild(builds, '')).toBeNull();
+      expect(findMatchingAndroidBuild(builds, null)).toBeNull();
+      expect(
+        findMatchingAndroidBuild(
+          [{ id: 'num-fp', status: 'FINISHED', fingerprintHash: '12345' }],
+          12345,
+        )?.id,
+      ).toBe('num-fp');
     });
   });
 
@@ -83,6 +96,20 @@ describe('mobile-eas-release-helpers', () => {
       expect(() => parseEasUpdateOutput([])).toThrow(/No updates found/);
       expect(() => parseEasUpdateOutput([{}])).toThrow(/Missing update\/group ID/);
     });
+
+    it('handles Buffer raw input and non-string platform fallback', () => {
+      const buf = Buffer.from(
+        JSON.stringify([
+          { id: 'upd-buf', group: 'grp-buf', platform: 'android', runtimeVersion: 'fp-b' },
+        ]),
+      );
+      expect(parseEasUpdateOutput(buf, null)).toEqual({
+        updateId: 'grp-buf',
+        groupId: 'grp-buf',
+        runtimeVersion: 'fp-b',
+        platform: 'android',
+      });
+    });
   });
 
   describe('parseEasBuildOutput', () => {
@@ -109,6 +136,19 @@ describe('mobile-eas-release-helpers', () => {
       expect(() => parseEasBuildOutput([])).toThrow(/No build found/);
       expect(() => parseEasBuildOutput({ status: 'FINISHED' })).toThrow(/Missing build id/);
     });
+
+    it('accepts Buffer input for build output', () => {
+      const buf = Buffer.from(
+        JSON.stringify({
+          id: 'build-buf',
+          status: 'FINISHED',
+          runtimeVersion: 'fp-buf',
+          appVersion: '5.10.0',
+          appBuildVersion: 70,
+        }),
+      );
+      expect(parseEasBuildOutput(buf).buildId).toBe('build-buf');
+    });
   });
 
   describe('resolveReleaseAction', () => {
@@ -117,6 +157,8 @@ describe('mobile-eas-release-helpers', () => {
       expect(resolveReleaseAction({ mode: 'apk', matchedBuildId: 'build-1' })).toBe('apk');
       expect(resolveReleaseAction({ mode: 'auto', matchedBuildId: 'build-1' })).toBe('ota');
       expect(resolveReleaseAction({ mode: 'auto', matchedBuildId: '' })).toBe('apk');
+      expect(resolveReleaseAction({ mode: null, matchedBuildId: 12345 })).toBe('ota');
+      expect(resolveReleaseAction({ mode: undefined, matchedBuildId: null })).toBe('apk');
       expect(resolveReleaseAction()).toBe('apk');
     });
   });

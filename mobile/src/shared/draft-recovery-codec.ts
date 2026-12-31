@@ -78,11 +78,15 @@ function hasTodoStringFields(value: Record<string, unknown>): boolean {
   );
 }
 
+function isOptionalBoolean(value: unknown): boolean {
+  return value === undefined || value === null || typeof value === 'boolean';
+}
+
 function hasTodoMetaFields(value: Record<string, unknown>): boolean {
   return (
     typeof value.completed === 'boolean' &&
     typeof value.createdAt === 'number' &&
-    typeof value.reminderSent === 'boolean'
+    isOptionalBoolean(value.reminderSent)
   );
 }
 
