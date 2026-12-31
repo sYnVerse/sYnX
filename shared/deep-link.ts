@@ -1,4 +1,5 @@
 import type { PriorityLevel } from './index';
+import type { SelectableWidgetName } from './widget-snapshot';
 import {
   isValidDeepLinkDate,
   MAX_QUERY_LENGTH,
@@ -22,6 +23,7 @@ export {
   sanitizeTags,
   sanitizeToken,
   sanitizeViewKind,
+  sanitizeWidgetName,
   TOP_LEVEL_SETTINGS_SECTION_ALIASES,
 } from './deep-link-sanitize';
 
@@ -63,6 +65,7 @@ export type DeepLinkSettingsSection =
 export type DeepLinkAction =
   | 'newTask'
   | 'pickPinnedList'
+  | 'pickWidgetList'
   | 'openCalendar'
   | 'completeTask'
   | 'toggleTimer'
@@ -98,10 +101,20 @@ export interface ParsedDeepLink {
   feature?: DeepLinkFeature;
   inviteToken?: string;
   inviteKind?: 'invite' | 'join';
+  /** Target widget slot for `pickWidgetList` deep links. */
+  widgetName?: SelectableWidgetName;
 }
 
-/** Opened by the Pinned List widget's switch button to choose which list it shows. */
+/** Legacy alias opened by older Pinned List widgets; targets `PinnedListWidget`. */
 export const PICK_PINNED_LIST_URL = 'synx://pick-pinned-list';
+
+/** Base URL for selecting which list a home-screen widget displays. */
+export const PICK_WIDGET_LIST_URL = 'synx://pick-widget-list';
+
+/** Builds a deep link that opens the in-app list picker for a specific widget slot. */
+export function buildPickWidgetListDeepLink(widgetName: SelectableWidgetName): string {
+  return `${PICK_WIDGET_LIST_URL}?widget=${encodeURIComponent(widgetName)}`;
+}
 
 /** Opened by the Today's Agenda widget header to jump to the Calendar / Today tab. */
 export const OPEN_CALENDAR_URL = 'synx://calendar';
@@ -109,6 +122,7 @@ export const OPEN_CALENDAR_URL = 'synx://calendar';
 const VALID_ALL_ACTIONS = new Set<DeepLinkAction>([
   'newTask',
   'pickPinnedList',
+  'pickWidgetList',
   'openCalendar',
   'completeTask',
   'toggleTimer',

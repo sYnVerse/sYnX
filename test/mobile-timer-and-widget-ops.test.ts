@@ -370,6 +370,28 @@ import { CurrentListWidget } from '../mobile/src/widgets/CurrentListWidget';
 import { PinnedListWidget } from '../mobile/src/widgets/PinnedListWidget';
 import { AgendaWidget } from '../mobile/src/widgets/AgendaWidget';
 
+async function assertWidgetSourcesSafe() {
+  const currentListWidgetSource = (await import('../mobile/src/widgets/CurrentListWidget.tsx?raw'))
+    .default;
+  const pinnedListWidgetSource = (await import('../mobile/src/widgets/PinnedListWidget.tsx?raw'))
+    .default;
+  const agendaWidgetSource = (await import('../mobile/src/widgets/AgendaWidget.tsx?raw')).default;
+  for (const [name, src] of [
+    ['CurrentListWidget', currentListWidgetSource],
+    ['AgendaWidget', agendaWidgetSource],
+  ] as const) {
+    expect(src, `${name} keeps 'widget' directive`).toMatch(/['"]widget['"];/);
+    expect(src, `${name} avoids crypto.randomUUID inside worklet`).not.toContain('randomUUID');
+  }
+  expect(pinnedListWidgetSource, 'PinnedListWidget reuses CurrentListWidget layout').toContain(
+    "from './CurrentListWidget'",
+  );
+  expect(
+    pinnedListWidgetSource,
+    'PinnedListWidget avoids crypto.randomUUID inside worklet',
+  ).not.toContain('randomUUID');
+}
+
 describe('mobile timer & widget check-off ops (#102)', () => {
   beforeEach(() => {
     mocks.resetHooks();
@@ -413,20 +435,7 @@ describe('mobile timer & widget check-off ops (#102)', () => {
   });
 
   it('renders running timer ⏱ badge inside fixed-width column and wires complete/open Button target & onClick in all 3 widgets', async () => {
-    const currentListWidgetSource = (
-      await import('../mobile/src/widgets/CurrentListWidget.tsx?raw')
-    ).default;
-    const pinnedListWidgetSource = (await import('../mobile/src/widgets/PinnedListWidget.tsx?raw'))
-      .default;
-    const agendaWidgetSource = (await import('../mobile/src/widgets/AgendaWidget.tsx?raw')).default;
-    for (const [name, src] of [
-      ['CurrentListWidget', currentListWidgetSource],
-      ['PinnedListWidget', pinnedListWidgetSource],
-      ['AgendaWidget', agendaWidgetSource],
-    ] as const) {
-      expect(src, `${name} keeps 'widget' directive`).toMatch(/['"]widget['"];/);
-      expect(src, `${name} avoids crypto.randomUUID inside worklet`).not.toContain('randomUUID');
-    }
+    await assertWidgetSourcesSafe();
 
     const listWidgets = [
       { name: 'CurrentListWidget', render: CurrentListWidget },

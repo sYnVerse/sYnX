@@ -4,12 +4,13 @@ import { applySetCompletedLocal } from './todo-completed';
 import type {
   AgendaWidgetSnapshot,
   ListWidgetSnapshot,
+  WidgetBundledListEntry,
   WidgetPendingOp,
   WidgetTaskItem,
 } from './widget-snapshot';
 
-/** How long checked-off tasks remain in place on a list widget with an Undo control (~10s). */
-export const WIDGET_UNDO_WINDOW_MS = 10_000;
+/** How long checked-off tasks remain in place on a list widget with an Undo control (~5s). */
+export const WIDGET_UNDO_WINDOW_MS = 5_000;
 /** Minimum gap between two accepted complete taps on the same widget (~800ms). */
 export const WIDGET_DOUBLE_TAP_GUARD_MS = 800;
 
@@ -70,24 +71,14 @@ export function extractPendingWidgetOps(
   return ops;
 }
 
-/**
- * Prefer the explicit pendingOps queue. If that queue is missing/empty after a
- * process death or prefs round-trip, rebuild complete ops from tasks that still
- * carry `pendingCompletedAt` so cold-start drain can finish the check-off.
- */
-export function extractReplayableWidgetOps(
-  rawProps:
-    | { pendingOps?: unknown; listId?: unknown; tasks?: unknown }
-    | Record<string, unknown>
-    | null
-    | undefined,
-): WidgetPendingOp[] {
-  const ops = extractPendingWidgetOps(rawProps);
-  if (!rawProps || !Array.isArray(rawProps.tasks)) return ops;
-
-  const fallbackListId = nonEmptyTrimmed(rawProps.listId);
-  const seenIds = new Set(ops.map((op) => op.todoId));
-  for (const rawTask of rawProps.tasks) {
+function appendFallbackPendingOpsFromTasks(
+  rawTasks: unknown,
+  fallbackListId: string | null,
+  seenIds: Set<string>,
+  ops: WidgetPendingOp[],
+): void {
+  if (!Array.isArray(rawTasks)) return;
+  for (const rawTask of rawTasks) {
     if (!isObjectRecord(rawTask)) continue;
     const taskListId = nonEmptyTrimmed(rawTask.listId) ?? fallbackListId;
     if (
@@ -106,6 +97,45 @@ export function extractReplayableWidgetOps(
       at: rawTask.pendingCompletedAt,
       ...(isFiniteNumber(rawTask.reminderAt) ? { expectedReminderAt: rawTask.reminderAt } : {}),
     });
+  }
+}
+
+/**
+ * Prefer the explicit pendingOps queue. If that queue is missing/empty after a
+ * process death or prefs round-trip, rebuild complete ops from tasks that still
+ * carry `pendingCompletedAt` so cold-start drain can finish the check-off.
+ */
+export function extractReplayableWidgetOps(
+  rawProps:
+    | {
+        pendingOps?: unknown;
+        listId?: unknown;
+        tasks?: unknown;
+        availableLists?: unknown;
+        upNextEntry?: unknown;
+      }
+    | Record<string, unknown>
+    | null
+    | undefined,
+): WidgetPendingOp[] {
+  const ops = extractPendingWidgetOps(rawProps);
+  if (!rawProps) return ops;
+
+  const seenIds = new Set(ops.map((op) => op.todoId));
+  appendFallbackPendingOpsFromTasks(rawProps.tasks, nonEmptyTrimmed(rawProps.listId), seenIds, ops);
+  if (Array.isArray(rawProps.availableLists)) {
+    for (const rawEntry of rawProps.availableLists) {
+      if (!isObjectRecord(rawEntry)) continue;
+      appendFallbackPendingOpsFromTasks(
+        rawEntry.tasks,
+        nonEmptyTrimmed(rawEntry.listId),
+        seenIds,
+        ops,
+      );
+    }
+  }
+  if (isObjectRecord(rawProps.upNextEntry)) {
+    appendFallbackPendingOpsFromTasks(rawProps.upNextEntry.tasks, null, seenIds, ops);
   }
   return ops;
 }
@@ -494,7 +524,79 @@ function resolvePreviousListSnapshot(
   snapshot: ListWidgetSnapshot,
   previousSnapshot?: Partial<ListWidgetSnapshot> | null,
 ): Partial<ListWidgetSnapshot> | null {
-  return previousSnapshot?.listId === snapshot.listId ? previousSnapshot : null;
+  if (!previousSnapshot) return null;
+  if (snapshot.listId) {
+    return previousSnapshot.listId === snapshot.listId ? previousSnapshot : null;
+  }
+  // Cross-list Up Next snapshots share an empty listId; match by selectedMode.
+  return snapshot.selectedMode === 'up-next' && previousSnapshot.selectedMode === 'up-next'
+    ? previousSnapshot
+    : null;
+}
+
+function mergeBundledEntryPendingOps(
+  entry: WidgetBundledListEntry,
+  prevEntry: WidgetBundledListEntry | undefined,
+  pendingOps: WidgetPendingOp[],
+  options: { now: number; undoWindowMs: number },
+): WidgetBundledListEntry {
+  const latest = indexLatestPendingOps(pendingOps, entry.listId || undefined);
+  if (latest.size === 0 && !prevEntry?.tasks?.some((t) => t.pendingCompletedAt != null)) {
+    return entry;
+  }
+  const prevTasks = Array.isArray(prevEntry?.tasks) ? prevEntry.tasks : [];
+  const { mergedTasks, freshById, prevById } = mergeWidgetTaskRows({
+    freshTasks: entry.tasks,
+    prevTasks,
+    latest,
+    now: options.now,
+    undoWindowMs: options.undoWindowMs,
+  });
+  const doneCount = entry.listId
+    ? Math.min(
+        computeAdjustedDoneCount({
+          initialDoneCount: entry.doneCount,
+          freshTasks: entry.tasks,
+          latest,
+          freshById,
+          prevById,
+        }),
+        entry.totalCount,
+      )
+    : entry.doneCount;
+  return { ...entry, tasks: mergedTasks, doneCount };
+}
+
+function mergeAllBundledListsPendingOps(params: {
+  snapshot: ListWidgetSnapshot;
+  previousSnapshot?: Partial<ListWidgetSnapshot> | null;
+  pendingOps: WidgetPendingOp[];
+  now: number;
+  undoWindowMs: number;
+}): Pick<ListWidgetSnapshot, 'availableLists' | 'upNextEntry'> {
+  const out: Pick<ListWidgetSnapshot, 'availableLists' | 'upNextEntry'> = {};
+  const prevAvailable = Array.isArray(params.previousSnapshot?.availableLists)
+    ? params.previousSnapshot.availableLists
+    : [];
+  const prevByListId = new Map(prevAvailable.map((e) => [e.listId, e]));
+
+  if (Array.isArray(params.snapshot.availableLists)) {
+    out.availableLists = params.snapshot.availableLists.map((entry) =>
+      mergeBundledEntryPendingOps(entry, prevByListId.get(entry.listId), params.pendingOps, {
+        now: params.now,
+        undoWindowMs: params.undoWindowMs,
+      }),
+    );
+  }
+  if (params.snapshot.upNextEntry) {
+    out.upNextEntry = mergeBundledEntryPendingOps(
+      params.snapshot.upNextEntry,
+      params.previousSnapshot?.upNextEntry,
+      params.pendingOps,
+      { now: params.now, undoWindowMs: params.undoWindowMs },
+    );
+  }
+  return out;
 }
 
 function computeListSnapshotResult(params: {
@@ -503,6 +605,7 @@ function computeListSnapshotResult(params: {
   prevSnap: Partial<ListWidgetSnapshot> | null;
   mergedTasks: WidgetTaskItem[];
   doneCount: number;
+  bundled: Pick<ListWidgetSnapshot, 'availableLists' | 'upNextEntry'>;
 }): ListWidgetSnapshot {
   const lastTapAt = extractLastTapAt(params.prevSnap);
   return {
@@ -511,41 +614,66 @@ function computeListSnapshotResult(params: {
     tasks: params.mergedTasks,
     doneCount: Math.min(Math.max(0, params.doneCount), params.snapshot.totalCount),
     pendingOps: [...params.pendingOps],
+    ...(params.bundled.availableLists !== undefined
+      ? { availableLists: params.bundled.availableLists }
+      : {}),
+    ...(params.bundled.upNextEntry !== undefined
+      ? { upNextEntry: params.bundled.upNextEntry }
+      : {}),
   };
 }
 
 /**
  * Carries a widget's still-queued checkoffs and in-place undo rows into a freshly
- * built snapshot.
+ * built snapshot (including matching entries in the inline-picker bundle).
  */
 export function mergePendingOpsIntoSnapshot(
   snapshot: ListWidgetSnapshot,
   pendingOps: WidgetPendingOp[],
   options?: MergePendingOpsOptions,
 ): ListWidgetSnapshot {
-  if (!snapshot.isLoggedIn || !snapshot.listId) {
+  const isCrossListUpNext = snapshot.selectedMode === 'up-next' && !snapshot.listId;
+  if (!snapshot.isLoggedIn || (!snapshot.listId && !isCrossListUpNext)) {
     return { ...snapshot, pendingOps: [] };
   }
 
+  const now = options?.now ?? Date.now();
+  const undoWindowMs = options?.undoWindowMs ?? WIDGET_UNDO_WINDOW_MS;
   const prevSnap = resolvePreviousListSnapshot(snapshot, options?.previousSnapshot);
   const prevTasks = Array.isArray(prevSnap?.tasks) ? prevSnap.tasks : [];
-  const latest = indexLatestPendingOps(pendingOps, snapshot.listId);
+  const latest = indexLatestPendingOps(pendingOps, snapshot.listId || undefined);
   const { mergedTasks, freshById, prevById } = mergeWidgetTaskRows({
     freshTasks: snapshot.tasks,
     prevTasks,
     latest,
-    now: options?.now ?? Date.now(),
-    undoWindowMs: options?.undoWindowMs ?? WIDGET_UNDO_WINDOW_MS,
+    now,
+    undoWindowMs,
   });
 
-  const doneCount = computeAdjustedDoneCount({
-    initialDoneCount: snapshot.doneCount,
-    freshTasks: snapshot.tasks,
-    latest,
-    freshById,
-    prevById,
+  const doneCount = isCrossListUpNext
+    ? snapshot.doneCount
+    : computeAdjustedDoneCount({
+        initialDoneCount: snapshot.doneCount,
+        freshTasks: snapshot.tasks,
+        latest,
+        freshById,
+        prevById,
+      });
+  const bundled = mergeAllBundledListsPendingOps({
+    snapshot,
+    previousSnapshot: options?.previousSnapshot,
+    pendingOps,
+    now,
+    undoWindowMs,
   });
-  return computeListSnapshotResult({ snapshot, pendingOps, prevSnap, mergedTasks, doneCount });
+  return computeListSnapshotResult({
+    snapshot,
+    pendingOps,
+    prevSnap,
+    mergedTasks,
+    doneCount,
+    bundled,
+  });
 }
 
 function addTaskDelta(

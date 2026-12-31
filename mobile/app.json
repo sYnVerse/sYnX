@@ -2,7 +2,7 @@
   "expo": {
     "name": "sYnX",
     "slug": "synx",
-    "version": "5.10.3",
+    "version": "5.11.0",
     "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -220,6 +220,11 @@
               "scheme": "https",
               "host": "synx.christran.io",
               "pathPrefix": "/pick-pinned-list"
+            },
+            {
+              "scheme": "https",
+              "host": "synx.christran.io",
+              "pathPrefix": "/pick-widget-list"
             }
           ],
           "category": ["BROWSABLE", "DEFAULT"]
@@ -258,6 +263,7 @@
       "expo-secure-store",
       "expo-status-bar",
       "expo-web-browser",
+      "./plugins/withWidgetBackgroundSync",
       [
         "expo-widgets",
         {
@@ -265,8 +271,8 @@
           "widgets": [
             {
               "name": "CurrentListWidget",
-              "displayName": "sYnX: Active List",
-              "description": "View and check off tasks from your current sYnX list.",
+              "displayName": "sYnX: Task List 1",
+              "description": "View, check off, and switch between any of your sYnX lists on your home screen.",
               "android": {
                 "minWidth": 180,
                 "minHeight": 110,
@@ -278,8 +284,8 @@
             },
             {
               "name": "PinnedListWidget",
-              "displayName": "sYnX: Pinned List & Up Next",
-              "description": "Keep your pinned list or Up Next reminders accessible on your home screen.",
+              "displayName": "sYnX: Task List 2",
+              "description": "Second independent sYnX list slot so you can keep two different lists on your home screen.",
               "android": {
                 "minWidth": 180,
                 "minHeight": 110,
@@ -292,7 +298,7 @@
             {
               "name": "ListProgressWidget",
               "displayName": "sYnX: Progress & Quick Add",
-              "description": "Track task completion progress and quickly add new tasks.",
+              "description": "Track task completion progress, quickly add tasks, and switch lists right from your home screen.",
               "android": {
                 "minWidth": 110,
                 "minHeight": 110,

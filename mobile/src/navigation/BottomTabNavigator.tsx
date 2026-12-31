@@ -560,8 +560,8 @@ const MainAppContent: React.FC<BottomTabNavigatorProps> = ({ onNavigationReady }
         selectOwnedOrOtherList(listId);
         deepLinks.setOpenTaskRequest({ id: Date.now(), listId, taskId });
       },
-      pickPinnedListRequest: deepLinks.pickPinnedListRequest,
-      clearPickPinnedListRequest: deepLinks.clearPickPinnedListRequest,
+      pickWidgetListRequest: deepLinks.pickWidgetListRequest,
+      clearPickWidgetListRequest: deepLinks.clearPickWidgetListRequest,
       listsSearchQueryRequest: deepLinks.listsSearchQueryRequest,
       clearListsSearchQueryRequest: deepLinks.clearListsSearchQueryRequest,
       newListRequestId: deepLinks.newListRequestId,

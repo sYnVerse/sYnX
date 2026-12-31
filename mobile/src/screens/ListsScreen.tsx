@@ -21,7 +21,6 @@ import {
   Trash2,
   Pencil,
   Share2,
-  Pin,
   Search,
   X,
   History,
@@ -45,10 +44,14 @@ import { TimeInsightsPane } from '../components/TimeInsightsPane';
 import { TaskModal } from '../components/TaskModal';
 import { useSmartViews } from '../hooks/useSmartViews';
 import {
-  getPinnedWidgetConfig,
-  setPinnedWidgetConfig,
-  type PinnedWidgetConfig,
+  getDefaultWidgetSelection,
+  getWidgetSelection,
+  setWidgetSelection,
+  type WidgetSelectionConfig,
 } from '../services/widgetPreferences';
+import type { SelectableWidgetName } from '../shared/widget-snapshot';
+import type { PickWidgetListRequest } from '../navigation/useDeepLinkRouting';
+import { WidgetListPickerSheet } from '../components/WidgetListPickerSheet';
 import {
   DEFAULT_LISTS_SECTION_PREFERENCES,
   getListsSectionPreferences,
@@ -63,7 +66,7 @@ import {
   useArchivePreferences,
 } from '../services/archivePreferences';
 import { loadRecoveredDraftCountsByList } from '../services/recoveredDraftStorage';
-import { syncPinnedList } from '../services/widgetSync';
+import { syncAllWidgets } from '../services/widgetSync';
 import { useListMutations } from '../hooks/useListMutations';
 import { isGoogleTasksActiveInCache, triggerGoogleTasksSync } from '../services/googleTasksSync';
 import { useTaskSortPreferences } from '../hooks/useTaskSortPreferences';
@@ -120,10 +123,10 @@ interface ListsScreenProps {
   onSelectTimeInsights?: (active: boolean) => void;
   isTwoPane?: boolean;
   hasActiveTimer?: boolean;
-  /** Set when the Pinned List widget's switch button opened the app to choose its list. */
-  pickPinnedListRequestId?: number | null;
+  /** Set when a widget deep link asked to choose which list a widget slot shows. */
+  pickWidgetListRequest?: PickWidgetListRequest | null;
   /** Called once the request is picked up, so a later visit to the tab doesn't reopen it. */
-  onPickPinnedListHandled?: () => void;
+  onPickWidgetListHandled?: () => void;
   /** One-shot request from `synx://search?q=...` deep link. */
   searchQueryRequest?: { id: number; query: string } | null;
   onSearchQueryRequestHandled?: () => void;
@@ -156,8 +159,8 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
   onSelectTimeInsights,
   isTwoPane = false,
   hasActiveTimer: propHasActiveTimer,
-  pickPinnedListRequestId,
-  onPickPinnedListHandled,
+  pickWidgetListRequest,
+  onPickWidgetListHandled,
   searchQueryRequest,
   onSearchQueryRequestHandled,
   newListRequestId,
@@ -181,7 +184,10 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
   const [activityLoading, setActivityLoading] = useState(false);
   const [activityHasMore, setActivityHasMore] = useState(false);
   const [activityError, setActivityError] = useState(false);
-  const [pinnedConfig, setPinnedConfig] = useState<PinnedWidgetConfig | null>(null);
+  const [widgetPickerTarget, setWidgetPickerTarget] = useState<SelectableWidgetName | null>(null);
+  const [widgetPickerSelection, setWidgetPickerSelection] = useState<WidgetSelectionConfig>(
+    getDefaultWidgetSelection('CurrentListWidget'),
+  );
   const [sectionPrefsState, setSectionPrefsState] = useState<{
     userId: string | undefined;
     prefs: ListsSectionPreferences;
@@ -203,9 +209,6 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
 
   useEffect(() => {
     let cancelled = false;
-    void getPinnedWidgetConfig(user?.userId).then((cfg) => {
-      if (!cancelled) setPinnedConfig(cfg);
-    });
     void getListsViewMode().then((mode) => {
       if (!cancelled) setViewMode(mode);
     });
@@ -221,22 +224,25 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
     };
   }, [user?.userId]);
 
-  // Choosing the Pinned List widget's list (from the widget's switch button): tapping a
-  // list then shows it on the widget instead of opening it. Started during render
-  // (React's "adjust state when a prop changes" pattern), then the parent is told in an
-  // effect that the request was used up.
-  const [pickingPinnedList, setPickingPinnedList] = useState(false);
+  // Choosing which list a widget slot displays (from `synx://pick-widget-list?widget=...`).
   const [handledPickRequestId, setHandledPickRequestId] = useState<number | null>(null);
-  if (pickPinnedListRequestId && pickPinnedListRequestId !== handledPickRequestId) {
-    setHandledPickRequestId(pickPinnedListRequestId);
-    setPickingPinnedList(true);
+  if (pickWidgetListRequest && pickWidgetListRequest.id !== handledPickRequestId) {
+    setHandledPickRequestId(pickWidgetListRequest.id);
+    setWidgetPickerTarget(pickWidgetListRequest.widgetName);
+    setWidgetPickerSelection(getDefaultWidgetSelection(pickWidgetListRequest.widgetName));
   }
   useEffect(() => {
-    if (handledPickRequestId === null) return;
-    // Re-read the widget's setting so the PINNED badge and its view are current.
-    void getPinnedWidgetConfig(user?.userId).then(setPinnedConfig);
-    onPickPinnedListHandled?.();
-  }, [handledPickRequestId, onPickPinnedListHandled, user?.userId]);
+    if (handledPickRequestId === null) return undefined;
+    onPickWidgetListHandled?.();
+    if (!widgetPickerTarget) return undefined;
+    let cancelled = false;
+    void getWidgetSelection(widgetPickerTarget, user?.userId).then((sel) => {
+      if (!cancelled) setWidgetPickerSelection(sel);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [handledPickRequestId, onPickWidgetListHandled, user?.userId, widgetPickerTarget]);
 
   const [handledNewListRequestId, setHandledNewListRequestId] = useState<number | null>(null);
   if (newListRequestId && newListRequestId !== handledNewListRequestId) {
@@ -432,7 +438,7 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
         archived: false,
         expanded: sectionPrefs.sharedListsExpanded,
       },
-      ...(!pickingPinnedList && archivedListsData.length > 0
+      ...(archivedListsData.length > 0
         ? [
             {
               key: 'archived' as const,
@@ -447,7 +453,7 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
           ]
         : []),
     ],
-    [ownedLists, sharedLists, pickingPinnedList, archivedListsData, sectionPrefs],
+    [ownedLists, sharedLists, archivedListsData, sectionPrefs],
   );
 
   const { data: activeListTodos, refetch: refetchPreview } = useQuery({
@@ -569,20 +575,22 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
     }
   };
 
-  /** Shows a list on the Pinned List widget and updates the widget right away. */
-  const pinListToWidget = async (item: TodoList, mode: PinnedWidgetConfig['mode']) => {
-    const newConfig: PinnedWidgetConfig = { mode, listId: item.id };
-    await setPinnedWidgetConfig(newConfig, user?.userId);
-    setPinnedConfig(newConfig);
-    await syncPinnedList(item.id, item, undefined, queryClient);
-  };
-
-  const pickPinnedList = async (item: TodoList) => {
+  const handleSelectWidgetList = async (config: WidgetSelectionConfig) => {
+    const targetWidget = widgetPickerTarget;
+    if (!targetWidget) return;
     triggerImpactHaptic();
-    setPickingPinnedList(false);
-    // Keep the widget's current view (list or Up Next) and change only its list.
-    await pinListToWidget(item, pinnedConfig?.mode ?? 'list');
-    showSuccess(`Widget now shows "${item.name}"`);
+    setWidgetPickerTarget(null);
+    await setWidgetSelection(targetWidget, config, user?.userId);
+    setWidgetPickerSelection(config);
+    await syncAllWidgets(queryClient, { flushPendingUndo: true }, user?.userId);
+    if (config.selectedMode === 'auto') {
+      showSuccess('Widget now follows your active list');
+    } else if (config.selectedMode === 'up-next') {
+      showSuccess('Widget now shows Up Next reminders');
+    } else {
+      const match = lists?.find((l) => l.id === config.selectedListId);
+      showSuccess(match ? `Widget now shows "${match.name}"` : 'Widget list updated');
+    }
   };
 
   const onMutationError = (e: unknown, fallback: string) => {
@@ -653,11 +661,7 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
       if (previousActiveOnArchiveRef.current === archivedId) {
         previousActiveOnArchiveRef.current = null;
       }
-      if (pinnedConfig?.listId === archivedId) {
-        setPinnedWidgetConfig(null, user?.userId).catch(() => {});
-        setPinnedConfig(null);
-        syncPinnedList(null).catch(() => {});
-      }
+      void syncAllWidgets(queryClient).catch(() => {});
       void clearDismissedArchivePromptForList(archivedId);
       showSuccess('List archived');
     },
@@ -684,11 +688,7 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
         showSuccess(result.message || 'Delete request sent. The list owner must approve it.');
         return;
       }
-      if (pinnedConfig?.listId === result.id) {
-        setPinnedWidgetConfig(null, user?.userId).catch(() => {});
-        setPinnedConfig(null);
-        syncPinnedList(null).catch(() => {});
-      }
+      void syncAllWidgets(queryClient).catch(() => {});
     },
     onDeleteErrorRollback: (deletedId) => {
       if (previousActiveOnDeleteRef.current === deletedId) {
@@ -709,11 +709,7 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
       if (previousActiveOnRemoveSharedRef.current === removedId) {
         previousActiveOnRemoveSharedRef.current = null;
       }
-      if (pinnedConfig?.listId === removedId) {
-        setPinnedWidgetConfig(null, user?.userId).catch(() => {});
-        setPinnedConfig(null);
-        syncPinnedList(null).catch(() => {});
-      }
+      void syncAllWidgets(queryClient).catch(() => {});
       showSuccess('Removed from Shared with me');
     },
     onRemoveSharedErrorRollback: (removedId) => {
@@ -1030,33 +1026,7 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
             ) : null}
           </View>
 
-          {pickingPinnedList ? (
-            <View
-              style={[
-                styles.pickBanner,
-                { backgroundColor: theme.accentLight, borderColor: theme.accent },
-              ]}
-              accessibilityRole="summary"
-            >
-              <Pin size={16} color={theme.accent} fill={theme.accent} />
-              <Text
-                style={[styles.pickBannerText, { color: theme.textPrimary }]}
-                maxFontSizeMultiplier={1.3}
-              >
-                Tap a list to show it on your Pinned List widget
-              </Text>
-              <TouchableOpacity
-                onPress={() => setPickingPinnedList(false)}
-                accessibilityRole="button"
-                accessibilityLabel="Cancel choosing a widget list"
-                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-              >
-                <Text style={[styles.pickBannerCancel, { color: theme.accent }]}>Cancel</Text>
-              </TouchableOpacity>
-            </View>
-          ) : null}
-
-          {archiveSuggestionsEnabled && !pickingPinnedList && completedActiveLists.length > 0 ? (
+          {archiveSuggestionsEnabled && completedActiveLists.length > 0 ? (
             <View
               style={[
                 styles.completedSuggestionsCard,
@@ -1426,7 +1396,6 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
               )}
               renderItem={({ item, section }) => {
                 const isActive = item.id === activeListId;
-                const isPinned = pinnedConfig?.listId === item.id;
                 const isShared = section.shared || item.isOwner === false;
                 const ownerName = item.owner?.displayName;
                 const effectiveItem =
@@ -1444,11 +1413,9 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
                   <ListRow
                     item={effectiveItem}
                     isActive={isActive}
-                    isPinned={isPinned}
                     isShared={isShared}
                     ownerName={ownerName}
                     viewMode={viewMode}
-                    pickingPinnedList={pickingPinnedList}
                     showCompletedHint={
                       archiveSuggestionsEnabled &&
                       !section.archived &&
@@ -1457,10 +1424,6 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
                     unsavedDraftCount={draftCountsByList[item.id] ?? 0}
                     previewData={isActive ? activeListPreview : null}
                     onPress={(pressedItem) => {
-                      if (pickingPinnedList) {
-                        void pickPinnedList(pressedItem);
-                        return;
-                      }
                       triggerImpactHaptic();
                       if (viewMode === 'details' && pressedItem.id !== activeListId) {
                         onSelectList(pressedItem.id, { stayOnListsTab: true });
@@ -1505,62 +1468,6 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
                 </Text>
 
                 <View style={styles.sheetActionsList}>
-                  {/* Pin / unpin to widget */}
-                  {(!actionSheetList.isArchived || pinnedConfig?.listId === actionSheetList.id) && (
-                    <TouchableOpacity
-                      style={[
-                        styles.sheetActionItem,
-                        { backgroundColor: theme.inputBg, borderColor: theme.inputBorder },
-                      ]}
-                      onPress={async () => {
-                        const target = actionSheetList;
-                        setActionSheetList(null);
-                        triggerImpactHaptic();
-                        const isPinned = pinnedConfig?.listId === target.id;
-                        if (isPinned) {
-                          await setPinnedWidgetConfig(null, user?.userId);
-                          setPinnedConfig(null);
-                          await syncPinnedList(null);
-                          showSuccess('Unpinned from widget');
-                        } else {
-                          await pinListToWidget(target, 'list');
-                          showSuccess(`Pinned "${target.name}" to widget`);
-                        }
-                      }}
-                      accessibilityRole="button"
-                      accessibilityLabel={
-                        pinnedConfig?.listId === actionSheetList.id
-                          ? `Unpin ${actionSheetList.name} from widget`
-                          : `Pin ${actionSheetList.name} to widget`
-                      }
-                    >
-                      <Pin
-                        size={18}
-                        color={
-                          pinnedConfig?.listId === actionSheetList.id
-                            ? theme.accent
-                            : theme.textPrimary
-                        }
-                        fill={pinnedConfig?.listId === actionSheetList.id ? theme.accent : 'none'}
-                      />
-                      <Text
-                        style={[
-                          styles.sheetActionItemText,
-                          {
-                            color:
-                              pinnedConfig?.listId === actionSheetList.id
-                                ? theme.accent
-                                : theme.textPrimary,
-                          },
-                        ]}
-                      >
-                        {pinnedConfig?.listId === actionSheetList.id
-                          ? 'Unpin from widget'
-                          : 'Pin to widget'}
-                      </Text>
-                    </TouchableOpacity>
-                  )}
-
                   <TouchableOpacity
                     style={[
                       styles.sheetActionItem,
@@ -2015,6 +1922,16 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
             onClose={() => setSharingList(null)}
           />
 
+          {/* Widget list picker sheet (from synx://pick-widget-list?widget=...) */}
+          <WidgetListPickerSheet
+            visible={widgetPickerTarget !== null}
+            widgetName={widgetPickerTarget ?? 'CurrentListWidget'}
+            lists={lists ?? []}
+            selection={widgetPickerSelection}
+            onSelect={(config) => void handleSelectWidgetList(config)}
+            onClose={() => setWidgetPickerTarget(null)}
+          />
+
           {/* Owner activity sheet */}
           {!!activityList &&
             sheetOverlay(
@@ -2207,25 +2124,6 @@ const styles = StyleSheet.create({
   createListHeaderText: {
     color: '#FFFFFF',
     fontSize: typography.xs,
-    fontWeight: '700',
-  },
-  pickBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    padding: spacing.md,
-    borderRadius: 16,
-    borderWidth: 1,
-    marginBottom: spacing.md,
-    minHeight: MIN_TOUCH_TARGET,
-  },
-  pickBannerText: {
-    flex: 1,
-    fontSize: typography.sm,
-    fontWeight: '600',
-  },
-  pickBannerCancel: {
-    fontSize: typography.sm,
     fontWeight: '700',
   },
   completedSuggestionsCard: {

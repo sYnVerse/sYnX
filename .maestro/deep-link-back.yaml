@@ -18,11 +18,17 @@ appId: io.christran.synx
 - assertVisible:
     id: 'tasks-list-picker-trigger'
 
-# Warm deep link to Pinned List picker (Lists tab)
+# Warm deep link to Task List 2 picker (legacy alias for PinnedListWidget; opens modal over Lists tab)
 - openLink: 'synx://pick-pinned-list'
+- extendedWaitUntil:
+    visible: 'Task List 2 Widget'
+    timeout: 10000
+
+# First Back dismisses the picker sheet to reveal the Lists tab
+- back
 - assertVisible: 'Search tasks and lists'
 
-# Back returns to Tasks tab instead of exiting
+# Second Back returns to Tasks tab instead of exiting
 - back
 - assertVisible:
     id: 'tasks-list-picker-trigger'

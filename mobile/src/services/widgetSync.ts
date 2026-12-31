@@ -11,11 +11,14 @@ import listProgressWidget, { initialProgressSnapshot } from '../widgets/ListProg
 import agendaWidget, { initialAgendaSnapshot } from '../widgets/AgendaWidget';
 import {
   getAgendaIncludeSharedLists,
+  getDefaultWidgetSelection,
   getLastActiveListId,
   getPinnedWidgetConfig,
-  getPinnedWidgetConfigState,
+  getWidgetSelectionsState,
   setLastActiveListId,
   setPinnedWidgetConfig,
+  setWidgetSelection,
+  type WidgetSelectionConfig,
 } from './widgetPreferences';
 import {
   WIDGET_UNDO_WINDOW_MS,
@@ -23,6 +26,7 @@ import {
   buildListWidgetSnapshot,
   buildUpNextWidgetSnapshot,
   buildProgressWidgetSnapshot,
+  buildWidgetListBundles,
   extractPendingWidgetOps,
   extractReplayableWidgetOps,
   reconcileWidgetPendingOps,
@@ -37,9 +41,14 @@ import {
   type AgendaWidgetSnapshot,
   type ListWidgetSnapshot,
   type OutboxReplayOutcome,
+  type ProgressWidgetSnapshot,
+  type SelectableWidgetName,
   type TaskSortMode,
+  type WidgetBundledListEntry,
+  type WidgetListBundles,
   type WidgetPendingOp,
   type WidgetReplayOutcome,
+  type WidgetSelectionMode,
   type WidgetTaskItem,
   type TodoItem,
   type TodoList,
@@ -62,7 +71,6 @@ let syncDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 let undoExpiryTimer: ReturnType<typeof setTimeout> | null = null;
 
 type ListWidgetHandle = typeof currentListWidget;
-type InteractiveWidgetHandle = ListWidgetHandle | typeof agendaWidget;
 
 export interface WidgetSyncOptions {
   /** Flush pending check-offs immediately instead of keeping them in place for the undo window. */
@@ -91,6 +99,7 @@ export interface WidgetDiagnosticEntry {
   widgetName: 'CurrentListWidget' | 'PinnedListWidget' | 'AgendaWidget' | 'ListProgressWidget';
   snapshotReadable: boolean;
   isLoggedIn?: boolean;
+  selectedMode?: WidgetSelectionMode;
   listId?: string | null;
   listTitle?: string | null;
   itemCount?: number;
@@ -163,7 +172,9 @@ function isRemovedListError(err: unknown): boolean {
   return status === 404 || (status === 403 && data?.requiresAuth !== true);
 }
 
-function readWidgetSnapshot(widget: InteractiveWidgetHandle): Record<string, unknown> | null {
+function readWidgetSnapshot(widget: {
+  getSnapshot?: () => unknown;
+}): Record<string, unknown> | null {
   if (Platform.OS !== 'android') return null;
   try {
     const snap: unknown = widget.getSnapshot?.();
@@ -171,6 +182,91 @@ function readWidgetSnapshot(widget: InteractiveWidgetHandle): Record<string, unk
   } catch {
     return null;
   }
+}
+
+function isBundledListEntry(value: unknown): value is WidgetBundledListEntry {
+  return (
+    isRecord(value) &&
+    typeof value.listId === 'string' &&
+    typeof value.listTitle === 'string' &&
+    typeof value.categoryEmoji === 'string' &&
+    typeof value.canEdit === 'boolean' &&
+    typeof value.isOwner === 'boolean' &&
+    typeof value.ownershipLabel === 'string' &&
+    Array.isArray(value.tasks) &&
+    typeof value.doneCount === 'number' &&
+    typeof value.totalCount === 'number'
+  );
+}
+
+function readPrevListBundleFields(
+  prevSnap: Record<string, unknown> | null,
+): Pick<ListWidgetSnapshot, 'availableLists' | 'upNextEntry' | 'hasMoreLists'> {
+  return {
+    ...(Array.isArray(prevSnap?.availableLists)
+      ? { availableLists: prevSnap.availableLists.filter(isBundledListEntry) }
+      : {}),
+    ...(isBundledListEntry(prevSnap?.upNextEntry) ? { upNextEntry: prevSnap.upNextEntry } : {}),
+    ...(typeof prevSnap?.hasMoreLists === 'boolean' ? { hasMoreLists: prevSnap.hasMoreLists } : {}),
+  };
+}
+
+function isValidSelectionMode(value: unknown): value is WidgetSelectionMode {
+  return value === 'auto' || value === 'up-next' || value === 'list';
+}
+
+function readSelectionFromSnapshot(
+  prevSnap: Record<string, unknown> | null,
+): WidgetSelectionConfig | null {
+  if (!prevSnap || !isValidSelectionMode(prevSnap.selectedMode)) return null;
+  const changedAt =
+    typeof prevSnap.selectedChangedAt === 'number' && Number.isFinite(prevSnap.selectedChangedAt)
+      ? prevSnap.selectedChangedAt
+      : 0;
+  if (changedAt <= 0) return null;
+  const listId =
+    typeof prevSnap.selectedListId === 'string' && prevSnap.selectedListId.trim().length > 0
+      ? prevSnap.selectedListId.trim()
+      : undefined;
+  if (prevSnap.selectedMode === 'list' && !listId) return null;
+  return {
+    selectedMode: prevSnap.selectedMode,
+    ...(listId ? { selectedListId: listId } : {}),
+    selectedChangedAt: changedAt,
+  };
+}
+
+interface ReconcileSelectionParams {
+  widgetName: SelectableWidgetName;
+  stored: WidgetSelectionConfig;
+  prevSnap: Record<string, unknown> | null;
+  accountId?: string;
+  isAccountSwitch?: boolean;
+}
+
+/**
+ * Reconciles the persisted widget selection against the native widget snapshot
+ * using `selectedChangedAt`. If the user switched lists directly on the home
+ * screen while backgrounded/offline, adopt and persist that newer choice.
+ */
+async function reconcileWidgetSelectionWithSnapshot(
+  params: ReconcileSelectionParams,
+): Promise<WidgetSelectionConfig> {
+  if (params.isAccountSwitch) return params.stored;
+  const snapSel = readSelectionFromSnapshot(params.prevSnap);
+  if (!snapSel || snapSel.selectedChangedAt <= params.stored.selectedChangedAt) {
+    return params.stored;
+  }
+  await setWidgetSelection(params.widgetName, snapSel, params.accountId);
+  return snapSel;
+}
+
+function resolvePickerOpenForWrite(
+  prevSnap: Record<string, unknown> | null,
+  options?: WidgetSyncOptions,
+): boolean {
+  if (options?.flushPendingUndo || options?.isAccountSwitch) return false;
+  return prevSnap?.pickerOpen === true;
 }
 
 /**
@@ -245,7 +341,7 @@ function hasActivePendingWidgetTasks(): boolean {
 /**
  * Removes handled ops from a widget's queue. Re-reads the stored snapshot so
  * taps made while the replay was running are kept, and keeps checked rows in
- * place until the ~10-second undo window ends (or is flushed on app open).
+ * place until the ~5-second undo window ends (or is flushed on app open).
  */
 function readTypedWidgetSnapshot<T>(widget: { getSnapshot?: () => T | null }): T | null {
   if (Platform.OS !== 'android') return null;
@@ -257,8 +353,62 @@ function readTypedWidgetSnapshot<T>(widget: { getSnapshot?: () => T | null }): T
   }
 }
 
+function flushWidgetTasksArray(
+  tasks: WidgetTaskItem[] | undefined,
+  shouldFlushRows: boolean,
+  handledCompletedIds: Set<string>,
+  remainingTodoIds: Set<string>,
+  restoreOpenSubtasksIds?: Set<string>,
+): WidgetTaskItem[] | undefined {
+  if (!Array.isArray(tasks)) return tasks;
+  return tasks.flatMap((rawTask: WidgetTaskItem) => {
+    if (rawTask && restoreOpenSubtasksIds?.has(rawTask.id) && !remainingTodoIds.has(rawTask.id)) {
+      const restored = { ...rawTask, completed: false, hasOpenSubtasks: true };
+      delete restored.pendingCompletedAt;
+      return [restored];
+    }
+    if (
+      shouldFlushRows &&
+      rawTask &&
+      typeof rawTask.pendingCompletedAt === 'number' &&
+      handledCompletedIds.has(rawTask.id) &&
+      !remainingTodoIds.has(rawTask.id)
+    ) {
+      if (!rawTask.recurrence || rawTask.recurrence === 'none') {
+        return [];
+      }
+      const restored = { ...rawTask, completed: false };
+      delete restored.pendingCompletedAt;
+      return [restored];
+    }
+    return [rawTask];
+  });
+}
+
+function flushBundledEntryTasks(
+  entry: WidgetBundledListEntry,
+  shouldFlushRows: boolean,
+  handledCompletedIds: Set<string>,
+  remainingTodoIds: Set<string>,
+  restoreOpenSubtasksIds?: Set<string>,
+): WidgetBundledListEntry {
+  const nextTasks = flushWidgetTasksArray(
+    entry.tasks,
+    shouldFlushRows,
+    handledCompletedIds,
+    remainingTodoIds,
+    restoreOpenSubtasksIds,
+  );
+  return { ...entry, tasks: nextTasks ?? [] };
+}
+
 function clearHandledWidgetOps<
-  T extends { tasks?: WidgetTaskItem[]; pendingOps?: WidgetPendingOp[] },
+  T extends {
+    tasks?: WidgetTaskItem[];
+    pendingOps?: WidgetPendingOp[];
+    availableLists?: WidgetBundledListEntry[];
+    upNextEntry?: WidgetBundledListEntry;
+  },
 >(
   widget: { getSnapshot?: () => T | null; updateSnapshot: (props: T) => void },
   handled: WidgetPendingOp[],
@@ -283,37 +433,46 @@ function clearHandledWidgetOps<
     (latestPendingAt !== null && latestPendingAt + WIDGET_UNDO_WINDOW_MS <= now);
   const hasRestores = Boolean(restoreOpenSubtasksIds && restoreOpenSubtasksIds.size > 0);
 
-  let nextTasks = snap.tasks;
-  if ((shouldFlushRows || hasRestores) && Array.isArray(snap.tasks)) {
-    nextTasks = snap.tasks.flatMap((rawTask: WidgetTaskItem) => {
-      if (rawTask && restoreOpenSubtasksIds?.has(rawTask.id) && !remainingTodoIds.has(rawTask.id)) {
-        const restored = { ...rawTask, completed: false, hasOpenSubtasks: true };
-        delete restored.pendingCompletedAt;
-        return [restored];
-      }
-      if (
-        shouldFlushRows &&
-        rawTask &&
-        typeof rawTask.pendingCompletedAt === 'number' &&
-        handledCompletedIds.has(rawTask.id) &&
-        !remainingTodoIds.has(rawTask.id)
-      ) {
-        if (!rawTask.recurrence || rawTask.recurrence === 'none') {
-          return [];
-        }
-        const restored = { ...rawTask, completed: false };
-        delete restored.pendingCompletedAt;
-        return [restored];
-      }
-      return [rawTask];
-    });
-  }
+  const shouldUpdateRows = shouldFlushRows || hasRestores;
+  const nextTasks = shouldUpdateRows
+    ? flushWidgetTasksArray(
+        snap.tasks,
+        shouldFlushRows,
+        handledCompletedIds,
+        remainingTodoIds,
+        restoreOpenSubtasksIds,
+      )
+    : snap.tasks;
+  const nextAvailableLists =
+    shouldUpdateRows && Array.isArray(snap.availableLists)
+      ? snap.availableLists.map((entry) =>
+          flushBundledEntryTasks(
+            entry,
+            shouldFlushRows,
+            handledCompletedIds,
+            remainingTodoIds,
+            restoreOpenSubtasksIds,
+          ),
+        )
+      : snap.availableLists;
+  const nextUpNextEntry =
+    shouldUpdateRows && snap.upNextEntry
+      ? flushBundledEntryTasks(
+          snap.upNextEntry,
+          shouldFlushRows,
+          handledCompletedIds,
+          remainingTodoIds,
+          restoreOpenSubtasksIds,
+        )
+      : snap.upNextEntry;
 
   widget.updateSnapshot(
     toNativeWidgetProps({
       ...snap,
       tasks: nextTasks,
       pendingOps: remaining,
+      ...(nextAvailableLists !== undefined ? { availableLists: nextAvailableLists } : {}),
+      ...(nextUpNextEntry !== undefined ? { upNextEntry: nextUpNextEntry } : {}),
     }),
   );
 }
@@ -323,7 +482,7 @@ function clearHandledWidgetOps<
  * (stored in Android SharedPreferences and read with getSnapshot()).
  *
  * Routes replay and terminal reconciliation through the unified offline outbox
- * while keeping Android Glance snapshot storage and the ~10-second undo window.
+ * while keeping Android Glance snapshot storage and the ~5-second undo window.
  * Ops that fail for a temporary reason stay queued for the next drain.
  */
 export async function drainAndReplayPendingWidgetOps(
@@ -542,8 +701,100 @@ async function resolveWidgetSortMode(listId: string): Promise<TaskSortMode> {
   return resolveTaskSortMode(prefs.appDefault, prefs.overrides[listId]);
 }
 
+function writeAutoCurrentAndProgress(params: {
+  meta: TodoList;
+  todos: TodoItem[];
+  sortMode: TaskSortMode;
+  updateCurrent: boolean;
+  updateProgress: boolean;
+  currentSel: WidgetSelectionConfig;
+  progressSel: WidgetSelectionConfig;
+  currentPrevSnap: Record<string, unknown> | null;
+  progressPrevSnap: Record<string, unknown> | null;
+  options?: WidgetSyncOptions;
+}): void {
+  const { meta, todos, sortMode, options } = params;
+  if (params.updateCurrent) {
+    writeListWidgetSnapshot(
+      currentListWidget,
+      {
+        ...buildListWidgetSnapshot(meta, todos, { sortMode, now: options?.now }),
+        widgetName: 'CurrentListWidget',
+        selectedMode: 'auto',
+        selectedListId: '',
+        selectedChangedAt: params.currentSel.selectedChangedAt,
+        autoListId: meta.id,
+        ...readPrevListBundleFields(params.currentPrevSnap),
+        pickerOpen: resolvePickerOpenForWrite(params.currentPrevSnap, options),
+      },
+      options,
+    );
+  }
+  if (!params.updateProgress) return;
+  const progressSnap: ProgressWidgetSnapshot = {
+    ...buildProgressWidgetSnapshot(meta, todos, { sortMode, now: options?.now }),
+    widgetName: 'ListProgressWidget',
+    selectedMode: 'auto',
+    selectedListId: '',
+    selectedChangedAt: params.progressSel.selectedChangedAt,
+    autoListId: meta.id,
+    ...(Array.isArray(params.progressPrevSnap?.availableLists)
+      ? {
+          availableLists: params.progressPrevSnap
+            .availableLists as ProgressWidgetSnapshot['availableLists'],
+        }
+      : {}),
+    ...(typeof params.progressPrevSnap?.hasMoreLists === 'boolean'
+      ? { hasMoreLists: params.progressPrevSnap.hasMoreLists }
+      : {}),
+    pickerOpen: resolvePickerOpenForWrite(params.progressPrevSnap, options),
+  };
+  try {
+    listProgressWidget.updateSnapshot(toNativeWidgetProps(progressSnap));
+  } catch (err) {
+    console.warn('[widgetSync] Error syncing progress widget snapshot:', err);
+    options?.onError?.('ListProgressWidget', err);
+  }
+}
+
+function resetAutoWidgets(
+  updateCurrent: boolean,
+  updateProgress: boolean,
+  options?: WidgetSyncOptions,
+): void {
+  if (updateCurrent) {
+    currentListWidget.updateSnapshot(toNativeWidgetProps(initialCurrentSnapshot));
+  }
+  if (!updateProgress) return;
+  try {
+    listProgressWidget.updateSnapshot(toNativeWidgetProps(initialProgressSnapshot));
+  } catch (err) {
+    console.warn('[widgetSync] Error resetting progress widget snapshot:', err);
+    options?.onError?.('ListProgressWidget', err);
+  }
+}
+
+async function resolveActiveFallbackList(
+  excludedId: string,
+  queryClient?: QueryClient,
+): Promise<TodoList | undefined> {
+  const cached = queryClient
+    ?.getQueryData<TodoList[]>(['lists', 'all'])
+    ?.find((l) => !l.isArchived && l.id !== excludedId);
+  if (cached) return cached;
+  const token = await secureSessionStore.getAccessToken();
+  if (!token) return undefined;
+  try {
+    const res = await callMobileApi<{ lists?: TodoList[] }>(API_ENDPOINTS.lists.list());
+    return (res.data?.lists || []).find((l) => !l.isArchived && l.id !== excludedId);
+  } catch {
+    return undefined;
+  }
+}
+
 /**
- * Syncs the active list to CurrentListWidget and ListProgressWidget snapshots.
+ * Syncs the active list to CurrentListWidget and ListProgressWidget snapshots
+ * for whichever of those widgets is currently in `auto` mode.
  */
 export async function syncActiveList(
   listId?: string | null,
@@ -556,6 +807,35 @@ export async function syncActiveList(
     const targetId = listId || (await getLastActiveListId());
     if (!targetId) return;
 
+    const accountId = (await getActiveAccountId().catch(() => null)) ?? undefined;
+    const selectionsState = await getWidgetSelectionsState(accountId);
+    const currentPrevSnap = readWidgetSnapshot(currentListWidget);
+    const progressPrevSnap = readWidgetSnapshot(listProgressWidget);
+    const storedSelections = selectionsState.status === 'ok' ? selectionsState.selections : {};
+
+    const [currentSel, progressSel] = await Promise.all([
+      reconcileWidgetSelectionWithSnapshot({
+        widgetName: 'CurrentListWidget',
+        stored:
+          storedSelections.CurrentListWidget ?? getDefaultWidgetSelection('CurrentListWidget'),
+        prevSnap: currentPrevSnap,
+        accountId,
+        isAccountSwitch: options?.isAccountSwitch,
+      }),
+      reconcileWidgetSelectionWithSnapshot({
+        widgetName: 'ListProgressWidget',
+        stored:
+          storedSelections.ListProgressWidget ?? getDefaultWidgetSelection('ListProgressWidget'),
+        prevSnap: progressPrevSnap,
+        accountId,
+        isAccountSwitch: options?.isAccountSwitch,
+      }),
+    ]);
+
+    const updateCurrent = currentSel.selectedMode === 'auto';
+    const updateProgress = progressSel.selectedMode === 'auto';
+    if (!updateCurrent && !updateProgress) return;
+
     const metaResult = providedMeta
       ? ({ status: 'found', list: providedMeta } as const)
       : await resolveListMetaWithStatus(targetId, queryClient);
@@ -566,82 +846,44 @@ export async function syncActiveList(
       );
       return;
     }
-    if (metaResult.status === 'removed' || metaResult.list.isArchived) {
-      const excludedId = targetId;
-      let fallbackList: TodoList | undefined = queryClient
-        ?.getQueryData<TodoList[]>(['lists', 'all'])
-        ?.find((l) => !l.isArchived && l.id !== excludedId);
-      if (!fallbackList) {
-        const token = await secureSessionStore.getAccessToken();
-        if (token) {
-          try {
-            const res = await callMobileApi<{ lists?: TodoList[] }>(API_ENDPOINTS.lists.list());
-            const activeLists = res.data?.lists || [];
-            fallbackList = activeLists.find((l) => !l.isArchived && l.id !== excludedId);
-          } catch {
-            // Fall through and clear active widgets if no active fallback can be fetched.
-          }
-        }
-      }
 
+    if (metaResult.status === 'removed' || metaResult.list.isArchived) {
+      const fallbackList = await resolveActiveFallbackList(targetId, queryClient);
       if (metaResult.status === 'removed') {
         await setLastActiveListId(fallbackList?.id ?? null);
       }
-
       if (!fallbackList) {
-        currentListWidget.updateSnapshot(toNativeWidgetProps(initialCurrentSnapshot));
-        try {
-          listProgressWidget.updateSnapshot(toNativeWidgetProps(initialProgressSnapshot));
-        } catch (err) {
-          console.warn('[widgetSync] Error resetting progress widget snapshot:', err);
-          options?.onError?.('ListProgressWidget', err);
-        }
+        resetAutoWidgets(updateCurrent, updateProgress, options);
         return;
       }
-
-      const fallbackTodos = await resolveListTodos(fallbackList.id, queryClient);
-      const fallbackSortMode = await resolveWidgetSortMode(fallbackList.id);
-      writeListWidgetSnapshot(
-        currentListWidget,
-        buildListWidgetSnapshot(fallbackList, fallbackTodos, {
-          sortMode: fallbackSortMode,
-          now: options?.now,
-        }),
+      writeAutoCurrentAndProgress({
+        meta: fallbackList,
+        todos: await resolveListTodos(fallbackList.id, queryClient),
+        sortMode: await resolveWidgetSortMode(fallbackList.id),
+        updateCurrent,
+        updateProgress,
+        currentSel,
+        progressSel,
+        currentPrevSnap,
+        progressPrevSnap,
         options,
-      );
-      const fallbackProgressSnap = buildProgressWidgetSnapshot(fallbackList, fallbackTodos, {
-        sortMode: fallbackSortMode,
-        now: options?.now,
       });
-      try {
-        listProgressWidget.updateSnapshot(toNativeWidgetProps(fallbackProgressSnap));
-      } catch (err) {
-        console.warn('[widgetSync] Error syncing progress widget snapshot:', err);
-        options?.onError?.('ListProgressWidget', err);
-      }
       return;
     }
 
-    const meta = metaResult.list;
-
-    const todos =
-      providedTodos !== undefined ? providedTodos : await resolveListTodos(targetId, queryClient);
-
-    const sortMode = await resolveWidgetSortMode(targetId);
-
-    writeListWidgetSnapshot(
-      currentListWidget,
-      buildListWidgetSnapshot(meta, todos, { sortMode, now: options?.now }),
+    writeAutoCurrentAndProgress({
+      meta: metaResult.list,
+      todos:
+        providedTodos !== undefined ? providedTodos : await resolveListTodos(targetId, queryClient),
+      sortMode: await resolveWidgetSortMode(targetId),
+      updateCurrent,
+      updateProgress,
+      currentSel,
+      progressSel,
+      currentPrevSnap,
+      progressPrevSnap,
       options,
-    );
-
-    const progressSnap = buildProgressWidgetSnapshot(meta, todos, { sortMode, now: options?.now });
-    try {
-      listProgressWidget.updateSnapshot(toNativeWidgetProps(progressSnap));
-    } catch (err) {
-      console.warn('[widgetSync] Error syncing progress widget snapshot:', err);
-      options?.onError?.('ListProgressWidget', err);
-    }
+    });
   } catch (e) {
     console.warn('[widgetSync] Error syncing active list widgets:', e);
     options?.onError?.('CurrentListWidget', e);
@@ -781,8 +1023,241 @@ export async function syncAgendaWidget(
   }
 }
 
+async function fetchOrReadActiveLists(
+  queryClient?: QueryClient,
+): Promise<{ lists: TodoList[]; error?: unknown }> {
+  const cached =
+    queryClient?.getQueryData<TodoList[]>(['lists', 'all']) ??
+    queryClient?.getQueryData<TodoList[]>(['lists']);
+  if (cached) {
+    return { lists: cached.filter((l) => !l.isArchived) };
+  }
+  const token = await secureSessionStore.getAccessToken();
+  if (!token) return { lists: [] };
+  try {
+    const res = await callMobileApi<{ lists?: TodoList[] }>(API_ENDPOINTS.lists.list());
+    return { lists: (res.data?.lists || []).filter((l) => !l.isArchived) };
+  } catch (err: unknown) {
+    return { lists: [], error: err };
+  }
+}
+
+function buildCrossListUpNextSnapshot(
+  widgetName: SelectableWidgetName,
+  selection: WidgetSelectionConfig,
+  bundles: WidgetListBundles,
+  autoListId: string,
+  pickerOpen: boolean,
+  now: number,
+): ListWidgetSnapshot {
+  const entry = bundles.upNextEntry;
+  return {
+    widgetName,
+    selectedMode: 'up-next',
+    selectedListId: '',
+    selectedChangedAt: selection.selectedChangedAt,
+    pickerOpen,
+    autoListId,
+    listId: '',
+    listTitle: entry.listTitle,
+    categoryEmoji: entry.categoryEmoji,
+    canEdit: entry.canEdit,
+    isOwner: entry.isOwner,
+    ownershipLabel: entry.ownershipLabel,
+    tasks: entry.tasks,
+    doneCount: entry.doneCount,
+    totalCount: entry.totalCount,
+    pendingOps: [],
+    isLoggedIn: true,
+    lastUpdated: now,
+    availableLists: bundles.availableLists,
+    upNextEntry: bundles.upNextEntry,
+    hasMoreLists: bundles.hasMoreLists,
+  };
+}
+
+async function resolveListSlotSnapshot(params: {
+  widgetName: SelectableWidgetName;
+  selection: WidgetSelectionConfig;
+  activeLists: TodoList[];
+  todosByListId: Map<string, TodoItem[]>;
+  sortModeByListId: Map<string, TaskSortMode>;
+  bundles: WidgetListBundles;
+  autoListId: string;
+  pickerOpen: boolean;
+  now: number;
+  accountId?: string;
+}): Promise<ListWidgetSnapshot> {
+  const {
+    widgetName,
+    selection,
+    activeLists,
+    todosByListId,
+    sortModeByListId,
+    bundles,
+    autoListId,
+  } = params;
+  const byId = new Map(activeLists.map((l) => [l.id, l]));
+
+  if (selection.selectedMode === 'up-next') {
+    if (selection.selectedListId) {
+      const scopedList = byId.get(selection.selectedListId);
+      if (scopedList) {
+        const snap = buildUpNextWidgetSnapshot(scopedList, todosByListId.get(scopedList.id) ?? [], {
+          now: params.now,
+        });
+        return {
+          ...snap,
+          widgetName,
+          selectedMode: 'up-next',
+          selectedListId: scopedList.id,
+          selectedChangedAt: selection.selectedChangedAt,
+          pickerOpen: params.pickerOpen,
+          autoListId,
+          availableLists: bundles.availableLists,
+          upNextEntry: bundles.upNextEntry,
+          hasMoreLists: bundles.hasMoreLists,
+        };
+      }
+    }
+    return buildCrossListUpNextSnapshot(
+      widgetName,
+      selection,
+      bundles,
+      autoListId,
+      params.pickerOpen,
+      params.now,
+    );
+  }
+
+  let targetList =
+    selection.selectedMode === 'list' && selection.selectedListId
+      ? byId.get(selection.selectedListId)
+      : undefined;
+  let effectiveSelection = selection;
+
+  if (selection.selectedMode === 'list' && !targetList) {
+    // Selected list was removed or archived: fall back to widget default.
+    effectiveSelection = {
+      ...getDefaultWidgetSelection(widgetName),
+      selectedChangedAt: params.now,
+    };
+    await setWidgetSelection(widgetName, effectiveSelection, params.accountId);
+    if (effectiveSelection.selectedMode === 'up-next') {
+      return buildCrossListUpNextSnapshot(
+        widgetName,
+        effectiveSelection,
+        bundles,
+        autoListId,
+        params.pickerOpen,
+        params.now,
+      );
+    }
+  }
+
+  if (!targetList) {
+    targetList = (autoListId && byId.get(autoListId)) || activeLists[0];
+  }
+
+  if (!targetList) {
+    return {
+      ...(widgetName === 'PinnedListWidget' ? initialPinnedSnapshot : initialCurrentSnapshot),
+      widgetName,
+      selectedMode: effectiveSelection.selectedMode,
+      selectedListId: '',
+      selectedChangedAt: effectiveSelection.selectedChangedAt,
+      pickerOpen: params.pickerOpen,
+      autoListId,
+      isLoggedIn: true,
+      lastUpdated: params.now,
+      availableLists: bundles.availableLists,
+      upNextEntry: bundles.upNextEntry,
+      hasMoreLists: bundles.hasMoreLists,
+    };
+  }
+
+  const snap = buildListWidgetSnapshot(targetList, todosByListId.get(targetList.id) ?? [], {
+    sortMode: sortModeByListId.get(targetList.id),
+    now: params.now,
+  });
+  return {
+    ...snap,
+    widgetName,
+    selectedMode: effectiveSelection.selectedMode,
+    selectedListId: effectiveSelection.selectedMode === 'list' ? targetList.id : '',
+    selectedChangedAt: effectiveSelection.selectedChangedAt,
+    pickerOpen: params.pickerOpen,
+    autoListId,
+    availableLists: bundles.availableLists,
+    upNextEntry: bundles.upNextEntry,
+    hasMoreLists: bundles.hasMoreLists,
+  };
+}
+
+async function resolveProgressSlotSnapshot(params: {
+  selection: WidgetSelectionConfig;
+  activeLists: TodoList[];
+  todosByListId: Map<string, TodoItem[]>;
+  sortModeByListId: Map<string, TaskSortMode>;
+  bundles: WidgetListBundles;
+  autoListId: string;
+  pickerOpen: boolean;
+  now: number;
+  accountId?: string;
+}): Promise<ProgressWidgetSnapshot> {
+  const { selection, activeLists, todosByListId, sortModeByListId, bundles, autoListId } = params;
+  const byId = new Map(activeLists.map((l) => [l.id, l]));
+  let effectiveSelection = selection;
+  let targetList =
+    selection.selectedMode === 'list' && selection.selectedListId
+      ? byId.get(selection.selectedListId)
+      : undefined;
+
+  if (selection.selectedMode === 'list' && !targetList) {
+    effectiveSelection = { selectedMode: 'auto', selectedChangedAt: params.now };
+    await setWidgetSelection('ListProgressWidget', effectiveSelection, params.accountId);
+  }
+  if (!targetList) {
+    targetList = (autoListId && byId.get(autoListId)) || activeLists[0];
+  }
+
+  if (!targetList) {
+    return {
+      ...initialProgressSnapshot,
+      widgetName: 'ListProgressWidget',
+      selectedMode: effectiveSelection.selectedMode,
+      selectedListId: '',
+      selectedChangedAt: effectiveSelection.selectedChangedAt,
+      pickerOpen: params.pickerOpen,
+      autoListId,
+      isLoggedIn: true,
+      lastUpdated: params.now,
+      availableLists: bundles.progressLists,
+      hasMoreLists: bundles.hasMoreLists,
+    };
+  }
+
+  const snap = buildProgressWidgetSnapshot(targetList, todosByListId.get(targetList.id) ?? [], {
+    sortMode: sortModeByListId.get(targetList.id),
+    now: params.now,
+  });
+  return {
+    ...snap,
+    widgetName: 'ListProgressWidget',
+    selectedMode: effectiveSelection.selectedMode,
+    selectedListId: effectiveSelection.selectedMode === 'list' ? targetList.id : '',
+    selectedChangedAt: effectiveSelection.selectedChangedAt,
+    pickerOpen: params.pickerOpen,
+    autoListId,
+    availableLists: bundles.progressLists,
+    hasMoreLists: bundles.hasMoreLists,
+  };
+}
+
 /**
- * Syncs both active and pinned widgets immediately.
+ * Syncs all widgets (Task List 1, Task List 2, Progress, and Agenda).
+ * Reconciles home-screen inline list switches via `selectedChangedAt` and
+ * builds the bounded multi-list bundle once per pass.
  */
 export async function syncAllWidgets(
   queryClient?: QueryClient,
@@ -792,54 +1267,150 @@ export async function syncAllWidgets(
   try {
     const accountWasExplicitlySelected = Boolean(options?.isAccountSwitch);
     const accountId = userId === undefined ? await getActiveAccountId() : userId;
-    const pinnedState =
-      typeof getPinnedWidgetConfigState === 'function'
-        ? await getPinnedWidgetConfigState(accountId ?? undefined)
-        : null;
-    const pinnedSnap = readWidgetSnapshot(pinnedListWidget);
-    const snapListId =
-      typeof pinnedSnap?.listId === 'string' && pinnedSnap.listId.trim().length > 0
-        ? pinnedSnap.listId
-        : null;
-
-    let pinnedSync: Promise<void>;
-    if (pinnedState) {
-      if (pinnedState.status === 'pinned') {
-        pinnedSync = syncPinnedList(
-          pinnedState.config.listId,
-          undefined,
-          undefined,
-          queryClient,
-          options,
-          accountId,
-        );
-      } else if (pinnedState.status === 'unpinned') {
-        pinnedSync = syncPinnedList(null, undefined, undefined, queryClient, options, accountId);
-      } else if (pinnedState.status === 'error') {
-        pinnedSync = Promise.resolve();
-      } else {
-        // Missing / unreadable on cold start: preserve snapListId if native snapshot still has one.
-        pinnedSync =
-          !accountWasExplicitlySelected && snapListId
-            ? syncPinnedList(snapListId, undefined, undefined, queryClient, options, accountId)
-            : syncPinnedList(null, undefined, undefined, queryClient, options, accountId);
-      }
-    } else {
-      const pinnedConfig = await getPinnedWidgetConfig(accountId ?? undefined);
-      const pinnedListId =
-        pinnedConfig?.listId ?? (accountWasExplicitlySelected ? null : snapListId);
-      pinnedSync = pinnedListId
-        ? syncPinnedList(pinnedListId, undefined, undefined, queryClient, options, accountId)
-        : pinnedConfig === null && (!snapListId || accountWasExplicitlySelected)
-          ? syncPinnedList(null, undefined, undefined, queryClient, options, accountId)
-          : Promise.resolve();
+    const now = options?.now ?? Date.now();
+    const token = await secureSessionStore.getAccessToken();
+    if (!token) {
+      resetWidgetsLoggedOut();
+      return;
     }
 
-    await Promise.allSettled([
-      syncActiveList(undefined, undefined, undefined, queryClient, options),
-      pinnedSync,
-      syncAgendaWidget(queryClient, options, accountId),
+    const currentPrevSnap = readWidgetSnapshot(currentListWidget);
+    const pinnedPrevSnap = readWidgetSnapshot(pinnedListWidget);
+    const progressPrevSnap = readWidgetSnapshot(listProgressWidget);
+
+    const selectionsState = await getWidgetSelectionsState(accountId ?? undefined);
+    if (selectionsState.status === 'error') {
+      options?.onError?.('syncAll', 'Failed to read widget selections');
+      return;
+    }
+
+    const storedCurrent =
+      selectionsState.selections.CurrentListWidget ??
+      getDefaultWidgetSelection('CurrentListWidget');
+    const storedPinned =
+      selectionsState.selections.PinnedListWidget ?? getDefaultWidgetSelection('PinnedListWidget');
+    const storedProgress =
+      selectionsState.selections.ListProgressWidget ??
+      getDefaultWidgetSelection('ListProgressWidget');
+
+    const [currentSel, pinnedSel, progressSel] = await Promise.all([
+      reconcileWidgetSelectionWithSnapshot({
+        widgetName: 'CurrentListWidget',
+        stored: storedCurrent,
+        prevSnap: currentPrevSnap,
+        accountId: accountId ?? undefined,
+        isAccountSwitch: accountWasExplicitlySelected,
+      }),
+      reconcileWidgetSelectionWithSnapshot({
+        widgetName: 'PinnedListWidget',
+        stored: storedPinned,
+        prevSnap: pinnedPrevSnap,
+        accountId: accountId ?? undefined,
+        isAccountSwitch: accountWasExplicitlySelected,
+      }),
+      reconcileWidgetSelectionWithSnapshot({
+        widgetName: 'ListProgressWidget',
+        stored: storedProgress,
+        prevSnap: progressPrevSnap,
+        accountId: accountId ?? undefined,
+        isAccountSwitch: accountWasExplicitlySelected,
+      }),
     ]);
+
+    const { lists: activeLists, error: listsError } = await fetchOrReadActiveLists(queryClient);
+    if (listsError) {
+      options?.onError?.('syncAll', listsError);
+      return;
+    }
+
+    const lastActiveListId = (await getLastActiveListId()) ?? '';
+    const autoListId =
+      activeLists.find((l) => l.id === lastActiveListId)?.id ?? activeLists[0]?.id ?? '';
+    if (!accountWasExplicitlySelected && lastActiveListId && lastActiveListId !== autoListId) {
+      await setLastActiveListId(autoListId || null);
+    }
+
+    const entries: AgendaListEntry[] = await Promise.all(
+      activeLists.map(async (list) => ({
+        list,
+        todos: await resolveListTodos(list.id, queryClient),
+      })),
+    );
+    const todosByListId = new Map(entries.map((e) => [e.list.id, e.todos]));
+    const sortModeEntries = await Promise.all(
+      activeLists.map(async (list) => [list.id, await resolveWidgetSortMode(list.id)] as const),
+    );
+    const sortModeByListId = new Map<string, TaskSortMode>(sortModeEntries);
+
+    const bundles = buildWidgetListBundles(entries, {
+      now,
+      getSortMode: (id) => sortModeByListId.get(id) ?? 'manual',
+      prioritizeListIds: [
+        autoListId,
+        currentSel.selectedListId ?? '',
+        pinnedSel.selectedListId ?? '',
+        progressSel.selectedListId ?? '',
+      ],
+    });
+
+    const [currentSnap, pinnedSnap, progressSnap] = await Promise.all([
+      resolveListSlotSnapshot({
+        widgetName: 'CurrentListWidget',
+        selection: currentSel,
+        activeLists,
+        todosByListId,
+        sortModeByListId,
+        bundles,
+        autoListId,
+        pickerOpen: resolvePickerOpenForWrite(currentPrevSnap, options),
+        now,
+        accountId: accountId ?? undefined,
+      }),
+      resolveListSlotSnapshot({
+        widgetName: 'PinnedListWidget',
+        selection: pinnedSel,
+        activeLists,
+        todosByListId,
+        sortModeByListId,
+        bundles,
+        autoListId,
+        pickerOpen: resolvePickerOpenForWrite(pinnedPrevSnap, options),
+        now,
+        accountId: accountId ?? undefined,
+      }),
+      resolveProgressSlotSnapshot({
+        selection: progressSel,
+        activeLists,
+        todosByListId,
+        sortModeByListId,
+        bundles,
+        autoListId,
+        pickerOpen: resolvePickerOpenForWrite(progressPrevSnap, options),
+        now,
+        accountId: accountId ?? undefined,
+      }),
+    ]);
+
+    try {
+      writeListWidgetSnapshot(currentListWidget, currentSnap, options);
+    } catch (err) {
+      console.warn('[widgetSync] Error syncing CurrentListWidget snapshot:', err);
+      options?.onError?.('CurrentListWidget', err);
+    }
+    try {
+      writeListWidgetSnapshot(pinnedListWidget, pinnedSnap, options);
+    } catch (err) {
+      console.warn('[widgetSync] Error syncing PinnedListWidget snapshot:', err);
+      options?.onError?.('PinnedListWidget', err);
+    }
+    try {
+      listProgressWidget.updateSnapshot(toNativeWidgetProps(progressSnap));
+    } catch (err) {
+      console.warn('[widgetSync] Error syncing ListProgressWidget snapshot:', err);
+      options?.onError?.('ListProgressWidget', err);
+    }
+
+    await syncAgendaWidget(queryClient, options, accountId);
   } catch (e) {
     console.warn('[widgetSync] Error syncing all widgets:', e);
     options?.onError?.('syncAll', e);
@@ -937,11 +1508,15 @@ function buildWidgetDiagnosticEntry(
     typeof snapshot.lastUpdated === 'number' && snapshot.lastUpdated > 0
       ? snapshot.lastUpdated
       : null;
+  const selectedMode = isValidSelectionMode(snapshot.selectedMode)
+    ? snapshot.selectedMode
+    : undefined;
 
   return {
     widgetName,
     snapshotReadable: true,
     ...(typeof snapshot.isLoggedIn === 'boolean' ? { isLoggedIn: snapshot.isLoggedIn } : {}),
+    ...(selectedMode !== undefined ? { selectedMode } : {}),
     ...(listId !== undefined ? { listId } : {}),
     ...(listTitle !== undefined ? { listTitle } : {}),
     ...(isAgenda && itemCount !== undefined ? { itemCount } : {}),
@@ -993,9 +1568,15 @@ function formatBeforeRefreshLine(entry: WidgetDiagnosticEntry): string | null {
   return `  Before refresh: ${progress} | pending ops: ${before.pendingOpsCount} | last updated: ${lastUpdated}${listSuffix}`;
 }
 
+function formatWidgetDiagnosticTitle(name: WidgetDiagnosticEntry['widgetName']): string {
+  if (name === 'CurrentListWidget') return 'CurrentListWidget (Task List 1)';
+  if (name === 'PinnedListWidget') return 'PinnedListWidget (Task List 2)';
+  return name;
+}
+
 function formatWidgetEntryLines(entry: WidgetDiagnosticEntry): string[] {
   const lines: string[] = [
-    `${entry.widgetName}: ${entry.snapshotReadable ? 'readable' : 'unreadable'}`,
+    `${formatWidgetDiagnosticTitle(entry.widgetName)}: ${entry.snapshotReadable ? 'readable' : 'unreadable'}`,
   ];
   if (entry.snapshotReadable) {
     if (entry.widgetName === 'AgendaWidget') {
@@ -1008,11 +1589,12 @@ function formatWidgetEntryLines(entry: WidgetDiagnosticEntry): string[] {
           ? `${entry.listTitle} (${entry.listId})`
           : entry.listTitle
         : entry.listId || 'none';
+      const modeSuffix = entry.selectedMode ? ` [mode: ${entry.selectedMode}]` : '';
       const progress =
         entry.doneCount !== undefined && entry.totalCount !== undefined
           ? `${entry.doneCount}/${entry.totalCount}`
           : 'n/a';
-      lines.push(`  List: ${listLabel}`);
+      lines.push(`  List: ${listLabel}${modeSuffix}`);
       lines.push(`  Progress: ${progress} | Pending ops: ${entry.pendingOpsCount}`);
     }
     lines.push(
@@ -1169,7 +1751,8 @@ export async function syncWidgetsFromCache(
 /**
  * Starts the real-time widget synchronization service.
  * - Drains pending ops and pushes initial widget snapshots on launch
- * - Holds home-screen widget check-offs for the ~10-second undo window before draining, or flushes immediately when opening the app
+ * - Holds home-screen widget check-offs for the ~5-second undo window before draining, or flushes immediately when opening the app
+ * - Immediately syncs inline list switches (`select-list:` / `cycle-list:`) while ignoring `toggle-picker`
  * - Observes React Query cache mutations to update widget snapshots without shifting pending rows
  * - Listens for AppState foreground transitions to replay pending ops and refresh widgets
  * - Re-syncs when the app-wide task sort or a list's sort override changes
@@ -1209,22 +1792,32 @@ export function startWidgetSyncService(queryClient: QueryClient): () => void {
   // 1. Opening/launching the app ends any active widget undo window and drains immediately.
   flushAndSync();
 
-  // 2. Listen for widget taps: hold home-screen check-offs for the ~10s undo window so
-  //    Undo can cancel before hitting the server and rows don't jump mid-batch.
+  // 2. Listen for widget taps:
+  //    - `toggle-picker`: UI-only inline picker toggle (no network sync, never resets undo timer)
+  //    - `select-list:` / `cycle-list:`: skip undo delay and immediately persist + refresh
+  //    - `complete:` / `undo:`: hold check-offs for the ~5s undo window (or flush immediately if undone with none remaining)
   let widgetInteractionSub: { remove: () => void } | null = null;
   try {
     widgetInteractionSub = addUserInteractionListener((event) => {
+      const target = typeof event?.target === 'string' ? event.target : '';
+      if (target === 'toggle-picker') {
+        return;
+      }
+
+      if (target.startsWith('select-list:') || target.startsWith('cycle-list:')) {
+        void syncAllWidgets(queryClient).catch((e) => {
+          console.warn('[widgetSync] Error syncing widget list switch:', e);
+        });
+        return;
+      }
+
       if (AppState.currentState === 'active') {
         flushAndSync();
         return;
       }
 
       clearUndoExpiryTimer();
-      if (
-        typeof event?.target === 'string' &&
-        event.target.startsWith('undo:') &&
-        !hasActivePendingWidgetTasks()
-      ) {
+      if (target.startsWith('undo:') && !hasActivePendingWidgetTasks()) {
         flushAndSync();
         return;
       }

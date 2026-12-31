@@ -487,7 +487,7 @@ describe.each([
     // Must not double-count p-1 (server snapshot already counted p-1 as done -> 2).
     expect(serverRebuiltInsideWindow.doneCount).toBe(2);
 
-    // Case C: Undo window expires (10s) -> pending row is removed and fresh priority order resumes.
+    // Case C: Undo window expires (5s) -> pending row is removed and fresh priority order resumes.
     const afterExpiry = mergePendingOpsIntoSnapshot(
       buildListWidgetSnapshot(pinnedList, serverUpdatedTodos, {
         now: tappedAt + WIDGET_UNDO_WINDOW_MS,

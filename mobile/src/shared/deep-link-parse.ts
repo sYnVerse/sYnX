@@ -16,6 +16,7 @@ import {
   sanitizeTags,
   sanitizeToken,
   sanitizeViewKind,
+  sanitizeWidgetName,
   TOP_LEVEL_SETTINGS_SECTION_ALIASES,
 } from './deep-link-sanitize';
 
@@ -250,9 +251,22 @@ function extractFallbackAction(trimmed: string): DeepLinkAction | null {
   return entry ? entry[1] : null;
 }
 
+function parseMalformedPickWidgetList(trimmed: string): ParsedDeepLink {
+  const widgetMatch = trimmed.match(/[?&]widget=([^&#]+)/);
+  const rawWidget = widgetMatch?.[1] ? safeDecodeURIComponent(widgetMatch[1]) : null;
+  return {
+    listId: null,
+    action: 'pickWidgetList',
+    widgetName: sanitizeWidgetName(rawWidget) ?? 'CurrentListWidget',
+  };
+}
+
 function parseMalformedDeepLink(trimmed: string): ParsedDeepLink {
   if (/^synx:\/\/pick-pinned-list(?:[/?#]|$)/i.test(trimmed)) {
     return { listId: null, action: 'pickPinnedList' };
+  }
+  if (/^synx:\/\/pick-widget-list(?:[/?#]|$)/i.test(trimmed)) {
+    return parseMalformedPickWidgetList(trimmed);
   }
   if (/^synx:\/\/(?:calendar|today)(?:[/?#]|$)/i.test(trimmed)) {
     return { listId: null, action: 'openCalendar' };
@@ -327,6 +341,13 @@ export function parseDeepLinkUrl(rawUrl: string | null | undefined): ParsedDeepL
     const ctx = buildDeepLinkContext(new URL(trimmed));
     if (ctx.primary === 'pick-pinned-list') {
       return { listId: null, action: 'pickPinnedList' };
+    }
+    if (ctx.primary === 'pick-widget-list') {
+      return {
+        listId: null,
+        action: 'pickWidgetList',
+        widgetName: sanitizeWidgetName(ctx.params.get('widget')) ?? 'CurrentListWidget',
+      };
     }
     const result = seedDeepLinkResult(ctx);
     applyPrimaryRoute(ctx, result);

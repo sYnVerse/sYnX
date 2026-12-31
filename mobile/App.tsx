@@ -15,7 +15,10 @@ import { startWearSyncService } from './src/services/wearSync';
 import { registerWearBackgroundSyncTask } from './src/services/wearBackgroundTask';
 import { startCalendarReconcileService } from './src/services/calendarReconcile';
 import { startNotificationResponseService } from './src/services/notifications';
-import { registerWidgetBackgroundSync } from './src/services/widgetBackgroundTask';
+import {
+  registerWidgetBackgroundSync,
+  registerWidgetHeadlessSyncTask,
+} from './src/services/widgetBackgroundTask';
 import { subscribeAppOrientation } from './src/services/screenOrientation';
 import {
   loadTimeFormatPreference,
@@ -31,6 +34,7 @@ import {
 const sentryDsn = process.env.EXPO_PUBLIC_SENTRY_DSN;
 
 registerWearBackgroundSyncTask();
+registerWidgetHeadlessSyncTask();
 
 export const navigationIntegration = Sentry.reactNavigationIntegration({
   enableTimeToInitialDisplay: true,

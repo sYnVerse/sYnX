@@ -1,7 +1,8 @@
 appId: io.christran.synx
 ---
-# Seeds a list with 3 tasks, pins it to PinnedListWidget, and backgrounds the app
-# so CI can fire an ACTION_WIDGET_INTERACTION broadcast for the middle task.
+# Seeds a list with 3 tasks, selects it for PinnedListWidget (Task List 2) via
+# the generalized widget list picker deep link, returns to the list, and
+# backgrounds the app so CI can fire an ACTION_WIDGET_INTERACTION broadcast.
 - launchApp
 - runFlow: common/sign-in.yaml
 
@@ -54,12 +55,20 @@ appId: io.christran.synx
     visible: 'Widget Task Three'
     timeout: 15000
 
-- tapOn: 'List options for Widget Checkoff List'
+- openLink: 'synx://pick-widget-list?widget=PinnedListWidget'
 - extendedWaitUntil:
-    visible: 'Pin to widget'
-    timeout: 10000
-- tapOn: 'Pin to widget'
+    visible: 'Task List 2 Widget'
+    timeout: 15000
+- extendedWaitUntil:
+    visible: 'Widget Checkoff List'
+    timeout: 15000
+- tapOn: 'Widget Checkoff List'
 - waitForAnimationToEnd:
     timeout: 3000
+
+- back
+- extendedWaitUntil:
+    visible: 'Widget Task Two'
+    timeout: 15000
 
 - pressKey: Home

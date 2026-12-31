@@ -130,10 +130,8 @@ describe('ListRow rendered component checks (#143 & #131)', () => {
     const tree = ListRow({
       item: sampleList,
       isActive: true,
-      isPinned: true,
       isShared: false,
       viewMode: 'simple',
-      pickingPinnedList: false,
       showCompletedHint: true,
       unsavedDraftCount: 2,
       onPress,
@@ -146,7 +144,7 @@ describe('ListRow rendered component checks (#143 & #131)', () => {
     expect(card).not.toBeNull();
     expect(card?.props.accessibilityRole).toBe('button');
     expect(card?.props.accessibilityState).toEqual({ selected: true });
-    expect(card?.props.accessibilityLabel).toContain('List Supermarket Run, Pinned, Active');
+    expect(card?.props.accessibilityLabel).toContain('List Supermarket Run, Active');
 
     const oneLineTexts = findAll(
       tree,
@@ -161,7 +159,6 @@ describe('ListRow rendered component checks (#143 & #131)', () => {
     expect(text).toContain('Done');
     expect(text).toContain('2');
 
-    expect(findFirst(tree, (el) => el.type === uiMocks.Pin)).not.toBeNull();
     expect(findFirst(tree, (el) => el.type === uiMocks.Check)).not.toBeNull();
     expect(
       findFirst(tree, (el) => el.props.accessibilityLabel === '2 unsaved edits'),
@@ -212,15 +209,13 @@ describe('ListRow rendered component checks (#143 & #131)', () => {
     expect(onPress).toHaveBeenCalledWith(sampleList);
   });
 
-  it('hides Done badge when archived and hides actions button when pickingPinnedList', () => {
+  it('hides Done badge when archived', () => {
     const onOpenActions = vi.fn();
     const tree = ListRow({
       item: { ...sampleList, isArchived: true },
       isActive: false,
-      isPinned: false,
       isShared: false,
       viewMode: 'simple',
-      pickingPinnedList: true,
       showCompletedHint: true,
       onPress: vi.fn(),
       onOpenActions,
@@ -230,26 +225,17 @@ describe('ListRow rendered component checks (#143 & #131)', () => {
       typeof value === 'object' && value !== null;
     const card = isRecord(tree) && isRecord(tree.props) ? { props: tree.props } : null;
     expect(card).not.toBeNull();
-    expect(card?.props.accessibilityLabel).toBe('Show 🛒 Supermarket Run on the widget');
-    expect(findFirst(tree, (el) => el.type === uiMocks.MoreHorizontal)).toBeNull();
     expect(
       findFirst(tree, (el) => el.props.accessibilityLabel === 'All tasks completed'),
     ).toBeNull();
-
-    const cardOnLongPress = card?.props.onLongPress;
-    expect(typeof cardOnLongPress).toBe('function');
-    if (typeof cardOnLongPress === 'function') Reflect.apply(cardOnLongPress, undefined, []);
-    expect(onOpenActions).not.toHaveBeenCalled();
   });
 
   it('renders #131 preview states in details view for the active list', () => {
     const emptyTree = ListRow({
       item: sampleList,
       isActive: true,
-      isPinned: false,
       isShared: false,
       viewMode: 'details',
-      pickingPinnedList: false,
       previewData: { openTasks: [], totalMainCount: 0, completedMainCount: 0 },
       onPress: vi.fn(),
       onOpenActions: vi.fn(),
@@ -259,10 +245,8 @@ describe('ListRow rendered component checks (#143 & #131)', () => {
     const allDoneTree = ListRow({
       item: sampleList,
       isActive: true,
-      isPinned: false,
       isShared: false,
       viewMode: 'details',
-      pickingPinnedList: false,
       previewData: { openTasks: [], totalMainCount: 2, completedMainCount: 2 },
       onPress: vi.fn(),
       onOpenActions: vi.fn(),
@@ -272,10 +256,8 @@ describe('ListRow rendered component checks (#143 & #131)', () => {
     const previewTree = ListRow({
       item: sampleList,
       isActive: true,
-      isPinned: false,
       isShared: false,
       viewMode: 'details',
-      pickingPinnedList: false,
       previewData: {
         totalMainCount: 3,
         completedMainCount: 2,

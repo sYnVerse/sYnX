@@ -128,8 +128,15 @@ vi.mock('../mobile/src/services/taskSortPreferences', () => ({
 }));
 vi.mock('../mobile/src/services/widgetPreferences', () => ({
   getLastActiveListId: mocks.getLastActiveListId,
+  setLastActiveListId: vi.fn(async () => undefined),
   getPinnedWidgetConfig: mocks.getPinnedWidgetConfig,
   setPinnedWidgetConfig: mocks.setPinnedWidgetConfig,
+  getWidgetSelectionsState: vi.fn(async () => ({ status: 'ok', selections: {} })),
+  setWidgetSelection: vi.fn(async () => undefined),
+  getDefaultWidgetSelection: (widgetName: string) =>
+    widgetName === 'PinnedListWidget'
+      ? { selectedMode: 'up-next', selectedChangedAt: 0 }
+      : { selectedMode: 'auto', selectedChangedAt: 0 },
 }));
 
 import { syncActiveList, syncPinnedList } from '../mobile/src/services/widgetSync';
@@ -167,7 +174,7 @@ describe('Issue #230 mobile widgetSync & archivePreferences', () => {
     const snap = mocks.widgetSnapshots.get('PinnedListWidget');
     expect(snap?.isLoggedIn).toBe(true);
     expect(snap?.listId).toBe('');
-    expect(snap?.listTitle).toBe('sYnX');
+    expect(snap?.listTitle).toBe('Up Next');
   });
 
   it('falls back to first non-archived list when syncActiveList receives an archived list', async () => {
