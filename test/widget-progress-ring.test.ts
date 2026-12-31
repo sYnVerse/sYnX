@@ -87,6 +87,17 @@ const {
   RING_THEMES,
 } = ring;
 
+function applyClick(
+  snapshot: ProgressWidgetSnapshot,
+  button: { props: Record<string, unknown> },
+): ProgressWidgetSnapshot {
+  const onClick = button.props.onClick;
+  expect(typeof onClick).toBe('function');
+  const result: unknown =
+    typeof onClick === 'function' ? Reflect.apply(onClick, undefined, []) : undefined;
+  return typeof result === 'object' && result !== null ? { ...snapshot, ...result } : snapshot;
+}
+
 const baseSnapshot: ProgressWidgetSnapshot = {
   listId: 'list-1',
   listTitle: 'Work',
@@ -263,10 +274,7 @@ describe('ListProgressWidget rendered tree', () => {
       fullTree,
       (el) => el.type === 'Button' && el.props.target === 'toggle-picker',
     )[0];
-    const opened = {
-      ...withLists,
-      ...(toggleBtn.props.onClick as () => Partial<ProgressWidgetSnapshot>)(),
-    };
+    const opened = applyClick(withLists, toggleBtn);
     expect(opened.pickerOpen).toBe(true);
 
     const pickerTree = ListProgressWidget(opened, { colorScheme: 'dark', height: 180 });
@@ -278,10 +286,7 @@ describe('ListProgressWidget rendered tree', () => {
       pickerTree,
       (el) => el.type === 'Button' && el.props.target === 'select-list:list-2',
     )[0];
-    const onHome = {
-      ...opened,
-      ...(selectHomeBtn.props.onClick as () => Partial<ProgressWidgetSnapshot>)(),
-    };
+    const onHome = applyClick(opened, selectHomeBtn);
     expect(onHome.pickerOpen).toBe(false);
     expect(onHome.selectedMode).toBe('list');
     expect(onHome.selectedListId).toBe('list-2');
@@ -293,10 +298,7 @@ describe('ListProgressWidget rendered tree', () => {
       strip1,
       (el) => el.type === 'Button' && el.props.target === 'cycle-list:list-1',
     )[0];
-    const after1 = {
-      ...withLists,
-      ...(cycle1.props.onClick as () => Partial<ProgressWidgetSnapshot>)(),
-    };
+    const after1 = applyClick(withLists, cycle1);
     expect(after1.selectedMode).toBe('list');
     expect(after1.selectedListId).toBe('list-1');
 
@@ -305,10 +307,7 @@ describe('ListProgressWidget rendered tree', () => {
       strip2,
       (el) => el.type === 'Button' && el.props.target === 'cycle-list:list-2',
     )[0];
-    const after2 = {
-      ...after1,
-      ...(cycle2.props.onClick as () => Partial<ProgressWidgetSnapshot>)(),
-    };
+    const after2 = applyClick(after1, cycle2);
     expect(after2.selectedMode).toBe('list');
     expect(after2.selectedListId).toBe('list-2');
 
@@ -317,10 +316,7 @@ describe('ListProgressWidget rendered tree', () => {
       strip3,
       (el) => el.type === 'Button' && el.props.target === 'cycle-list:auto',
     )[0];
-    const after3 = {
-      ...after2,
-      ...(cycle3.props.onClick as () => Partial<ProgressWidgetSnapshot>)(),
-    };
+    const after3 = applyClick(after2, cycle3);
     expect(after3.selectedMode).toBe('auto');
     expect(after3.selectedListId).toBe('');
   });

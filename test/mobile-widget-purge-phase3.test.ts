@@ -205,6 +205,45 @@ describe('Stage 3B Mobile: widgetSync 404/403 purge vs transient error preservat
     vi.restoreAllMocks();
   });
 
+  function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null && !Array.isArray(value);
+  }
+
+  interface StoredSelection {
+    selectedMode: string;
+    selectedListId?: string;
+    selectedChangedAt?: number;
+  }
+
+  function parseSelectionEntry(key: string, entry: unknown): StoredSelection {
+    if (!isRecord(entry) || typeof entry.selectedMode !== 'string') {
+      throw new Error(`Invalid selection entry for ${key}`);
+    }
+    const selection: StoredSelection = { selectedMode: entry.selectedMode };
+    if (typeof entry.selectedListId === 'string') {
+      selection.selectedListId = entry.selectedListId;
+    }
+    if (typeof entry.selectedChangedAt === 'number') {
+      selection.selectedChangedAt = entry.selectedChangedAt;
+    }
+    return selection;
+  }
+
+  function parseStoredSelections(raw: string | undefined): Record<string, StoredSelection> {
+    if (typeof raw !== 'string') {
+      throw new Error('Expected persisted widget selections JSON string');
+    }
+    const parsed: unknown = JSON.parse(raw);
+    if (!isRecord(parsed)) {
+      throw new Error('Expected persisted widget selections to be an object');
+    }
+    const result: Record<string, StoredSelection> = {};
+    for (const [key, entry] of Object.entries(parsed)) {
+      result[key] = parseSelectionEntry(key, entry);
+    }
+    return result;
+  }
+
   it('migrates legacy pinned config, falls back to Up Next when list is missing/404, and clears stale lastActiveListId', async () => {
     mocks.asyncMap.set(STORAGE_KEY_LAST_ACTIVE_LIST_ID, 'list-gone');
     mocks.asyncMap.set(
@@ -225,7 +264,7 @@ describe('Stage 3B Mobile: widgetSync 404/403 purge vs transient error preservat
     expect(mocks.asyncMap.has(STORAGE_KEY_PINNED_WIDGET_CONFIG)).toBe(false);
     const savedRaw = mocks.asyncMap.get(`${STORAGE_KEY_WIDGET_SELECTIONS_PREFIX}user-a`);
     expect(savedRaw).toBeDefined();
-    const saved = JSON.parse(savedRaw!) as Record<string, { selectedMode: string }>;
+    const saved = parseStoredSelections(savedRaw);
     expect(saved.PinnedListWidget.selectedMode).toBe('up-next');
     expect(currentListWidgetHandle.getSnapshot()?.listId).toBe('');
     expect(pinnedListWidgetHandle.getSnapshot()?.selectedMode).toBe('up-next');
@@ -287,9 +326,9 @@ describe('Stage 3B Mobile: widgetSync 404/403 purge vs transient error preservat
     await syncAllWidgets();
 
     expect(mocks.asyncMap.get(STORAGE_KEY_LAST_ACTIVE_LIST_ID)).toBe('list-gone');
-    const migrated = JSON.parse(
-      mocks.asyncMap.get(`${STORAGE_KEY_WIDGET_SELECTIONS_PREFIX}user-a`)!,
-    ) as Record<string, { selectedMode: string; selectedListId?: string }>;
+    const migrated = parseStoredSelections(
+      mocks.asyncMap.get(`${STORAGE_KEY_WIDGET_SELECTIONS_PREFIX}user-a`),
+    );
     expect(migrated.PinnedListWidget).toMatchObject({
       selectedMode: 'list',
       selectedListId: 'list-pinned-gone',
@@ -350,10 +389,9 @@ describe('Stage 3B Mobile: widgetSync 404/403 purge vs transient error preservat
 
     await syncAllWidgets(undefined, undefined, 'user-a');
 
-    expect(
-      (JSON.parse(mocks.asyncMap.get(keyA)!) as Record<string, { selectedMode: string }>)
-        .PinnedListWidget.selectedMode,
-    ).toBe('up-next');
+    expect(parseStoredSelections(mocks.asyncMap.get(keyA)).PinnedListWidget.selectedMode).toBe(
+      'up-next',
+    );
     expect(mocks.asyncMap.get(keyB)).toBe(selB);
   });
 
@@ -405,10 +443,7 @@ describe('Stage 3B Mobile: widgetSync 404/403 purge vs transient error preservat
 
     await syncAllWidgets(undefined, undefined, 'user-a');
     expect(pinnedListWidgetHandle.getSnapshot()?.listId).toBe('list-new');
-    const persisted = JSON.parse(mocks.asyncMap.get(keyA)!) as Record<
-      string,
-      { selectedMode: string; selectedListId?: string; selectedChangedAt: number }
-    >;
+    const persisted = parseStoredSelections(mocks.asyncMap.get(keyA));
     expect(persisted.PinnedListWidget).toEqual({
       selectedMode: 'list',
       selectedListId: 'list-new',
