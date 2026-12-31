@@ -18,6 +18,7 @@ import {
   MCP_RESOURCE_URL,
   MCP_SERVER_CARD_URL,
   MCP_SERVER_INFO,
+  MCP_SERVER_VERSION,
   MCP_STATELESS_PROTOCOL_VERSION,
   MCP_SUPPORTED_PROTOCOL_VERSIONS,
   MCP_TOOLS_LIST_CACHE_TTL_MS,
@@ -43,6 +44,7 @@ import { AUTH_SESSION_COOKIE } from '../backend/services/auth-cookies.server';
 import { shouldResolveWebAuth } from '../backend/services/auth-context.server';
 import { cloudflareContext } from '../backend/services/context.server';
 import * as authServer from '../backend/services/auth.server';
+import mcpChangelogRaw from '../docs/mcp-changelog.md?raw';
 import { resetJwksCacheForTests } from '../backend/services/jwks-verifier.server';
 import { listActivityForOwner } from '../backend/services/list-activity.server';
 import robotsTxt from '../web/public/robots.txt?raw';
@@ -1886,5 +1888,48 @@ describe('MCP 2026-07-28 stateless protocol and schema portability (#613)', () =
     const json = await res.json<{ result: Record<string, unknown> }>();
     expect(Array.isArray(json.result.tools)).toBe(true);
     expect(json.result.resultType).toBeUndefined();
+  });
+
+  it('keeps MCP_SERVER_VERSION valid SemVer, synced with docs/mcp-changelog.md, and consistent across endpoints', async () => {
+    expect(MCP_SERVER_VERSION).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(MCP_SERVER_INFO.version).toBe(MCP_SERVER_VERSION);
+
+    const latestHeading = mcpChangelogRaw.match(/^## v(\d+\.\d+\.\d+)\b/m);
+    expect(latestHeading?.[1]).toBe(MCP_SERVER_VERSION);
+
+    const env = makeEnv();
+    const init = await rpcCall(env, 'initialize', { protocolVersion: '2025-06-18' }, 'tok-owner');
+    expect(readRecordField(init.json.result?.serverInfo, 'version')).toBe(MCP_SERVER_VERSION);
+
+    const discover = await handleMcpRequest(
+      mcpPost(
+        { jsonrpc: '2.0', id: 'discover-ver', method: 'server/discover' },
+        {
+          token: 'tok-owner',
+          headers: {
+            'Mcp-Protocol-Version': MCP_STATELESS_PROTOCOL_VERSION,
+            'Mcp-Method': 'server/discover',
+          },
+        },
+      ),
+      env,
+    );
+    const discoverJson = await discover.json<{ result?: unknown }>();
+    const discoverMeta = readRecordField(discoverJson.result, '_meta');
+    expect(
+      readRecordField(readRecordField(discoverMeta, MCP_META_SERVER_INFO_KEY), 'version'),
+    ).toBe(MCP_SERVER_VERSION);
+
+    const card = await handleMcpServerCard(new Request(MCP_SERVER_CARD_URL), env).json<{
+      serverInfo?: unknown;
+    }>();
+    expect(readRecordField(card.serverInfo, 'version')).toBe(MCP_SERVER_VERSION);
+
+    const manifest = await handleMcpManifest(new Request(MCP_MANIFEST_URL), env).json<{
+      version?: string;
+      servers?: Array<{ version?: string }>;
+    }>();
+    expect(manifest.version).toBe(MCP_SERVER_VERSION);
+    expect(manifest.servers?.[0]?.version).toBe(MCP_SERVER_VERSION);
   });
 });
