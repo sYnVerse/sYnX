@@ -26,6 +26,28 @@ export interface WishlistItemDraft {
   itemNotes: string;
 }
 
+function parseOptionalString(raw: object, key: string): string | undefined {
+  if (!(key in raw)) return undefined;
+  const value: unknown = Reflect.get(raw, key);
+  return typeof value === 'string' ? value : undefined;
+}
+
+function parseUnfurlWishlistResult(raw: unknown): UnfurlWishlistResult {
+  if (typeof raw !== 'object' || raw === null) {
+    return { ok: false };
+  }
+  return {
+    ok: 'ok' in raw && raw.ok === true,
+    partial: 'partial' in raw && raw.partial === true,
+    url: parseOptionalString(raw, 'url'),
+    domain: parseOptionalString(raw, 'domain'),
+    title: parseOptionalString(raw, 'title'),
+    imageUrl: parseOptionalString(raw, 'imageUrl'),
+    price: parseOptionalString(raw, 'price'),
+    notes: parseOptionalString(raw, 'notes'),
+  };
+}
+
 interface WishlistItemModalProps {
   open: boolean;
   editingTodo: WishlistItemView | null;
@@ -89,7 +111,7 @@ function WishlistItemModalBody({
         credentials: 'include',
         body: JSON.stringify({ url: cleanedUrl }),
       });
-      const data = await res.json<UnfurlWishlistResult>();
+      const data = parseUnfurlWishlistResult(await res.json());
       if (data.url) {
         setItemUrl(data.url);
       }

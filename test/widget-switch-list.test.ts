@@ -202,12 +202,11 @@ function pressTarget(
     const tree = widgetFn(snapshot, { colorScheme: 'dark', width: 320 });
     const btn = findAll(tree, (el) => el.type === 'Button' && el.props.target === target)[0];
     expect(btn, `Expected button with target=${target}`).toBeDefined();
-    const fn = btn.props.onButtonPressed as
-      | (() => Partial<ListWidgetSnapshot> | undefined)
-      | undefined;
+    const fn = btn.props.onButtonPressed;
     expect(typeof fn).toBe('function');
-    const updated = fn?.();
-    return updated ? { ...snapshot, ...updated } : snapshot;
+    const updated: unknown =
+      typeof fn === 'function' ? Reflect.apply(fn, undefined, []) : undefined;
+    return typeof updated === 'object' && updated !== null ? { ...snapshot, ...updated } : snapshot;
   } finally {
     spy.mockRestore();
   }
