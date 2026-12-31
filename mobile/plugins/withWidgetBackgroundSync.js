@@ -24,8 +24,7 @@ const HEADLESS_TASK_NAME = 'SynxWidgetHeadlessSync';
 const WIDGET_UNDO_DELAY_SECONDS = 5;
 const PATCH_MARKER = 'WidgetSyncBackgroundScheduler.enqueueSync';
 
-function buildSchedulerKotlin(androidPackage) {
-  const widgetPackage = `${androidPackage}.widgets`;
+function buildSchedulerHeaderSection(widgetPackage) {
   return `package ${widgetPackage}
 
 import android.app.BackgroundServiceStartNotAllowedException
@@ -50,9 +49,11 @@ object WidgetSyncBackgroundScheduler {
   const val HEADLESS_TASK_NAME = "${HEADLESS_TASK_NAME}"
   const val KEY_SOURCE = "source"
   const val KEY_TARGET = "target"
-  const val UNDO_DELAY_SECONDS = ${WIDGET_UNDO_DELAY_SECONDS}L
+  const val UNDO_DELAY_SECONDS = ${WIDGET_UNDO_DELAY_SECONDS}L`;
+}
 
-  fun enqueueSync(context: Context, source: String, target: String): Boolean {
+function buildSchedulerEnqueueSection() {
+  return `  fun enqueueSync(context: Context, source: String, target: String): Boolean {
     if (target == "toggle-picker") {
       return false
     }
@@ -96,8 +97,12 @@ object WidgetSyncBackgroundScheduler {
 `;
 }
 
-function buildWorkerKotlin(androidPackage) {
+function buildSchedulerKotlin(androidPackage) {
   const widgetPackage = `${androidPackage}.widgets`;
+  return `${buildSchedulerHeaderSection(widgetPackage)}\n\n${buildSchedulerEnqueueSection()}`;
+}
+
+function buildWorkerHeaderSection(widgetPackage) {
   return `package ${widgetPackage}
 
 import android.content.Context
@@ -131,9 +136,11 @@ class SynxWidgetSyncWorker(
   companion object {
     private const val TAG = "SynxWidgetSyncWorker"
     private const val TASK_TIMEOUT_MS = 25_000L
-  }
+  }`;
+}
 
-  override suspend fun doWork(): Result {
+function buildWorkerDoWorkSection() {
+  return `  override suspend fun doWork(): Result {
     val app = applicationContext as? ReactApplication
     if (app == null) {
       Log.w(TAG, "Application does not implement ReactApplication; leaving ops for next foreground sync")
@@ -162,9 +169,11 @@ class SynxWidgetSyncWorker(
       Log.w(TAG, "Widget background sync failed; undrained ops stay in widget storage", e)
       Result.retry()
     }
-  }
+  }`;
+}
 
-  private suspend fun runHeadlessTask(
+function buildWorkerHeadlessSection() {
+  return `  private suspend fun runHeadlessTask(
     app: ReactApplication,
     source: String,
     target: String,
@@ -210,9 +219,11 @@ class SynxWidgetSyncWorker(
         }
       }
     }
-  }
+  }`;
+}
 
-  private suspend fun ensureReactContext(app: ReactApplication): ReactContext? =
+function buildWorkerReactContextSection() {
+  return `  private suspend fun ensureReactContext(app: ReactApplication): ReactContext? =
     withContext(Dispatchers.Main) {
       val host = app.reactHost
       if (host != null) {
@@ -278,6 +289,16 @@ class SynxWidgetSyncWorker(
   }
 }
 `;
+}
+
+function buildWorkerKotlin(androidPackage) {
+  const widgetPackage = `${androidPackage}.widgets`;
+  return [
+    buildWorkerHeaderSection(widgetPackage),
+    buildWorkerDoWorkSection(),
+    buildWorkerHeadlessSection(),
+    buildWorkerReactContextSection(),
+  ].join('\n\n');
 }
 
 /**

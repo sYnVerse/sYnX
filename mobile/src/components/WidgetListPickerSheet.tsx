@@ -25,6 +25,188 @@ const WIDGET_LABELS: Record<SelectableWidgetName, string> = {
   ListProgressWidget: 'Progress Widget',
 };
 
+function filterAndSplitLists(lists: TodoList[], query: string) {
+  const needle = query.trim().toLowerCase();
+  const active = lists.filter((item) => {
+    if (item.isArchived || item.archivedAt) return false;
+    return !needle || item.name.toLowerCase().includes(needle);
+  });
+  return {
+    owned: active.filter((item) => item.isOwner !== false),
+    shared: active.filter((item) => item.isOwner === false),
+  };
+}
+
+interface PickerRowFrameProps {
+  testID: string;
+  selected: boolean;
+  title: string;
+  meta: string;
+  accessibilityLabel: string;
+  leading: React.ReactNode;
+  onPress: () => void;
+}
+
+const PickerRowFrame: React.FC<PickerRowFrameProps> = ({
+  testID,
+  selected,
+  title,
+  meta,
+  accessibilityLabel,
+  leading,
+  onPress,
+}) => {
+  const { theme } = useTheme();
+  return (
+    <TouchableOpacity
+      testID={testID}
+      style={[
+        styles.row,
+        {
+          backgroundColor: selected ? theme.cardActiveBg : theme.inputBg,
+          borderColor: selected ? theme.accent : theme.inputBorder,
+        },
+      ]}
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityState={{ selected }}
+      accessibilityLabel={accessibilityLabel}
+    >
+      {leading}
+      <View style={styles.rowText}>
+        <Text
+          style={[styles.rowTitle, { color: theme.textPrimary }]}
+          numberOfLines={1}
+          ellipsizeMode="tail"
+        >
+          {title}
+        </Text>
+        <Text
+          style={[styles.rowMeta, { color: theme.textMuted }]}
+          numberOfLines={1}
+          ellipsizeMode="tail"
+        >
+          {meta}
+        </Text>
+      </View>
+      {selected ? <Check size={16} color={theme.accent} strokeWidth={2.5} /> : null}
+    </TouchableOpacity>
+  );
+};
+
+interface PickerHeaderProps {
+  widgetName: SelectableWidgetName;
+  onClose: () => void;
+}
+
+const PickerHeader: React.FC<PickerHeaderProps> = ({ widgetName, onClose }) => {
+  const { theme } = useTheme();
+  return (
+    <View style={styles.header}>
+      <View style={styles.headerText}>
+        <Text
+          style={[styles.title, { color: theme.textPrimary }]}
+          numberOfLines={1}
+          maxFontSizeMultiplier={1.3}
+        >
+          {WIDGET_LABELS[widgetName]}
+        </Text>
+        <Text style={[styles.subtitle, { color: theme.textMuted }]} numberOfLines={1}>
+          Choose what this widget displays
+        </Text>
+      </View>
+      <TouchableOpacity
+        onPress={onClose}
+        style={styles.closeBtn}
+        accessibilityRole="button"
+        accessibilityLabel="Close widget list picker"
+      >
+        <X size={20} color={theme.textMuted} />
+      </TouchableOpacity>
+    </View>
+  );
+};
+
+interface PickerSearchBarProps {
+  query: string;
+  onChangeQuery: (value: string) => void;
+}
+
+const PickerSearchBar: React.FC<PickerSearchBarProps> = ({ query, onChangeQuery }) => {
+  const { theme } = useTheme();
+  return (
+    <View
+      style={[styles.searchBox, { backgroundColor: theme.inputBg, borderColor: theme.inputBorder }]}
+    >
+      <Search size={16} color={theme.textMuted} />
+      <TextInput
+        style={[styles.searchInput, { color: theme.textPrimary }]}
+        value={query}
+        onChangeText={onChangeQuery}
+        placeholder="Search lists..."
+        placeholderTextColor={theme.textMuted}
+        accessibilityLabel="Search lists for widget"
+      />
+      {query.length > 0 ? (
+        <TouchableOpacity
+          onPress={() => onChangeQuery('')}
+          accessibilityRole="button"
+          accessibilityLabel="Clear search"
+        >
+          <X size={16} color={theme.textMuted} />
+        </TouchableOpacity>
+      ) : null}
+    </View>
+  );
+};
+
+interface PickerListGroupProps {
+  label: string;
+  items: TodoList[];
+  selection: WidgetSelectionConfig;
+  onPickList: (listId: string) => void;
+}
+
+const PickerListGroup: React.FC<PickerListGroupProps> = ({
+  label,
+  items,
+  selection,
+  onPickList,
+}) => {
+  const { theme } = useTheme();
+  if (items.length === 0) return null;
+  return (
+    <View style={styles.group}>
+      <Text style={[styles.groupLabel, { color: theme.textMuted }]}>{label}</Text>
+      {items.map((item) => {
+        const selected = selection.selectedMode === 'list' && selection.selectedListId === item.id;
+        const { emoji, title } = formatListRowTitleAndEmoji({
+          name: item.name,
+          category: item.category,
+        });
+        const meta = formatListRowMeta({
+          openTaskCount: item.openTaskCount,
+          category: item.category,
+          shareMode: item.shareMode,
+          isOwner: item.isOwner,
+        });
+        return (
+          <PickerRowFrame
+            key={item.id}
+            testID={`widget-picker-list-${item.id}`}
+            selected={selected}
+            title={title}
+            meta={meta}
+            accessibilityLabel={`${title}${selected ? ', selected' : ''}. ${meta}`}
+            leading={emoji ? <Text style={styles.emoji}>{emoji}</Text> : null}
+            onPress={() => onPickList(item.id)}
+          />
+        );
+      })}
+    </View>
+  );
+};
+
 export const WidgetListPickerSheet: React.FC<WidgetListPickerSheetProps> = ({
   visible,
   widgetName,
@@ -37,18 +219,7 @@ export const WidgetListPickerSheet: React.FC<WidgetListPickerSheetProps> = ({
   const insets = useSafeAreaInsets();
   const [query, setQuery] = useState('');
 
-  const { owned, shared } = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    const active = lists.filter((item) => {
-      if (item.isArchived || item.archivedAt) return false;
-      if (!needle) return true;
-      return item.name.toLowerCase().includes(needle);
-    });
-    return {
-      owned: active.filter((item) => item.isOwner !== false),
-      shared: active.filter((item) => item.isOwner === false),
-    };
-  }, [lists, query]);
+  const { owned, shared } = useMemo(() => filterAndSplitLists(lists, query), [lists, query]);
 
   if (!visible) return null;
 
@@ -56,63 +227,13 @@ export const WidgetListPickerSheet: React.FC<WidgetListPickerSheetProps> = ({
   const isUpNextSelected = selection.selectedMode === 'up-next';
   const showUpNext = widgetName !== 'ListProgressWidget';
 
-  const pick = (mode: WidgetSelectionConfig['selectedMode'], listId?: string) => {
+  const pick = (next: { mode: WidgetSelectionConfig['selectedMode']; listId?: string }) => {
     setQuery('');
     onSelect({
-      selectedMode: mode,
-      ...(listId ? { selectedListId: listId } : {}),
+      selectedMode: next.mode,
+      ...(next.listId ? { selectedListId: next.listId } : {}),
       selectedChangedAt: Date.now(),
     });
-  };
-
-  const renderListRow = (item: TodoList) => {
-    const selected = selection.selectedMode === 'list' && selection.selectedListId === item.id;
-    const { emoji, title } = formatListRowTitleAndEmoji({
-      name: item.name,
-      category: item.category,
-    });
-    const metaText = formatListRowMeta({
-      openTaskCount: item.openTaskCount,
-      category: item.category,
-      shareMode: item.shareMode,
-      isOwner: item.isOwner,
-    });
-    return (
-      <TouchableOpacity
-        key={item.id}
-        testID={`widget-picker-list-${item.id}`}
-        style={[
-          styles.row,
-          {
-            backgroundColor: selected ? theme.cardActiveBg : theme.inputBg,
-            borderColor: selected ? theme.accent : theme.inputBorder,
-          },
-        ]}
-        onPress={() => pick('list', item.id)}
-        accessibilityRole="button"
-        accessibilityState={{ selected }}
-        accessibilityLabel={`${title}${selected ? ', selected' : ''}. ${metaText}`}
-      >
-        {emoji ? <Text style={styles.emoji}>{emoji}</Text> : null}
-        <View style={styles.rowText}>
-          <Text
-            style={[styles.rowTitle, { color: theme.textPrimary }]}
-            numberOfLines={1}
-            ellipsizeMode="tail"
-          >
-            {title}
-          </Text>
-          <Text
-            style={[styles.rowMeta, { color: theme.textMuted }]}
-            numberOfLines={1}
-            ellipsizeMode="tail"
-          >
-            {metaText}
-          </Text>
-        </View>
-        {selected ? <Check size={16} color={theme.accent} strokeWidth={2.5} /> : null}
-      </TouchableOpacity>
-    );
   };
 
   const handleClose = () => {
@@ -134,128 +255,46 @@ export const WidgetListPickerSheet: React.FC<WidgetListPickerSheetProps> = ({
         },
       ]}
     >
-      <View style={styles.header}>
-        <View style={styles.headerText}>
-          <Text
-            style={[styles.title, { color: theme.textPrimary }]}
-            numberOfLines={1}
-            maxFontSizeMultiplier={1.3}
-          >
-            {WIDGET_LABELS[widgetName]}
-          </Text>
-          <Text style={[styles.subtitle, { color: theme.textMuted }]} numberOfLines={1}>
-            Choose what this widget displays
-          </Text>
-        </View>
-        <TouchableOpacity
-          onPress={handleClose}
-          style={styles.closeBtn}
-          accessibilityRole="button"
-          accessibilityLabel="Close widget list picker"
-        >
-          <X size={20} color={theme.textMuted} />
-        </TouchableOpacity>
-      </View>
-
-      <View
-        style={[
-          styles.searchBox,
-          { backgroundColor: theme.inputBg, borderColor: theme.inputBorder },
-        ]}
-      >
-        <Search size={16} color={theme.textMuted} />
-        <TextInput
-          style={[styles.searchInput, { color: theme.textPrimary }]}
-          value={query}
-          onChangeText={setQuery}
-          placeholder="Search lists..."
-          placeholderTextColor={theme.textMuted}
-          accessibilityLabel="Search lists for widget"
-        />
-        {query.length > 0 ? (
-          <TouchableOpacity
-            onPress={() => setQuery('')}
-            accessibilityRole="button"
-            accessibilityLabel="Clear search"
-          >
-            <X size={16} color={theme.textMuted} />
-          </TouchableOpacity>
-        ) : null}
-      </View>
-
+      <PickerHeader widgetName={widgetName} onClose={handleClose} />
+      <PickerSearchBar query={query} onChangeQuery={setQuery} />
       <ScrollView
         style={styles.scroll}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
       >
-        <TouchableOpacity
+        <PickerRowFrame
           testID="widget-picker-mode-auto"
-          style={[
-            styles.row,
-            {
-              backgroundColor: isAutoSelected ? theme.cardActiveBg : theme.inputBg,
-              borderColor: isAutoSelected ? theme.accent : theme.inputBorder,
-            },
-          ]}
-          onPress={() => pick('auto')}
-          accessibilityRole="button"
-          accessibilityState={{ selected: isAutoSelected }}
+          selected={isAutoSelected}
+          title="Active List (Auto)"
+          meta="Follows the list you open in sYnX"
           accessibilityLabel="Active List (Auto)"
-        >
-          <Sparkles size={18} color={theme.accent} />
-          <View style={styles.rowText}>
-            <Text style={[styles.rowTitle, { color: theme.textPrimary }]} numberOfLines={1}>
-              Active List (Auto)
-            </Text>
-            <Text style={[styles.rowMeta, { color: theme.textMuted }]} numberOfLines={1}>
-              Follows the list you open in sYnX
-            </Text>
-          </View>
-          {isAutoSelected ? <Check size={16} color={theme.accent} strokeWidth={2.5} /> : null}
-        </TouchableOpacity>
-
+          leading={<Sparkles size={18} color={theme.accent} />}
+          onPress={() => pick({ mode: 'auto' })}
+        />
         {showUpNext ? (
-          <TouchableOpacity
+          <PickerRowFrame
             testID="widget-picker-mode-up-next"
-            style={[
-              styles.row,
-              {
-                backgroundColor: isUpNextSelected ? theme.cardActiveBg : theme.inputBg,
-                borderColor: isUpNextSelected ? theme.accent : theme.inputBorder,
-              },
-            ]}
-            onPress={() => pick('up-next')}
-            accessibilityRole="button"
-            accessibilityState={{ selected: isUpNextSelected }}
+            selected={isUpNextSelected}
+            title="Up Next"
+            meta="Upcoming reminders across your lists"
             accessibilityLabel="Up Next reminders"
-          >
-            <Clock size={18} color={theme.accent} />
-            <View style={styles.rowText}>
-              <Text style={[styles.rowTitle, { color: theme.textPrimary }]} numberOfLines={1}>
-                Up Next
-              </Text>
-              <Text style={[styles.rowMeta, { color: theme.textMuted }]} numberOfLines={1}>
-                Upcoming reminders across your lists
-              </Text>
-            </View>
-            {isUpNextSelected ? <Check size={16} color={theme.accent} strokeWidth={2.5} /> : null}
-          </TouchableOpacity>
+            leading={<Clock size={18} color={theme.accent} />}
+            onPress={() => pick({ mode: 'up-next' })}
+          />
         ) : null}
-
-        {owned.length > 0 ? (
-          <View style={styles.group}>
-            <Text style={[styles.groupLabel, { color: theme.textMuted }]}>MY LISTS</Text>
-            {owned.map(renderListRow)}
-          </View>
-        ) : null}
-
-        {shared.length > 0 ? (
-          <View style={styles.group}>
-            <Text style={[styles.groupLabel, { color: theme.textMuted }]}>SHARED WITH ME</Text>
-            {shared.map(renderListRow)}
-          </View>
-        ) : null}
+        <PickerListGroup
+          label="MY LISTS"
+          items={owned}
+          selection={selection}
+          onPickList={(listId) => pick({ mode: 'list', listId })}
+        />
+        <PickerListGroup
+          label="SHARED WITH ME"
+          items={shared}
+          selection={selection}
+          onPickList={(listId) => pick({ mode: 'list', listId })}
+        />
       </ScrollView>
     </MobileModal>
   );

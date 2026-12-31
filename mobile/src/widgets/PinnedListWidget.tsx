@@ -1,6 +1,6 @@
 import { createWidget } from 'expo-widgets';
 import type { ListWidgetSnapshot } from '../shared/widget-snapshot';
-import { listWidgetLayout } from './sharedListWidgetLayout';
+import { listWidgetLayout } from './CurrentListWidget';
 
 export const PinnedListWidget = listWidgetLayout;
 
