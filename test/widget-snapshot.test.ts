@@ -697,8 +697,8 @@ describe("widgets follow the list's task sort", () => {
 
   describe('multi-list widget bundles & size bounds', () => {
     it('caps availableLists and tasks per list, sets hasMoreLists, prioritizes selected lists, and stays compact in JSON', () => {
-      const entries = Array.from({ length: 16 }, (_, listIdx) => {
-        const list: TodoList = {
+      const entries = Array.from({ length: 16 }, (_list, listIdx) => {
+        const bundleList: TodoList = {
           id: `list-${listIdx}`,
           name: `Project List ${listIdx}`,
           category: 'Work',
@@ -708,9 +708,9 @@ describe("widgets follow the list's task sort", () => {
           isOwner: true,
           canEdit: true,
         };
-        const todos: TodoItem[] = Array.from({ length: 15 }, (_, taskIdx) => ({
+        const bundleTodos: TodoItem[] = Array.from({ length: 15 }, (_task, taskIdx) => ({
           id: `l${listIdx}-t${taskIdx}`,
-          listId: list.id,
+          listId: bundleList.id,
           text: `Deliver milestone item #${taskIdx} for project ${listIdx}`,
           completed: false,
           priority: taskIdx % 3 === 0 ? 'high' : 'none',
@@ -719,7 +719,7 @@ describe("widgets follow the list's task sort", () => {
           reminderSent: false,
           createdAt: 2000 + taskIdx,
         }));
-        return { list, todos };
+        return { list: bundleList, todos: bundleTodos };
       });
 
       const bundles = buildWidgetListBundles(entries, {

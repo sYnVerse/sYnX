@@ -22,7 +22,7 @@
     "dev": "npm --workspace=web run dev",
     "fmt": "oxfmt --write .",
     "fmt:check": "oxfmt --check .",
-    "lint": "oxlint --type-aware",
+    "lint": "oxlint --type-aware --deny-warnings",
     "preview": "npm run build && wrangler dev --config web/build/server/wrangler.json --persist-to backend/.wrangler/state",
     "start": "wrangler dev --config web/build/server/wrangler.json --persist-to backend/.wrangler/state",
     "test": "vitest",
