@@ -33,6 +33,7 @@
     "test/mobile-calendar-soft-ask-context.test.ts",
     "test/mobile-calendar-reconcile.test.ts",
     "test/mobile-dev-test-auth.test.ts",
+    "test/mobile-deferred-open-task-request.test.ts",
     "test/mobile-edit-task-draft-recovery.test.ts",
     "test/mobile-global-search.test.ts",
     "test/mobile-google-tasks-sync.test.ts",

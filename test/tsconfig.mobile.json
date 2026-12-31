@@ -28,6 +28,7 @@
     "mobile-calendar-soft-ask-context.test.ts",
     "mobile-calendar-reconcile.test.ts",
     "mobile-dev-test-auth.test.ts",
+    "mobile-deferred-open-task-request.test.ts",
     "mobile-edit-task-draft-recovery.test.ts",
     "mobile-global-search.test.ts",
     "mobile-google-tasks-sync.test.ts",

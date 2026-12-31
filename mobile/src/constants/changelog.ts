@@ -6,6 +6,17 @@ export { MOBILE_APP_VERSION, MOBILE_VERSION };
 export const MOBILE_CHANGELOG: ReleaseNote[] = [
   {
     version: MOBILE_VERSION,
+    date: '2026-12-31',
+    title: "What's new?",
+    changes: [
+      {
+        type: 'FIX',
+        text: 'Fixed Android Edit Task and sibling bottom sheets where scroll content could bleed behind footer buttons or ghost the sheet during scrolling, and deferred deep-linked task opens from home-screen widgets until after app resume settles.',
+      },
+    ],
+  },
+  {
+    version: 'v5.11.1',
     date: '2026-12-30',
     title: "What's new?",
     changes: [

@@ -260,6 +260,8 @@ export const WidgetListPickerSheet: React.FC<WidgetListPickerSheetProps> = ({
       <ScrollView
         style={styles.scroll}
         contentContainerStyle={styles.scrollContent}
+        overScrollMode="never"
+        nestedScrollEnabled
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
       >
@@ -307,6 +309,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.lg,
     paddingTop: spacing.lg,
     maxHeight: '80%',
+    overflow: 'hidden',
   },
   header: {
     flexDirection: 'row',
@@ -349,6 +352,8 @@ const styles = StyleSheet.create({
   },
   scroll: {
     flexGrow: 0,
+    flexShrink: 1,
+    overflow: 'hidden',
   },
   scrollContent: {
     gap: 8,

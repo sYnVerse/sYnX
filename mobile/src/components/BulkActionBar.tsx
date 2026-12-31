@@ -455,7 +455,12 @@ export const BulkActionBar: React.FC<BulkActionBarProps> = ({
           </TouchableOpacity>
         </View>
 
-        <ScrollView style={styles.moveScroll} contentContainerStyle={styles.optionList}>
+        <ScrollView
+          style={styles.moveScroll}
+          contentContainerStyle={styles.optionList}
+          overScrollMode="never"
+          nestedScrollEnabled
+        >
           {availableLists.map((list) => (
             <TouchableOpacity
               key={list.id}
@@ -528,6 +533,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     paddingTop: spacing.md,
     maxHeight: '75%',
+    overflow: 'hidden',
   },
   sheetHeader: {
     flexDirection: 'row',
@@ -557,6 +563,8 @@ const styles = StyleSheet.create({
   },
   moveScroll: {
     maxHeight: 360,
+    flexShrink: 1,
+    overflow: 'hidden',
   },
   optionRow: {
     flexDirection: 'row',
