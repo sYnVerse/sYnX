@@ -24,4 +24,20 @@ describe('PrivacyPolicyPage SSR (#631)', () => {
     expect(html).toContain('Guest and unauthenticated sessions do not attach any user ID.');
     expect(html).toContain('Google Tasks Integration &amp; Limited Use Disclosure');
   });
+
+  it('links to the full sYnVerse Privacy Policy in the intro and footer (#633)', () => {
+    const Stub = createRoutesStub([
+      {
+        path: '/privacy',
+        Component: PrivacyPolicyPage,
+      },
+    ]);
+
+    const html = renderToString(createElement(Stub, { initialEntries: ['/privacy'] }));
+
+    const matches = html.match(/href="https:\/\/christran\.io\/privacy"/g) ?? [];
+    expect(matches.length).toBe(2);
+    expect(html).toContain('sYnVerse Privacy Policy at christran.io/privacy');
+    expect(html).toContain('Full Privacy Policy');
+  });
 });

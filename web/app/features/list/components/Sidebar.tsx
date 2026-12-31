@@ -932,14 +932,9 @@ export function Sidebar({
             <Link to="/features" className="hover:text-themeAccentText transition-colors">
               Features
             </Link>
-            <a
-              href="https://christran.io/privacy"
-              target="_blank"
-              rel="noreferrer"
-              className="hover:text-themeAccentText transition-colors"
-            >
+            <Link to="/privacy" className="hover:text-themeAccentText transition-colors">
               Privacy
-            </a>
+            </Link>
           </div>
         </div>
       </aside>
