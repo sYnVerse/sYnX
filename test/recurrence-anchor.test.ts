@@ -30,6 +30,20 @@ function createProvider(): RouterContextProvider {
   return provider;
 }
 
+async function callAnchorApi(path: string, method: 'PUT' | 'POST', body: unknown) {
+  return handleApiRequest(
+    new Request(`https://synx.test${path}`, {
+      method,
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer test-token',
+      },
+      body: JSON.stringify(body),
+    }),
+    createProvider(),
+  );
+}
+
 describe('recurrence anchor shared math', () => {
   it('monthly task anchored Dec 1 moved to Dec 16 cycles to Jan 1 then Feb 1', () => {
     const dec1 = Date.parse('2026-12-01T09:00:00-08:00');
@@ -210,6 +224,9 @@ describe('recurrence anchor backend integration', () => {
   });
 
   it('PUT /api/v1/todos/:id respects updateRecurrenceAnchor false vs true and undoRepeatCompletion restores both', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-16T10:00:00-08:00'));
+
     const dec1 = Date.parse('2026-12-01T09:00:00-08:00');
     const dec16 = Date.parse('2026-12-16T10:30:00-08:00');
     const dec20 = Date.parse('2026-12-20T09:00:00-08:00');
@@ -226,17 +243,10 @@ describe('recurrence anchor backend integration', () => {
     );
 
     // Move this occurrence only -> anchor stays Dec 1
-    const resOneOff = await handleApiRequest(
-      new Request(`https://synx.test/api/v1/todos/${created.id}`, {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: 'Bearer test-token',
-        },
-        body: JSON.stringify({ reminderAt: dec16, updateRecurrenceAnchor: false }),
-      }),
-      createProvider(),
-    );
+    const resOneOff = await callAnchorApi(`/api/v1/todos/${created.id}`, 'PUT', {
+      reminderAt: dec16,
+      updateRecurrenceAnchor: false,
+    });
     expect(resOneOff?.status).toBe(200);
     const bodyOneOff = await resOneOff!.json<{
       todo: { reminderAt: number; recurrenceAnchorAt: number };
@@ -253,17 +263,9 @@ describe('recurrence anchor backend integration', () => {
     expect(completed.todo.recurrenceAnchorAt).toBe(dec1);
 
     // Undo repeat completion -> restores Dec 16 reminderAt AND Dec 1 recurrenceAnchorAt
-    const undoRes = await handleApiRequest(
-      new Request(`https://synx.test/api/v1/todos/${created.id}/undo-repeat`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: 'Bearer test-token',
-        },
-        body: JSON.stringify({ completionId: completed.completion!.id }),
-      }),
-      createProvider(),
-    );
+    const undoRes = await callAnchorApi(`/api/v1/todos/${created.id}/undo-repeat`, 'POST', {
+      completionId: completed.completion!.id,
+    });
     expect(undoRes?.status).toBe(200);
     const undoBody = await undoRes!.json<{
       todo: { reminderAt: number; recurrenceAnchorAt: number };
@@ -272,17 +274,10 @@ describe('recurrence anchor backend integration', () => {
     expect(undoBody.todo.recurrenceAnchorAt).toBe(dec1);
 
     // Update recurring schedule (updateRecurrenceAnchor: true) -> anchor moves to Dec 20
-    const resSchedule = await handleApiRequest(
-      new Request(`https://synx.test/api/v1/todos/${created.id}`, {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: 'Bearer test-token',
-        },
-        body: JSON.stringify({ reminderAt: dec20, updateRecurrenceAnchor: true }),
-      }),
-      createProvider(),
-    );
+    const resSchedule = await callAnchorApi(`/api/v1/todos/${created.id}`, 'PUT', {
+      reminderAt: dec20,
+      updateRecurrenceAnchor: true,
+    });
     expect(resSchedule?.status).toBe(200);
     const bodySchedule = await resSchedule!.json<{
       todo: { reminderAt: number; recurrenceAnchorAt: number };

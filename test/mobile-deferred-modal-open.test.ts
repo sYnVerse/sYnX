@@ -1,100 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => {
-  type EffectEntry = {
-    deps?: unknown[];
-    cleanup?: () => void;
-    fn: () => void | (() => void);
-  };
-
-  const refs: { current: unknown }[] = [];
-  const effects: EffectEntry[] = [];
-  let pendingEffects: number[] = [];
-  let refIdx = 0;
-  let effectIdx = 0;
-
-  const isSameDeps = (a?: unknown[], b?: unknown[]) => {
-    if (!a) return false;
-    if (!b) return false;
-    if (a.length !== b.length) return false;
-    return a.every((item, i) => Object.is(item, b[i]));
-  };
-
-  const appStateListeners = new Set<(state: string) => void>();
-  const AppState = {
-    currentState: 'active' as string,
-    addEventListener: vi.fn((_event: string, listener: (state: string) => void) => {
-      appStateListeners.add(listener);
-      return {
-        remove: vi.fn(() => {
-          appStateListeners.delete(listener);
-        }),
-      };
-    }),
-    emitChange(nextState: string) {
-      AppState.currentState = nextState;
-      for (const listener of [...appStateListeners]) {
-        listener(nextState);
-      }
-    },
-    listenerCount() {
-      return appStateListeners.size;
-    },
-    reset() {
-      AppState.currentState = 'active';
-      appStateListeners.clear();
-      AppState.addEventListener.mockClear();
-    },
-  };
-
-  const react = {
-    useRef: (initial: unknown) => {
-      const idx = refIdx++;
-      if (!(idx in refs)) {
-        refs[idx] = { current: initial };
-      }
-      return refs[idx];
-    },
-    useEffect: (fn: () => void | (() => void), deps?: unknown[]) => {
-      const idx = effectIdx++;
-      const prev = effects[idx];
-      if (!prev || !isSameDeps(prev.deps, deps)) {
-        effects[idx] = { deps, cleanup: prev?.cleanup, fn };
-        pendingEffects.push(idx);
-      }
-    },
-  };
-
-  return {
-    react,
-    AppState,
-    resetHooks() {
-      for (const eff of effects) eff?.cleanup?.();
-      effects.length = 0;
-      pendingEffects = [];
-      refs.length = 0;
-      refIdx = 0;
-      effectIdx = 0;
-    },
-    beginRender() {
-      refIdx = 0;
-      effectIdx = 0;
-    },
-    flushEffects() {
-      const batch = pendingEffects.splice(0);
-      for (const idx of batch) {
-        const eff = effects[idx];
-        if (!eff) continue;
-        eff.cleanup?.();
-        eff.cleanup = eff.fn() || undefined;
-      }
-    },
-    unmount() {
-      for (const eff of effects) eff?.cleanup?.();
-      effects.length = 0;
-      pendingEffects = [];
-    },
-  };
+const mocks = await vi.hoisted(async () => {
+  const { createDeferredModalHarness } = await import('./helpers/deferredModalHarness');
+  return createDeferredModalHarness();
 });
 
 vi.mock('react', () => ({ ...mocks.react, default: mocks.react }));
@@ -106,15 +14,6 @@ import {
   useDeferredModalRequest,
   type UseDeferredModalRequestOptions,
 } from '../mobile/src/hooks/useDeferredModalOpen';
-
-let rafQueue: Map<number, FrameRequestCallback>;
-let nextRafId: number;
-
-function flushRaf() {
-  const callbacks = [...rafQueue.values()];
-  rafQueue.clear();
-  for (const cb of callbacks) cb(0);
-}
 
 function HookHarness(options: UseDeferredModalRequestOptions) {
   useDeferredModalRequest(options);
@@ -128,34 +27,17 @@ function renderHook(options: UseDeferredModalRequestOptions) {
 }
 
 describe('scheduleAfterAppActiveAndFrame', () => {
-  beforeEach(() => {
-    vi.useFakeTimers();
-    mocks.AppState.reset();
-    rafQueue = new Map();
-    nextRafId = 1;
-    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
-      const id = nextRafId++;
-      rafQueue.set(id, cb);
-      return id;
-    });
-    vi.stubGlobal('cancelAnimationFrame', (id: number) => {
-      rafQueue.delete(id);
-    });
-  });
-
-  afterEach(() => {
-    vi.useRealTimers();
-    vi.unstubAllGlobals();
-  });
+  beforeEach(() => mocks.setupTest());
+  afterEach(() => mocks.teardownTest());
 
   it('waits for rAF and defer delay when AppState is already active', () => {
     const callback = vi.fn();
     scheduleAfterAppActiveAndFrame(callback);
 
     expect(callback).not.toHaveBeenCalled();
-    expect(rafQueue.size).toBe(1);
+    expect(mocks.rafSize()).toBe(1);
 
-    flushRaf();
+    mocks.flushRaf();
     expect(callback).not.toHaveBeenCalled();
 
     vi.advanceTimersByTime(MODAL_OPEN_DEFER_MS);
@@ -168,7 +50,7 @@ describe('scheduleAfterAppActiveAndFrame', () => {
     const cancel = scheduleAfterAppActiveAndFrame(callback);
 
     expect(mocks.AppState.listenerCount()).toBe(1);
-    expect(rafQueue.size).toBe(0);
+    expect(mocks.rafSize()).toBe(0);
 
     mocks.AppState.emitChange('background');
     expect(mocks.AppState.listenerCount()).toBe(1);
@@ -177,7 +59,7 @@ describe('scheduleAfterAppActiveAndFrame', () => {
     expect(mocks.AppState.listenerCount()).toBe(0);
 
     mocks.AppState.emitChange('active');
-    flushRaf();
+    mocks.flushRaf();
     vi.advanceTimersByTime(100);
     expect(callback).not.toHaveBeenCalled();
   });
@@ -196,45 +78,22 @@ describe('scheduleAfterAppActiveAndFrame', () => {
 });
 
 describe('useDeferredModalRequest', () => {
-  beforeEach(() => {
-    vi.useFakeTimers();
-    mocks.resetHooks();
-    mocks.AppState.reset();
-    rafQueue = new Map();
-    nextRafId = 1;
-    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
-      const id = nextRafId++;
-      rafQueue.set(id, cb);
-      return id;
-    });
-    vi.stubGlobal('cancelAnimationFrame', (id: number) => {
-      rafQueue.delete(id);
-    });
-  });
-
-  afterEach(() => {
-    mocks.unmount();
-    vi.useRealTimers();
-    vi.unstubAllGlobals();
-  });
+  beforeEach(() => mocks.setupTest());
+  afterEach(() => mocks.teardownTest());
 
   it('defers opening from background/inactive until AppState becomes active, rAF ticks, and timer settles', () => {
     mocks.AppState.currentState = 'background';
     const onOpen = vi.fn();
     const onHandled = vi.fn();
 
-    renderHook({
-      requestId: 1,
-      onOpen,
-      onHandled,
-    });
+    renderHook({ requestId: 1, onOpen, onHandled });
 
     expect(mocks.AppState.listenerCount()).toBe(1);
     expect(onOpen).not.toHaveBeenCalled();
     expect(onHandled).not.toHaveBeenCalled();
 
     mocks.AppState.emitChange('inactive');
-    flushRaf();
+    mocks.flushRaf();
     vi.advanceTimersByTime(100);
     expect(mocks.AppState.listenerCount()).toBe(1);
     expect(onOpen).not.toHaveBeenCalled();
@@ -242,10 +101,10 @@ describe('useDeferredModalRequest', () => {
 
     mocks.AppState.emitChange('active');
     expect(mocks.AppState.listenerCount()).toBe(0);
-    expect(rafQueue.size).toBe(1);
+    expect(mocks.rafSize()).toBe(1);
     expect(onOpen).not.toHaveBeenCalled();
 
-    flushRaf();
+    mocks.flushRaf();
     expect(onOpen).not.toHaveBeenCalled();
 
     vi.advanceTimersByTime(MODAL_OPEN_DEFER_MS);
@@ -258,18 +117,14 @@ describe('useDeferredModalRequest', () => {
     const onOpen = vi.fn();
     const onHandled = vi.fn();
 
-    renderHook({
-      requestId: 2,
-      onOpen,
-      onHandled,
-    });
+    renderHook({ requestId: 2, onOpen, onHandled });
 
     expect(mocks.AppState.listenerCount()).toBe(1);
     mocks.unmount();
     expect(mocks.AppState.listenerCount()).toBe(0);
 
     mocks.AppState.emitChange('active');
-    flushRaf();
+    mocks.flushRaf();
     vi.advanceTimersByTime(100);
     expect(onOpen).not.toHaveBeenCalled();
     expect(onHandled).not.toHaveBeenCalled();
@@ -286,8 +141,7 @@ describe('useDeferredModalRequest', () => {
       onHandled,
     });
 
-    // Advance past rAF into timer, then supersede with request 11.
-    flushRaf();
+    mocks.flushRaf();
     renderHook({
       requestId: 11,
       scopeKey: 'list-1',
@@ -299,19 +153,18 @@ describe('useDeferredModalRequest', () => {
     expect(opened).toEqual([]);
     expect(onHandled).not.toHaveBeenCalled();
 
-    flushRaf();
+    mocks.flushRaf();
     vi.advanceTimersByTime(MODAL_OPEN_DEFER_MS);
     expect(opened).toEqual(['second']);
     expect(onHandled).toHaveBeenCalledTimes(1);
 
-    // Changing scopeKey (e.g. listId) cancels a pending request before it fires.
     renderHook({
       requestId: 12,
       scopeKey: 'list-1',
       onOpen: () => opened.push('stale-scope'),
       onHandled,
     });
-    flushRaf();
+    mocks.flushRaf();
     renderHook({
       requestId: undefined,
       scopeKey: 'list-2',
@@ -327,7 +180,6 @@ describe('useDeferredModalRequest', () => {
     const onOpen = vi.fn();
     const onHandled = vi.fn();
 
-    // Not ready yet: neither opens nor handles.
     renderHook({
       requestId: 20,
       ready: false,
@@ -336,12 +188,11 @@ describe('useDeferredModalRequest', () => {
       onOpen,
       onHandled,
     });
-    flushRaf();
+    mocks.flushRaf();
     vi.advanceTimersByTime(100);
     expect(onOpen).not.toHaveBeenCalled();
     expect(onHandled).not.toHaveBeenCalled();
 
-    // Ready but non-editable / errored: skips opening and invokes onHandled once.
     renderHook({
       requestId: 20,
       ready: true,
@@ -353,7 +204,6 @@ describe('useDeferredModalRequest', () => {
     expect(onOpen).not.toHaveBeenCalled();
     expect(onHandled).toHaveBeenCalledTimes(1);
 
-    // Re-rendering with the same handled requestId does not re-fire onHandled.
     renderHook({
       requestId: 20,
       ready: true,
@@ -377,7 +227,7 @@ describe('useDeferredModalRequest', () => {
       onOpen,
       onHandled,
     });
-    flushRaf();
+    mocks.flushRaf();
 
     renderHook({
       requestId: 30,
@@ -399,7 +249,7 @@ describe('useDeferredModalRequest', () => {
     for (const requestId of [null, undefined, 0]) {
       renderHook({ requestId, onOpen, onHandled });
     }
-    flushRaf();
+    mocks.flushRaf();
     vi.advanceTimersByTime(100);
     expect(onOpen).not.toHaveBeenCalled();
     expect(onHandled).not.toHaveBeenCalled();

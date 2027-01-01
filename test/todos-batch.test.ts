@@ -145,6 +145,8 @@ describe('POST /api/v1/todos/batch & GET /api/v1/todos?scope=all (#397, #447)', 
   describe('action: complete', () => {
     it('completes mixed normal and recurring tasks, advancing recurring from immutable anchor', async () => {
       const now = Date.UTC(2026, 11, 16, 12, 0, 0);
+      vi.useFakeTimers();
+      vi.setSystemTime(now);
       const anchorAt = Date.UTC(2026, 11, 1, 9, 0, 0);
       const reminderAt = Date.UTC(2026, 11, 16, 9, 0, 0);
       const expectedNextAt = Date.UTC(2027, 0, 1, 9, 0, 0);
