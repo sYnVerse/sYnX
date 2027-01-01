@@ -1,12 +1,74 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Locator, type Page, type Response } from '@playwright/test';
 import {
   addTask,
   createTestUser,
   gotoGuestList,
+  isFormIntentResponse,
   signInAs,
   suppressWhatsNew,
   waitForHydration,
 } from './helpers';
+
+const toDatetimeLocal = (date: Date): string => {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+};
+
+function computeMonthlyAnchorDates(now = new Date()) {
+  const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 9, 0, 0, 0);
+  const anchorDay = tomorrow.getDate() === 15 ? 18 : 15;
+  const anchorMonthOffset = tomorrow.getDate() < anchorDay ? 0 : 1;
+  const anchorDate = new Date(
+    tomorrow.getFullYear(),
+    tomorrow.getMonth() + anchorMonthOffset,
+    anchorDay,
+    9,
+    0,
+    0,
+    0,
+  );
+  const expectedNextMonth = new Date(
+    anchorDate.getFullYear(),
+    anchorDate.getMonth() + 1,
+    anchorDay,
+    9,
+    0,
+    0,
+    0,
+  );
+  return { tomorrow, anchorDate, expectedNextMonth };
+}
+
+const isBatchTodoResponse = (res: Response): boolean =>
+  res.request().method() === 'POST' &&
+  new URL(res.url()).pathname === '/api/v1/todos/batch' &&
+  res.ok();
+
+async function runBulkActionAndWait(
+  page: Page,
+  taskRow: Locator,
+  trigger: () => Promise<void>,
+  toastPattern: RegExp,
+): Promise<void> {
+  await page.getByTestId('list-select-mode-toggle').click();
+  await taskRow.click();
+  await Promise.all([page.waitForResponse(isBatchTodoResponse), trigger()]);
+  await expect(page.getByRole('status').filter({ hasText: toastPattern })).toBeVisible();
+}
+
+async function assertEditReminderValueAfterBulk(
+  page: Page,
+  taskRow: Locator,
+  expectedValue: string,
+): Promise<void> {
+  await expect(page.getByTestId('bulk-action-bar')).not.toBeVisible();
+  await expect(page.getByTestId('list-selection-controls')).not.toBeVisible();
+  await taskRow.getByTestId('task-title').click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.locator('#edit-task-reminder')).toHaveValue(expectedValue);
+  await page.keyboard.press('Escape');
+  await expect(dialog).not.toBeVisible();
+}
 
 test.describe('Web Selection Mode & Floating Bulk Action Bar (#397, #447)', () => {
   test.beforeEach(async ({ page }) => {
@@ -227,84 +289,60 @@ test.describe('Web Selection Mode & Floating Bulk Action Bar (#397, #447)', () =
     const user = createTestUser('bulk_anchor');
     await signInAs(page, user);
 
-    const toDatetimeLocal = (date: Date): string => {
-      const pad = (n: number) => String(n).padStart(2, '0');
-      return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
-    };
-
-    const now = new Date();
-    const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 9, 0, 0, 0);
-    const anchorDay = tomorrow.getDate() === 15 ? 18 : 15;
-    const anchorDate = new Date(now.getFullYear(), now.getMonth() + 1, anchorDay, 9, 0, 0, 0);
+    const { tomorrow, anchorDate, expectedNextMonth } = computeMonthlyAnchorDates();
 
     await addTask(page, 'Anchor check task');
     const taskRow = page.locator('li', { hasText: 'Anchor check task' }).first();
     await expect(taskRow).toBeVisible();
 
-    // Set Monthly recurrence anchored on anchorDate (15th or 18th of next month at 9:00 AM)
+    // Set Monthly recurrence anchored on the first anchorDay strictly after tomorrow at 9:00 AM
     await taskRow.getByTestId('task-title').click();
-    let dialog = page.getByRole('dialog');
+    const dialog = page.getByRole('dialog');
     await dialog.locator('#edit-task-reminder').fill(toDatetimeLocal(anchorDate));
     await dialog.getByRole('button', { name: 'Monthly', exact: true }).click();
-    await dialog.getByRole('button', { name: 'Save Changes' }).click();
+    await Promise.all([
+      page.waitForResponse((res) => res.ok() && isFormIntentResponse(res, 'updateTodo')),
+      dialog.getByRole('button', { name: 'Save Changes' }).click(),
+    ]);
     await expect(dialog).not.toBeVisible();
 
     const reminderBtn = taskRow.locator('button[title^="Reminder: "]');
     await expect(reminderBtn).toBeVisible();
     const anchorTitle = await reminderBtn.getAttribute('title');
 
-    // Enter Selection Mode and bulk-reschedule to Tomorrow
-    await page.getByTestId('list-select-mode-toggle').click();
-    await taskRow.click();
-    await page.getByTestId('bulk-action-reschedule').click();
-    await page.getByTestId('bulk-reschedule-tomorrow').click();
-    await expect(page.getByRole('status').filter({ hasText: /Rescheduled 1 task/i })).toBeVisible();
+    // Bulk-reschedule to Tomorrow and verify reminder moved to Tomorrow 9:00 AM
+    await runBulkActionAndWait(
+      page,
+      taskRow,
+      async () => {
+        await page.getByTestId('bulk-action-reschedule').click();
+        await page.getByTestId('bulk-reschedule-tomorrow').click();
+      },
+      /Rescheduled 1 task/i,
+    );
     await expect(reminderBtn).not.toHaveAttribute('title', anchorTitle!);
+    await assertEditReminderValueAfterBulk(page, taskRow, toDatetimeLocal(tomorrow));
 
-    // Verify reminder updated to Tomorrow at 9:00 AM
-    await taskRow.getByTestId('task-title').click();
-    dialog = page.getByRole('dialog');
-    await expect(dialog.locator('#edit-task-reminder')).toHaveValue(toDatetimeLocal(tomorrow));
-    await page.keyboard.press('Escape');
-    await expect(dialog).not.toBeVisible();
-
-    // Bulk-complete the task and verify it snaps back to the original anchorDate (not tomorrow + 1 month)
+    // Bulk-complete and verify it snaps back to the original anchorDate (not tomorrow + 1 month)
     const tomorrowTitle = await reminderBtn.getAttribute('title');
-    await page.getByTestId('list-select-mode-toggle').click();
-    await taskRow.click();
-    await page.getByTestId('bulk-action-complete').click();
-    await expect(
-      page.getByRole('status').filter({ hasText: /rescheduled 1 recurring/i }),
-    ).toBeVisible();
+    await runBulkActionAndWait(
+      page,
+      taskRow,
+      () => page.getByTestId('bulk-action-complete').click(),
+      /rescheduled 1 recurring/i,
+    );
     await expect(reminderBtn).not.toHaveAttribute('title', tomorrowTitle!);
-
-    await taskRow.getByTestId('task-title').click();
-    dialog = page.getByRole('dialog');
-    await expect(dialog.locator('#edit-task-reminder')).toHaveValue(toDatetimeLocal(anchorDate));
-    await page.keyboard.press('Escape');
-    await expect(dialog).not.toBeVisible();
+    await assertEditReminderValueAfterBulk(page, taskRow, toDatetimeLocal(anchorDate));
 
     // Completing the anchored occurrence advances by 1 month along the original anchor cadence
-    const expectedNextMonth = new Date(
-      anchorDate.getFullYear(),
-      anchorDate.getMonth() + 1,
-      anchorDay,
-      9,
-      0,
-      0,
-      0,
+    await runBulkActionAndWait(
+      page,
+      taskRow,
+      () => page.getByTestId('bulk-action-complete').click(),
+      /rescheduled 1 recurring/i,
     );
-    await page.getByTestId('list-select-mode-toggle').click();
-    await taskRow.click();
-    await page.getByTestId('bulk-action-complete').click();
     await expect(reminderBtn).not.toHaveAttribute('title', anchorTitle!);
-
-    await taskRow.getByTestId('task-title').click();
-    dialog = page.getByRole('dialog');
-    await expect(dialog.locator('#edit-task-reminder')).toHaveValue(
-      toDatetimeLocal(expectedNextMonth),
-    );
-    await page.keyboard.press('Escape');
+    await assertEditReminderValueAfterBulk(page, taskRow, toDatetimeLocal(expectedNextMonth));
   });
 
   test('Shared list collaborator mixed bulk delete (direct + request) with atomic 5s Undo (#397)', async ({
