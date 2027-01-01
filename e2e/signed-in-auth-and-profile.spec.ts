@@ -3,7 +3,9 @@ import {
   addTask,
   createTestUser,
   gotoGuestList,
+  isFormIntentResponse,
   signInAs,
+  startWaitingForInitTimeZone,
   suppressWhatsNew,
   waitForHydration,
 } from './helpers';
@@ -126,12 +128,16 @@ test.describe('Signed-in Auth & Profile Suite', () => {
     page,
   }) => {
     const user = createTestUser('profiler');
+    const initTzDone = startWaitingForInitTimeZone(page);
     await signInAs(page, user);
+    await initTzDone;
 
-    // Open Profile Modal and wait for initial timezone auto-init to settle
+    // Open Profile Modal after initial timezone auto-init settles
     await page.getByTitle('Profile, Statistics & Themes').click();
     await expect(page.getByText('Usage Metrics')).toBeVisible();
-    await expect(page.getByLabel('Home time zone')).not.toHaveValue('');
+    const tzInput = page.getByLabel('Home time zone');
+    await expect(tzInput).not.toHaveValue('');
+    const initialTz = await tzInput.inputValue();
 
     // Change display name
     const newName = `Renamed ${user.displayName}`;
@@ -139,8 +145,8 @@ test.describe('Signed-in Auth & Profile Suite', () => {
     await nameInput.fill(newName);
 
     // Change home time zone
-    const tzInput = page.getByLabel('Home time zone');
-    await tzInput.fill('America/Chicago');
+    const targetTz = 'America/Chicago';
+    await tzInput.fill(targetTz);
 
     // Switch to Notifications to edit channels
     await page.getByTestId('settings-nav-notifications').click();
@@ -169,16 +175,23 @@ test.describe('Signed-in Auth & Profile Suite', () => {
     await expect(discordInput).toBeVisible();
     await discordInput.fill('https://discord.com/api/webhooks/123/abc');
 
-    // Save preferences and wait for revalidation before closing/reloading
-    await page.getByRole('button', { name: 'Save Preferences' }).click();
+    // Save preferences and wait for mutation response(s) and revalidation before closing/reloading
+    const saveResponses = [
+      page.waitForResponse((res) => res.ok() && isFormIntentResponse(res, 'updateSettings')),
+    ];
+    if (initialTz !== targetTz) {
+      saveResponses.push(
+        page.waitForResponse((res) => res.ok() && isFormIntentResponse(res, 'setTimeZone')),
+      );
+    }
+    await Promise.all([
+      ...saveResponses,
+      page.getByRole('button', { name: 'Save Preferences' }).click(),
+    ]);
     await expect(page.locator('aside').getByText(newName)).toBeVisible();
 
     // Close modal
-    await page
-      .locator('div.fixed.inset-0 button')
-      .filter({ has: page.locator("svg path[d*='M6 18']") })
-      .first()
-      .click();
+    await page.getByRole('button', { name: 'Close settings' }).click();
 
     // Reload page to verify persistence across sessions
     await page.reload();
@@ -190,7 +203,7 @@ test.describe('Signed-in Auth & Profile Suite', () => {
     // Reopen Profile Modal and verify persisted fields
     await page.getByTitle('Profile, Statistics & Themes').click();
     await expect(page.locator("input[placeholder='sYnX user']")).toHaveValue(newName);
-    await expect(page.getByLabel('Home time zone')).toHaveValue('America/Chicago');
+    await expect(page.getByLabel('Home time zone')).toHaveValue(targetTz);
     await page.getByTestId('settings-nav-notifications').click();
     await expect(phoneInput).toHaveValue('5551234567');
     await expect(discordInput).toHaveValue('https://discord.com/api/webhooks/123/abc');
@@ -198,16 +211,29 @@ test.describe('Signed-in Auth & Profile Suite', () => {
 
   test('saves display name and home time zone directly from Account settings', async ({ page }) => {
     const user = createTestUser('account_save');
+    const initTzDone = startWaitingForInitTimeZone(page);
     await signInAs(page, user);
+    await initTzDone;
 
     await page.getByTitle('Profile, Statistics & Themes').click();
     await expect(page.getByTestId('settings-section-account')).toBeVisible();
-    await expect(page.getByLabel('Home time zone')).not.toHaveValue('');
+    const tzInput = page.getByLabel('Home time zone');
+    await expect(tzInput).not.toHaveValue('');
+    const initialTz = await tzInput.inputValue();
 
     const newName = `Account Saved ${user.displayName}`;
+    const targetTz = 'America/New_York';
     await page.locator("input[placeholder='sYnX user']").fill(newName);
-    await page.getByLabel('Home time zone').fill('America/New_York');
-    await page.getByTestId('account-save-btn').click();
+    await tzInput.fill(targetTz);
+    const saveResponses = [
+      page.waitForResponse((res) => res.ok() && isFormIntentResponse(res, 'updateSettings')),
+    ];
+    if (initialTz !== targetTz) {
+      saveResponses.push(
+        page.waitForResponse((res) => res.ok() && isFormIntentResponse(res, 'setTimeZone')),
+      );
+    }
+    await Promise.all([...saveResponses, page.getByTestId('account-save-btn').click()]);
     await expect(page.locator('aside').getByText(newName)).toBeVisible();
 
     await page.reload();
@@ -216,7 +242,7 @@ test.describe('Signed-in Auth & Profile Suite', () => {
 
     await page.getByTitle('Profile, Statistics & Themes').click();
     await expect(page.locator("input[placeholder='sYnX user']")).toHaveValue(newName);
-    await expect(page.getByLabel('Home time zone')).toHaveValue('America/New_York');
+    await expect(page.getByLabel('Home time zone')).toHaveValue(targetTz);
   });
 
   test('unsaved notification settings prompt warns on close and allows cancel or discard', async ({
@@ -236,10 +262,7 @@ test.describe('Signed-in Auth & Profile Suite', () => {
     await emailToggle.click();
 
     // Try to close modal
-    const closeBtn = page
-      .locator('div.fixed.inset-0 button')
-      .filter({ has: page.locator("svg path[d*='M6 18']") })
-      .first();
+    const closeBtn = page.getByRole('button', { name: 'Close settings' });
     await closeBtn.click();
 
     // Unsaved prompt modal should appear

@@ -1,5 +1,11 @@
 import { test, expect } from '@playwright/test';
-import { createTestUser, signInAs, suppressWhatsNew } from './helpers';
+import {
+  createTestUser,
+  signInAs,
+  startWaitingForInitTimeZone,
+  suppressWhatsNew,
+  waitForHydration,
+} from './helpers';
 
 test.describe('Issue #104 Should items (Web)', () => {
   test.beforeEach(async ({ page }) => {
@@ -10,22 +16,24 @@ test.describe('Issue #104 Should items (Web)', () => {
     page,
   }) => {
     const user = createTestUser('quick_add_toggle');
+    const initTzDone = startWaitingForInitTimeZone(page);
     await signInAs(page, user);
+    await initTzDone;
 
-    // Disable Smart Quick Add in Profile Settings
+    // Disable Smart Quick Add in Profile Settings (persisted to localStorage)
     await page.getByTitle('Profile, Statistics & Themes').click();
+    await expect(page.getByLabel('Home time zone')).not.toHaveValue('');
     await page.getByTestId('settings-nav-tasks').click();
     const toggle = page.locator('[data-testid="smart-quick-add-toggle"]');
     await expect(toggle).toHaveAttribute('aria-checked', 'true');
     await toggle.click();
     await expect(toggle).toHaveAttribute('aria-checked', 'false');
+    await expect
+      .poll(() => page.evaluate(() => window.localStorage.getItem('synx_smart_quick_add')))
+      .toBe('false');
 
     // Close modal (no unsaved notification prompt triggered by Smart Quick Add toggle)
-    await page
-      .locator('div.fixed.inset-0 button')
-      .filter({ has: page.locator("svg path[d*='M6 18']") })
-      .first()
-      .click();
+    await page.getByRole('button', { name: 'Close settings' }).click();
     await expect(toggle).not.toBeVisible();
 
     const taskInput = page.getByPlaceholder('What needs to be done?');
@@ -44,16 +52,17 @@ test.describe('Issue #104 Should items (Web)', () => {
 
     // Reload preserves disabled preference, then turning back ON resumes chip detection
     await page.reload();
+    await waitForHydration(page);
     await page.getByTitle('Profile, Statistics & Themes').click();
     await page.getByTestId('settings-nav-tasks').click();
     await expect(toggle).toHaveAttribute('aria-checked', 'false');
     await toggle.click();
     await expect(toggle).toHaveAttribute('aria-checked', 'true');
-    await page
-      .locator('div.fixed.inset-0 button')
-      .filter({ has: page.locator("svg path[d*='M6 18']") })
-      .first()
-      .click();
+    await expect
+      .poll(() => page.evaluate(() => window.localStorage.getItem('synx_smart_quick_add')))
+      .toBe('true');
+    await page.getByRole('button', { name: 'Close settings' }).click();
+    await expect(toggle).not.toBeVisible();
 
     await taskInput.fill('Pay rent tomorrow 3pm !high');
     await expect(page.locator('[data-testid="quick-add-chip"]')).toHaveCount(2);

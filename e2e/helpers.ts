@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Page, Response } from '@playwright/test';
 import { randomBytes } from 'crypto';
 import { WEB_VERSION } from '../web/app/constants/changelog';
 
@@ -97,4 +97,51 @@ export async function addTask(page: Page, text: string): Promise<void> {
     null,
     { timeout: 5000 },
   );
+}
+
+export function isFormIntentResponse(res: Response, intent: string): boolean {
+  if (res.request().method() !== 'POST') return false;
+  const postData = res.request().postData() ?? '';
+  return new URLSearchParams(postData).get('intent') === intent;
+}
+
+function isMatchingRevalidationGet(res: Response, path: string): boolean {
+  if (!res.ok() || res.request().method() !== 'GET') return false;
+  return new URL(res.url()).pathname === path;
+}
+
+/**
+ * Starts listening for the automatic `initTimeZone` POST and the subsequent
+ * React Router loader revalidation GET on the same `.data` path so tests do
+ * not open Profile Settings mid-revalidation (before `settings.timeZone` lands).
+ */
+export function startWaitingForInitTimeZone(page: Page): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    let initTzPath = '';
+    const cleanup = () => {
+      clearTimeout(timeout);
+      page.off('response', onResponse);
+    };
+    const timeout = setTimeout(() => {
+      cleanup();
+      reject(new Error('Timed out waiting for initTimeZone and loader revalidation'));
+    }, 15_000);
+
+    const finishOnResponse = (res: Response) => {
+      cleanup();
+      void res.finished().then((err) => (err ? reject(err) : resolve()), reject);
+    };
+
+    const onResponse = (res: Response) => {
+      if (!initTzPath) {
+        if (res.ok() && isFormIntentResponse(res, 'initTimeZone')) {
+          initTzPath = new URL(res.url()).pathname;
+        }
+        return;
+      }
+      if (isMatchingRevalidationGet(res, initTzPath)) finishOnResponse(res);
+    };
+
+    page.on('response', onResponse);
+  });
 }
