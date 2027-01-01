@@ -58,6 +58,14 @@ const getLocalDateString = (dateInput: Date | number = new Date()) => {
   return `${y}-${m}-${day}`;
 };
 
+const SCHEDULE_ACTIONS_ROW_BASE = {
+  flexDirection: 'row' as const,
+  flexWrap: 'wrap' as const,
+  alignItems: 'center' as const,
+  gap: 8,
+  marginBottom: 12,
+};
+
 export const CalendarScreen: React.FC<{
   listId: string;
   unscheduledCount?: number;
@@ -381,6 +389,9 @@ export const CalendarScreen: React.FC<{
     </View>
   );
 
+  const showScheduleActions = Boolean(loggedTodayBadge || onOpenUnscheduled);
+  const reserveFabColumn = canEdit && !isTwoPane && !isTabletop;
+
   const scheduleNode = (
     <>
       <View style={styles.scheduleHeader}>
@@ -391,47 +402,52 @@ export const CalendarScreen: React.FC<{
         >
           Schedule for {formatFriendlyDate(selectedDate)}
         </Text>
-        {loggedTodayBadge ? (
-          <View
-            style={[
-              styles.loggedTodayBadge,
-              { backgroundColor: `${theme.accent}22`, borderColor: `${theme.accent}44` },
-            ]}
-          >
-            <Text style={[styles.loggedTodayBadgeText, { color: theme.accent }]}>
-              {loggedTodayBadge}
-            </Text>
-          </View>
-        ) : null}
-        {onOpenUnscheduled ? (
-          <TouchableOpacity
-            testID="calendar-unscheduled-btn"
-            style={[
-              styles.unscheduledPill,
-              { backgroundColor: theme.cardBg, borderColor: theme.cardBorder },
-            ]}
-            onPress={() => {
-              triggerImpactHaptic(hapticsEnabled);
-              onOpenUnscheduled();
-            }}
-            accessibilityRole="button"
-            accessibilityLabel={
-              unscheduledCount != null
-                ? `Unscheduled tasks, ${unscheduledCount}`
-                : 'Unscheduled tasks'
-            }
-            hitSlop={8}
-          >
-            <Text
-              style={[styles.unscheduledPillText, { color: theme.textPrimary }]}
-              numberOfLines={1}
-              maxFontSizeMultiplier={1.25}
-            >
-              {unscheduledCount != null ? `Unscheduled (${unscheduledCount})` : 'Unscheduled'}
-            </Text>
-          </TouchableOpacity>
-        ) : null}
       </View>
+
+      {showScheduleActions ? (
+        <View style={[SCHEDULE_ACTIONS_ROW_BASE, { paddingRight: reserveFabColumn ? 72 : 0 }]}>
+          {loggedTodayBadge ? (
+            <View
+              style={[
+                styles.loggedTodayBadge,
+                { backgroundColor: `${theme.accent}22`, borderColor: `${theme.accent}44` },
+              ]}
+            >
+              <Text style={[styles.loggedTodayBadgeText, { color: theme.accent }]}>
+                {loggedTodayBadge}
+              </Text>
+            </View>
+          ) : null}
+          {onOpenUnscheduled ? (
+            <TouchableOpacity
+              testID="calendar-unscheduled-btn"
+              style={[
+                styles.unscheduledPill,
+                { backgroundColor: theme.cardBg, borderColor: theme.cardBorder },
+              ]}
+              onPress={() => {
+                triggerImpactHaptic(hapticsEnabled);
+                onOpenUnscheduled();
+              }}
+              accessibilityRole="button"
+              accessibilityLabel={
+                unscheduledCount != null
+                  ? `Unscheduled tasks, ${unscheduledCount}`
+                  : 'Unscheduled tasks'
+              }
+              hitSlop={8}
+            >
+              <Text
+                style={[styles.unscheduledPillText, { color: theme.textPrimary }]}
+                numberOfLines={1}
+                maxFontSizeMultiplier={1.25}
+              >
+                {unscheduledCount != null ? `Unscheduled (${unscheduledCount})` : 'Unscheduled'}
+              </Text>
+            </TouchableOpacity>
+          ) : null}
+        </View>
+      ) : null}
 
       {isError && !todos ? (
         <View style={styles.emptyContainer}>
@@ -613,7 +629,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    marginBottom: 12,
+    marginBottom: 8,
   },
   scheduleTitle: {
     fontSize: typography.md,
