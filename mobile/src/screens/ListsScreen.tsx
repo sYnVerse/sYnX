@@ -67,6 +67,7 @@ import {
 } from '../services/archivePreferences';
 import { loadRecoveredDraftCountsByList } from '../services/recoveredDraftStorage';
 import { syncAllWidgets } from '../services/widgetSync';
+import { useDeferredModalRequest } from '../hooks/useDeferredModalOpen';
 import { useListMutations } from '../hooks/useListMutations';
 import { isGoogleTasksActiveInCache, triggerGoogleTasksSync } from '../services/googleTasksSync';
 import { useTaskSortPreferences } from '../hooks/useTaskSortPreferences';
@@ -224,34 +225,15 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
     };
   }, [user?.userId]);
 
-  // Choosing which list a widget slot displays (from `synx://pick-widget-list?widget=...`).
-  const [handledPickRequestId, setHandledPickRequestId] = useState<number | null>(null);
-  if (pickWidgetListRequest && pickWidgetListRequest.id !== handledPickRequestId) {
-    setHandledPickRequestId(pickWidgetListRequest.id);
-    setWidgetPickerTarget(pickWidgetListRequest.widgetName);
-    setWidgetPickerSelection(getDefaultWidgetSelection(pickWidgetListRequest.widgetName));
-  }
-  useEffect(() => {
-    if (handledPickRequestId === null) return undefined;
-    onPickWidgetListHandled?.();
-    if (!widgetPickerTarget) return undefined;
-    let cancelled = false;
-    void getWidgetSelection(widgetPickerTarget, user?.userId).then((sel) => {
-      if (!cancelled) setWidgetPickerSelection(sel);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [handledPickRequestId, onPickWidgetListHandled, user?.userId, widgetPickerTarget]);
+  const [widgetPickerOpenId, setWidgetPickerOpenId] = useState<number | null>(null);
 
-  const [handledNewListRequestId, setHandledNewListRequestId] = useState<number | null>(null);
-  if (newListRequestId && newListRequestId !== handledNewListRequestId) {
-    setHandledNewListRequestId(newListRequestId);
-    setModalVisible(true);
-  }
-  useEffect(() => {
-    if (handledNewListRequestId !== null) onNewListRequestHandled?.();
-  }, [handledNewListRequestId, onNewListRequestHandled]);
+  useDeferredModalRequest({
+    requestId: newListRequestId,
+    onOpen: () => {
+      setModalVisible(true);
+    },
+    onHandled: onNewListRequestHandled,
+  });
 
   const [handledShowArchivedRequestId, setHandledShowArchivedRequestId] = useState<number | null>(
     null,
@@ -352,6 +334,30 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
       return res.data.lists;
     },
   });
+
+  // Choosing which list a widget slot displays (from `synx://pick-widget-list?widget=...`).
+  const listsSettled = !isLoading && (lists !== undefined || isError);
+  useDeferredModalRequest({
+    requestId: pickWidgetListRequest?.id,
+    ready: listsSettled,
+    onOpen: () => {
+      if (!pickWidgetListRequest) return;
+      setWidgetPickerTarget(pickWidgetListRequest.widgetName);
+      setWidgetPickerSelection(getDefaultWidgetSelection(pickWidgetListRequest.widgetName));
+      setWidgetPickerOpenId(pickWidgetListRequest.id);
+    },
+    onHandled: onPickWidgetListHandled,
+  });
+  useEffect(() => {
+    if (!widgetPickerTarget || widgetPickerOpenId === null) return undefined;
+    let cancelled = false;
+    void getWidgetSelection(widgetPickerTarget, user?.userId).then((sel) => {
+      if (!cancelled) setWidgetPickerSelection(sel);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.userId, widgetPickerTarget, widgetPickerOpenId]);
 
   const { data: archivedListsData = [], refetch: refetchArchivedLists } = useQuery({
     queryKey: ['lists', 'archived'],

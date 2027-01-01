@@ -1,8 +1,8 @@
 import { useEffect, useRef } from 'react';
-import { AppState, type AppStateStatus } from 'react-native';
 import type { TodoItem } from '../shared';
+import { MODAL_OPEN_DEFER_MS, scheduleAfterAppActiveAndFrame } from './useDeferredModalOpen';
 
-export const OPEN_TASK_MODAL_DEFER_MS = 16;
+export const OPEN_TASK_MODAL_DEFER_MS = MODAL_OPEN_DEFER_MS;
 
 export interface OpenTaskRequestInput {
   id: number;
@@ -51,67 +51,6 @@ function getPendingOpenRequest({
   return { id: requestId, taskId: requestTaskId };
 }
 
-function scheduleAfterFrame(
-  callback: () => void,
-  registerCancel: (cancel: () => void) => void,
-): void {
-  let cancelled = false;
-  let rafId: number | null = null;
-  let timerId: ReturnType<typeof setTimeout> | null = null;
-
-  const startTimer = () => {
-    if (cancelled) return;
-    timerId = setTimeout(() => {
-      timerId = null;
-      if (!cancelled) callback();
-    }, OPEN_TASK_MODAL_DEFER_MS);
-  };
-
-  registerCancel(() => {
-    cancelled = true;
-    if (rafId !== null && typeof cancelAnimationFrame === 'function') {
-      cancelAnimationFrame(rafId);
-      rafId = null;
-    }
-    if (timerId !== null) {
-      clearTimeout(timerId);
-      timerId = null;
-    }
-  });
-
-  if (typeof requestAnimationFrame === 'function') {
-    rafId = requestAnimationFrame(() => {
-      rafId = null;
-      startTimer();
-    });
-    return;
-  }
-  startTimer();
-}
-
-function runWhenAppActive(onActive: () => void): () => void {
-  if (AppState.currentState === 'active') {
-    onActive();
-    return () => {};
-  }
-
-  let settled = false;
-  const sub = AppState.addEventListener('change', (nextState: AppStateStatus) => {
-    if (settled) return;
-    if (nextState !== 'active') return;
-    settled = true;
-    sub.remove();
-    onActive();
-  });
-
-  return () => {
-    if (!settled) {
-      settled = true;
-      sub.remove();
-    }
-  };
-}
-
 interface ScheduleDeferredOpenArgs {
   pending: PendingOpenRequest;
   canOpen: boolean;
@@ -139,31 +78,14 @@ function scheduleDeferredOpen({
     return undefined;
   }
 
-  let cancelled = false;
-  let cancelScheduled = () => {};
-
-  const commit = () => {
-    if (cancelled) return;
+  return scheduleAfterAppActiveAndFrame(() => {
     if (!isCurrentList()) return;
     if (isHandled(pending.id)) return;
     markHandled(pending.id);
     const latestTask = resolveTask(pending.taskId);
     if (latestTask) onOpenTask(latestTask);
     onHandled?.();
-  };
-
-  const cancelWait = runWhenAppActive(() => {
-    if (cancelled) return;
-    scheduleAfterFrame(commit, (cancel) => {
-      cancelScheduled = cancel;
-    });
-  });
-
-  return () => {
-    cancelled = true;
-    cancelWait();
-    cancelScheduled();
-  };
+  }, OPEN_TASK_MODAL_DEFER_MS);
 }
 
 /**

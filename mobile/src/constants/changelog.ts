@@ -6,6 +6,17 @@ export { MOBILE_APP_VERSION, MOBILE_VERSION };
 export const MOBILE_CHANGELOG: ReleaseNote[] = [
   {
     version: MOBILE_VERSION,
+    date: '2027-01-01',
+    title: "What's new?",
+    changes: [
+      {
+        type: 'FIX',
+        text: "Fixed widget '+ Add', 'More lists in sYnX...', and 'New list' deep-link sheets glitching when launched from the Android home screen.",
+      },
+    ],
+  },
+  {
+    version: 'v5.11.2',
     date: '2026-12-31',
     title: "What's new?",
     changes: [
