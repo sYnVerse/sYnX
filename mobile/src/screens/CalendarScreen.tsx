@@ -420,7 +420,7 @@ export const CalendarScreen: React.FC<{
                 ? `Unscheduled tasks, ${unscheduledCount}`
                 : 'Unscheduled tasks'
             }
-            hitSlop={6}
+            hitSlop={8}
           >
             <Text
               style={[styles.unscheduledPillText, { color: theme.textPrimary }]}

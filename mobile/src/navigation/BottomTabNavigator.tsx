@@ -602,7 +602,7 @@ const MainAppContent: React.FC<BottomTabNavigatorProps> = ({ onNavigationReady }
       onOpenUnscheduled: () => {
         setActiveTimeInsights(false);
         setActiveSmartView('unscheduled');
-        handleTabSwitch('lists');
+        switchToTab('lists');
       },
       setSettingsDirty,
       setSettingsActions,
@@ -627,6 +627,7 @@ const MainAppContent: React.FC<BottomTabNavigatorProps> = ({ onNavigationReady }
       selectOwnedOrOtherList,
       settingsResetCount,
       smartViews,
+      switchToTab,
       width,
     ],
   );

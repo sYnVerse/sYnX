@@ -13,6 +13,10 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
         type: 'FIX',
         text: 'Fixed scrolling overlap and visual glitches in the Edit Task sheet and other bottom sheets on Android, including when opening a task from a home screen widget.',
       },
+      {
+        type: 'FIX',
+        text: 'Fixed the Calendar "Unscheduled" shortcut occasionally failing to open the Unscheduled view right after switching tabs.',
+      },
     ],
   },
   {
