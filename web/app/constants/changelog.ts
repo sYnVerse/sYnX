@@ -1,10 +1,21 @@
 import type { ReleaseNote } from '@synx/shared/changelog';
 
-export const WEB_VERSION = 'v7.9.4';
+export const WEB_VERSION = 'v7.9.5';
 
 export const WEB_CHANGELOG: ReleaseNote[] = [
   {
     version: WEB_VERSION,
+    date: '2026-12-31',
+    title: "What's new?",
+    changes: [
+      {
+        type: 'FIX',
+        text: 'Fixed Profile Settings showing a blank Home time zone or an unexpected unsaved-changes prompt when opened right after signing in.',
+      },
+    ],
+  },
+  {
+    version: 'v7.9.4',
     date: '2026-12-30',
     title: "What's new?",
     changes: [
