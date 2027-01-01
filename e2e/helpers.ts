@@ -121,6 +121,11 @@ export function startWaitingForInitTimeZone(page: Page): Promise<void> {
     const cleanup = () => {
       clearTimeout(timeout);
       page.off('response', onResponse);
+      page.off('close', onClose);
+    };
+    const onClose = () => {
+      cleanup();
+      resolve();
     };
     const timeout = setTimeout(() => {
       cleanup();
@@ -143,5 +148,6 @@ export function startWaitingForInitTimeZone(page: Page): Promise<void> {
     };
 
     page.on('response', onResponse);
+    page.once('close', onClose);
   });
 }
