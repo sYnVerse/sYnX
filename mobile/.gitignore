@@ -1,10 +1,13 @@
-modules/
+node_modules/
 .expo/
 dist/
 google-services.json
-*.apk
-*.aab
+*.jks
+*.keystore
 credentials.json
 credentials/
 /android/
 wear/build/
+wear/.gradle/
+modules/*/android/build/
+modules/*/android/.gradle/
