@@ -305,6 +305,10 @@ vi.mock('@react-native-async-storage/async-storage', () => ({
   default: mocks.asyncStorage,
 }));
 vi.mock('react-native', () => ({
+  AppState: {
+    currentState: 'active',
+    addEventListener: vi.fn(() => ({ remove: vi.fn() })),
+  },
   Platform: { OS: 'android' },
   View: mocks.View,
   Text: mocks.Text,
@@ -582,6 +586,48 @@ describe('listViewPreferences section collapse persistence (#462)', () => {
   });
 });
 
+function assertDeferredWidgetPickerOpens(
+  renderListsScreen: (overrides?: Partial<Parameters<typeof ListsScreen>[0]>) => unknown,
+) {
+  vi.useFakeTimers();
+  const rafQueue: FrameRequestCallback[] = [];
+  vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+    rafQueue.push(cb);
+    return rafQueue.length;
+  });
+  vi.stubGlobal('cancelAnimationFrame', vi.fn());
+  try {
+    mocks.resetHooks();
+    const pendingTree = renderListsScreen({
+      pickWidgetListRequest: { id: 1, widgetName: 'PinnedListWidget' },
+    });
+    const pendingSheet = findFirst(
+      pendingTree,
+      (n) => typeof n.type === 'function' && n.type.name === 'WidgetListPickerSheet',
+    );
+    expect(pendingSheet?.props.visible).toBe(false);
+
+    mocks.flushEffects();
+    expect(rafQueue).toHaveLength(1);
+    for (const cb of rafQueue.splice(0)) cb(0);
+    vi.advanceTimersByTime(16);
+
+    const pickerTree = renderListsScreen({
+      pickWidgetListRequest: { id: 1, widgetName: 'PinnedListWidget' },
+    });
+    const pickerSheet = findFirst(
+      pickerTree,
+      (n) => typeof n.type === 'function' && n.type.name === 'WidgetListPickerSheet',
+    );
+    expect(pickerSheet).not.toBeNull();
+    expect(pickerSheet?.props.visible).toBe(true);
+    expect(pickerSheet?.props.widgetName).toBe('PinnedListWidget');
+  } finally {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+}
+
 describe('ListsScreen decluttered menu rows & collapsible sections (#462)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -767,21 +813,8 @@ describe('ListsScreen decluttered menu rows & collapsible sections (#462)', () =
     invokeProp(insightsRow, 'onPress');
     expect(onSelectTimeInsights).toHaveBeenCalledWith(false);
 
-    // Widget list picker sheet opens from generalized pickWidgetListRequest
-    mocks.resetHooks();
-    void renderListsScreen({
-      pickWidgetListRequest: { id: 1, widgetName: 'PinnedListWidget' },
-    });
-    const pickerTree = renderListsScreen({
-      pickWidgetListRequest: { id: 1, widgetName: 'PinnedListWidget' },
-    });
-    const pickerSheet = findFirst(
-      pickerTree,
-      (n) => typeof n.type === 'function' && n.type.name === 'WidgetListPickerSheet',
-    );
-    expect(pickerSheet).not.toBeNull();
-    expect(pickerSheet?.props.visible).toBe(true);
-    expect(pickerSheet?.props.widgetName).toBe('PinnedListWidget');
+    // Widget list picker sheet opens deferred from generalized pickWidgetListRequest
+    assertDeferredWidgetPickerOpens(renderListsScreen);
 
     // Active search renders GlobalSearchResults instead of SectionList
     mocks.resetHooks();

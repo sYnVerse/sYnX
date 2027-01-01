@@ -98,6 +98,7 @@ import { useListMutations } from '../hooks/useListMutations';
 import { isGoogleTasksActiveInCache, triggerGoogleTasksSync } from '../services/googleTasksSync';
 import { useTaskMutations } from '../hooks/useTaskMutations';
 import { useModalDraftRecovery } from '../hooks/useModalDraftRecovery';
+import { useDeferredModalRequest } from '../hooks/useDeferredModalOpen';
 import { useDeferredOpenTaskRequest } from '../hooks/useDeferredOpenTaskRequest';
 import { useTaskSelection } from '../hooks/useTaskSelection';
 import { syncActiveList, syncAllWidgets } from '../services/widgetSync';
@@ -393,27 +394,26 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
   };
 
   // Open the new task form for a widget or quick-add request once the list has
-  // loaded (or failed). Done during render (React's "adjust state when a prop
-  // changes" pattern), then the parent is told in an effect that it was used up.
-  const [handledNewTaskId, setHandledNewTaskId] = useState<number | null>(null);
+  // loaded (or failed) and the app is active past the post-resume frame.
   const [activeNewTaskPrefill, setActiveNewTaskPrefill] = useState<{
     text?: string;
     priority?: PriorityLevel;
     dueDate?: string;
   } | null>(null);
   const listMetaSettled = !listMetaLoading && (!!listMeta || listMetaIsError);
-  if (newTaskRequestId && newTaskRequestId !== handledNewTaskId && listMetaSettled) {
-    setHandledNewTaskId(newTaskRequestId);
-    if (listMeta && canEdit) {
+  useDeferredModalRequest({
+    requestId: newTaskRequestId,
+    ready: listMetaSettled,
+    canOpen: Boolean(listMeta && canEdit),
+    scopeKey: listId,
+    onOpen: () => {
       setEditingTask(null);
       setCreatingSubtaskForParent(null);
       setActiveNewTaskPrefill(newTaskPrefill ?? null);
       setModalVisible(true);
-    }
-  }
-  React.useEffect(() => {
-    if (handledNewTaskId !== null) onNewTaskRequestHandled?.();
-  }, [handledNewTaskId, onNewTaskRequestHandled]);
+    },
+    onHandled: onNewTaskRequestHandled,
+  });
 
   const accessError = listMetaIsError ? classifyListMetaError(listMetaError) : null;
 

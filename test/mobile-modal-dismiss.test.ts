@@ -176,6 +176,7 @@ const mocks = vi.hoisted(() => {
     Minus: IconStub,
     Clock: IconStub,
     Check: IconStub,
+    Search: IconStub,
     Pencil: IconStub,
     GripVertical: IconStub,
     Archive: IconStub,
@@ -340,6 +341,7 @@ import { CalendarAccessSoftAsk } from '../mobile/src/components/CalendarAccessSo
 import { NotificationSoftAsk } from '../mobile/src/components/NotificationSoftAsk';
 import { TaskModal } from '../mobile/src/components/TaskModal';
 import { EditListModal } from '../mobile/src/components/EditListModal';
+import { WidgetListPickerSheet } from '../mobile/src/components/WidgetListPickerSheet';
 import { WishlistItemModal } from '../mobile/src/components/WishlistItemModal';
 import { ChangelogModal } from '../mobile/src/components/ChangelogModal';
 import { WelcomeTutorialModal } from '../mobile/src/components/WelcomeTutorialModal';
@@ -1019,5 +1021,30 @@ describe('Android modal layout, clipping, and elevation', () => {
         flattenStyle(el.props.style).backgroundColor === mocks.theme.surface,
     );
     expect(editListFooter).not.toBeNull();
+  });
+
+  it('WidgetListPickerSheet uses flush bottom-sheet corners and clips ScrollView on Android', () => {
+    mocks.reactNative.Platform.OS = 'android';
+    mocks.resetHookState();
+    mocks.beginRender();
+    const tree = expandTree(
+      WidgetListPickerSheet({
+        visible: true,
+        widgetName: 'PinnedListWidget',
+        lists: [sampleList],
+        selection: { selectedMode: 'auto', selectedChangedAt: 0 },
+        onSelect: vi.fn(),
+        onClose: vi.fn(),
+      }),
+      mobileModalStop,
+    );
+    const shell = findFirst(tree, (el) => el.type === MobileModal);
+    expect(shell).not.toBeNull();
+    const cardStyle = flattenStyle(shell!.props.contentStyle);
+    expect(cardStyle.borderTopLeftRadius).toBe(20);
+    expect(cardStyle.borderTopRightRadius).toBe(20);
+    expect(cardStyle.borderRadius).toBeUndefined();
+    expect(cardStyle.borderBottomWidth).toBe(0);
+    expect(cardStyle.overflow).toBe('hidden');
   });
 });

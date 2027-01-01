@@ -304,8 +304,10 @@ export const WidgetListPickerSheet: React.FC<WidgetListPickerSheetProps> = ({
 
 const styles = StyleSheet.create({
   modalCard: {
-    borderRadius: 20,
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
     borderWidth: 1,
+    borderBottomWidth: 0,
     paddingHorizontal: spacing.lg,
     paddingTop: spacing.lg,
     maxHeight: '80%',
