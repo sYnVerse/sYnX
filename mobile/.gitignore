@@ -1,4 +1,4 @@
-node_modules/
+modules/
 .expo/
 dist/
 google-services.json
@@ -7,3 +7,4 @@ google-services.json
 credentials.json
 credentials/
 /android/
+wear/build/
