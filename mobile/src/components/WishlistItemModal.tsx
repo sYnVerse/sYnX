@@ -7,6 +7,7 @@ import {
   ScrollView,
   Image,
   ActivityIndicator,
+  Platform,
   StyleSheet,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -208,6 +209,7 @@ const WishlistItemModalContent: React.FC<Omit<WishlistItemModalProps, 'visible'>
       onRequestClose={onClose}
       contentStyle={[
         styles.sheetContent,
+        Platform.OS === 'android' ? styles.androidNoElevation : styles.sheetElevation,
         {
           backgroundColor: theme.surface,
           borderColor: theme.cardBorder,
@@ -215,7 +217,13 @@ const WishlistItemModalContent: React.FC<Omit<WishlistItemModalProps, 'visible'>
         },
       ]}
     >
-      <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+      <ScrollView
+        style={styles.scrollBody}
+        overScrollMode="never"
+        nestedScrollEnabled
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+      >
         <Text style={[styles.modalTitle, { color: theme.textPrimary }]}>
           {editingItem ? 'Edit Gift' : 'Add Gift'}
         </Text>
@@ -369,7 +377,9 @@ const WishlistItemModalContent: React.FC<Omit<WishlistItemModalProps, 'visible'>
         {validationError ? (
           <Text style={[styles.errorText, { color: theme.danger }]}>{validationError}</Text>
         ) : null}
+      </ScrollView>
 
+      <View style={[styles.footer, { backgroundColor: theme.surface }]}>
         <View style={styles.actions}>
           <TouchableOpacity style={styles.cancelBtn} onPress={onClose}>
             <Text style={[styles.cancelText, { color: theme.textMuted }]}>Cancel</Text>
@@ -385,7 +395,7 @@ const WishlistItemModalContent: React.FC<Omit<WishlistItemModalProps, 'visible'>
             <Text style={styles.saveText}>{editingItem ? 'Save Gift' : 'Add Gift'}</Text>
           </TouchableOpacity>
         </View>
-      </ScrollView>
+      </View>
     </MobileModal>
   );
 };
@@ -414,7 +424,20 @@ const styles = StyleSheet.create({
     padding: spacing.lg,
     borderWidth: 1,
     maxHeight: '90%',
+    overflow: 'hidden',
+  },
+  sheetElevation: {
     elevation: 10,
+  },
+  androidNoElevation: {
+    elevation: 0,
+  },
+  scrollBody: {
+    flexShrink: 1,
+    overflow: 'hidden',
+  },
+  footer: {
+    flexShrink: 0,
   },
   modalTitle: {
     fontSize: typography.lg,

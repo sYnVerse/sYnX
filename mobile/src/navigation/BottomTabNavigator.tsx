@@ -54,10 +54,10 @@ import {
   SettingsTabScreen,
   TasksTabScreen,
   useUnsavedSettingsBackGuard,
-  type NavigatorShellContextValue,
 } from './TabShellScreens';
 import { fetchOrCreateActiveListId, useActiveListResolution } from './useActiveListResolution';
 import { useDeepLinkRouting } from './useDeepLinkRouting';
+import { useNavigatorShellValue } from './useNavigatorShellValue';
 import { useUpdatePrompts, type SettingsDirtyActions } from './useUpdatePrompts';
 
 export { navigationRef, type RootTabParamList, type TabRouteName } from './navigationRoutes';
@@ -542,94 +542,31 @@ const MainAppContent: React.FC<BottomTabNavigatorProps> = ({ onNavigationReady }
     [handleTabSwitch, settingsBadge],
   );
 
-  const shellValue = useMemo<NavigatorShellContextValue>(
-    () => ({
-      activeTab,
-      activeListId: activeListId ?? '',
-      width,
-      isTwoPane,
-      paneGap,
-      hasActiveTimer: runningTimers.length > 0,
-      activeSmartView,
-      onSelectSmartView: setActiveSmartView,
-      activeTimeInsights,
-      onSelectTimeInsights: setActiveTimeInsights,
-      selectOwnedOrOtherList,
-      onOpenTaskFromLists: (listId, taskId) => {
-        clearListsSubViews();
-        selectOwnedOrOtherList(listId);
-        deepLinks.setOpenTaskRequest({ id: Date.now(), listId, taskId });
-      },
-      pickWidgetListRequest: deepLinks.pickWidgetListRequest,
-      clearPickWidgetListRequest: deepLinks.clearPickWidgetListRequest,
-      listsSearchQueryRequest: deepLinks.listsSearchQueryRequest,
-      clearListsSearchQueryRequest: deepLinks.clearListsSearchQueryRequest,
-      newListRequestId: deepLinks.newListRequestId,
-      clearNewListRequest: deepLinks.clearNewListRequest,
-      onCreateNewList: () => {
-        clearListsSubViews();
-        handleTabSwitch('lists');
-        deepLinks.requestNewListDeferred();
-      },
-      showArchivedRequestId: deepLinks.showArchivedRequestId,
-      clearShowArchivedRequest: deepLinks.clearShowArchivedRequest,
-      smartViewGroups: smartViews.groups,
-      subtasksByParentId: smartViews.subtasksByParentId,
-      smartViewsLoading: smartViews.isLoading,
-      smartViewNowMs: smartViews.nowMs,
-      smartViewTimeZone: smartViews.timeZone,
-      unscheduledCount: smartViews.counts.unscheduled,
-      onToggleSmartComplete: (task) => void smartViews.toggleComplete(task),
-      onToggleSmartTimer: (task) => void smartViews.toggleTimer(task),
-      onRescheduleOverdue: (target) => void smartViews.rescheduleOverdue(target),
-      isReschedulingOverdue: smartViews.isReschedulingOverdue,
-      onQuickSchedule: (task, target) => void smartViews.quickScheduleTask(task, target),
-      quickSchedulingIds: smartViews.quickSchedulingIds,
-      availableSmartViewLists,
-      editingSmartTask,
-      setEditingSmartTask,
-      onSaveSmartEditedTask: async (task, payload) => {
-        await smartViews.saveEditedTask(task, payload);
-      },
-      newTaskRequest: deepLinks.newTaskRequest,
-      clearNewTaskRequest: deepLinks.clearNewTaskRequest,
-      openTaskRequest: deepLinks.openTaskRequest,
-      clearOpenTaskRequest: deepLinks.clearOpenTaskRequest,
-      onGoToMyLists: goToMyLists,
-      handleTabSwitch,
-      calendarDateRequest: deepLinks.calendarDateRequest,
-      clearCalendarDateRequest: deepLinks.clearCalendarDateRequest,
-      onOpenUnscheduled: () => {
-        setActiveTimeInsights(false);
-        setActiveSmartView('unscheduled');
-        handleTabSwitch('lists');
-      },
-      setSettingsDirty,
-      setSettingsActions,
-      settingsResetCount,
-      settingsSectionRequest: deepLinks.settingsSectionRequest,
-      clearSettingsSectionRequest: deepLinks.clearSettingsSectionRequest,
-    }),
-    [
-      activeListId,
-      activeSmartView,
-      activeTab,
-      activeTimeInsights,
-      availableSmartViewLists,
-      clearListsSubViews,
-      deepLinks,
-      editingSmartTask,
-      goToMyLists,
-      handleTabSwitch,
-      isTwoPane,
-      paneGap,
-      runningTimers.length,
-      selectOwnedOrOtherList,
-      settingsResetCount,
-      smartViews,
-      width,
-    ],
-  );
+  const shellValue = useNavigatorShellValue({
+    activeTab,
+    activeListId,
+    width,
+    isTwoPane,
+    paneGap,
+    runningTimersCount: runningTimers.length,
+    activeSmartView,
+    setActiveSmartView,
+    activeTimeInsights,
+    setActiveTimeInsights,
+    selectOwnedOrOtherList,
+    clearListsSubViews,
+    deepLinks,
+    handleTabSwitch,
+    switchToTab,
+    smartViews,
+    availableSmartViewLists,
+    editingSmartTask,
+    setEditingSmartTask,
+    goToMyLists,
+    setSettingsDirty,
+    setSettingsActions,
+    settingsResetCount,
+  });
 
   if (isLoading) return <LoadingGate />;
 

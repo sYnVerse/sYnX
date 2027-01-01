@@ -378,6 +378,7 @@ const mocks = vi.hoisted(() => {
 });
 
 const screenProps = {
+  calendar: null as Record<string, any> | null,
   lists: null as Record<string, any> | null,
   tasks: null as Record<string, any> | null,
 };
@@ -646,7 +647,12 @@ vi.mock('../mobile/src/screens/TasksScreen', () => ({
     return null;
   },
 }));
-vi.mock('../mobile/src/screens/CalendarScreen', () => ({ CalendarScreen: () => null }));
+vi.mock('../mobile/src/screens/CalendarScreen', () => ({
+  CalendarScreen: (props: Record<string, any>) => {
+    screenProps.calendar = props;
+    return null;
+  },
+}));
 vi.mock('../mobile/src/screens/ListsScreen', () => ({
   ListsScreen: (props: Record<string, any>) => {
     screenProps.lists = props;
@@ -783,6 +789,7 @@ describe('BottomTabNavigator Settings hub reset on tab exit (#562)', () => {
     mocks.backHandlers.length = 0;
     mocks.settingsPropsLog.length = 0;
     mocks.latestSettingsProps.current = null;
+    screenProps.calendar = null;
     screenProps.lists = null;
     screenProps.tasks = null;
     mocks.linkingListeners.length = 0;
@@ -993,5 +1000,41 @@ describe('BottomTabNavigator Settings hub reset on tab exit (#562)', () => {
     screenProps.tasks!.onCreateList();
     await flushAsync();
     expect(screenProps.lists!.newListRequestId).toBeGreaterThan(firstReqId);
+  });
+
+  it('opens Unscheduled and switches to Lists even when onOpenUnscheduled runs with a stale activeTab="lists" closure (#643)', async () => {
+    await openTimeInsightsOnLists();
+
+    // Capture onOpenUnscheduled while activeTab is still 'lists'.
+    const staleOpenUnscheduled = screenProps.calendar!.onOpenUnscheduled;
+    expect(typeof staleOpenUnscheduled).toBe('function');
+
+    // Simulate route moving to calendar before CalendarScreen receives an updated closure.
+    mocks.nav.routeStack = ['tasks', 'lists', 'calendar'];
+    mocks.nav.navRef.navigate.mockClear();
+
+    staleOpenUnscheduled();
+    await flushAsync();
+
+    expect(mocks.nav.navRef.navigate).toHaveBeenCalledWith('lists');
+    expect(currentRoute()).toBe('lists');
+    expect(screenProps.lists!.activeTimeInsights).toBe(false);
+    expect(screenProps.lists!.activeSmartView).toBe('unscheduled');
+  });
+
+  it('switches from Calendar to Lists with Unscheduled active when tapping onOpenUnscheduled (#643)', async () => {
+    await mountNavigator();
+    await tapTab('Lists');
+    await tapTab('Calendar');
+    expect(currentRoute()).toBe('calendar');
+    mocks.nav.navRef.navigate.mockClear();
+
+    screenProps.calendar!.onOpenUnscheduled();
+    await flushAsync();
+
+    expect(mocks.nav.navRef.navigate).toHaveBeenCalledWith('lists');
+    expect(currentRoute()).toBe('lists');
+    expect(screenProps.lists!.activeTimeInsights).toBe(false);
+    expect(screenProps.lists!.activeSmartView).toBe('unscheduled');
   });
 });

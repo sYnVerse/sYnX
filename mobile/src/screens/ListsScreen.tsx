@@ -823,6 +823,7 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
       onRequestClose={onClose}
       contentStyle={[
         styles.sheetContent,
+        Platform.OS === 'android' ? styles.androidNoElevation : styles.sheetElevation,
         {
           backgroundColor: theme.surface,
           borderColor: theme.cardBorder,
@@ -1954,8 +1955,10 @@ export const ListsScreen: React.FC<ListsScreenProps> = ({
                   </TouchableOpacity>
                 ) : (
                   <ScrollView
-                    style={{ maxHeight: 360 }}
+                    style={{ maxHeight: 360, flexShrink: 1, overflow: 'hidden' }}
                     contentContainerStyle={{ paddingBottom: 8 }}
+                    overScrollMode="never"
+                    nestedScrollEnabled
                   >
                     {activityEntries.length === 0 ? (
                       <Text
@@ -2251,7 +2254,13 @@ const styles = StyleSheet.create({
     padding: spacing.lg,
     borderWidth: 1,
     maxHeight: '88%',
+    overflow: 'hidden',
+  },
+  sheetElevation: {
     elevation: 10,
+  },
+  androidNoElevation: {
+    elevation: 0,
   },
   modalTitle: {
     fontSize: typography.lg,

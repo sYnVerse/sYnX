@@ -277,6 +277,16 @@ vi.mock('@expo/ui/community/datetime-picker', () => ({
 vi.mock('../mobile/src/api/client', () => ({
   apiClient: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() },
 }));
+vi.mock('../mobile/src/api/callMobileApi', () => ({
+  callMobileApi: vi.fn(),
+}));
+vi.mock('../mobile/src/services/wishlistClientUnfurl', () => ({
+  unfurlWishlistUrlClient: vi.fn(),
+}));
+vi.mock('../mobile/src/utils/clipboard', () => ({
+  copyToClipboard: vi.fn().mockResolvedValue(true),
+  readFromClipboard: vi.fn().mockResolvedValue(''),
+}));
 vi.mock('../mobile/src/context/ThemeContext', () => ({
   useTheme: () => ({
     theme: mocks.theme,
@@ -330,6 +340,7 @@ import { CalendarAccessSoftAsk } from '../mobile/src/components/CalendarAccessSo
 import { NotificationSoftAsk } from '../mobile/src/components/NotificationSoftAsk';
 import { TaskModal } from '../mobile/src/components/TaskModal';
 import { EditListModal } from '../mobile/src/components/EditListModal';
+import { WishlistItemModal } from '../mobile/src/components/WishlistItemModal';
 import { ChangelogModal } from '../mobile/src/components/ChangelogModal';
 import { WelcomeTutorialModal } from '../mobile/src/components/WelcomeTutorialModal';
 import {
@@ -404,7 +415,19 @@ const sampleList: TodoList = {
   isOwner: true,
 };
 
+function flattenStyle(style: unknown): Record<string, unknown> {
+  if (!style || typeof style !== 'object') return {};
+  if (Array.isArray(style)) {
+    return style.reduce<Record<string, unknown>>(
+      (acc, entry) => ({ ...acc, ...flattenStyle(entry) }),
+      {},
+    );
+  }
+  return isRecord(style) ? { ...style } : {};
+}
+
 beforeEach(() => {
+  mocks.reactNative.Platform.OS = 'ios';
   mocks.resetHookState();
   resetAppAlertsForTest();
 });
@@ -838,5 +861,163 @@ describe('mobile modal wiring', () => {
       (el) => el.props.accessibilityRole === 'radio' && JSON.stringify(el).includes('Shopping'),
     );
     expect(shoppingRadio?.props.accessibilityState).toEqual({ selected: true });
+  });
+});
+
+describe('Android modal layout, clipping, and elevation', () => {
+  const mobileModalStop = new Set<unknown>([MobileModal]);
+
+  it('MobileModal uses padding KeyboardAvoidingView, matches navigationBarTranslucent, and clips sheet content on Android', () => {
+    mocks.reactNative.Platform.OS = 'android';
+    const { tree } = renderModal({
+      presentation: 'sheet',
+      statusBarTranslucent: true,
+      contentStyle: { backgroundColor: '#1E293B' },
+    });
+    const modal = toEl(tree);
+    expect(modal.props.statusBarTranslucent).toBe(true);
+    expect(modal.props.navigationBarTranslucent).toBe(true);
+
+    const kav = findFirst(tree, (el) => el.type === KeyboardAvoidingView);
+    expect(kav).not.toBeNull();
+    expect(kav!.props.behavior).toBe('padding');
+
+    const sheetWrapper = findFirst(
+      kav,
+      (el) => el.type === View && flattenStyle(el.props.style).backgroundColor === '#1E293B',
+    );
+    expect(sheetWrapper).not.toBeNull();
+    expect(flattenStyle(sheetWrapper!.props.style).overflow).toBe('hidden');
+
+    const nonTranslucent = toEl(
+      renderModal({
+        presentation: 'sheet',
+        statusBarTranslucent: false,
+      }).tree,
+    );
+    expect(nonTranslucent.props.navigationBarTranslucent).toBe(false);
+  });
+
+  it('TaskModal clips ScrollView, disables Android overscroll/elevation, and pins footer on an opaque surface', () => {
+    mocks.reactNative.Platform.OS = 'android';
+    mocks.resetHookState();
+    mocks.beginRender();
+    const tree = expandTree(
+      TaskModal({
+        visible: true,
+        isEditing: true,
+        taskId: sampleTask.id,
+        initialText: sampleTask.text,
+        onClose: vi.fn(),
+        onSave: vi.fn(),
+        onDelete: vi.fn(),
+      }),
+      mobileModalStop,
+    );
+
+    const shell = findFirst(tree, (el) => el.type === MobileModal);
+    expect(shell).not.toBeNull();
+    const containerStyle = flattenStyle(shell!.props.contentStyle);
+    expect(containerStyle.overflow).toBe('hidden');
+    expect(containerStyle.elevation).toBe(0);
+
+    const scrollView = findFirst(tree, (el) => el.type === mocks.reactNative.ScrollView);
+    expect(scrollView).not.toBeNull();
+    expect(scrollView!.props.overScrollMode).toBe('never');
+    expect(scrollView!.props.nestedScrollEnabled).toBe(true);
+    const scrollStyle = flattenStyle(scrollView!.props.style);
+    expect(scrollStyle.flexShrink).toBe(1);
+    expect(scrollStyle.overflow).toBe('hidden');
+
+    const footer = findFirst(
+      tree,
+      (el) =>
+        el.type === View &&
+        flattenStyle(el.props.style).flexShrink === 0 &&
+        flattenStyle(el.props.style).backgroundColor === mocks.theme.surface &&
+        findFirst(el, (c) => c.props.accessibilityLabel === 'Cancel') !== null &&
+        findFirst(el, (c) => c.props.accessibilityLabel === 'Save task') !== null &&
+        findFirst(el, (c) => c.props.accessibilityLabel === 'Delete task') !== null,
+    );
+    expect(footer).not.toBeNull();
+  });
+
+  it('WishlistItemModal clips ScrollView, drops Android elevation, and pins footer outside ScrollView', () => {
+    mocks.reactNative.Platform.OS = 'android';
+    mocks.resetHookState();
+    mocks.beginRender();
+    const wishlistTree = expandTree(
+      WishlistItemModal({
+        visible: true,
+        editingItem: sampleTask,
+        onClose: vi.fn(),
+        onSave: vi.fn(),
+      }),
+      mobileModalStop,
+    );
+    const wishlistShell = findFirst(wishlistTree, (el) => el.type === MobileModal);
+    expect(wishlistShell).not.toBeNull();
+    expect(flattenStyle(wishlistShell!.props.contentStyle).overflow).toBe('hidden');
+    expect(flattenStyle(wishlistShell!.props.contentStyle).elevation).toBe(0);
+
+    const wishlistScroll = findFirst(
+      wishlistTree,
+      (el) => el.type === mocks.reactNative.ScrollView,
+    );
+    expect(wishlistScroll).not.toBeNull();
+    expect(wishlistScroll!.props.overScrollMode).toBe('never');
+    expect(wishlistScroll!.props.nestedScrollEnabled).toBe(true);
+    expect(flattenStyle(wishlistScroll!.props.style).flexShrink).toBe(1);
+    expect(flattenStyle(wishlistScroll!.props.style).overflow).toBe('hidden');
+    // Footer actions must sit outside the ScrollView on an opaque surface.
+    expect(
+      findFirst(
+        wishlistScroll,
+        (el) => el.type === mocks.reactNative.Text && el.props.children === 'Save Gift',
+      ),
+    ).toBeNull();
+    const wishlistFooter = findFirst(
+      wishlistTree,
+      (el) =>
+        el.type === View &&
+        flattenStyle(el.props.style).flexShrink === 0 &&
+        flattenStyle(el.props.style).backgroundColor === mocks.theme.surface,
+    );
+    expect(wishlistFooter).not.toBeNull();
+  });
+
+  it('EditListModal clips ScrollView, drops Android elevation, and uses an opaque fixed footer', () => {
+    mocks.reactNative.Platform.OS = 'android';
+    mocks.resetHookState();
+    mocks.beginRender();
+    const editListTree = expandTree(
+      EditListModal({
+        visible: true,
+        list: sampleList,
+        onClose: vi.fn(),
+      }),
+      mobileModalStop,
+    );
+    const editListShell = findFirst(editListTree, (el) => el.type === MobileModal);
+    expect(editListShell).not.toBeNull();
+    expect(flattenStyle(editListShell!.props.contentStyle).overflow).toBe('hidden');
+    expect(flattenStyle(editListShell!.props.contentStyle).elevation).toBe(0);
+    const editListScroll = findFirst(
+      editListTree,
+      (el) => el.type === mocks.reactNative.ScrollView && el.props.horizontal !== true,
+    );
+    expect(editListScroll).not.toBeNull();
+    expect(editListScroll!.props.overScrollMode).toBe('never');
+    expect(editListScroll!.props.nestedScrollEnabled).toBe(true);
+    expect(flattenStyle(editListScroll!.props.style).flexShrink).toBe(1);
+    expect(flattenStyle(editListScroll!.props.style).overflow).toBe('hidden');
+    const editListFooter = findFirst(
+      editListTree,
+      (el) =>
+        el.type === View &&
+        flattenStyle(el.props.style).flexShrink === 0 &&
+        flattenStyle(el.props.style).backgroundColor === mocks.theme.surface,
+    );
+    expect(editListFooter).not.toBeNull();
   });
 });

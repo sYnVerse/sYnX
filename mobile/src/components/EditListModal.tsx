@@ -6,6 +6,7 @@ import {
   TextInput,
   ScrollView,
   Switch,
+  Platform,
   StyleSheet,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -125,6 +126,7 @@ const EditListContent: React.FC<EditListContentProps> = ({ list, onClose, onSucc
       onRequestClose={requestClose}
       contentStyle={[
         styles.sheetContent,
+        Platform.OS === 'android' ? styles.androidNoElevation : styles.sheetElevation,
         {
           backgroundColor: theme.surface,
           borderColor: theme.cardBorder,
@@ -134,67 +136,100 @@ const EditListContent: React.FC<EditListContentProps> = ({ list, onClose, onSucc
     >
       <Text style={[styles.modalTitle, { color: theme.textPrimary }]}>Edit List Details</Text>
 
-      <Text style={[styles.label, { color: theme.textMuted }]}>Category Tag</Text>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.catRow}>
-        <TouchableOpacity
-          accessibilityRole="radio"
-          accessibilityState={{ selected: editCategory === null }}
-          style={[
-            styles.catBtn,
-            { backgroundColor: theme.inputBg, borderColor: theme.inputBorder },
-            editCategory === null && {
-              backgroundColor: theme.accent + '22',
-              borderColor: theme.accent,
-            },
-          ]}
-          onPress={() => {
-            triggerImpactHaptic(hapticsEnabled);
-            setEditCategory(null);
-          }}
+      <ScrollView
+        style={styles.scrollBody}
+        overScrollMode="never"
+        nestedScrollEnabled
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+      >
+        <Text style={[styles.label, { color: theme.textMuted }]}>Category Tag</Text>
+        <ScrollView
+          horizontal
+          overScrollMode="never"
+          showsHorizontalScrollIndicator={false}
+          style={styles.catRow}
         >
-          <Text
+          <TouchableOpacity
+            accessibilityRole="radio"
+            accessibilityState={{ selected: editCategory === null }}
             style={[
-              styles.catName,
-              { color: editCategory === null ? theme.accent : theme.textMuted },
+              styles.catBtn,
+              { backgroundColor: theme.inputBg, borderColor: theme.inputBorder },
+              editCategory === null && {
+                backgroundColor: theme.accent + '22',
+                borderColor: theme.accent,
+              },
             ]}
+            onPress={() => {
+              triggerImpactHaptic(hapticsEnabled);
+              setEditCategory(null);
+            }}
           >
-            None
-          </Text>
-        </TouchableOpacity>
-        {PRESET_CATEGORIES.map((cat) => {
-          const isSel = editCategory?.name === cat.name;
-          return (
-            <TouchableOpacity
-              key={cat.name}
-              accessibilityRole="radio"
-              accessibilityState={{ selected: isSel }}
+            <Text
               style={[
-                styles.catBtn,
-                { backgroundColor: theme.inputBg, borderColor: theme.inputBorder },
-                isSel && {
-                  backgroundColor: theme.accent + '22',
-                  borderColor: theme.accent,
-                },
+                styles.catName,
+                { color: editCategory === null ? theme.accent : theme.textMuted },
               ]}
-              onPress={() => {
-                triggerImpactHaptic(hapticsEnabled);
-                setEditCategory(cat);
-                if (cat.name === 'Wishlist' && !editIsWishlist) {
-                  setEditIsWishlist(true);
-                  setEditHideClaims(true);
-                }
-              }}
             >
-              {cat.emoji ? <Text style={styles.catEmoji}>{cat.emoji}</Text> : null}
-              <Text style={[styles.catName, { color: isSel ? theme.accent : theme.textSecondary }]}>
-                {cat.name}
-              </Text>
-            </TouchableOpacity>
-          );
-        })}
-      </ScrollView>
+              None
+            </Text>
+          </TouchableOpacity>
+          {PRESET_CATEGORIES.map((cat) => {
+            const isSel = editCategory?.name === cat.name;
+            return (
+              <TouchableOpacity
+                key={cat.name}
+                accessibilityRole="radio"
+                accessibilityState={{ selected: isSel }}
+                style={[
+                  styles.catBtn,
+                  { backgroundColor: theme.inputBg, borderColor: theme.inputBorder },
+                  isSel && {
+                    backgroundColor: theme.accent + '22',
+                    borderColor: theme.accent,
+                  },
+                ]}
+                onPress={() => {
+                  triggerImpactHaptic(hapticsEnabled);
+                  setEditCategory(cat);
+                  if (cat.name === 'Wishlist' && !editIsWishlist) {
+                    setEditIsWishlist(true);
+                    setEditHideClaims(true);
+                  }
+                }}
+              >
+                {cat.emoji ? <Text style={styles.catEmoji}>{cat.emoji}</Text> : null}
+                <Text
+                  style={[styles.catName, { color: isSel ? theme.accent : theme.textSecondary }]}
+                >
+                  {cat.name}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
 
-      {editCategory?.name === 'Custom' && (
+        {editCategory?.name === 'Custom' && (
+          <TextInput
+            style={[
+              styles.input,
+              {
+                backgroundColor: theme.inputBg,
+                borderColor: theme.inputBorder,
+                color: theme.textPrimary,
+              },
+            ]}
+            placeholder="Category name (e.g., Finance, Gym)"
+            placeholderTextColor={theme.textMuted}
+            value={editCustomCategoryText}
+            onChangeText={setEditCustomCategoryText}
+            maxLength={30}
+            returnKeyType="next"
+          />
+        )}
+
+        <Text style={[styles.label, { color: theme.textMuted }]}>List Name</Text>
         <TextInput
           style={[
             styles.input,
@@ -204,140 +239,135 @@ const EditListContent: React.FC<EditListContentProps> = ({ list, onClose, onSucc
               color: theme.textPrimary,
             },
           ]}
-          placeholder="Category name (e.g., Finance, Gym)"
+          value={editName}
+          onChangeText={setEditName}
+          placeholder="List Name"
           placeholderTextColor={theme.textMuted}
-          value={editCustomCategoryText}
-          onChangeText={setEditCustomCategoryText}
-          maxLength={30}
-          returnKeyType="next"
+          autoFocus
+          onSubmitEditing={handleUpdateList}
+          returnKeyType="done"
         />
-      )}
 
-      <Text style={[styles.label, { color: theme.textMuted }]}>List Name</Text>
-      <TextInput
-        style={[
-          styles.input,
-          {
-            backgroundColor: theme.inputBg,
-            borderColor: theme.inputBorder,
-            color: theme.textPrimary,
-          },
-        ]}
-        value={editName}
-        onChangeText={setEditName}
-        placeholder="List Name"
-        placeholderTextColor={theme.textMuted}
-        autoFocus
-        onSubmitEditing={handleUpdateList}
-        returnKeyType="done"
-      />
+        <Text style={[styles.label, { color: theme.textMuted }]}>Sort Tasks By (This List)</Text>
+        <ScrollView
+          horizontal
+          overScrollMode="never"
+          showsHorizontalScrollIndicator={false}
+          style={styles.catRow}
+        >
+          {listSortOptions.map((opt) => {
+            const isSel = editSortOverride === opt.value;
+            return (
+              <TouchableOpacity
+                key={opt.value}
+                accessibilityRole="radio"
+                accessibilityState={{ selected: isSel }}
+                style={[
+                  styles.catBtn,
+                  { backgroundColor: theme.inputBg, borderColor: theme.inputBorder },
+                  isSel && {
+                    backgroundColor: theme.accent + '22',
+                    borderColor: theme.accent,
+                  },
+                ]}
+                onPress={() => {
+                  triggerImpactHaptic(hapticsEnabled);
+                  setEditSortOverride(opt.value);
+                }}
+              >
+                <Text
+                  style={[styles.catName, { color: isSel ? theme.accent : theme.textSecondary }]}
+                >
+                  {opt.label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
 
-      <Text style={[styles.label, { color: theme.textMuted }]}>Sort Tasks By (This List)</Text>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.catRow}>
-        {listSortOptions.map((opt) => {
-          const isSel = editSortOverride === opt.value;
-          return (
-            <TouchableOpacity
-              key={opt.value}
-              accessibilityRole="radio"
-              accessibilityState={{ selected: isSel }}
-              style={[
-                styles.catBtn,
-                { backgroundColor: theme.inputBg, borderColor: theme.inputBorder },
-                isSel && {
-                  backgroundColor: theme.accent + '22',
-                  borderColor: theme.accent,
-                },
-              ]}
-              onPress={() => {
-                triggerImpactHaptic(hapticsEnabled);
-                setEditSortOverride(opt.value);
-              }}
-            >
-              <Text style={[styles.catName, { color: isSel ? theme.accent : theme.textSecondary }]}>
-                {opt.label}
-              </Text>
-            </TouchableOpacity>
-          );
-        })}
-      </ScrollView>
-
-      <View
-        style={[
-          styles.wishlistBox,
-          { backgroundColor: theme.inputBg, borderColor: theme.inputBorder },
-        ]}
-      >
-        <View style={styles.switchRow}>
-          <View style={{ flex: 1, paddingRight: 10 }}>
-            <Text style={[styles.switchTitle, { color: theme.textPrimary }]}>🎁 Wishlist Mode</Text>
-            <Text style={[styles.switchSub, { color: theme.textMuted }]}>
-              Independent of category tag.
-            </Text>
-          </View>
-          <Switch
-            value={editIsWishlist}
-            onValueChange={(val) => {
-              setEditIsWishlist(val);
-              if (val) {
-                setEditHideClaims(true);
-                const hasCategory =
-                  (editCategory !== null && editCategory.name !== 'Custom') ||
-                  editCustomCategoryText.trim().length > 0;
-                if (!hasCategory) {
-                  const wishlistCat = PRESET_CATEGORIES.find((c) => c.name === 'Wishlist');
-                  if (wishlistCat) {
-                    setEditCategory(wishlistCat);
-                    setEditCustomCategoryText('');
-                  }
-                }
-              }
-            }}
-            trackColor={{ true: theme.accent }}
-          />
-        </View>
-        {editIsWishlist ? (
-          <View
-            style={[
-              styles.switchRow,
-              {
-                borderTopWidth: StyleSheet.hairlineWidth,
-                borderTopColor: theme.cardBorder,
-                paddingTop: 10,
-                marginTop: 10,
-              },
-            ]}
-          >
+        <View
+          style={[
+            styles.wishlistBox,
+            { backgroundColor: theme.inputBg, borderColor: theme.inputBorder },
+          ]}
+        >
+          <View style={styles.switchRow}>
             <View style={{ flex: 1, paddingRight: 10 }}>
-              <Text style={[styles.switchTitle, { color: theme.textPrimary }]}>Surprise Mode</Text>
+              <Text style={[styles.switchTitle, { color: theme.textPrimary }]}>
+                🎁 Wishlist Mode
+              </Text>
               <Text style={[styles.switchSub, { color: theme.textMuted }]}>
-                Hide claimed gifts from me.
+                Independent of category tag.
               </Text>
             </View>
             <Switch
-              value={editHideClaims}
-              onValueChange={setEditHideClaims}
+              value={editIsWishlist}
+              onValueChange={(val) => {
+                setEditIsWishlist(val);
+                if (val) {
+                  setEditHideClaims(true);
+                  const hasCategory =
+                    (editCategory !== null && editCategory.name !== 'Custom') ||
+                    editCustomCategoryText.trim().length > 0;
+                  if (!hasCategory) {
+                    const wishlistCat = PRESET_CATEGORIES.find((c) => c.name === 'Wishlist');
+                    if (wishlistCat) {
+                      setEditCategory(wishlistCat);
+                      setEditCustomCategoryText('');
+                    }
+                  }
+                }
+              }}
               trackColor={{ true: theme.accent }}
             />
           </View>
-        ) : null}
-      </View>
+          {editIsWishlist ? (
+            <View
+              style={[
+                styles.switchRow,
+                {
+                  borderTopWidth: StyleSheet.hairlineWidth,
+                  borderTopColor: theme.cardBorder,
+                  paddingTop: 10,
+                  marginTop: 10,
+                },
+              ]}
+            >
+              <View style={{ flex: 1, paddingRight: 10 }}>
+                <Text style={[styles.switchTitle, { color: theme.textPrimary }]}>
+                  Surprise Mode
+                </Text>
+                <Text style={[styles.switchSub, { color: theme.textMuted }]}>
+                  Hide claimed gifts from me.
+                </Text>
+              </View>
+              <Switch
+                value={editHideClaims}
+                onValueChange={setEditHideClaims}
+                trackColor={{ true: theme.accent }}
+              />
+            </View>
+          ) : null}
+        </View>
+      </ScrollView>
 
-      <View style={styles.modalActions}>
-        <TouchableOpacity style={styles.cancelBtn} onPress={requestClose}>
-          <Text style={[styles.cancelBtnText, { color: theme.textMuted }]}>Cancel</Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={[
-            styles.createBtn,
-            { backgroundColor: theme.accent },
-            !editName.trim() && { opacity: 0.5 },
-          ]}
-          onPress={handleUpdateList}
-          disabled={!editName.trim()}
-        >
-          <Text style={styles.createBtnText}>Save</Text>
-        </TouchableOpacity>
+      <View style={[styles.footer, { backgroundColor: theme.surface }]}>
+        <View style={styles.modalActions}>
+          <TouchableOpacity style={styles.cancelBtn} onPress={requestClose}>
+            <Text style={[styles.cancelBtnText, { color: theme.textMuted }]}>Cancel</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[
+              styles.createBtn,
+              { backgroundColor: theme.accent },
+              !editName.trim() && { opacity: 0.5 },
+            ]}
+            onPress={handleUpdateList}
+            disabled={!editName.trim()}
+          >
+            <Text style={styles.createBtnText}>Save</Text>
+          </TouchableOpacity>
+        </View>
       </View>
     </MobileModal>
   );
@@ -361,7 +391,20 @@ const styles = StyleSheet.create({
     padding: spacing.lg,
     borderWidth: 1,
     maxHeight: '88%',
+    overflow: 'hidden',
+  },
+  sheetElevation: {
     elevation: 10,
+  },
+  androidNoElevation: {
+    elevation: 0,
+  },
+  scrollBody: {
+    flexShrink: 1,
+    overflow: 'hidden',
+  },
+  footer: {
+    flexShrink: 0,
   },
   modalTitle: {
     fontSize: typography.lg,

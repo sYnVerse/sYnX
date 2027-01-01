@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { View, Text, TouchableOpacity, Switch, StyleSheet, Share } from 'react-native';
+import { View, Text, TouchableOpacity, Switch, StyleSheet, Share, Platform } from 'react-native';
 import { skipToken, useQuery } from '@tanstack/react-query';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Lock, Eye, Users, Copy, Check } from 'lucide-react-native';
@@ -207,6 +207,7 @@ export const ShareListModal: React.FC<ShareListModalProps> = ({
       onRequestClose={onClose}
       contentStyle={[
         styles.sheetContent,
+        Platform.OS === 'android' ? styles.androidNoElevation : styles.sheetElevation,
         {
           backgroundColor: theme.surface,
           borderColor: theme.cardBorder,
@@ -395,7 +396,13 @@ const styles = StyleSheet.create({
     padding: spacing.lg,
     borderWidth: 1,
     maxHeight: '88%',
+    overflow: 'hidden',
+  },
+  sheetElevation: {
     elevation: 10,
+  },
+  androidNoElevation: {
+    elevation: 0,
   },
   modalTitle: {
     fontSize: typography.lg,

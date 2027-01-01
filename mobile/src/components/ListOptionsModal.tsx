@@ -1,5 +1,5 @@
 import React from 'react';
-import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import {
   Archive,
   ArchiveRestore,
@@ -108,6 +108,7 @@ export const ListOptionsModal: React.FC<ListOptionsModalProps> = ({
       dismissAccessibilityLabel="Dismiss list options"
       contentStyle={[
         styles.modalCard,
+        Platform.OS === 'android' ? styles.androidNoElevation : styles.modalElevation,
         {
           backgroundColor: theme.surface,
           borderColor: theme.cardBorder,
@@ -140,6 +141,8 @@ export const ListOptionsModal: React.FC<ListOptionsModalProps> = ({
       <ScrollView
         style={styles.sectionsScroll}
         contentContainerStyle={styles.sectionsContent}
+        overScrollMode="never"
+        nestedScrollEnabled
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
       >
@@ -243,14 +246,16 @@ export const ListOptionsModal: React.FC<ListOptionsModalProps> = ({
         ) : null}
       </ScrollView>
 
-      <TouchableOpacity
-        style={styles.cancelBtn}
-        onPress={onClose}
-        accessibilityRole="button"
-        accessibilityLabel="Close list options"
-      >
-        <Text style={[styles.cancelBtnText, { color: theme.textMuted }]}>Close</Text>
-      </TouchableOpacity>
+      <View style={[styles.footer, { backgroundColor: theme.surface }]}>
+        <TouchableOpacity
+          style={styles.cancelBtn}
+          onPress={onClose}
+          accessibilityRole="button"
+          accessibilityLabel="Close list options"
+        >
+          <Text style={[styles.cancelBtnText, { color: theme.textMuted }]}>Close</Text>
+        </TouchableOpacity>
+      </View>
     </MobileModal>
   );
 };
@@ -262,10 +267,16 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     paddingHorizontal: spacing.lg,
     paddingTop: spacing.lg,
+    overflow: 'hidden',
     shadowOffset: { width: 0, height: -4 },
     shadowOpacity: 0.15,
     shadowRadius: 14,
+  },
+  modalElevation: {
     elevation: 8,
+  },
+  androidNoElevation: {
+    elevation: 0,
   },
   modalTitle: {
     fontSize: typography.xl,
@@ -278,7 +289,12 @@ const styles = StyleSheet.create({
   },
   sectionsScroll: {
     maxHeight: 460,
+    flexShrink: 1,
+    overflow: 'hidden',
     marginBottom: spacing.sm,
+  },
+  footer: {
+    flexShrink: 0,
   },
   sectionsContent: {
     gap: spacing.md,

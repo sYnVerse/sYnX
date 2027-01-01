@@ -5,7 +5,6 @@ import {
   TouchableOpacity,
   StyleSheet,
   KeyboardAvoidingView,
-  Platform,
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
@@ -212,7 +211,7 @@ export function MobileModal({
     <>
       {dismissControl}
       {isSheet ? (
-        <View style={contentStyle}>{children}</View>
+        <View style={[styles.sheetContent, contentStyle]}>{children}</View>
       ) : (
         <View style={[styles.centerContent, contentStyle]}>{children}</View>
       )}
@@ -226,6 +225,7 @@ export function MobileModal({
       animationType={isSheet ? 'slide' : 'fade'}
       transparent
       statusBarTranslucent={statusBarTranslucent}
+      navigationBarTranslucent={statusBarTranslucent}
       onRequestClose={handleRequestClose}
       onDismiss={onDismiss}
     >
@@ -236,7 +236,7 @@ export function MobileModal({
             isSheet ? styles.sheetOverlay : styles.centerOverlay,
             { backgroundColor: overlayBg },
           ]}
-          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          behavior="padding"
         >
           {body}
         </KeyboardAvoidingView>
@@ -269,6 +269,9 @@ const styles = StyleSheet.create({
   },
   dismiss: {
     flex: 1,
+  },
+  sheetContent: {
+    overflow: 'hidden',
   },
   centerContent: {
     width: '100%',

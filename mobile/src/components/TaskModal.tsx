@@ -880,6 +880,8 @@ export const TaskModal: React.FC<TaskModalProps> = ({
           </View>
           <ScrollView
             style={styles.subModalScroll}
+            overScrollMode="never"
+            nestedScrollEnabled
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
           >
@@ -1108,6 +1110,8 @@ export const TaskModal: React.FC<TaskModalProps> = ({
           <ScrollView
             style={styles.subModalScroll}
             contentContainerStyle={styles.subModalOptionsList}
+            overScrollMode="never"
+            nestedScrollEnabled
             keyboardShouldPersistTaps="handled"
             accessibilityRole="radiogroup"
             accessibilityLabel="Move to list"
@@ -1166,6 +1170,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
       dismissAccessibilityLabel="Dismiss task editor"
       contentStyle={[
         styles.modalContainer,
+        Platform.OS === 'android' ? styles.androidNoElevation : styles.modalElevation,
         {
           backgroundColor: theme.surface,
           borderColor: theme.cardBorder,
@@ -1239,7 +1244,13 @@ export const TaskModal: React.FC<TaskModalProps> = ({
           </TouchableOpacity>
         ) : null}
       </View>
-      <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
+      <ScrollView
+        style={styles.scrollBody}
+        overScrollMode="never"
+        nestedScrollEnabled
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+      >
         {hasConflictUI && (
           <View
             testID="task-modal-conflict-banner"
@@ -1976,66 +1987,68 @@ export const TaskModal: React.FC<TaskModalProps> = ({
         )}
       </ScrollView>
 
-      <View style={styles.actions}>
-        <TouchableOpacity
-          style={styles.cancelButton}
-          onPress={requestClose}
-          disabled={saving}
-          accessibilityRole="button"
-          accessibilityLabel="Cancel"
-        >
-          <Text style={[styles.cancelText, { color: theme.textMuted }]}>Cancel</Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={[
-            styles.saveButton,
-            { backgroundColor: theme.accent, opacity: saveDisabled ? 0.6 : 1 },
-          ]}
-          onPress={() => {
-            handleSave(Date.now());
-          }}
-          disabled={saveDisabled}
-          accessibilityRole="button"
-          accessibilityLabel={
-            isSubtask
-              ? isEditing
-                ? 'Save subtask'
-                : 'Create subtask'
-              : isEditing
-                ? 'Save task'
-                : 'Create task'
-          }
-          accessibilityState={{ disabled: saveDisabled, busy: saving }}
-        >
-          {saving ? (
-            <ActivityIndicator color="#FFFFFF" size="small" />
-          ) : (
-            <Text style={styles.saveText}>{isSubtask ? 'Save Subtask' : 'Save Task'}</Text>
-          )}
-        </TouchableOpacity>
-      </View>
+      <View style={[styles.footer, { backgroundColor: theme.surface }]}>
+        <View style={styles.actions}>
+          <TouchableOpacity
+            style={styles.cancelButton}
+            onPress={requestClose}
+            disabled={saving}
+            accessibilityRole="button"
+            accessibilityLabel="Cancel"
+          >
+            <Text style={[styles.cancelText, { color: theme.textMuted }]}>Cancel</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[
+              styles.saveButton,
+              { backgroundColor: theme.accent, opacity: saveDisabled ? 0.6 : 1 },
+            ]}
+            onPress={() => {
+              handleSave(Date.now());
+            }}
+            disabled={saveDisabled}
+            accessibilityRole="button"
+            accessibilityLabel={
+              isSubtask
+                ? isEditing
+                  ? 'Save subtask'
+                  : 'Create subtask'
+                : isEditing
+                  ? 'Save task'
+                  : 'Create task'
+            }
+            accessibilityState={{ disabled: saveDisabled, busy: saving }}
+          >
+            {saving ? (
+              <ActivityIndicator color="#FFFFFF" size="small" />
+            ) : (
+              <Text style={styles.saveText}>{isSubtask ? 'Save Subtask' : 'Save Task'}</Text>
+            )}
+          </TouchableOpacity>
+        </View>
 
-      {isEditing && onDelete ? (
-        <TouchableOpacity
-          style={[
-            styles.deleteButton,
-            { borderColor: theme.danger + '44', backgroundColor: theme.danger + '11' },
-          ]}
-          onPress={async () => {
-            triggerHaptic();
-            onClose();
-            await onDelete();
-          }}
-          disabled={saving}
-          accessibilityRole="button"
-          accessibilityLabel={isSubtask ? 'Delete subtask' : 'Delete task'}
-        >
-          <Trash2 size={16} color={theme.danger} />
-          <Text style={[styles.deleteButtonText, { color: theme.danger }]}>
-            {isSubtask ? 'Delete Subtask' : 'Delete Task'}
-          </Text>
-        </TouchableOpacity>
-      ) : null}
+        {isEditing && onDelete ? (
+          <TouchableOpacity
+            style={[
+              styles.deleteButton,
+              { borderColor: theme.danger + '44', backgroundColor: theme.danger + '11' },
+            ]}
+            onPress={async () => {
+              triggerHaptic();
+              onClose();
+              await onDelete();
+            }}
+            disabled={saving}
+            accessibilityRole="button"
+            accessibilityLabel={isSubtask ? 'Delete subtask' : 'Delete task'}
+          >
+            <Trash2 size={16} color={theme.danger} />
+            <Text style={[styles.deleteButtonText, { color: theme.danger }]}>
+              {isSubtask ? 'Delete Subtask' : 'Delete Task'}
+            </Text>
+          </TouchableOpacity>
+        ) : null}
+      </View>
 
       {renderMoveListSheet()}
       {renderQuickRemindersModal()}
@@ -2056,10 +2069,23 @@ const styles = StyleSheet.create({
     padding: spacing.lg,
     maxHeight: '85%',
     borderWidth: 1,
+    overflow: 'hidden',
     shadowOffset: { width: 0, height: -4 },
     shadowOpacity: 0.2,
     shadowRadius: 16,
+  },
+  modalElevation: {
     elevation: 10,
+  },
+  androidNoElevation: {
+    elevation: 0,
+  },
+  scrollBody: {
+    flexShrink: 1,
+    overflow: 'hidden',
+  },
+  footer: {
+    flexShrink: 0,
   },
   modalHeaderRow: {
     flexDirection: 'row',
@@ -2408,7 +2434,7 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 28,
     justifyContent: 'flex-end',
     zIndex: 20,
-    elevation: 20,
+    overflow: 'hidden',
   },
   subModalDismiss: {
     flex: 1,
@@ -2421,6 +2447,7 @@ const styles = StyleSheet.create({
     paddingTop: spacing.md,
     maxHeight: '100%',
     flexShrink: 1,
+    overflow: 'hidden',
   },
   subModalHeader: {
     flexDirection: 'row',
@@ -2435,6 +2462,8 @@ const styles = StyleSheet.create({
   },
   subModalScroll: {
     maxHeight: 320,
+    flexShrink: 1,
+    overflow: 'hidden',
   },
   subModalOptionsList: {
     gap: 8,

@@ -6,6 +6,21 @@ export { MOBILE_APP_VERSION, MOBILE_VERSION };
 export const MOBILE_CHANGELOG: ReleaseNote[] = [
   {
     version: MOBILE_VERSION,
+    date: '2026-12-31',
+    title: "What's new?",
+    changes: [
+      {
+        type: 'FIX',
+        text: 'Fixed scrolling overlap and visual glitches in the Edit Task sheet and other bottom sheets on Android, including when opening a task from a home screen widget.',
+      },
+      {
+        type: 'FIX',
+        text: 'Fixed the Calendar "Unscheduled" shortcut occasionally failing to open the Unscheduled view right after switching tabs.',
+      },
+    ],
+  },
+  {
+    version: 'v5.11.1',
     date: '2026-12-30',
     title: "What's new?",
     changes: [

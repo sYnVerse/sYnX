@@ -98,6 +98,7 @@ import { useListMutations } from '../hooks/useListMutations';
 import { isGoogleTasksActiveInCache, triggerGoogleTasksSync } from '../services/googleTasksSync';
 import { useTaskMutations } from '../hooks/useTaskMutations';
 import { useModalDraftRecovery } from '../hooks/useModalDraftRecovery';
+import { useDeferredOpenTaskRequest } from '../hooks/useDeferredOpenTaskRequest';
 import { useTaskSelection } from '../hooks/useTaskSelection';
 import { syncActiveList, syncAllWidgets } from '../services/widgetSync';
 import { useToast } from '../context/ToastContext';
@@ -499,7 +500,6 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
   }, [rawTodos, taskSortMode]);
 
   // Open a specific task requested via widget deep link once list and todos settle.
-  const [handledOpenTaskId, setHandledOpenTaskId] = useState<number | null>(null);
   const todosSettled = !isLoading && (rawTodos !== undefined || todosIsError);
 
   const { archiveSuggestionsEnabled, dismissedListIds } = useArchivePreferences();
@@ -620,27 +620,19 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
     !listMeta?.isArchived &&
     archiveSuggestionsEnabled &&
     !dismissedListIds.has(listId);
-  if (
-    openTaskRequest &&
-    !openTaskRequest.complete &&
-    openTaskRequest.id !== handledOpenTaskId &&
-    listMetaSettled &&
-    (listMetaIsError || todosSettled)
-  ) {
-    setHandledOpenTaskId(openTaskRequest.id);
-    if (listMeta && canEdit) {
-      const targetTask =
-        structuredTodos.find((t) => t.id === openTaskRequest.taskId) ??
-        rawTodos?.find((t) => t.id === openTaskRequest.taskId);
-      if (targetTask) {
-        setModalVisible(false);
-        setEditingTask(targetTask);
-      }
-    }
-  }
-  React.useEffect(() => {
-    if (handledOpenTaskId !== null) onOpenTaskRequestHandled?.();
-  }, [handledOpenTaskId, onOpenTaskRequestHandled]);
+  useDeferredOpenTaskRequest({
+    listId,
+    openTaskRequest,
+    ready: listMetaSettled && (listMetaIsError || todosSettled),
+    canOpen: Boolean(listMeta && canEdit),
+    resolveTask: (taskId) =>
+      structuredTodos.find((t) => t.id === taskId) ?? rawTodos?.find((t) => t.id === taskId),
+    onOpenTask: (targetTask) => {
+      setModalVisible(false);
+      setEditingTask(targetTask);
+    },
+    onHandled: onOpenTaskRequestHandled,
+  });
 
   const triggerImpactHaptic = React.useCallback(() => {
     if (hapticsEnabled && Platform.OS !== 'web') {
@@ -2810,7 +2802,12 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
             </Text>
           </TouchableOpacity>
         ) : (
-          <ScrollView style={styles.activityScroll} contentContainerStyle={{ paddingBottom: 16 }}>
+          <ScrollView
+            style={styles.activityScroll}
+            contentContainerStyle={{ paddingBottom: 16 }}
+            overScrollMode="never"
+            nestedScrollEnabled
+          >
             {activityEntries.length === 0 ? (
               <Text style={[styles.activityEmpty, { color: theme.textMuted }]}>
                 No activity yet on this list.
@@ -2873,14 +2870,16 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
             ) : null}
           </ScrollView>
         )}
-        <TouchableOpacity
-          style={[styles.activityCloseBtn, { backgroundColor: theme.accent }]}
-          onPress={closeActivity}
-          accessibilityRole="button"
-          accessibilityLabel="Close activity"
-        >
-          <Text style={styles.activityCloseText}>Close</Text>
-        </TouchableOpacity>
+        <View style={[styles.activityFooter, { backgroundColor: theme.surface }]}>
+          <TouchableOpacity
+            style={[styles.activityCloseBtn, { backgroundColor: theme.accent }]}
+            onPress={closeActivity}
+            accessibilityRole="button"
+            accessibilityLabel="Close activity"
+          >
+            <Text style={styles.activityCloseText}>Close</Text>
+          </TouchableOpacity>
+        </View>
       </MobileModal>
     </View>
   );
@@ -2983,6 +2982,7 @@ const styles = StyleSheet.create({
     paddingTop: spacing.md,
     paddingBottom: spacing.lg,
     maxHeight: '80%',
+    overflow: 'hidden',
   },
   activityTitle: {
     fontSize: typography.lg,
@@ -2996,6 +2996,11 @@ const styles = StyleSheet.create({
   },
   activityScroll: {
     maxHeight: 420,
+    flexShrink: 1,
+    overflow: 'hidden',
+  },
+  activityFooter: {
+    flexShrink: 0,
   },
   activityEmpty: {
     fontSize: typography.sm,

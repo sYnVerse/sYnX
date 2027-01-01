@@ -172,7 +172,9 @@ const PickerFooter: React.FC<PickerFooterProps> = ({
   const { theme } = useTheme();
   if (!onCreateList && !onOpenListsManager) return null;
   return (
-    <View style={[styles.footer, { borderTopColor: theme.cardBorder }]}>
+    <View
+      style={[styles.footer, { borderTopColor: theme.cardBorder, backgroundColor: theme.cardBg }]}
+    >
       {onCreateList ? (
         <TouchableOpacity
           testID="list-picker-new-list-btn"
@@ -247,6 +249,8 @@ const PickerListBody: React.FC<PickerListBodyProps> = ({
     <ScrollView
       style={styles.listScroll}
       contentContainerStyle={styles.listContent}
+      overScrollMode="never"
+      nestedScrollEnabled
       keyboardShouldPersistTaps="handled"
     >
       {hasResults ? (
@@ -397,6 +401,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     paddingTop: spacing.md,
     maxHeight: '80%',
+    overflow: 'hidden',
   },
   header: {
     flexDirection: 'row',
@@ -432,6 +437,8 @@ const styles = StyleSheet.create({
   },
   listScroll: {
     maxHeight: 340,
+    flexShrink: 1,
+    overflow: 'hidden',
   },
   listContent: {
     paddingBottom: spacing.sm,
@@ -477,6 +484,7 @@ const styles = StyleSheet.create({
     paddingVertical: 24,
   },
   footer: {
+    flexShrink: 0,
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 8,
