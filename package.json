@@ -15,6 +15,7 @@
     "postinstall": "node mobile/scripts/patch-expo-widgets.js",
     "build": "npm --workspace=web run build",
     "cf-typegen": "npm --workspace=backend run cf-typegen",
+    "changelog:check": "node scripts/check-developer-changelog.mjs",
     "check": "npm run typecheck && npm run build && node scripts/verify-react-compiler-bundle.mjs && wrangler deploy --dry-run --config web/build/server/wrangler.json",
     "db:migrate:local": "wrangler d1 migrations apply synx-db --local --config backend/wrangler.jsonc --persist-to backend/.wrangler/state",
     "deploy": "npm run build && wrangler d1 migrations apply synx-db --remote --config backend/wrangler.jsonc && wrangler deploy --config web/build/server/wrangler.json",

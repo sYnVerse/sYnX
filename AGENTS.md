@@ -51,6 +51,12 @@ Tests that import mobile/React Native code belong in `test/tsconfig.mobile.json`
 - **Minor (`1.x.0`)**: New MCP tools, optional parameters, new resources/prompts, or new supported MCP protocol versions.
 - **Major (`x.0.0`)**: Breaking tool renames, removed tools, or incompatible schema/auth changes.
 
+### Internal Developer Changelog
+
+- **Do not edit during normal PRs:** Feature, fix, chore, and refactor PRs must **not** edit `docs/developer-changelog.md` (avoids constant merge conflicts and pre-merge SHA guesses). Keep user-facing What's New files (`web/app/constants/changelog.ts`, `mobile/src/constants/changelog.ts`, `docs/mcp-changelog.md`) separate as usual.
+- **Sync in batches:** Update `docs/developer-changelog.md` only in dedicated sync/backfill PRs (e.g., weekly or after a release).
+- **Sync workflow:** Run `node scripts/check-developer-changelog.mjs` (or `npm run changelog:check`) to list every commit on `main` not yet recorded in `docs/developer-changelog.md` and verify zero cross-section duplicate SHAs. Record each unrecorded commit in plain language from its diff, grouped newest-first by Pacific calendar day (`America/Los_Angeles`, `YYYY-MM-DD`, no timezone suffix), tracking all four versioned surfaces (`Web`, `Mobile`, `Wear OS`, `MCP`) with surface prefixes (`Web`, `Mobile`, `Wear OS`, `MCP`, `Backend`, `Shared`, `CI`, `Docs`) and `### User-facing` / `### Internal` / `### Database` subsections (or `## YYYY-MM-DD — no version bump (<sha>)` with `Shipped without a What's New update.`).
+
 ## Database Schema (D1 Migrations)
 
 Schema lives in `backend/migrations/` (numbered SQL files, baseline `0000_baseline.sql`):

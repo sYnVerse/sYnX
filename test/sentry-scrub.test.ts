@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { resolveCronMonitorSlug, resolveServerSentryRelease } from '../backend/instrument.server';
 import {
   RESTRICTIVE_DATA_COLLECTION,
   isValidSentryUserId,
@@ -228,6 +229,19 @@ describe('sentry-scrub', () => {
       detail: '[Filtered] on https://synx.christran.io/x',
     });
 
+    const dbSpan = scrubSpan({
+      name: 'SELECT * FROM todos WHERE list_id = ?',
+      attributes: {
+        'db.query.text': 'SELECT * FROM todos WHERE list_id = ?',
+        'db.system.name': 'cloudflare-d1',
+        'db.query.parameter.0': 'list-secret-id',
+      },
+    });
+    expect(dbSpan.attributes).toEqual({
+      'db.query.text': 'SELECT * FROM todos WHERE list_id = ?',
+      'db.system.name': 'cloudflare-d1',
+    });
+
     const urlSpan = scrubSpan({
       name: 'GET https://synx.christran.io/api/lists?token=secret#frag',
     });
@@ -235,6 +249,24 @@ describe('sentry-scrub', () => {
       name: 'GET https://synx.christran.io/api/lists',
       attributes: {},
     });
+  });
+
+  it('resolves server Sentry release precedence and cron monitor slugs', () => {
+    const cfMeta = { id: 'cf-uuid-123', tag: '', timestamp: '' };
+    expect(
+      resolveServerSentryRelease(
+        { SENTRY_RELEASE: 'env-sha', CF_VERSION_METADATA: cfMeta },
+        'build-sha',
+      ),
+    ).toBe('env-sha');
+    expect(resolveServerSentryRelease({ CF_VERSION_METADATA: cfMeta }, 'build-sha')).toBe(
+      'build-sha',
+    );
+    expect(resolveServerSentryRelease({ CF_VERSION_METADATA: cfMeta }, undefined)).toBe(
+      'cf-uuid-123',
+    );
+    expect(resolveCronMonitorSlug('* * * * *')).toBe('synx-scheduled-minute');
+    expect(resolveCronMonitorSlug('0 0 * * *')).toBeUndefined();
   });
 
   it('preserves allowlisted MCP span metadata while stripping MCP payload attributes', () => {
