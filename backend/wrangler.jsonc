@@ -71,6 +71,9 @@
   // Previews are served on workers.dev, not christran.io, so they never get
   // the production sign-in cookies set on .christran.io.
   "previews": {
+    "vars": {
+      "SENTRY_ENVIRONMENT": "preview",
+    },
     "d1_databases": [
       {
         "binding": "DB",
