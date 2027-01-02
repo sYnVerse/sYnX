@@ -25,7 +25,7 @@ export const links: Route.LinksFunction = () => [
 ];
 
 const THEME_INIT_SCRIPT =
-  '(function(){var s=document.currentScript;var d=s&&s.getAttribute("data-default-theme");try{var t=localStorage.getItem("synx_theme")||d;if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){if(d)document.documentElement.setAttribute("data-theme",d);}})();';
+  '(function(){var s=document.currentScript;var d=s&&s.getAttribute("data-default-theme");var r=function(t){if(t==="system"){try{return window.matchMedia&&window.matchMedia("(prefers-color-scheme: light)").matches?"pastel":"midnight";}catch(e){return"midnight";}}return t;};try{var t=r(localStorage.getItem("synx_theme")||d);if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){var f=r(d);if(f)document.documentElement.setAttribute("data-theme",f);}})();';
 
 const JSON_LD_STRING = JSON.stringify(SOFTWARE_APPLICATION_JSON_LD);
 

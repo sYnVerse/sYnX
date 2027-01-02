@@ -1,12 +1,19 @@
 import { useSyncExternalStore } from 'react';
 
 export const CHRISTMAS_THEME_ID = 'christmas';
-// Temporary seasonal default — revert to "midnight" after the holidays.
-export const DEFAULT_WEB_THEME = CHRISTMAS_THEME_ID;
+export const SYSTEM_THEME_ID = 'system';
+export const DEFAULT_WEB_THEME = SYSTEM_THEME_ID;
 export const FESTIVE_ANIMATIONS_STORAGE_KEY = 'synx_festive_animations';
 
 export function resolveWebTheme(storedTheme: string | null | undefined): string {
   return storedTheme || DEFAULT_WEB_THEME;
+}
+
+export function resolveEffectiveWebTheme(theme: string, prefersDark: boolean): string {
+  if (theme === SYSTEM_THEME_ID) {
+    return prefersDark ? 'midnight' : 'pastel';
+  }
+  return theme;
 }
 
 export const WINTER_NIGHT_PALETTE = {
@@ -116,6 +123,30 @@ const subscribeDocumentHidden = (onStoreChange: () => void) => {
   document.addEventListener('visibilitychange', onStoreChange);
   return () => document.removeEventListener('visibilitychange', onStoreChange);
 };
+
+const subscribeDarkMode = (onStoreChange: () => void) => {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return () => {};
+  }
+  const mq = window.matchMedia('(prefers-color-scheme: dark)');
+  if (typeof mq.addEventListener === 'function') {
+    mq.addEventListener('change', onStoreChange);
+    return () => mq.removeEventListener('change', onStoreChange);
+  }
+  mq.addListener(onStoreChange);
+  return () => mq.removeListener(onStoreChange);
+};
+
+const getDarkModeSnapshot = () =>
+  typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+    ? !window.matchMedia('(prefers-color-scheme: light)').matches
+    : true;
+
+const getTrueServerSnapshot = () => true;
+
+export function usePrefersDarkMode(): boolean {
+  return useSyncExternalStore(subscribeDarkMode, getDarkModeSnapshot, getTrueServerSnapshot);
+}
 
 const getDocumentHiddenSnapshot = () => (typeof document !== 'undefined' ? document.hidden : false);
 

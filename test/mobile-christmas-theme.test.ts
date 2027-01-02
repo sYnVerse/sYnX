@@ -391,7 +391,7 @@ describe("Mobile Christmas ('Winter Night') theme (#467)", () => {
     expect(resolveThemeMode('christmas', 'dark')).toBe('dark');
   });
 
-  it('defaults to christmas mode when storage is empty and preserves explicit saved modes', async () => {
+  it('defaults to system mode when storage is empty and preserves explicit saved modes', async () => {
     mocks.storage.clear();
     mocks.appStateListeners.length = 0;
     mocks.reduceMotionListeners.length = 0;
@@ -400,7 +400,7 @@ describe("Mobile Christmas ('Winter Night') theme (#467)", () => {
     const { DEFAULT_THEME_MODE, ThemeProvider } = await vi.importActual<
       typeof import('../mobile/src/context/ThemeContext')
     >('../mobile/src/context/ThemeContext');
-    expect(DEFAULT_THEME_MODE).toBe('christmas');
+    expect(DEFAULT_THEME_MODE).toBe('system');
 
     const isRecord = (v: unknown): v is Record<string, unknown> =>
       typeof v === 'object' && v !== null;
@@ -422,32 +422,39 @@ describe("Mobile Christmas ('Winter Night') theme (#467)", () => {
     };
 
     let ctx = renderProvider();
-    expect(ctx.themeMode).toBe('christmas');
-    expect(ctx.isChristmasTheme).toBe(true);
-    for (let i = 0; i < 6; i++) {
-      await Promise.resolve();
-    }
-    ctx = renderProvider();
-    expect(ctx.themeMode).toBe('christmas');
-    expect(ctx.isChristmasTheme).toBe(true);
-
-    // Switching away persists cleanly
-    await callFn(ctx, 'setThemeMode', 'light');
-    expect(mocks.storage.get('SYNX_THEME_MODE')).toBe('light');
-    ctx = renderProvider();
-    expect(ctx.themeMode).toBe('light');
+    expect(ctx.themeMode).toBe('system');
     expect(ctx.isChristmasTheme).toBe(false);
-
-    // Explicitly saved "system" preference overrides the seasonal default
-    mocks.resetHooks();
-    mocks.storage.set('SYNX_THEME_MODE', 'system');
-    renderProvider();
     for (let i = 0; i < 6; i++) {
       await Promise.resolve();
     }
     ctx = renderProvider();
     expect(ctx.themeMode).toBe('system');
     expect(ctx.isChristmasTheme).toBe(false);
+
+    // Switching to Christmas persists cleanly
+    await callFn(ctx, 'setThemeMode', 'christmas');
+    expect(mocks.storage.get('SYNX_THEME_MODE')).toBe('christmas');
+    ctx = renderProvider();
+    expect(ctx.themeMode).toBe('christmas');
+    expect(ctx.isChristmasTheme).toBe(true);
+
+    // Switching to light persists cleanly
+    await callFn(ctx, 'setThemeMode', 'light');
+    expect(mocks.storage.get('SYNX_THEME_MODE')).toBe('light');
+    ctx = renderProvider();
+    expect(ctx.themeMode).toBe('light');
+    expect(ctx.isChristmasTheme).toBe(false);
+
+    // Explicitly saved "christmas" preference overrides the system default
+    mocks.resetHooks();
+    mocks.storage.set('SYNX_THEME_MODE', 'christmas');
+    renderProvider();
+    for (let i = 0; i < 6; i++) {
+      await Promise.resolve();
+    }
+    ctx = renderProvider();
+    expect(ctx.themeMode).toBe('christmas');
+    expect(ctx.isChristmasTheme).toBe(true);
   });
 
   it('persists christmas mode & festive animations and respects AccessibilityInfo reduceMotion + AppState', async () => {

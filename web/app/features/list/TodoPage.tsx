@@ -167,10 +167,12 @@ import { ChristmasSnowOverlay, FrostSnowdriftTrim } from './components/Christmas
 import {
   CHRISTMAS_THEME_ID,
   FESTIVE_ANIMATIONS_STORAGE_KEY,
+  resolveEffectiveWebTheme,
   resolveFestiveAnimationsEnabled,
   resolveWebTheme,
   shouldRunFestiveAnimations,
   useDocumentHidden,
+  usePrefersDarkMode,
   usePrefersReducedMotion,
 } from './christmas-theme';
 import { StickyActiveTimerBar } from './components/StickyActiveTimerBar';
@@ -530,6 +532,8 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
   // UX additions: theme, search, sort, share popup
   const [savedTheme, setSavedTheme] = useStoredValue('synx_theme');
   const theme = resolveWebTheme(savedTheme);
+  const prefersDarkMode = usePrefersDarkMode();
+  const effectiveTheme = resolveEffectiveWebTheme(theme, prefersDarkMode);
   const isChristmasTheme = theme === CHRISTMAS_THEME_ID;
   const [savedFestiveAnimations, setSavedFestiveAnimations] = useStoredValue(
     FESTIVE_ANIMATIONS_STORAGE_KEY,
@@ -572,13 +576,13 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
     seq: number;
   } | null>(null);
 
-  // Apply the saved theme to the page once it is read from localStorage.
+  // Apply the resolved theme to the page once it is read from localStorage.
   // Skip while routes/_index is transiently redirecting to /$id so tests wait for the settled route.
   useEffect(() => {
     if (!hydrated || isIndexRedirecting) return;
-    document.documentElement.setAttribute('data-theme', theme);
+    document.documentElement.setAttribute('data-theme', effectiveTheme);
     document.documentElement.setAttribute('data-hydrated', 'true');
-  }, [hydrated, isIndexRedirecting, theme]);
+  }, [hydrated, isIndexRedirecting, effectiveTheme]);
 
   const changeTheme = (newTheme: string) => {
     setSavedTheme(newTheme);
