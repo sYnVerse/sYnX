@@ -68,7 +68,7 @@ const mocks = vi.hoisted(() => {
     DEFAULT_ACTION_IDENTIFIER: 'expo.modules.notifications.actions.DEFAULT',
     setNotificationHandler: vi.fn(),
     setNotificationChannelAsync: vi.fn(async () => ({})),
-    setNotificationCategoryAsync: vi.fn(async () => ({})),
+    setNotificationCategoriesAsync: vi.fn(async () => {}),
     getPermissionsAsync: vi.fn(async () => ({ status: 'granted', canAskAgain: true })),
     getNotificationChannelAsync: vi.fn(async () => ({ importance: 4 })),
     getDevicePushTokenAsync: vi.fn(async () => ({ data: 'fcm-device-token-123' })),

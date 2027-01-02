@@ -17,7 +17,7 @@ import {
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
-import { Search, Plus, MoreHorizontal, X, Archive } from 'lucide-react-native';
+import { Search, Plus, MoreHorizontal, X, Archive, Camera } from 'lucide-react-native';
 import { callMobileApi } from '../api/callMobileApi';
 import { getMobileOnlineStatus, rescheduleOverdue } from '../api/client';
 import { OfflineQueueBanner } from '../components/OfflineQueueBanner';
@@ -61,6 +61,9 @@ import {
   useArchivePreferences,
 } from '../services/archivePreferences';
 import { TaskModal } from '../components/TaskModal';
+import { OnDeviceAiDigestCard } from '../components/ai/OnDeviceAiDigestCard';
+import { ScanPhotoToTasksModal } from '../components/ai/ScanPhotoToTasksModal';
+import { useOnDeviceAi } from '../hooks/useOnDeviceAi';
 import { TaskRow } from '../components/TaskRow';
 import { BulkActionBar } from '../components/BulkActionBar';
 import { CompletedSectionHeader } from '../components/CompletedSectionHeader';
@@ -231,6 +234,8 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
     [expandedCompletedSubtasksByList, listId],
   );
   const [showListOptionsModal, setShowListOptionsModal] = useState(false);
+  const [scanPhotoVisible, setScanPhotoVisible] = useState(false);
+  const { isUsable: onDeviceAiUsable, availability: onDeviceAiAvailability } = useOnDeviceAi();
   const [showListPicker, setShowListPicker] = useState(false);
   const [showEditListModal, setShowEditListModal] = useState(false);
   const [showShareListModal, setShowShareListModal] = useState(false);
@@ -723,6 +728,23 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
         : 0,
     [canEdit, listMeta?.isArchived, rawTodos, timerNow, localTimeZone],
   );
+  const aiDigestInput = useMemo(() => {
+    const overdueTasks: { text: string; priority?: string | null }[] = [];
+    const todayTasks: { text: string; priority?: string | null }[] = [];
+    if (!onDeviceAiUsable || !rawTodos) return { overdueTasks, todayTasks };
+    const endOfToday = new Date(timerNow);
+    endOfToday.setHours(23, 59, 59, 999);
+    const endOfTodayMs = endOfToday.getTime();
+    for (const todo of rawTodos) {
+      if (todo.completed || !todo.reminderAt) continue;
+      if (todo.reminderAt < timerNow) {
+        overdueTasks.push({ text: todo.text, priority: todo.priority });
+      } else if (todo.reminderAt <= endOfTodayMs) {
+        todayTasks.push({ text: todo.text, priority: todo.priority });
+      }
+    }
+    return { overdueTasks, todayTasks };
+  }, [onDeviceAiUsable, rawTodos, timerNow]);
   const handleRescheduleListOverdue = React.useCallback(
     async (target: OverdueRescheduleTarget) => {
       if (!canEdit || listMeta?.isArchived || isReschedulingOverdue) return;
@@ -1882,6 +1904,24 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
             ) : null}
           </View>
           <View style={styles.listHeaderActions}>
+            {onDeviceAiUsable && onDeviceAiAvailability.supportsImages && canEdit && listMeta ? (
+              <TouchableOpacity
+                testID="tasks-scan-photo-btn"
+                style={[
+                  styles.headerIconBtn,
+                  { backgroundColor: theme.inputBg, borderColor: theme.inputBorder },
+                ]}
+                onPress={() => {
+                  triggerImpactHaptic();
+                  setScanPhotoVisible(true);
+                }}
+                accessibilityRole="button"
+                accessibilityLabel="Scan photo to tasks"
+                hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
+              >
+                <Camera size={17} color={theme.accent} />
+              </TouchableOpacity>
+            ) : null}
             {listMeta ? (
               <TouchableOpacity
                 testID="tasks-options-btn"
@@ -1905,6 +1945,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
       )}
 
       <OfflineQueueBanner />
+      <OnDeviceAiDigestCard input={aiDigestInput} triggerImpact={triggerImpactHaptic} />
 
       {/* Expandable Search Input Row */}
       {searchVisible ? (
@@ -2551,6 +2592,27 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
         }}
       />
 
+      <ScanPhotoToTasksModal
+        visible={scanPhotoVisible}
+        lists={allLists
+          .filter(
+            (l) => !l.archivedAt && (l.ownerId === user?.userId || l.shareMode === 'public_edit'),
+          )
+          .map((l) => ({ id: l.id, name: l.name }))}
+        onClose={() => setScanPhotoVisible(false)}
+        onSaveTasks={(tasks) => {
+          if (!canEdit) return;
+          tasks.forEach((task) => {
+            createMutation.mutate({
+              text: task.notes ? `${task.title} — ${task.notes}` : task.title,
+              priority: task.priority,
+              recurrence: 'none',
+              listId: task.suggestedListId ?? listId,
+            });
+          });
+        }}
+      />
+
       <TaskModal
         visible={!!editingTask}
         isEditing
@@ -2602,6 +2664,27 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
                   setCreatingSubtaskForParent(parent);
                   setModalVisible(true);
                 }, 120);
+              }
+            : undefined
+        }
+        onAddSubtasksBatch={
+          editingTask &&
+          canEdit &&
+          !editingTask.parentId &&
+          !editingTask.completed &&
+          !isTempTodoId(editingTask.id)
+            ? (titles) => {
+                expandParentForSubtask(editingTask.id);
+                titles.forEach((title) => {
+                  createMutation.mutate({
+                    text: title,
+                    priority: 'none',
+                    durationMinutes: null,
+                    recurrence: 'none',
+                    parentId: editingTask.id,
+                    listId,
+                  });
+                });
               }
             : undefined
         }

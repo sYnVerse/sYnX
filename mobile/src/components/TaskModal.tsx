@@ -81,6 +81,7 @@ import { computeQuickAddFormState } from '../utils/quickAddForm';
 import { confirmDiscardIfNeeded } from '../utils/confirmDiscard';
 import { isTempTodoId } from '../utils/optimisticIds';
 import { MobileModal } from './MobileModal';
+import { OnDeviceAiTaskAssist } from './ai/OnDeviceAiTaskAssist';
 
 export interface TaskEditMeta {
   dirtyFields: EditableTodoField[];
@@ -126,6 +127,7 @@ interface TaskModalProps {
   isTimerRunning?: boolean;
   onStartTimer?: () => void;
   onAddSubtask?: () => void;
+  onAddSubtasksBatch?: (titles: string[]) => void;
 }
 
 const MOBILE_RECURRENCE_CHIPS: readonly RecurrencePattern[] = ['none', 'daily', 'weekly'];
@@ -165,6 +167,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
   isTimerRunning = false,
   onStartTimer,
   onAddSubtask,
+  onAddSubtasksBatch,
 }) => {
   const { theme, hapticsEnabled } = useTheme();
   const { showError, showSuccess } = useToast();
@@ -1398,6 +1401,43 @@ export const TaskModal: React.FC<TaskModalProps> = ({
               {voiceError}
             </Text>
           )}
+          <OnDeviceAiTaskAssist
+            text={text}
+            lists={availableLists ?? []}
+            selectedListId={targetListId ?? currentListId}
+            isEditing={isEditing}
+            onApplyParsedCapture={(parsed) => {
+              setText(normalizeSingleLineTitle(parsed.title));
+              if (parsed.priority !== 'none') {
+                setManualPriority(parsed.priority);
+              }
+              if (parsed.reminderAt != null) {
+                setManualReminder({ kind: 'at', timestamp: parsed.reminderAt });
+              }
+              if (parsed.durationMinutes != null) {
+                setManualDurationText(String(parsed.durationMinutes));
+              }
+              if (parsed.suggestedListId && !manualTargetListSet) {
+                setTargetListId(parsed.suggestedListId);
+              }
+            }}
+            onApplySubtasks={
+              !isSubtask && onAddSubtasksBatch
+                ? (titles) => {
+                    onAddSubtasksBatch(titles);
+                  }
+                : undefined
+            }
+            onSelectList={
+              availableLists && availableLists.length > 1
+                ? (nextListId) => {
+                    setTargetListId(nextListId);
+                    setManualTargetListSet(true);
+                  }
+                : undefined
+            }
+            triggerImpact={triggerHaptic}
+          />
           {renderConflictControls('text')}
         </View>
         {!isEditing && effectiveSmartEnabled && text.trim().length === 0 && (

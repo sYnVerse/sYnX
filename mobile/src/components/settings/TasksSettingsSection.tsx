@@ -22,6 +22,7 @@ import { TASK_SORT_OPTIONS } from '../../shared';
 import { getErrorMessage } from '../../utils/feedback';
 import { exportCompletionsCsv } from '../../utils/exportCompletions';
 import { MIN_TOUCH_TARGET } from '../../theme/theme';
+import { OnDeviceAiSettingsCard } from './OnDeviceAiSettingsCard';
 import { settingsStyles as styles } from './settingsStyles';
 
 export interface TasksSettingsSectionProps {
@@ -108,6 +109,8 @@ export const TasksSettingsSection: React.FC<TasksSettingsSectionProps> = ({ trig
             testID="settings-smart-quick-add-switch"
           />
         </View>
+
+        <OnDeviceAiSettingsCard triggerImpact={triggerImpact} />
 
         <View style={styles.switchRow}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>

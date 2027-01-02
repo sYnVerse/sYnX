@@ -55,6 +55,10 @@ const mocks = vi.hoisted(() => {
       return refs[idx];
     },
     useEffect: () => {},
+    useSyncExternalStore: <T>(
+      _subscribe: (onStoreChange: () => void) => () => void,
+      getSnapshot: () => T,
+    ) => getSnapshot(),
   };
   react.default = react;
 
@@ -78,6 +82,14 @@ const mocks = vi.hoisted(() => {
     X: Stub,
     Archive: Stub,
     MoreHorizontal: Stub,
+    Cpu: Stub,
+    Camera: Stub,
+    FileText: Stub,
+    FolderInput: Stub,
+    ListChecks: Stub,
+    Image: Stub,
+    RefreshCw: Stub,
+    Sparkles: Stub,
   };
 
   const queryState = {
