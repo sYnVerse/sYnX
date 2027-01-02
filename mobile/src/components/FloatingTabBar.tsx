@@ -24,6 +24,7 @@ import {
   loadAndroidComposeModifiers,
   loadAndroidComposeUi,
   resolveFloatingTabBarBlurStrategy,
+  resolveTabBarProgressiveSheenColors,
   type AndroidComposeModifiersBundle,
   type AndroidComposeUiBundle,
   type ProgressiveBlurStrategy,
@@ -83,27 +84,67 @@ function resolveTabBarComposeDeps(
   return { ui, modifiers };
 }
 
-function canRenderProgressiveBlur(
+function pickProgressiveBlurDeps(
   strategy: ProgressiveBlurStrategy,
   ui: AndroidComposeUiBundle | null,
   modifiers: AndroidComposeModifiersBundle | null,
-): ui is AndroidComposeUiBundle & {
-  Host: NonNullable<AndroidComposeUiBundle['Host']>;
-  Box: NonNullable<AndroidComposeUiBundle['Box']>;
-} {
-  if (strategy.mode !== 'progressive-gradient') return false;
-  if (!ui?.Host || !ui.Box) return false;
-  return modifiers !== null;
+) {
+  if (strategy.mode !== 'progressive-gradient') return null;
+  if (!ui || !modifiers) return null;
+  if (!ui.Host) return null;
+  if (!ui.Box) return null;
+  return { strategy, Host: ui.Host, Box: ui.Box, modifiers };
 }
 
-function resolveBarBackgroundColor(
-  strategy: ProgressiveBlurStrategy,
-  useProgressiveBlur: boolean,
-  theme: ThemeColors,
-): string {
-  if (strategy.mode === 'solid-fallback') return theme.surface;
-  if (useProgressiveBlur) return 'transparent';
-  return theme.tabBarBg;
+function resolveBarBackgroundColor(strategy: ProgressiveBlurStrategy, theme: ThemeColors): string {
+  // Always keep a non-transparent fill on `styles.floatingBar` (`elevation: 8`) so Android never
+  // renders a shadow artifact through a transparent View background.
+  return strategy.mode === 'solid-fallback' ? theme.surface : theme.tabBarBg;
+}
+
+function renderProgressiveBlurOverlay(options: {
+  strategy: Extract<ProgressiveBlurStrategy, { mode: 'progressive-gradient' }>;
+  Host: NonNullable<AndroidComposeUiBundle['Host']>;
+  Box: NonNullable<AndroidComposeUiBundle['Box']>;
+  modifiers: AndroidComposeModifiersBundle;
+  resolvedMode: 'dark' | 'light';
+  isChristmasTheme: boolean;
+  theme: ThemeColors;
+}) {
+  const { strategy, Host, Box, modifiers, resolvedMode, isChristmasTheme, theme } = options;
+  const sheen = resolveTabBarProgressiveSheenColors(theme, resolvedMode, isChristmasTheme);
+  // Outer-to-inner order: size -> clip -> blur, BEFORE child layers so Compose blurs the
+  // non-uniform frosted highlight bands into a smooth progressive vertical gradient.
+  const blurModifiers = [
+    modifiers.fillMaxSize(),
+    modifiers.clip(modifiers.roundedCorner(24)),
+    modifiers.blur(modifiers.verticalGradient([...strategy.stops]), 'rectangle', strategy.alpha),
+  ];
+  const accentBandModifiers = [
+    modifiers.fillMaxWidth(),
+    modifiers.fillMaxHeight(0.55),
+    modifiers.background(sheen.accentGlow),
+  ];
+  const topHighlightModifiers = [
+    modifiers.fillMaxWidth(),
+    modifiers.fillMaxHeight(0.28),
+    modifiers.background(sheen.topHighlight),
+  ];
+
+  return (
+    <View
+      pointerEvents="none"
+      testID="floating-tab-bar-progressive-blur"
+      style={StyleSheet.absoluteFill}
+    >
+      <Host style={StyleSheet.absoluteFill} colorScheme={resolvedMode} pointerEvents="none">
+        <Box modifiers={blurModifiers}>
+          <Box modifiers={accentBandModifiers} />
+          <Box modifiers={topHighlightModifiers} />
+        </Box>
+      </Host>
+    </View>
+  );
 }
 
 function renderTabBarSurface(options: {
@@ -127,46 +168,25 @@ function renderTabBarSurface(options: {
     );
   }
 
-  if (
-    strategy.mode === 'progressive-gradient' &&
-    canRenderProgressiveBlur(strategy, ui, modifiers) &&
-    modifiers
-  ) {
-    const Host = ui.Host;
-    const Box = ui.Box;
-    const blurModifiers = [
-      modifiers.fillMaxSize(),
-      modifiers.background(theme.tabBarBg),
-      modifiers.clip(modifiers.roundedCorner(24)),
-      modifiers.blur(modifiers.verticalGradient([...strategy.stops]), 'rectangle', strategy.alpha),
-    ];
-    return (
-      <View
-        testID="floating-tab-bar-progressive-surface"
-        style={barStyle}
-        accessibilityRole="tablist"
-      >
-        <View
-          pointerEvents="none"
-          testID="floating-tab-bar-progressive-blur"
-          style={StyleSheet.absoluteFill}
-        >
-          <Host style={StyleSheet.absoluteFill} colorScheme={resolvedMode} pointerEvents="none">
-            <Box modifiers={blurModifiers} />
-          </Host>
-        </View>
-        {children}
-      </View>
-    );
-  }
+  const progressiveDeps = pickProgressiveBlurDeps(strategy, ui, modifiers);
+  const progressiveOverlay = progressiveDeps
+    ? renderProgressiveBlurOverlay({
+        ...progressiveDeps,
+        resolvedMode,
+        isChristmasTheme,
+        theme,
+      })
+    : null;
 
   return (
     <BlurView
+      testID={progressiveOverlay ? 'floating-tab-bar-progressive-surface' : undefined}
       intensity={resolveFallbackIntensity(strategy, isChristmasTheme)}
       tint={resolvedMode === 'light' ? 'light' : 'dark'}
       style={barStyle}
       accessibilityRole="tablist"
     >
+      {progressiveOverlay}
       {children}
     </BlurView>
   );
@@ -275,11 +295,6 @@ export const FloatingTabBar: React.FC<FloatingTabBarProps> = ({
     composeUiOverride,
     composeModifiersOverride,
   );
-  const useProgressiveBlur = canRenderProgressiveBlur(
-    strategy,
-    composeDeps.ui,
-    composeDeps.modifiers,
-  );
 
   const handlePress = (tab: TabType) => {
     if (hapticsEnabled && Platform.OS !== 'web') {
@@ -291,7 +306,7 @@ export const FloatingTabBar: React.FC<FloatingTabBarProps> = ({
   const barStyle = [
     styles.floatingBar,
     {
-      backgroundColor: resolveBarBackgroundColor(strategy, useProgressiveBlur, theme),
+      backgroundColor: resolveBarBackgroundColor(strategy, theme),
       borderColor: theme.tabBarBorder,
       shadowColor: theme.shadowColor,
     },

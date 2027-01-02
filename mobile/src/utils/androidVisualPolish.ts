@@ -267,8 +267,13 @@ export interface AndroidComposeUiBundle {
   ListDetailPaneScaffold: ComposeListDetailPaneScaffoldComponent | null;
 }
 
-export interface AndroidComposeModifiersBundle {
+export interface AndroidComposeLayoutModifiersBundle {
   fillMaxSize: () => ModifierConfig;
+}
+
+export interface AndroidComposeModifiersBundle extends AndroidComposeLayoutModifiersBundle {
+  fillMaxWidth: (fraction?: number) => ModifierConfig;
+  fillMaxHeight: (fraction?: number) => ModifierConfig;
   background: (color: ColorValue) => ModifierConfig;
   clip: (shape: BuiltinShape) => ModifierConfig;
   blur: (
@@ -278,6 +283,34 @@ export interface AndroidComposeModifiersBundle {
   ) => ModifierConfig;
   verticalGradient: (stops: BlurGradientStop[]) => BlurRadiusSpec;
   roundedCorner: (radius: number) => BuiltinShape;
+}
+
+export interface ProgressiveSheenColors {
+  topHighlight: string;
+  accentGlow: string;
+}
+
+/**
+ * Returns subtle layered sheen colors blurred vertically by Compose's `BlurRadiusSpec`
+ * inside `FloatingTabBar` so `Modifier.blur(...)` blurs real non-uniform geometry
+ * without double-darkening `theme.tabBarBg`.
+ */
+export function resolveTabBarProgressiveSheenColors(
+  theme: Pick<ThemeColors, 'accentLight'>,
+  resolvedMode: 'dark' | 'light',
+  isChristmasTheme: boolean,
+): ProgressiveSheenColors {
+  if (isChristmasTheme) {
+    return {
+      topHighlight: 'rgba(186, 230, 253, 0.24)',
+      accentGlow: theme.accentLight,
+    };
+  }
+  return {
+    topHighlight:
+      resolvedMode === 'light' ? 'rgba(255, 255, 255, 0.55)' : 'rgba(255, 255, 255, 0.14)',
+    accentGlow: theme.accentLight,
+  };
 }
 
 type ComposeUiNamespace = typeof import('@expo/ui/jetpack-compose');
@@ -333,7 +366,14 @@ export function loadAndroidComposeUi(): AndroidComposeUiBundle | null {
 }
 
 function hasRequiredModifierFns(raw: ComposeModifiersNamespace): boolean {
-  const fns: unknown[] = [raw.fillMaxSize, raw.background, raw.clip, raw.blur];
+  const fns: unknown[] = [
+    raw.fillMaxSize,
+    raw.fillMaxWidth,
+    raw.fillMaxHeight,
+    raw.background,
+    raw.clip,
+    raw.blur,
+  ];
   return fns.every((fn) => typeof fn === 'function');
 }
 
@@ -341,6 +381,34 @@ function hasRequiredModifierFactories(raw: ComposeModifiersNamespace): boolean {
   if (!raw.BlurRadiusSpec || !raw.Shapes) return false;
   if (typeof raw.BlurRadiusSpec.verticalGradient !== 'function') return false;
   return typeof raw.Shapes.RoundedCorner === 'function';
+}
+
+/**
+ * Lazily loads layout-only Compose modifiers (`fillMaxSize`) strictly on Android so
+ * `AdaptiveSplitLayout` does not depend on blur-specific modifier APIs.
+ */
+export function loadAndroidComposeLayoutModifiers(): AndroidComposeLayoutModifiersBundle | null {
+  if (Platform.OS !== 'android') {
+    return null;
+  }
+  try {
+    const raw:
+      | ComposeModifiersNamespace
+      | null
+      | undefined = require('@expo/ui/jetpack-compose/modifiers');
+    if (!raw || typeof raw !== 'object') {
+      return null;
+    }
+    if (typeof raw.fillMaxSize !== 'function') {
+      return null;
+    }
+    const { fillMaxSize } = raw;
+    return {
+      fillMaxSize: () => fillMaxSize(),
+    };
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -362,9 +430,20 @@ export function loadAndroidComposeModifiers(): AndroidComposeModifiersBundle | n
     if (!hasRequiredModifierFns(raw) || !hasRequiredModifierFactories(raw)) {
       return null;
     }
-    const { fillMaxSize, background, clip, blur, BlurRadiusSpec, Shapes } = raw;
+    const {
+      fillMaxSize,
+      fillMaxWidth,
+      fillMaxHeight,
+      background,
+      clip,
+      blur,
+      BlurRadiusSpec,
+      Shapes,
+    } = raw;
     return {
       fillMaxSize: () => fillMaxSize(),
+      fillMaxWidth: (fraction) => fillMaxWidth(fraction),
+      fillMaxHeight: (fraction) => fillMaxHeight(fraction),
       background: (color) => background(color),
       clip: (shape) => clip(shape),
       blur: (radius, edgeTreatment, alpha) => blur(radius, edgeTreatment, alpha),

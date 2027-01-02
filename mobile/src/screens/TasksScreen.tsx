@@ -61,6 +61,7 @@ import {
   useArchivePreferences,
 } from '../services/archivePreferences';
 import { TaskModal } from '../components/TaskModal';
+import { useRecentSubtaskExpandTracker } from '../components/SubtaskLayoutTransition';
 import { OnDeviceAiDigestCard } from '../components/ai/OnDeviceAiDigestCard';
 import { ScanPhotoToTasksModal } from '../components/ai/ScanPhotoToTasksModal';
 import { useOnDeviceAi } from '../hooks/useOnDeviceAi';
@@ -233,6 +234,8 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
     () => expandedCompletedSubtasksByList[listId] ?? new Set<string>(),
     [expandedCompletedSubtasksByList, listId],
   );
+  const { animatingParentIds, markExpanded: markSubtaskEntryAnimating } =
+    useRecentSubtaskExpandTracker();
   const [showListOptionsModal, setShowListOptionsModal] = useState(false);
   const [scanPhotoVisible, setScanPhotoVisible] = useState(false);
   const { isUsable: onDeviceAiUsable, availability: onDeviceAiAvailability } = useOnDeviceAi();
@@ -845,6 +848,9 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
 
   const toggleSubtasksExpanded = React.useCallback(
     (parentId: string) => {
+      if (!expandedParentIds.has(parentId)) {
+        markSubtaskEntryAnimating(parentId);
+      }
       setExpandedParentIdsByList((prev) => {
         const current = prev[listId] ?? new Set<string>();
         const next = new Set(current);
@@ -856,11 +862,14 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
         return { ...prev, [listId]: next };
       });
     },
-    [listId],
+    [expandedParentIds, listId, markSubtaskEntryAnimating],
   );
 
   const expandParentForSubtask = React.useCallback(
     (parentId: string) => {
+      if (!expandedParentIds.has(parentId)) {
+        markSubtaskEntryAnimating(parentId);
+      }
       setExpandedParentIdsByList((prev) => {
         const current = prev[listId] ?? new Set<string>();
         if (current.has(parentId)) return prev;
@@ -869,11 +878,14 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
         return { ...prev, [listId]: next };
       });
     },
-    [listId],
+    [expandedParentIds, listId, markSubtaskEntryAnimating],
   );
 
   const toggleCompletedSubtasksExpanded = React.useCallback(
     (parentId: string) => {
+      if (!expandedCompletedSubtaskParentIds.has(parentId)) {
+        markSubtaskEntryAnimating(parentId);
+      }
       setExpandedCompletedSubtasksByList((prev) => {
         const current = prev[listId] ?? new Set<string>();
         const next = new Set(current);
@@ -885,7 +897,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
         return { ...prev, [listId]: next };
       });
     },
-    [listId],
+    [expandedCompletedSubtaskParentIds, listId, markSubtaskEntryAnimating],
   );
 
   const commitPriorityChange = React.useCallback(
@@ -2376,6 +2388,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
                 <TaskRow
                   item={row.task}
                   isSubtask
+                  animateSubtaskEntry={animatingParentIds.has(row.parentId)}
                   parentTitle={row.parentTitle}
                   parentCompleted={row.parentCompleted}
                   searchQuery={search}

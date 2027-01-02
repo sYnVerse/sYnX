@@ -33,9 +33,16 @@ export const AndroidAutofillHighlightProvider: React.FC<AndroidAutofillHighlight
   colorOverride,
   composeProvider,
 }) => {
-  const { theme, resolvedMode, isChristmasTheme } = useTheme();
+  const {
+    theme,
+    resolvedMode,
+    isChristmasTheme,
+    autofillHighlightColor: themeAutofillHighlightColor,
+  } = useTheme();
   const autofillHighlightColor =
-    colorOverride ?? resolveAutofillHighlightColor(theme, resolvedMode, isChristmasTheme);
+    colorOverride ??
+    themeAutofillHighlightColor ??
+    resolveAutofillHighlightColor(theme, resolvedMode, isChristmasTheme);
 
   const ProviderComponent =
     composeProvider !== undefined

@@ -79,6 +79,8 @@ export interface TaskRowProps {
   parentCompleted?: boolean;
   searchQuery?: string;
   subtasksExpanded?: boolean;
+  /** Whether an indented subtask should animate its entry transition (false on scroll remounts). */
+  animateSubtaskEntry?: boolean;
   onToggleSubtasksExpanded?: (item: TodoItem) => void;
   hasUnsavedDraft?: boolean;
   reorderMode?: boolean;
@@ -121,6 +123,7 @@ export const TaskRow: React.FC<TaskRowProps> = ({
   parentCompleted = false,
   searchQuery = '',
   subtasksExpanded = false,
+  animateSubtaskEntry = true,
   onToggleSubtasksExpanded,
   hasUnsavedDraft = false,
   reorderMode = false,
@@ -204,6 +207,7 @@ export const TaskRow: React.FC<TaskRowProps> = ({
     subtasksExpanded,
     hasSubtasks: subtaskCount > 0,
     reduceMotionEnabled,
+    animateEntry: animateSubtaskEntry,
   });
   const prio: PriorityLevel =
     isDraggingPriority && dragPreviewPriority ? dragPreviewPriority : item.priority || 'none';

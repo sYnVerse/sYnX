@@ -21,6 +21,10 @@ export const MOBILE_CHANGELOG: ReleaseNote[] = [
         type: 'IMPR',
         text: 'Switched the default theme from Christmas ("Winter Night") back to System while keeping Christmas selectable in Appearance settings.',
       },
+      {
+        type: 'IMPR',
+        text: 'Polished Android visuals and responsiveness with theme-aware autofill highlights, an Android 13+ progressive tab bar frosted sheen, adaptive tablet/foldable split layout, and smoother subtask transitions.',
+      },
     ],
   },
   {

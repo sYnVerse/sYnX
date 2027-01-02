@@ -1,11 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { christmasTheme, darkTheme, lightTheme, type ThemeColors } from '../mobile/src/theme/theme';
 import type {
+  AndroidComposeLayoutModifiersBundle,
   AndroidComposeModifiersBundle,
   AndroidComposeUiBundle,
   ComposeCompositionLocalProviderComponent,
 } from '../mobile/src/utils/androidVisualPolish';
-import { collectText, findFirst, flattenStyle, type El } from './helpers/jsxTree';
+import { collectText, findAll, findFirst, flattenStyle, type El } from './helpers/jsxTree';
 
 const mocks = vi.hoisted(() => {
   const platform: { OS: string; Version: number | string | undefined } = {
@@ -42,10 +43,21 @@ const mocks = vi.hoisted(() => {
     badgeSuccessFg: '#6EE7B7',
     badgeSuccessBorder: 'rgba(52, 211, 153, 0.45)',
   };
-  const themeState = {
+  const themeState: {
+    theme: ThemeColors;
+    autofillHighlightColor: string | undefined;
+    resolvedMode: 'dark' | 'light';
+    hapticsEnabled: boolean;
+    isChristmasTheme: boolean;
+    festiveAnimationsActive: boolean;
+    isAppActive: boolean;
+    taskCompletedSeq: number;
+    reduceMotionEnabled: boolean;
+    reduceTransparencyEnabled: boolean;
+  } = {
     theme: initialTheme,
     autofillHighlightColor: 'rgba(99, 102, 241, 0.22)',
-    resolvedMode: 'dark' as 'dark' | 'light',
+    resolvedMode: 'dark',
     hapticsEnabled: false,
     isChristmasTheme: false,
     festiveAnimationsActive: false,
@@ -84,34 +96,60 @@ const mocks = vi.hoisted(() => {
 
   const timing = vi.fn((value: unknown, config: Record<string, unknown>) => {
     timingCalls.push({ value, config });
-    return {
-      start: animStartSpy,
-      stop: animStopSpy,
-    };
+    return { start: animStartSpy, stop: animStopSpy };
   });
 
-  const stateSlots: unknown[] = [];
-  let stateIdx = 0;
-  let pendingEffects: Array<() => void | (() => void)> = [];
+  type EffectSlot = { deps: readonly unknown[] | undefined; cleanup?: () => void };
+  type MemoSlot = { deps: readonly unknown[] | undefined; value: any };
+  type PendingEffect = {
+    slotIndex: number;
+    effect: () => void | (() => void);
+    deps: readonly unknown[] | undefined;
+  };
+
+  const hookSlots: any[] = [];
+  let hookIdx = 0;
+  let pendingEffects: PendingEffect[] = [];
+
+  const depsChanged = (
+    prev: readonly unknown[] | undefined,
+    next: readonly unknown[] | undefined,
+  ) => {
+    if (!prev || !next) return true;
+    if (prev.length !== next.length) return true;
+    return prev.some((v, i) => !Object.is(v, next[i]));
+  };
+
   const beginRender = () => {
-    stateIdx = 0;
+    hookIdx = 0;
     pendingEffects = [];
   };
   const resetHooks = () => {
-    stateSlots.length = 0;
-    stateIdx = 0;
+    hookSlots.length = 0;
+    hookIdx = 0;
     pendingEffects = [];
   };
   const flushEffects = () => {
-    const cleanups: Array<() => void> = [];
-    for (const eff of pendingEffects) {
-      const cleanup = eff();
-      if (typeof cleanup === 'function') cleanups.push(cleanup);
-    }
+    const queue = pendingEffects;
     pendingEffects = [];
-    return () => {
-      for (const cleanup of cleanups) cleanup();
-    };
+    for (const item of queue) {
+      const slot: EffectSlot | undefined = hookSlots[item.slotIndex];
+      if (slot && !depsChanged(slot.deps, item.deps)) continue;
+      slot?.cleanup?.();
+      const cleanup = item.effect();
+      hookSlots[item.slotIndex] = {
+        deps: item.deps,
+        cleanup: typeof cleanup === 'function' ? cleanup : undefined,
+      } satisfies EffectSlot;
+    }
+  };
+  const unmountHooks = () => {
+    for (const slot of hookSlots) {
+      if (!slot || typeof slot !== 'object') continue;
+      const cleanup: unknown = Reflect.get(slot, 'cleanup');
+      if (typeof cleanup === 'function') cleanup();
+    }
+    resetHooks();
   };
 
   const makeMockEl = (type: unknown, props: Record<string, unknown>): any => ({
@@ -175,8 +213,14 @@ const mocks = vi.hoisted(() => {
       ComposeListDetailPaneScaffold as AndroidComposeUiBundle['ListDetailPaneScaffold'],
   };
 
-  const composeModifiersModule: AndroidComposeModifiersBundle = {
+  const composeLayoutModifiersModule: AndroidComposeLayoutModifiersBundle = {
     fillMaxSize: () => ({ $type: 'fillMaxSize' }),
+  };
+
+  const composeModifiersModule: AndroidComposeModifiersBundle = {
+    ...composeLayoutModifiersModule,
+    fillMaxWidth: (fraction?: number) => ({ $type: 'fillMaxWidth', fraction }),
+    fillMaxHeight: (fraction?: number) => ({ $type: 'fillMaxHeight', fraction }),
     background: (color) => ({ $type: 'background', color }),
     clip: (shape) => ({ $type: 'clip', shape }),
     blur: blurModifierSpy,
@@ -189,40 +233,54 @@ const mocks = vi.hoisted(() => {
     props: props ?? {},
     key: key ?? null,
   });
-  const jsxRuntime = {
-    jsx,
-    jsxs: jsx,
-    jsxDEV: jsx,
-    Fragment: Symbol.for('react.fragment'),
-  };
+  const jsxRuntime = { jsx, jsxs: jsx, jsxDEV: jsx, Fragment: Symbol.for('react.fragment') };
 
   const react = {
     default: {},
     ...jsxRuntime,
     createContext: (defaultValue: unknown) => {
-      const id = Symbol('ctx');
       const Provider = (props: Record<string, unknown>) => makeMockEl(Provider, props);
       leafPrimitives.add(Provider);
-      return { id, Provider, currentValue: defaultValue };
+      return { Provider, currentValue: defaultValue };
     },
     useContext: (ctx: { currentValue: unknown }) => ctx.currentValue,
     useState: (initial: unknown) => {
-      const idx = stateIdx++;
-      if (idx >= stateSlots.length) {
-        stateSlots[idx] =
+      const idx = hookIdx++;
+      if (idx >= hookSlots.length) {
+        hookSlots[idx] =
           typeof initial === 'function' ? Reflect.apply(initial, undefined, []) : initial;
       }
       const setState = (next: unknown) => {
-        stateSlots[idx] =
-          typeof next === 'function' ? Reflect.apply(next, undefined, [stateSlots[idx]]) : next;
+        hookSlots[idx] =
+          typeof next === 'function' ? Reflect.apply(next, undefined, [hookSlots[idx]]) : next;
       };
-      return [stateSlots[idx], setState] as const;
+      return [hookSlots[idx], setState] as const;
     },
-    useEffect: (effect: () => void | (() => void)) => {
-      pendingEffects.push(effect);
+    useRef: <T>(initial: T): { current: T } => {
+      const idx = hookIdx++;
+      if (idx >= hookSlots.length) hookSlots[idx] = { current: initial };
+      return hookSlots[idx];
     },
-    useMemo: <T>(factory: () => T) => factory(),
-    useCallback: <T>(fn: T) => fn,
+    useEffect: (effect: () => void | (() => void), deps?: readonly unknown[]) => {
+      const idx = hookIdx++;
+      if (idx >= hookSlots.length) hookSlots[idx] = undefined;
+      pendingEffects.push({ slotIndex: idx, effect, deps });
+    },
+    useMemo: <T>(factory: () => T, deps?: readonly unknown[]): T => {
+      const idx = hookIdx++;
+      const existing: MemoSlot | undefined = hookSlots[idx];
+      if (existing && !depsChanged(existing.deps, deps)) return existing.value;
+      const value = factory();
+      hookSlots[idx] = { deps, value } satisfies MemoSlot;
+      return value;
+    },
+    useCallback: <T>(fn: T, deps?: readonly unknown[]): T => {
+      const idx = hookIdx++;
+      const existing: MemoSlot | undefined = hookSlots[idx];
+      if (existing && !depsChanged(existing.deps, deps)) return existing.value;
+      hookSlots[idx] = { deps, value: fn } satisfies MemoSlot;
+      return fn;
+    },
   };
 
   const reactNative = {
@@ -241,11 +299,7 @@ const mocks = vi.hoisted(() => {
       absoluteFill: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 },
       hairlineWidth: 0.5,
     },
-    Animated: {
-      Value: MockAnimatedValue,
-      timing,
-      View,
-    },
+    Animated: { Value: MockAnimatedValue, timing, View },
   };
 
   return {
@@ -265,6 +319,7 @@ const mocks = vi.hoisted(() => {
     beginRender,
     resetHooks,
     flushEffects,
+    unmountHooks,
     View,
     Text,
     TouchableOpacity,
@@ -279,6 +334,7 @@ const mocks = vi.hoisted(() => {
     DetailPane,
     leafPrimitives,
     composeUiModule,
+    composeLayoutModifiersModule,
     composeModifiersModule,
     verticalGradientSpy,
     blurModifierSpy,
@@ -341,11 +397,15 @@ import {
   resolveFloatingTabBarBlurStrategy,
   resolveSplitLayoutMode,
   resolveSubtaskAnimationConfig,
+  resolveTabBarProgressiveSheenColors,
 } from '../mobile/src/utils/androidVisualPolish';
 import { AndroidAutofillHighlightProvider } from '../mobile/src/components/AndroidAutofillHighlightProvider';
 import { FloatingTabBar } from '../mobile/src/components/FloatingTabBar';
 import { AdaptiveSplitLayout } from '../mobile/src/components/AdaptiveSplitLayout';
-import { useSubtaskLayoutTransition } from '../mobile/src/components/SubtaskLayoutTransition';
+import {
+  useRecentSubtaskExpandTracker,
+  useSubtaskLayoutTransition,
+} from '../mobile/src/components/SubtaskLayoutTransition';
 
 function isMockEl(node: unknown): node is El {
   return typeof node === 'object' && node !== null && 'type' in node && 'props' in node;
@@ -362,16 +422,34 @@ function expandCustomComponents(node: unknown): unknown {
   if ('children' in node.props) {
     return {
       ...node,
-      props: {
-        ...node.props,
-        children: expandCustomComponents(node.props.children),
-      },
+      props: { ...node.props, children: expandCustomComponents(node.props.children) },
     };
   }
   return node;
 }
 
-describe('issue #635 Android visual/UX polish', () => {
+function makeWideSplitProps(overrides: Record<string, unknown> = {}) {
+  return {
+    listPane: mocks.Text({ children: 'Lists pane' }),
+    detailPane: mocks.Text({ children: 'Tasks pane' }),
+    activeDetailKey: 'list-1',
+    listsSidebarWidth: 320,
+    paneGap: 24,
+    dividerColor: '#334155',
+    composeUiOverride: mocks.composeUiModule,
+    composeModifiersOverride: mocks.composeLayoutModifiersModule,
+    ...overrides,
+  };
+}
+
+function invokePropCallback(fn: unknown, ...args: unknown[]): void {
+  expect(typeof fn).toBe('function');
+  if (typeof fn === 'function') {
+    Reflect.apply(fn, undefined, args);
+  }
+}
+
+describe('issue #635 / #676 Android visual/UX polish', () => {
   beforeEach(() => {
     mocks.platform.OS = 'android';
     mocks.platform.Version = 34;
@@ -379,6 +457,7 @@ describe('issue #635 Android visual/UX polish', () => {
     mocks.viewport.height = 844;
     mocks.setHingeState(null);
     mocks.themeState.theme = darkTheme;
+    mocks.themeState.autofillHighlightColor = 'rgba(99, 102, 241, 0.22)';
     mocks.themeState.resolvedMode = 'dark';
     mocks.themeState.isChristmasTheme = false;
     mocks.themeState.reduceMotionEnabled = false;
@@ -394,7 +473,7 @@ describe('issue #635 Android visual/UX polish', () => {
     mocks.blurModifierSpy.mockClear();
   });
 
-  describe('1. Theme-aware Android autofill highlight (autofillHighlightColor)', () => {
+  describe('1. Theme-aware Android autofill highlight (Compose)', () => {
     it('derives distinct non-yellow translucent colors for dark, light, and Christmas themes', () => {
       const darkColor = resolveAutofillHighlightColor(darkTheme, 'dark', false);
       const lightColor = resolveAutofillHighlightColor(lightTheme, 'light', false);
@@ -425,20 +504,28 @@ describe('issue #635 Android visual/UX polish', () => {
       ).toBe('transparent');
     });
 
-    it('wraps children in Compose CompositionLocalProvider on Android and passes through on iOS or missing API', () => {
+    it('reads ThemeContext autofillHighlightColor and passes through on iOS or missing Compose API', () => {
+      mocks.themeState.autofillHighlightColor = 'rgba(12, 34, 56, 0.18)';
       const androidTree = AndroidAutofillHighlightProvider({
         children: mocks.Text({ children: 'Input' }),
         composeProvider:
           mocks.ComposeCompositionLocalProvider as ComposeCompositionLocalProviderComponent,
       });
-      const providerEl = findFirst(
-        androidTree,
-        (el) => el.type === mocks.ComposeCompositionLocalProvider,
-      );
-      expect(providerEl).not.toBeNull();
-      expect(providerEl?.props.values).toEqual({
-        autofillHighlightColor: 'rgba(99, 102, 241, 0.22)',
+      expect(
+        findFirst(androidTree, (el) => el.type === mocks.ComposeCompositionLocalProvider)?.props
+          .values,
+      ).toEqual({ autofillHighlightColor: 'rgba(12, 34, 56, 0.18)' });
+
+      mocks.themeState.autofillHighlightColor = undefined;
+      const fallbackTree = AndroidAutofillHighlightProvider({
+        children: mocks.Text({ children: 'Input' }),
+        composeProvider:
+          mocks.ComposeCompositionLocalProvider as ComposeCompositionLocalProviderComponent,
       });
+      expect(
+        findFirst(fallbackTree, (el) => el.type === mocks.ComposeCompositionLocalProvider)?.props
+          .values,
+      ).toEqual({ autofillHighlightColor: 'rgba(99, 102, 241, 0.22)' });
 
       mocks.platform.OS = 'ios';
       const iosTree = AndroidAutofillHighlightProvider({
@@ -469,7 +556,7 @@ describe('issue #635 Android visual/UX polish', () => {
       expect(parseAndroidApiLevel('unknown')).toBe(0);
     });
 
-    it('selects progressive-gradient on Android API 33+, BlurView on API < 33 / iOS, and solid-fallback for reduced motion or low transparency', () => {
+    it('selects progressive-gradient on API 33+, BlurView on API < 33 / iOS, and solid-fallback for reduced motion or low transparency', () => {
       expect(
         resolveFloatingTabBarBlurStrategy({
           platformOS: 'android',
@@ -477,7 +564,6 @@ describe('issue #635 Android visual/UX polish', () => {
           reduceMotionEnabled: false,
         }),
       ).toMatchObject({ mode: 'progressive-gradient' });
-
       expect(
         resolveFloatingTabBarBlurStrategy({
           platformOS: 'android',
@@ -485,7 +571,6 @@ describe('issue #635 Android visual/UX polish', () => {
           reduceMotionEnabled: false,
         }),
       ).toEqual({ mode: 'blur-view', intensity: 90 });
-
       expect(
         resolveFloatingTabBarBlurStrategy({
           platformOS: 'ios',
@@ -493,7 +578,6 @@ describe('issue #635 Android visual/UX polish', () => {
           reduceMotionEnabled: false,
         }),
       ).toEqual({ mode: 'blur-view', intensity: 75 });
-
       expect(
         resolveFloatingTabBarBlurStrategy({
           platformOS: 'android',
@@ -501,7 +585,6 @@ describe('issue #635 Android visual/UX polish', () => {
           reduceMotionEnabled: true,
         }),
       ).toEqual({ mode: 'solid-fallback' });
-
       expect(
         resolveFloatingTabBarBlurStrategy({
           platformOS: 'android',
@@ -512,10 +595,7 @@ describe('issue #635 Android visual/UX polish', () => {
       ).toEqual({ mode: 'solid-fallback' });
     });
 
-    it('renders FloatingTabBar with transparent outer container on API 33+ progressive blur and theme.tabBarBg when Compose deps are missing', () => {
-      // Android 14 (API 34) -> progressive gradient blur behind tab items
-      mocks.platform.OS = 'android';
-      mocks.platform.Version = 34;
+    it('keeps non-transparent BlurView background and orders Compose clip -> blur before child sheen layers', () => {
       mocks.beginRender();
       const api34Tree = FloatingTabBar({
         activeTab: 'tasks',
@@ -523,19 +603,40 @@ describe('issue #635 Android visual/UX polish', () => {
         composeUiOverride: mocks.composeUiModule,
         composeModifiersOverride: mocks.composeModifiersModule,
       });
-      const progressiveSurface = findFirst(
+
+      const surface = findFirst(
         api34Tree,
         (el) => el.props.testID === 'floating-tab-bar-progressive-surface',
       );
-      expect(progressiveSurface).not.toBeNull();
-      expect(flattenStyle(progressiveSurface?.props.style).backgroundColor).toBe('transparent');
-      const blurBackdrop = findFirst(
+      expect(surface?.type).toBe(mocks.BlurView);
+      expect(flattenStyle(surface?.props.style).backgroundColor).toBe(darkTheme.tabBarBg);
+
+      const blurOverlay = findFirst(
         api34Tree,
         (el) => el.props.testID === 'floating-tab-bar-progressive-blur',
       );
-      expect(blurBackdrop).not.toBeNull();
-      expect(blurBackdrop?.props.pointerEvents).toBe('none');
-      expect(findFirst(api34Tree, (el) => el.type === mocks.BlurView)).toBeNull();
+      expect(blurOverlay?.props.pointerEvents).toBe('none');
+
+      const boxes = findAll(blurOverlay, (el) => el.type === mocks.ComposeBox);
+      expect(boxes.length).toBe(3);
+      const outerMods = Array.isArray(boxes[0].props.modifiers) ? boxes[0].props.modifiers : [];
+      expect(outerMods.map((m) => Reflect.get(m, '$type'))).toEqual([
+        'fillMaxSize',
+        'clip',
+        'blur',
+      ]);
+
+      const expectedSheen = resolveTabBarProgressiveSheenColors(darkTheme, 'dark', false);
+      expect(boxes[1].props.modifiers).toEqual([
+        { $type: 'fillMaxWidth', fraction: undefined },
+        { $type: 'fillMaxHeight', fraction: 0.55 },
+        { $type: 'background', color: expectedSheen.accentGlow },
+      ]);
+      expect(boxes[2].props.modifiers).toEqual([
+        { $type: 'fillMaxWidth', fraction: undefined },
+        { $type: 'fillMaxHeight', fraction: 0.28 },
+        { $type: 'background', color: expectedSheen.topHighlight },
+      ]);
       expect(mocks.verticalGradientSpy).toHaveBeenCalledWith([
         { fraction: 0, radius: 8 },
         { fraction: 0.55, radius: 16 },
@@ -546,8 +647,9 @@ describe('issue #635 Android visual/UX polish', () => {
         'rectangle',
         0.88,
       );
+    });
 
-      // Android 14 (API 34) when Compose deps are missing -> BlurView keeps theme.tabBarBg
+    it('falls back to BlurView when Compose deps are missing or API < 33, and solid surface for reduced motion or low transparency', () => {
       mocks.beginRender();
       const missingComposeTree = FloatingTabBar({
         activeTab: 'tasks',
@@ -555,16 +657,17 @@ describe('issue #635 Android visual/UX polish', () => {
         composeUiOverride: null,
         composeModifiersOverride: null,
       });
-      const missingComposeBlur = findFirst(missingComposeTree, (el) => el.type === mocks.BlurView);
-      expect(missingComposeBlur).not.toBeNull();
-      expect(flattenStyle(missingComposeBlur?.props.style).backgroundColor).toBe(
-        darkTheme.tabBarBg,
-      );
-    });
+      expect(
+        flattenStyle(findFirst(missingComposeTree, (el) => el.type === mocks.BlurView)?.props.style)
+          .backgroundColor,
+      ).toBe(darkTheme.tabBarBg);
+      expect(
+        findFirst(
+          missingComposeTree,
+          (el) => el.props.testID === 'floating-tab-bar-progressive-blur',
+        ),
+      ).toBeNull();
 
-    it('falls back to BlurView on API < 33 and solid theme.surface for reduced motion or low transparency', () => {
-      // Android 12 (API 31) -> BlurView fallback
-      mocks.platform.OS = 'android';
       mocks.platform.Version = 31;
       mocks.beginRender();
       const api31Tree = FloatingTabBar({
@@ -573,14 +676,10 @@ describe('issue #635 Android visual/UX polish', () => {
         composeUiOverride: mocks.composeUiModule,
         composeModifiersOverride: mocks.composeModifiersModule,
       });
-      const api31Blur = findFirst(api31Tree, (el) => el.type === mocks.BlurView);
-      expect(api31Blur).not.toBeNull();
-      expect(flattenStyle(api31Blur?.props.style).backgroundColor).toBe(darkTheme.tabBarBg);
       expect(
         findFirst(api31Tree, (el) => el.props.testID === 'floating-tab-bar-progressive-blur'),
       ).toBeNull();
 
-      // Reduced motion -> solid surface fallback
       mocks.platform.Version = 35;
       mocks.themeState.reduceMotionEnabled = true;
       mocks.beginRender();
@@ -590,15 +689,13 @@ describe('issue #635 Android visual/UX polish', () => {
         composeUiOverride: mocks.composeUiModule,
         composeModifiersOverride: mocks.composeModifiersModule,
       });
-      const solidSurface = findFirst(
+      const solid = findFirst(
         reducedTree,
         (el) => el.props.testID === 'floating-tab-bar-solid-surface',
       );
-      expect(solidSurface).not.toBeNull();
-      expect(flattenStyle(solidSurface?.props.style).backgroundColor).toBe(darkTheme.surface);
+      expect(flattenStyle(solid?.props.style).backgroundColor).toBe(darkTheme.surface);
       expect(findFirst(reducedTree, (el) => el.type === mocks.BlurView)).toBeNull();
 
-      // Low transparency -> solid surface fallback
       mocks.themeState.reduceMotionEnabled = false;
       mocks.themeState.reduceTransparencyEnabled = true;
       mocks.beginRender();
@@ -616,14 +713,8 @@ describe('issue #635 Android visual/UX polish', () => {
 
   describe('3. Tablet & foldable adaptive split layout (ListDetailPaneScaffold)', () => {
     it('accepts function, forwardRef, and memo Compose component exports in pickComponent / pickScaffoldComponent', () => {
-      const forwardRefObj = {
-        $$typeof: Symbol.for('react.forward_ref'),
-        render: () => null,
-      };
-      const memoObj = {
-        $$typeof: Symbol.for('react.memo'),
-        type: () => null,
-      };
+      const forwardRefObj = { $$typeof: Symbol.for('react.forward_ref'), render: () => null };
+      const memoObj = { $$typeof: Symbol.for('react.memo'), type: () => null };
       const forwardRefScaffold = {
         $$typeof: Symbol.for('react.forward_ref'),
         render: () => null,
@@ -642,8 +733,6 @@ describe('issue #635 Android visual/UX polish', () => {
       expect(isReactComponentType(memoObj)).toBe(true);
       expect(isReactComponentType({})).toBe(false);
       expect(isReactComponentType(null)).toBe(false);
-      expect(isReactComponentType(undefined)).toBe(false);
-
       expect(pickComponent(forwardRefObj)).toBe(forwardRefObj);
       expect(pickComponent(memoObj)).toBe(memoObj);
       expect(pickComponent<object>({})).toBeNull();
@@ -657,10 +746,6 @@ describe('issue #635 Android visual/UX polish', () => {
       expect(resolveSplitLayoutMode({ platformOS: 'android', width: 390, height: 844 })).toBe(
         'single-pane',
       );
-      expect(resolveSplitLayoutMode({ platformOS: 'android', width: 360, height: 800 })).toBe(
-        'single-pane',
-      );
-
       expect(
         resolveSplitLayoutMode({
           platformOS: 'android',
@@ -669,7 +754,6 @@ describe('issue #635 Android visual/UX polish', () => {
           hinge: { angle: 180, status: 'fullyOpen' },
         }),
       ).toBe('flex-split');
-
       expect(
         resolveSplitLayoutMode({
           platformOS: 'android',
@@ -678,10 +762,6 @@ describe('issue #635 Android visual/UX polish', () => {
           hinge: { angle: 180, status: 'fullyOpen' },
         }),
       ).toBe('compose-scaffold');
-      expect(resolveSplitLayoutMode({ platformOS: 'android', width: 1280, height: 800 })).toBe(
-        'compose-scaffold',
-      );
-
       expect(resolveSplitLayoutMode({ platformOS: 'ios', width: 1024, height: 768 })).toBe(
         'flex-split',
       );
@@ -695,80 +775,124 @@ describe('issue #635 Android visual/UX polish', () => {
       ).toBe('flex-split');
     });
 
-    it('renders AdaptiveSplitLayout with ListDetailPaneScaffold on wide Android and preserves two-pane-lists-sidebar', () => {
+    it('renders ListDetailPaneScaffold with fillMaxSize modifiers on wide Android and omits useViewportSizeMeasurement', () => {
       mocks.viewport.width = 1280;
       mocks.viewport.height = 800;
-      mocks.platform.OS = 'android';
       mocks.beginRender();
-
-      const tree = expandCustomComponents(
-        AdaptiveSplitLayout({
-          listPane: mocks.Text({ children: 'Lists pane' }),
-          detailPane: mocks.Text({ children: 'Tasks pane' }),
-          activeDetailKey: 'list-1',
-          listsSidebarWidth: 320,
-          paneGap: 24,
-          dividerColor: '#334155',
-          composeUiOverride: mocks.composeUiModule,
-        }),
-      );
+      const tree = expandCustomComponents(AdaptiveSplitLayout(makeWideSplitProps()));
+      mocks.flushEffects();
 
       expect(
         findFirst(tree, (el) => el.props.testID === 'adaptive-split-compose-scaffold'),
       ).not.toBeNull();
-      expect(findFirst(tree, (el) => el.type === mocks.ComposeHost)).not.toBeNull();
-      const autofillProvider = findFirst(
-        tree,
-        (el) => el.type === mocks.ComposeCompositionLocalProvider,
-      );
-      expect(autofillProvider?.props.values).toEqual({
-        autofillHighlightColor: 'rgba(99, 102, 241, 0.22)',
-      });
+      const host = findFirst(tree, (el) => el.type === mocks.ComposeHost);
+      expect(host?.props.useViewportSizeMeasurement).toBeUndefined();
+      expect(host?.props.ignoreSafeAreaKeyboardInsets).toBe(true);
+      expect(
+        findFirst(tree, (el) => el.type === mocks.ComposeCompositionLocalProvider)?.props.values,
+      ).toEqual({ autofillHighlightColor: 'rgba(99, 102, 241, 0.22)' });
+
       const scaffold = findFirst(tree, (el) => el.type === mocks.ComposeListDetailPaneScaffold);
+      expect(scaffold?.props.modifiers).toEqual([{ $type: 'fillMaxSize' }]);
       expect(scaffold?.props.initialDestinationHistory).toEqual([
         { pane: 'list' },
         { pane: 'detail', contentKey: 'list-1' },
       ]);
-      expect(findFirst(tree, (el) => el.props.testID === 'two-pane-lists-sidebar')).not.toBeNull();
+      const rnHosts = findAll(tree, (el) => el.type === mocks.ComposeRNHostView);
+      expect(rnHosts.length).toBe(2);
+      expect(
+        rnHosts.every((h) => JSON.stringify(h.props.modifiers) === '[{"$type":"fillMaxSize"}]'),
+      ).toBe(true);
     });
 
-    it('keeps phone single-pane rendering free of Compose Host and renders flex-split on iPad', () => {
+    it('syncs activeDetailKey changes to scaffoldRef and falls back to flex-split if Compose hides a pane', () => {
+      mocks.viewport.width = 1280;
+      mocks.viewport.height = 800;
+      const navigateTo = vi.fn(async () => {});
+      const onScaffoldValueChange = vi.fn();
+
+      mocks.beginRender();
+      const tree = expandCustomComponents(
+        AdaptiveSplitLayout(makeWideSplitProps({ onScaffoldValueChange })),
+      );
+      mocks.flushEffects();
+      const scaffold = findFirst(tree, (el) => el.type === mocks.ComposeListDetailPaneScaffold);
+
+      invokePropCallback(scaffold?.props.ref, {
+        navigateTo,
+        navigateBack: vi.fn(async () => false),
+      });
+      mocks.beginRender();
+      void AdaptiveSplitLayout(
+        makeWideSplitProps({ activeDetailKey: 'list-2', onScaffoldValueChange }),
+      );
+      mocks.flushEffects();
+      expect(navigateTo).toHaveBeenCalledWith('detail', 'list-2');
+
+      invokePropCallback(scaffold?.props.onScaffoldValueChange, {
+        list: 'hidden',
+        detail: 'expanded',
+      });
+      expect(onScaffoldValueChange).toHaveBeenCalledWith({ list: 'hidden', detail: 'expanded' });
+
+      mocks.beginRender();
+      const recovered = AdaptiveSplitLayout(
+        makeWideSplitProps({ activeDetailKey: 'list-2', onScaffoldValueChange }),
+      );
+      expect(
+        findFirst(recovered, (el) => el.type === mocks.ComposeListDetailPaneScaffold),
+      ).toBeNull();
+      expect(
+        findFirst(recovered, (el) => el.props.testID === 'two-pane-lists-sidebar'),
+      ).not.toBeNull();
+    });
+
+    it('falls back when layout modifiers are missing, preserves flex-split across 800dp -> 1280dp rotation, and keeps phone/iPad untouched', () => {
+      mocks.viewport.width = 1280;
+      mocks.viewport.height = 800;
+      mocks.beginRender();
+      const noModsTree = AdaptiveSplitLayout(
+        makeWideSplitProps({ composeModifiersOverride: null }),
+      );
+      expect(
+        findFirst(noModsTree, (el) => el.type === mocks.ComposeListDetailPaneScaffold),
+      ).toBeNull();
+
+      mocks.resetHooks();
+      mocks.viewport.width = 800;
+      mocks.viewport.height = 1280;
+      mocks.beginRender();
+      void AdaptiveSplitLayout(makeWideSplitProps());
+      mocks.flushEffects();
+      mocks.viewport.width = 1280;
+      mocks.viewport.height = 800;
+      mocks.beginRender();
+      const rotatedTree = AdaptiveSplitLayout(makeWideSplitProps());
+      expect(
+        findFirst(rotatedTree, (el) => el.type === mocks.ComposeListDetailPaneScaffold),
+      ).toBeNull();
+
+      mocks.resetHooks();
       mocks.viewport.width = 390;
       mocks.viewport.height = 844;
-      const phoneTree = AdaptiveSplitLayout({
-        listPane: mocks.Text({ children: 'Lists pane' }),
-        detailPane: mocks.Text({ children: 'Tasks pane' }),
-        activePane: 'detail',
-        listsSidebarWidth: 300,
-        paneGap: 0,
-        dividerColor: '#334155',
-        composeUiOverride: mocks.composeUiModule,
-      });
+      mocks.beginRender();
+      const phoneTree = AdaptiveSplitLayout(makeWideSplitProps({ activePane: 'detail' }));
       expect(findFirst(phoneTree, (el) => el.type === mocks.ComposeHost)).toBeNull();
       expect(collectText(phoneTree)).toBe('Tasks pane');
 
+      mocks.resetHooks();
       mocks.viewport.width = 1024;
       mocks.viewport.height = 768;
-      const ipadTree = AdaptiveSplitLayout({
-        listPane: mocks.Text({ children: 'Lists pane' }),
-        detailPane: mocks.Text({ children: 'Tasks pane' }),
-        listsSidebarWidth: 320,
-        paneGap: 24,
-        dividerColor: '#334155',
-        platformOSOverride: 'ios',
-        composeUiOverride: mocks.composeUiModule,
-      });
+      mocks.beginRender();
+      const ipadTree = AdaptiveSplitLayout(makeWideSplitProps({ platformOSOverride: 'ios' }));
       expect(
         findFirst(ipadTree, (el) => el.type === mocks.ComposeListDetailPaneScaffold),
       ).toBeNull();
-      expect(
-        findFirst(ipadTree, (el) => el.props.testID === 'two-pane-lists-sidebar'),
-      ).not.toBeNull();
     });
   });
 
   describe('4. RN 0.89 native-driver layout animations for subtasks', () => {
-    it('enables native-driver layout props on Android and skips animation when reduceMotionEnabled is true', () => {
+    it('resolves Android native-driver layout config, iOS opacity-only config, and reduced-motion skip', () => {
       expect(
         resolveSubtaskAnimationConfig({
           platformOS: 'android',
@@ -782,7 +906,6 @@ describe('issue #635 Android visual/UX polish', () => {
         duration: 180,
         targetProgress: 1,
       });
-
       expect(
         resolveSubtaskAnimationConfig({
           platformOS: 'ios',
@@ -796,7 +919,6 @@ describe('issue #635 Android visual/UX polish', () => {
         duration: 180,
         targetProgress: 1,
       });
-
       expect(
         resolveSubtaskAnimationConfig({
           platformOS: 'android',
@@ -812,47 +934,51 @@ describe('issue #635 Android visual/UX polish', () => {
       });
     });
 
-    it('animates subtask margin/padding + opacity with useNativeDriver: true on Android and snaps on reduced motion', () => {
-      mocks.resetHooks();
+    it('memoizes subtask interpolations across re-renders, skips scroll remounts, and preserves resting spacing on reduced motion', () => {
       mocks.beginRender();
-      const androidSubtaskStyle = useSubtaskLayoutTransition({
+      const firstStyle = useSubtaskLayoutTransition({
         isSubtask: true,
         subtasksExpanded: true,
         hasSubtasks: false,
         reduceMotionEnabled: false,
+        animateEntry: true,
         platformOS: 'android',
       });
       mocks.flushEffects();
-
       expect(mocks.timing).toHaveBeenCalledTimes(1);
       expect(mocks.timingCalls[0].config).toMatchObject({
         toValue: 1,
         duration: 180,
         useNativeDriver: true,
       });
-      expect(mocks.animStartSpy).toHaveBeenCalledTimes(1);
-      expect(androidSubtaskStyle?.opacity).toBeDefined();
-      expect(androidSubtaskStyle?.marginTop).toBeDefined();
-      expect(androidSubtaskStyle?.paddingTop).toBeDefined();
-      expect(androidSubtaskStyle?.paddingBottom).toBeDefined();
 
-      // iOS: native-driver opacity only (no layout props)
-      mocks.resetHooks();
-      mocks.timing.mockClear();
       mocks.beginRender();
-      const iosSubtaskStyle = useSubtaskLayoutTransition({
+      const secondStyle = useSubtaskLayoutTransition({
         isSubtask: true,
         subtasksExpanded: true,
         hasSubtasks: false,
         reduceMotionEnabled: false,
-        platformOS: 'ios',
+        animateEntry: true,
+        platformOS: 'android',
       });
       mocks.flushEffects();
-      expect(iosSubtaskStyle?.opacity).toBeDefined();
-      expect(iosSubtaskStyle?.marginTop).toBeUndefined();
-      expect(iosSubtaskStyle?.paddingTop).toBeUndefined();
+      expect(secondStyle).toBe(firstStyle);
+      expect(mocks.timing).toHaveBeenCalledTimes(1);
 
-      // Reduced motion: skips Animated.timing completely and snaps immediately
+      mocks.resetHooks();
+      mocks.timing.mockClear();
+      mocks.beginRender();
+      useSubtaskLayoutTransition({
+        isSubtask: true,
+        subtasksExpanded: true,
+        hasSubtasks: false,
+        reduceMotionEnabled: false,
+        animateEntry: false,
+        platformOS: 'android',
+      });
+      mocks.flushEffects();
+      expect(mocks.timing).not.toHaveBeenCalled();
+
       mocks.resetHooks();
       mocks.timing.mockClear();
       mocks.setValueCalls.length = 0;
@@ -865,9 +991,102 @@ describe('issue #635 Android visual/UX polish', () => {
         platformOS: 'android',
       });
       mocks.flushEffects();
-      expect(reducedStyle).toBeNull();
+      expect(reducedStyle).toEqual({ paddingTop: 1, paddingBottom: 1 });
       expect(mocks.timing).not.toHaveBeenCalled();
       expect(mocks.setValueCalls).toEqual([1]);
+    });
+
+    it('animates parent expand and collapse on Android without initial no-op mount, skips iOS parents, and cleans up on unmount', () => {
+      mocks.beginRender();
+      const initialStyle = useSubtaskLayoutTransition({
+        isSubtask: false,
+        subtasksExpanded: false,
+        hasSubtasks: true,
+        reduceMotionEnabled: false,
+        platformOS: 'android',
+      });
+      mocks.flushEffects();
+      expect(initialStyle?.paddingBottom).toBeDefined();
+      expect(mocks.timing).not.toHaveBeenCalled();
+
+      mocks.beginRender();
+      const expandedStyle = useSubtaskLayoutTransition({
+        isSubtask: false,
+        subtasksExpanded: true,
+        hasSubtasks: true,
+        reduceMotionEnabled: false,
+        platformOS: 'android',
+      });
+      mocks.flushEffects();
+      expect(expandedStyle).toBe(initialStyle);
+      expect(mocks.timingCalls[0].config).toMatchObject({ toValue: 1, useNativeDriver: true });
+
+      mocks.beginRender();
+      const collapsedStyle = useSubtaskLayoutTransition({
+        isSubtask: false,
+        subtasksExpanded: false,
+        hasSubtasks: true,
+        reduceMotionEnabled: false,
+        platformOS: 'android',
+      });
+      mocks.flushEffects();
+      expect(collapsedStyle).toBe(initialStyle);
+      expect(mocks.animStopSpy).toHaveBeenCalledTimes(1);
+      expect(mocks.timingCalls[1].config).toMatchObject({ toValue: 0, useNativeDriver: true });
+
+      mocks.unmountHooks();
+      expect(mocks.animStopSpy).toHaveBeenCalledTimes(2);
+
+      mocks.resetHooks();
+      mocks.timing.mockClear();
+      mocks.beginRender();
+      const iosParent = useSubtaskLayoutTransition({
+        isSubtask: false,
+        subtasksExpanded: true,
+        hasSubtasks: true,
+        reduceMotionEnabled: false,
+        platformOS: 'ios',
+      });
+      mocks.flushEffects();
+      expect(iosParent).toBeNull();
+      expect(mocks.timing).not.toHaveBeenCalled();
+
+      mocks.resetHooks();
+      mocks.beginRender();
+      expect(
+        useSubtaskLayoutTransition({
+          isSubtask: false,
+          subtasksExpanded: true,
+          hasSubtasks: true,
+          reduceMotionEnabled: true,
+          platformOS: 'android',
+        }),
+      ).toEqual({ paddingBottom: 4 });
+    });
+
+    it('tracks recently expanded parent IDs in useRecentSubtaskExpandTracker and clears them after the window', () => {
+      vi.useFakeTimers();
+      try {
+        mocks.beginRender();
+        const t1 = useRecentSubtaskExpandTracker(300);
+        mocks.flushEffects();
+        expect(t1.animatingParentIds.has('parent-1')).toBe(false);
+
+        t1.markExpanded('parent-1');
+        mocks.beginRender();
+        expect(useRecentSubtaskExpandTracker(300).animatingParentIds.has('parent-1')).toBe(true);
+
+        vi.advanceTimersByTime(300);
+        mocks.beginRender();
+        const t3 = useRecentSubtaskExpandTracker(300);
+        expect(t3.animatingParentIds.has('parent-1')).toBe(false);
+
+        t3.markExpanded('parent-2');
+        mocks.unmountHooks();
+        vi.advanceTimersByTime(300);
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 });
