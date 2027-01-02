@@ -1,10 +1,12 @@
-import { defineCloudflareOptions } from '@sentry/cloudflare';
+import * as Sentry from '@sentry/cloudflare';
 import {
   RESTRICTIVE_DATA_COLLECTION,
   scrubBreadcrumb,
   scrubEvent,
   scrubSpan,
 } from '@synx/shared/sentry-scrub';
+
+declare const SYNX_SENTRY_RELEASE: string | undefined;
 
 type SentryEnv = Env & {
   SENTRY_DSN?: string;
@@ -16,6 +18,27 @@ type SentryEnv = Env & {
 const MCP_PATH_EXACT = /^\/mcp\/?$/;
 const DEFAULT_PROD_SAMPLE_RATE = 0.1;
 const FULL_SAMPLE_RATE = 1.0;
+
+export const SYNX_CRON_MONITOR_SLUGS: Record<string, string> = {
+  '* * * * *': 'synx-scheduled-minute',
+};
+
+export function resolveCronMonitorSlug(cron: string): string | undefined {
+  return SYNX_CRON_MONITOR_SLUGS[cron];
+}
+
+function readBuildSentryRelease(): string | undefined {
+  if (typeof SYNX_SENTRY_RELEASE !== 'string') return undefined;
+  const trimmed = SYNX_SENTRY_RELEASE.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
+export function resolveServerSentryRelease(
+  env: Pick<SentryEnv, 'SENTRY_RELEASE' | 'CF_VERSION_METADATA'>,
+  buildRelease: string | undefined = readBuildSentryRelease(),
+): string | undefined {
+  return env.SENTRY_RELEASE?.trim() || buildRelease?.trim() || env.CF_VERSION_METADATA?.id;
+}
 
 export interface TraceSamplingContext {
   name?: string;
@@ -71,15 +94,20 @@ export function createTracesSampler(environment: string) {
   };
 }
 
-export default defineCloudflareOptions((env: SentryEnv) => {
+export default Sentry.defineCloudflareOptions((env: SentryEnv) => {
   const environment = env.SENTRY_ENVIRONMENT || 'production';
-  const release = env.SENTRY_RELEASE || env.CF_VERSION_METADATA?.id;
+  const release = resolveServerSentryRelease(env);
 
   return {
     dsn: env.SENTRY_DSN || undefined,
     enabled: Boolean(env.SENTRY_DSN),
     environment,
     ...(release ? { release } : {}),
+    integrations: [
+      Sentry.cronTriggersIntegration({
+        monitorSlug: resolveCronMonitorSlug,
+      }),
+    ],
     tracesSampler: createTracesSampler(environment),
     dataCollection: RESTRICTIVE_DATA_COLLECTION,
     beforeBreadcrumb: scrubBreadcrumb,

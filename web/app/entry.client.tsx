@@ -10,12 +10,19 @@ import { hydrateRoot } from 'react-dom/client';
 import { HydratedRouter } from 'react-router/dom';
 import { installWebSyncFetchHeader } from './features/list/realtime-client-id';
 
+declare const SYNX_SENTRY_RELEASE: string | undefined;
+
 const sentryDsn = import.meta.env.VITE_SENTRY_DSN;
+const sentryRelease =
+  typeof SYNX_SENTRY_RELEASE === 'string' && SYNX_SENTRY_RELEASE.trim().length > 0
+    ? SYNX_SENTRY_RELEASE.trim()
+    : undefined;
 
 if (sentryDsn) {
   Sentry.init({
     dsn: sentryDsn,
     enabled: Boolean(sentryDsn),
+    ...(sentryRelease ? { release: sentryRelease } : {}),
     dataCollection: RESTRICTIVE_DATA_COLLECTION,
     integrations: [
       Sentry.reactRouterTracingIntegration(),
