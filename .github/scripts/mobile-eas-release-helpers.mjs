@@ -294,3 +294,96 @@ export function resolveReleaseAction({ mode = 'auto', matchedBuildId = '' } = {}
   if (normalized === 'apk') return 'apk';
   return toTrimmedString(matchedBuildId) ? 'ota' : 'apk';
 }
+
+const VALID_PLAY_RELEASE_MODES = ['auto', 'ota', 'aab'];
+const VALID_PLAY_RELEASE_STATUSES = ['draft', 'completed'];
+
+const PLAY_SUBMIT_PROFILES = Object.freeze({
+  internal: Object.freeze({
+    completed: 'play-internal',
+    draft: 'play-internal-draft',
+  }),
+  alpha: Object.freeze({
+    completed: 'play-closed',
+    draft: 'play-closed-draft',
+  }),
+  beta: Object.freeze({
+    completed: 'play-open',
+    draft: 'play-open-draft',
+  }),
+  production: Object.freeze({
+    completed: 'production',
+    draft: 'play-production-draft',
+  }),
+});
+
+/**
+ * Looks up an own property on a plain object, returning `null` if absent.
+ *
+ * @template T
+ * @param {Record<string, T>} map
+ * @param {string} key
+ * @returns {T | null}
+ */
+function getOwnEntry(map, key) {
+  return Object.hasOwn(map, key) ? map[key] : null;
+}
+
+/**
+ * Resolves whether the Google Play release workflow should publish a
+ * production-channel OTA update or build and submit an AAB.
+ *
+ * @param {object} [params]
+ * @param {unknown} [params.mode] - "auto" | "ota" | "aab"
+ * @param {unknown} [params.matchedBuildId]
+ * @returns {"ota" | "aab"}
+ */
+export function resolvePlayReleaseAction({ mode = 'auto', matchedBuildId = '' } = {}) {
+  const normalized = toTrimmedString(mode).toLowerCase() || 'auto';
+  if (!VALID_PLAY_RELEASE_MODES.includes(normalized)) {
+    throw new Error(
+      `Invalid Play release mode "${normalized}". Expected one of: ${VALID_PLAY_RELEASE_MODES.join(', ')}.`,
+    );
+  }
+  if (normalized === 'ota') return 'ota';
+  if (normalized === 'aab') return 'aab';
+  return toTrimmedString(matchedBuildId) ? 'ota' : 'aab';
+}
+
+/**
+ * Maps a Google Play track and release status to its configured `mobile/eas.json`
+ * submit profile name. Throws when the track, status, or combination is invalid
+ * or unconfigured so draft requests can never silently submit as completed.
+ *
+ * @param {object} [params]
+ * @param {unknown} [params.track] - "internal" | "alpha" | "beta" | "production"
+ * @param {unknown} [params.releaseStatus] - "draft" | "completed"
+ * @returns {string}
+ */
+export function resolvePlaySubmitProfile({ track, releaseStatus } = {}) {
+  const normalizedTrack = toTrimmedString(track).toLowerCase();
+  const trackProfiles = getOwnEntry(PLAY_SUBMIT_PROFILES, normalizedTrack);
+  if (!trackProfiles) {
+    const validTracks = Object.keys(PLAY_SUBMIT_PROFILES).join(', ');
+    throw new Error(
+      `Invalid Google Play track "${normalizedTrack}". Expected one of: ${validTracks}.`,
+    );
+  }
+
+  const normalizedStatus = toTrimmedString(releaseStatus).toLowerCase();
+  if (!VALID_PLAY_RELEASE_STATUSES.includes(normalizedStatus)) {
+    throw new Error(
+      `Invalid Google Play release status "${normalizedStatus}". Expected one of: ${VALID_PLAY_RELEASE_STATUSES.join(', ')}.`,
+    );
+  }
+
+  const profile = getOwnEntry(trackProfiles, normalizedStatus);
+  if (!profile) {
+    const supported = Object.keys(trackProfiles).join(', ');
+    throw new Error(
+      `No EAS submit profile is configured for track "${normalizedTrack}" with release_status "${normalizedStatus}". Supported release_status for "${normalizedTrack}": ${supported}.`,
+    );
+  }
+
+  return profile;
+}

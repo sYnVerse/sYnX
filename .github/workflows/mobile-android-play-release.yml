@@ -1,0 +1,314 @@
+name: Mobile Android Play Release
+
+# Manual-only workflow for Google Play Store releases of sYnX (io.christran.synx).
+# Fingerprints the Android runtime against finished `production` EAS builds and
+# either publishes a `production`-channel OTA update (pure JS) or builds and
+# submits a signed Android App Bundle (`.aab`) via EAS Submit.
+#
+# Does NOT invoke `eas-post-publish.yml` (R2 preview APKs / preview push alerts)
+# and never runs automatically on push to `main`.
+#
+# Required repository secrets:
+#   - EXPO_TOKEN: queries EAS builds, publishes OTA updates, builds and submits AABs
+#   - GOOGLE_PLAY_SERVICE_ACCOUNT_JSON_BASE64: base64-encoded Google Cloud service
+#     account JSON key with Google Play Android Developer API access (required when
+#     building/submitting an AAB; decoded transiently and deleted in `if: always()`)
+# Optional repository secrets:
+#   - GOOGLE_SERVICES_JSON_BASE64: decoded into mobile/google-services.json so
+#     the computed Android runtime fingerprint matches EAS production builds
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Release mode (auto fingerprints and chooses OTA vs AAB)
+        required: false
+        default: auto
+        type: choice
+        options:
+          - auto
+          - ota
+          - aab
+      track:
+        description: Google Play release track for AAB submissions
+        required: false
+        default: alpha
+        type: choice
+        options:
+          - internal
+          - alpha
+          - beta
+          - production
+      release_status:
+        description: Google Play release status for AAB submissions
+        required: false
+        default: draft
+        type: choice
+        options:
+          - draft
+          - completed
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-android-play-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Fingerprint and publish (OTA or Play AAB)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --prefer-offline --no-audit --no-fund
+
+      - id: meta
+        name: Capture release commit metadata
+        run: |
+          COMMIT_SHA="$(git rev-parse HEAD)"
+          echo "commit_sha=$COMMIT_SHA" >> "$GITHUB_OUTPUT"
+
+      - name: Prepare mobile build inputs
+        env:
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          node mobile/scripts/sync-shared.js
+          node mobile/scripts/sync-version.js
+          node mobile/scripts/decode-google-services.js
+
+      - id: fingerprint
+        name: Compute Android runtime fingerprint
+        run: |
+          node --input-type=module <<'EOF'
+          import fs from "node:fs";
+          import path from "node:path";
+          import { createRequire } from "node:module";
+
+          const require = createRequire(import.meta.url);
+          const mobileDir = path.resolve("mobile");
+          const { createFingerprintAsync } = require(
+            require.resolve("@expo/fingerprint", { paths: [mobileDir, process.cwd()] })
+          );
+
+          const fp = await createFingerprintAsync(mobileDir, {
+            platforms: ["android"],
+          });
+
+          console.log(`Android runtime fingerprint: ${fp.hash}`);
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, `fingerprint_hash=${fp.hash}\n`);
+          EOF
+
+      - id: decide
+        name: Decide OTA vs. production AAB build
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          REQUESTED_MODE: ${{ inputs.mode }}
+          FINGERPRINT_HASH: ${{ steps.fingerprint.outputs.fingerprint_hash }}
+        run: |
+          REQUESTED_MODE_NORMALIZED="$(node --input-type=module <<'EOF'
+          import { resolvePlayReleaseAction } from "./.github/scripts/mobile-eas-release-helpers.mjs";
+
+          const mode = (process.env.REQUESTED_MODE ?? "").trim().toLowerCase() || "auto";
+          if (mode === "auto") {
+            console.log("auto");
+          } else {
+            console.log(resolvePlayReleaseAction({ mode }));
+          }
+          EOF
+          )"
+
+          if [ "$REQUESTED_MODE_NORMALIZED" = "ota" ] || [ "$REQUESTED_MODE_NORMALIZED" = "aab" ]; then
+            echo "action=$REQUESTED_MODE_NORMALIZED" >> "$GITHUB_OUTPUT"
+            echo "matched_build_id=" >> "$GITHUB_OUTPUT"
+            echo "Manual mode requested: $REQUESTED_MODE_NORMALIZED"
+            exit 0
+          fi
+
+          if [ -z "$EXPO_TOKEN" ]; then
+            echo "::error::EXPO_TOKEN secret is required to check EAS production builds."
+            exit 1
+          fi
+
+          BUILDS_JSON="$(cd mobile && npx --yes eas-cli build:list --platform android --profile production --status finished --json --limit 20)"
+          BUILDS_JSON="$BUILDS_JSON" node --input-type=module <<'EOF'
+          import fs from "node:fs";
+          import {
+            findMatchingAndroidBuild,
+            parseJsonOutput,
+            resolvePlayReleaseAction,
+          } from "./.github/scripts/mobile-eas-release-helpers.mjs";
+
+          const builds = parseJsonOutput(process.env.BUILDS_JSON, "eas build:list --json");
+          const matched = findMatchingAndroidBuild(builds, process.env.FINGERPRINT_HASH);
+          const matchedBuildId = matched?.id ? String(matched.id).trim() : "";
+          const action = resolvePlayReleaseAction({
+            mode: process.env.REQUESTED_MODE,
+            matchedBuildId,
+          });
+
+          console.log(
+            matchedBuildId
+              ? `Matched finished Android production build ${matchedBuildId} for fingerprint ${process.env.FINGERPRINT_HASH} -> OTA`
+              : `No finished Android production build matches fingerprint ${process.env.FINGERPRINT_HASH} -> AAB build`
+          );
+
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, `action=${action}\n`);
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, `matched_build_id=${matchedBuildId}\n`);
+          EOF
+
+      - id: publish_ota
+        name: Publish Android production OTA update
+        if: steps.decide.outputs.action == 'ota'
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          if [ -z "$EXPO_TOKEN" ]; then
+            echo "::error::EXPO_TOKEN secret is required to publish an EAS OTA update."
+            exit 1
+          fi
+
+          COMMIT_MSG="$(git log -1 --pretty=%s)"
+          UPDATE_RAW="$(cd mobile && npx --yes eas-cli update --branch production --platform android --non-interactive --message "$COMMIT_MSG" --json)"
+          UPDATE_RAW="$UPDATE_RAW" node --input-type=module <<'EOF'
+          import fs from "node:fs";
+          import { parseEasUpdateOutput } from "./.github/scripts/mobile-eas-release-helpers.mjs";
+
+          const result = parseEasUpdateOutput(process.env.UPDATE_RAW, "android");
+          console.log(`Published EAS production OTA update group ${result.updateId} (runtimeVersion=${result.runtimeVersion || "unknown"})`);
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, `update_id=${result.updateId}\n`);
+          EOF
+
+      - id: validate_submit
+        name: Validate Play submit configuration and secrets
+        if: steps.decide.outputs.action == 'aab'
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          GOOGLE_PLAY_SERVICE_ACCOUNT_JSON_BASE64: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON_BASE64 }}
+          PLAY_TRACK: ${{ inputs.track }}
+          PLAY_RELEASE_STATUS: ${{ inputs.release_status }}
+        run: |
+          if [ -z "$EXPO_TOKEN" ]; then
+            echo "::error::EXPO_TOKEN secret is required to trigger an EAS Android build."
+            exit 1
+          fi
+
+          if [ -z "$GOOGLE_PLAY_SERVICE_ACCOUNT_JSON_BASE64" ]; then
+            echo "::error::GOOGLE_PLAY_SERVICE_ACCOUNT_JSON_BASE64 secret is required before building a Play Store AAB."
+            exit 1
+          fi
+
+          node --input-type=module <<'EOF'
+          import fs from "node:fs";
+          import { resolvePlaySubmitProfile } from "./.github/scripts/mobile-eas-release-helpers.mjs";
+
+          const rawB64 = process.env.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON_BASE64 ?? "";
+          try {
+            const decoded = Buffer.from(rawB64, "base64").toString("utf8");
+            JSON.parse(decoded);
+          } catch {
+            console.error("::error::GOOGLE_PLAY_SERVICE_ACCOUNT_JSON_BASE64 is not valid base64-encoded JSON.");
+            process.exit(1);
+          }
+
+          const submitProfile = resolvePlaySubmitProfile({
+            track: process.env.PLAY_TRACK,
+            releaseStatus: process.env.PLAY_RELEASE_STATUS,
+          });
+          console.log(
+            `Validated Play submit target: track=${process.env.PLAY_TRACK}, release_status=${process.env.PLAY_RELEASE_STATUS} -> profile=${submitProfile}`
+          );
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, `submit_profile=${submitProfile}\n`);
+          EOF
+
+      - id: build_aab
+        name: Build Android production AAB on EAS
+        if: steps.decide.outputs.action == 'aab'
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          BUILD_RAW="$(cd mobile && npx --yes eas-cli build --platform android --profile production --non-interactive --wait --json)"
+          BUILD_RAW="$BUILD_RAW" node --input-type=module <<'EOF'
+          import fs from "node:fs";
+          import { parseEasBuildOutput } from "./.github/scripts/mobile-eas-release-helpers.mjs";
+
+          const result = parseEasBuildOutput(process.env.BUILD_RAW);
+          console.log(`Completed EAS Android production build ${result.buildId} (status=${result.status || "unknown"})`);
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, `build_id=${result.buildId}\n`);
+          EOF
+
+      - id: submit_play
+        name: Submit AAB to Google Play via EAS Submit
+        if: steps.decide.outputs.action == 'aab'
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          GOOGLE_PLAY_SERVICE_ACCOUNT_JSON_BASE64: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON_BASE64 }}
+          BUILD_ID: ${{ steps.build_aab.outputs.build_id }}
+          SUBMIT_PROFILE: ${{ steps.validate_submit.outputs.submit_profile }}
+        run: |
+          node --input-type=module <<'EOF'
+          import fs from "node:fs";
+
+          const outPath = "mobile/google-play-service-account.json";
+          const decoded = Buffer.from(
+            process.env.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON_BASE64 ?? "",
+            "base64"
+          );
+          fs.writeFileSync(outPath, decoded, { mode: 0o600 });
+          fs.chmodSync(outPath, 0o600);
+          EOF
+
+          cd mobile && npx --yes eas-cli submit --platform android --profile "$SUBMIT_PROFILE" --id "$BUILD_ID" --non-interactive
+
+      - name: Remove Google Play service account key
+        if: always()
+        run: rm -f mobile/google-play-service-account.json
+
+      - name: Write release summary
+        if: always()
+        env:
+          ACTION: ${{ steps.decide.outputs.action }}
+          COMMIT_SHA: ${{ steps.meta.outputs.commit_sha }}
+          FINGERPRINT_HASH: ${{ steps.fingerprint.outputs.fingerprint_hash }}
+          MATCHED_BUILD_ID: ${{ steps.decide.outputs.matched_build_id }}
+          UPDATE_ID: ${{ steps.publish_ota.outputs.update_id }}
+          BUILD_ID: ${{ steps.build_aab.outputs.build_id }}
+          PLAY_TRACK: ${{ inputs.track }}
+          PLAY_RELEASE_STATUS: ${{ inputs.release_status }}
+          SUBMIT_PROFILE: ${{ steps.validate_submit.outputs.submit_profile }}
+        run: |
+          {
+            echo "## Mobile Android Play Release"
+            echo ""
+            echo "- **Action:** \`${ACTION:-unknown}\`"
+            if [ -n "$COMMIT_SHA" ]; then
+              echo "- **Commit:** \`$COMMIT_SHA\`"
+            fi
+            echo "- **Android fingerprint:** \`${FINGERPRINT_HASH:-unavailable}\`"
+            if [ -n "$MATCHED_BUILD_ID" ]; then
+              echo "- **Matched production build:** \`$MATCHED_BUILD_ID\`"
+            fi
+            if [ -n "$UPDATE_ID" ]; then
+              echo "- **Published OTA update group:** \`$UPDATE_ID\`"
+            fi
+            if [ -n "$BUILD_ID" ]; then
+              echo "- **Built production AAB:** \`$BUILD_ID\`"
+            fi
+            if [ "$ACTION" = "aab" ]; then
+              echo "- **Track:** \`${PLAY_TRACK:-unknown}\`"
+              echo "- **Release status:** \`${PLAY_RELEASE_STATUS:-unknown}\`"
+              if [ -n "$SUBMIT_PROFILE" ]; then
+                echo "- **Submit profile:** \`$SUBMIT_PROFILE\`"
+              fi
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
