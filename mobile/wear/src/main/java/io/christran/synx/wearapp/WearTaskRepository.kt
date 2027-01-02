@@ -6,6 +6,7 @@ import androidx.wear.tiles.TileService
 import com.google.android.gms.wearable.DataMapItem
 import com.google.android.gms.wearable.Wearable
 import io.christran.synx.wearapp.tile.SynxTasksTileService
+import io.christran.synx.wearapp.tile.SynxUpNextTileService
 import java.nio.charset.StandardCharsets
 
 /**
@@ -31,7 +32,7 @@ object WearTaskRepository {
     return WearSnapshotParser.parse(raw)
   }
 
-  fun removeTaskOptimistically(snapshot: WearTodaySnapshot, todoId: String): WearTodaySnapshot {
+  private fun removeFromToday(snapshot: WearTodaySnapshot, todoId: String): WearTodaySnapshot {
     val target = snapshot.tasks.firstOrNull { it.id == todoId } ?: return snapshot
     val remaining = snapshot.tasks.filterNot { it.id == todoId }
     val nextOverdue = if (target.isOverdue) (snapshot.overdueCount - 1).coerceAtLeast(0) else snapshot.overdueCount
@@ -44,12 +45,31 @@ object WearTaskRepository {
     )
   }
 
+  private fun removeFromUpNext(snapshot: WearTodaySnapshot, todoId: String): WearTodaySnapshot {
+    if (snapshot.upNextTasks.none { it.id == todoId }) return snapshot
+    val remaining = snapshot.upNextTasks.filterNot { it.id == todoId }
+    return snapshot.copy(
+      upNextTasks = remaining,
+      upNextCount = (snapshot.upNextCount - 1).coerceAtLeast(remaining.size),
+    )
+  }
+
+  fun removeTaskOptimistically(snapshot: WearTodaySnapshot, todoId: String): WearTodaySnapshot {
+    return removeFromUpNext(removeFromToday(snapshot, todoId), todoId)
+  }
+
   fun requestTileRefresh(context: Context) {
-    try {
+    val updater = try {
       TileService.getUpdater(context.applicationContext)
-        .requestUpdate(SynxTasksTileService::class.java)
     } catch (_: Exception) {
-      // Tile service may not be pinned on the watch yet.
+      return
+    }
+    for (tileClass in listOf(SynxTasksTileService::class.java, SynxUpNextTileService::class.java)) {
+      try {
+        updater.requestUpdate(tileClass)
+      } catch (_: Exception) {
+        // Tile service may not be pinned on the watch yet.
+      }
     }
   }
 

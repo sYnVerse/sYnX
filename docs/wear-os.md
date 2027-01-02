@@ -9,7 +9,7 @@ sYnX includes a phone-tethered Wear OS companion module at `mobile/wear/`, linke
 - **Expo config plugin:** `mobile/plugins/withWearOsCompanion.js` preserves `:wear` in `settings.gradle`, adds the Kotlin Compose compiler plugin classpath in `build.gradle`, adds `com.google.android.gms:play-services-wearable` to `app/build.gradle`, and ensures `WAKE_LOCK` is declared on `npx expo prebuild --clean`.
 - **Phone bridge (`mobile/modules/synx-wear/`):** Uses `DataClient` to publish urgent snapshots to `/tasks/today`, listens for `/tasks/complete` and `/tasks/refresh` via both `MessageClient` (foreground) and `SynxWearListenerService` (background), and buffers background completions safely in `SharedPreferences`.
 - **Phone sync service (`mobile/src/services/wearSync.ts`):** Debounces React Query mutations to push compact `< 90 KB` JSON snapshots, applies watch completions optimistically, replays via `offlineOutbox.ts`, and wipes watch data on sign-out.
-- **Watch app (`mobile/wear/`):** Built with Kotlin + Jetpack Compose for Wear OS (`ScalingLazyColumn`), `WearDataListenerService`, and `SynxTasksTileService` (`TileService`).
+- **Watch app (`mobile/wear/`):** Built with Kotlin + Jetpack Compose for Wear OS (`ScalingLazyColumn`), `WearDataListenerService`, and two Wear OS Tiles (`SynxTasksTileService` for **sYnX Today** and `SynxUpNextTileService` for **sYnX Up Next**).
 
 ## Wearable Data Layer Paths
 

@@ -50,7 +50,21 @@
       </intent-filter>
       <meta-data
         android:name="androidx.wear.tiles.PREVIEW"
-        android:resource="@drawable/ic_tile_preview" />
+        android:resource="@drawable/ic_tile_preview_today" />
+    </service>
+
+    <service
+      android:name=".tile.SynxUpNextTileService"
+      android:exported="true"
+      android:icon="@mipmap/ic_launcher_wear"
+      android:label="@string/tile_up_next_label"
+      android:permission="com.google.android.wearable.permission.BIND_TILE_PROVIDER">
+      <intent-filter>
+        <action android:name="androidx.wear.tiles.action.BIND_TILE_PROVIDER" />
+      </intent-filter>
+      <meta-data
+        android:name="androidx.wear.tiles.PREVIEW"
+        android:resource="@drawable/ic_tile_preview_up_next" />
     </service>
 
   </application>
