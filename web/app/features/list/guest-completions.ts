@@ -283,6 +283,54 @@ export function computeGuestCompletionStatsByTodoId(
   return statsByTodoId;
 }
 
+function collectTodoIdsFromLists(
+  lists: ReadonlyArray<{ id?: unknown; todos?: ReadonlyArray<{ id?: unknown }> }>,
+  filterIds?: ReadonlySet<string>,
+): string[] {
+  const todoIds: string[] = [];
+  for (const list of lists) {
+    if (filterIds && (typeof list.id !== 'string' || !filterIds.has(list.id))) continue;
+    if (!Array.isArray(list.todos)) continue;
+    for (const todo of list.todos) {
+      if (isNonEmptyString(todo.id)) todoIds.push(todo.id);
+    }
+  }
+  return todoIds;
+}
+
+/** Selects stored guest completion records belonging to the given guest lists or their tasks. */
+export function selectGuestCompletionsForLists(
+  rawCompletions: string | null | undefined,
+  lists: ReadonlyArray<{ id: string; todos?: ReadonlyArray<{ id?: unknown }> }>,
+): GuestCompletionRecord[] {
+  const listIdSet = new Set(lists.map((l) => l.id));
+  if (listIdSet.size === 0) return [];
+  const todoIdSet = new Set(collectTodoIdsFromLists(lists));
+  return parseGuestCompletions(rawCompletions).filter(
+    (record) => listIdSet.has(record.listId) || todoIdSet.has(record.todoId),
+  );
+}
+
+/**
+ * Removes guest completion records associated with confirmed imported list IDs
+ * (and any tasks inside those lists) from the stored completions JSON.
+ */
+export function pruneImportedGuestCompletions(
+  rawCompletions: string | null | undefined,
+  lists: ReadonlyArray<{ id?: unknown; todos?: ReadonlyArray<{ id?: unknown }> }>,
+  confirmedListIds: readonly string[],
+): string | null | undefined {
+  if (confirmedListIds.length === 0) return undefined;
+  const confirmedSet = new Set(confirmedListIds);
+  const confirmedTodoIds = collectTodoIdsFromLists(lists, confirmedSet);
+  const current = parseGuestCompletions(rawCompletions);
+  const remaining = removeGuestCompletionsForImport(current, {
+    listIds: confirmedListIds,
+    todoIds: confirmedTodoIds,
+  });
+  return serializeGuestCompletions(remaining);
+}
+
 /** Computes Lists / Tasks / Done counts matching `loader.server.ts`. */
 export function computeUsageStatsFromLists(
   lists: ReadonlyArray<{ todos?: ReadonlyArray<{ completed?: boolean }> }>,

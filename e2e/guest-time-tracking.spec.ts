@@ -45,7 +45,7 @@ test.describe('Guest Mode time tracking, usage metrics & sign-in carry-over (#26
     ).toContainText('Took <1 min');
 
     // Open Profile modal and verify non-zero Usage Metrics (1 List, 2 Tasks, 50% Done)
-    await page.getByTitle('Profile, Statistics & Themes').click();
+    await page.getByTitle('Guest Statistics & Themes').click();
     const accountSection = page.getByTestId('settings-section-account');
     await expect(accountSection).toBeVisible();
     await expect(accountSection.getByText('Usage Metrics')).toBeVisible();

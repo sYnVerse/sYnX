@@ -191,9 +191,8 @@ import { GUEST_STORAGE_KEY } from './guest-lists';
 import {
   GUEST_COMPLETIONS_STORAGE_KEY,
   computeUsageStatsFromLists,
-  parseGuestCompletions,
-  removeGuestCompletionsForImport,
-  serializeGuestCompletions,
+  pruneImportedGuestCompletions,
+  selectGuestCompletionsForLists,
 } from './guest-completions';
 import {
   GUEST_IMPORT_DISMISSED_KEY,
@@ -525,18 +524,9 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
     const chosen = importableGuestLists.filter((g) => selectedSet.has(g.id));
     if (chosen.length === 0) return;
 
-    const chosenTodoIds = new Set<string>();
-    for (const gList of chosen) {
-      if (!Array.isArray(gList.todos)) continue;
-      for (const todo of gList.todos) {
-        if (typeof todo.id === 'string' && todo.id) {
-          chosenTodoIds.add(todo.id);
-        }
-      }
-    }
-    const storedCompletions = parseGuestCompletions(readStoredValue(GUEST_COMPLETIONS_STORAGE_KEY));
-    const selectedCompletions = storedCompletions.filter(
-      (record) => selectedSet.has(record.listId) || chosenTodoIds.has(record.todoId),
+    const selectedCompletions = selectGuestCompletionsForLists(
+      readStoredValue(GUEST_COMPLETIONS_STORAGE_KEY),
+      chosen,
     );
 
     pendingGuestImportUserRef.current = userId;
@@ -790,29 +780,15 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
     if (data?.success) {
       const confirmedIds = Array.isArray(data.importedIds) ? data.importedIds : [];
       const currentRaw = readStoredValue(GUEST_STORAGE_KEY);
-      const confirmedSet = new Set(confirmedIds);
-      const confirmedTodoIds: string[] = [];
-      for (const gList of parseImportableGuestLists(currentRaw)) {
-        if (!confirmedSet.has(gList.id) || !Array.isArray(gList.todos)) continue;
-        for (const todo of gList.todos) {
-          if (typeof todo.id === 'string' && todo.id) confirmedTodoIds.push(todo.id);
-        }
-      }
+      const nextCompletionsRaw = pruneImportedGuestCompletions(
+        readStoredValue(GUEST_COMPLETIONS_STORAGE_KEY),
+        parseImportableGuestLists(currentRaw),
+        confirmedIds,
+      );
       const nextRaw = removeImportedGuestLists(currentRaw, confirmedIds);
       writeStoredValue(GUEST_STORAGE_KEY, nextRaw);
-
-      if (confirmedIds.length > 0 || confirmedTodoIds.length > 0) {
-        const currentCompletions = parseGuestCompletions(
-          readStoredValue(GUEST_COMPLETIONS_STORAGE_KEY),
-        );
-        const remainingCompletions = removeGuestCompletionsForImport(currentCompletions, {
-          listIds: confirmedIds,
-          todoIds: confirmedTodoIds,
-        });
-        writeStoredValue(
-          GUEST_COMPLETIONS_STORAGE_KEY,
-          serializeGuestCompletions(remainingCompletions),
-        );
+      if (nextCompletionsRaw !== undefined) {
+        writeStoredValue(GUEST_COMPLETIONS_STORAGE_KEY, nextCompletionsRaw);
       }
 
       const remaining = parseImportableGuestLists(nextRaw);
@@ -1612,6 +1588,23 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
   );
 
   const submitCompletionAction = completionActionFetcher.submit;
+  const logCompletionDuration = useCallback(
+    (completionId: string, mins: number) => {
+      if (!isLoggedIn) {
+        setGuestCompletionDuration(completionId, mins);
+        return;
+      }
+      void submitCompletionAction(
+        {
+          intent: 'setCompletionDuration',
+          completionId,
+          durationMinutes: String(mins),
+        },
+        { method: 'post' },
+      );
+    },
+    [isLoggedIn, setGuestCompletionDuration, submitCompletionAction],
+  );
   const handleTaskCompletedFeedback = useCallback(
     ({
       todo,
@@ -1648,18 +1641,7 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
             testId: `toast-duration-${mins}`,
             variant: 'primary',
             onClick: () => {
-              if (!isLoggedIn) {
-                setGuestCompletionDuration(completion.id, mins);
-              } else {
-                void submitCompletionAction(
-                  {
-                    intent: 'setCompletionDuration',
-                    completionId: completion.id,
-                    durationMinutes: String(mins),
-                  },
-                  { method: 'post' },
-                );
-              }
+              logCompletionDuration(completion.id, mins);
               showToast(`✓ Logged ${label}`);
             },
           });
@@ -1701,7 +1683,7 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
     [
       isLoggedIn,
       isSharedServerList,
-      setGuestCompletionDuration,
+      logCompletionDuration,
       submitCompletionAction,
       showToast,
       dismissToast,
