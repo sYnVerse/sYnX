@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { AppState, Platform } from 'react-native';
 import * as Updates from 'expo-updates';
+import { UpdatesLogEntryCode, UpdatesLogEntryLevel } from 'expo-updates';
 import * as Application from 'expo-application';
 import Constants from 'expo-constants';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -916,6 +917,57 @@ export async function reloadToApplyUpdate(): Promise<boolean> {
     console.error('[updates] Failed to reload application:', e);
     updateState({ updateError: getErrorMsg(e) || 'Failed to reload update.' });
     return false;
+  }
+}
+
+export interface UpdateLogDiagnostic {
+  timestamp: number;
+  level: string;
+  code: string;
+  key?: string;
+}
+
+const DIAGNOSTIC_LOG_LEVELS = new Set<UpdatesLogEntryLevel>([
+  UpdatesLogEntryLevel.WARN,
+  UpdatesLogEntryLevel.ERROR,
+  UpdatesLogEntryLevel.FATAL,
+]);
+
+function isDiagnosticUpdateLogEntry(entry: Updates.UpdatesLogEntry): boolean {
+  return (
+    DIAGNOSTIC_LOG_LEVELS.has(entry.level) ||
+    Boolean(entry.key) ||
+    entry.code !== UpdatesLogEntryCode.NONE
+  );
+}
+
+function toUpdateLogDiagnostic(entry: Updates.UpdatesLogEntry): UpdateLogDiagnostic {
+  const key = typeof entry.key === 'string' ? entry.key.trim() : '';
+  return {
+    timestamp: entry.timestamp,
+    level: entry.level,
+    code: entry.code,
+    ...(key ? { key } : {}),
+  };
+}
+
+/**
+ * Reads recent `expo-updates` log entries (SDK 59+) and extracts structured
+ * `code` / `key` diagnostics without raw stack traces or sensitive URLs.
+ */
+export async function readUpdateLogDiagnostics(
+  maxAgeMs = 60 * 60 * 1000,
+  maxEntries = 10,
+): Promise<UpdateLogDiagnostic[]> {
+  if (Platform.OS === 'web' || typeof Updates.readLogEntriesAsync !== 'function') {
+    return [];
+  }
+  try {
+    const entries = await Updates.readLogEntriesAsync(maxAgeMs);
+    if (!Array.isArray(entries) || entries.length === 0) return [];
+    return entries.filter(isDiagnosticUpdateLogEntry).slice(-maxEntries).map(toUpdateLogDiagnostic);
+  } catch {
+    return [];
   }
 }
 

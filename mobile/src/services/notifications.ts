@@ -97,51 +97,89 @@ export const PUSH_USER_DISABLED_KEY = 'SYNX_PUSH_USER_DISABLED';
 
 export async function ensureReminderNotificationCategory(): Promise<void> {
   if (Platform.OS === 'web') return;
-  if (typeof Notifications.setNotificationCategoryAsync !== 'function') return;
-  await Notifications.setNotificationCategoryAsync(REMINDER_NOTIFICATION_CATEGORY, [
+  if (typeof Notifications.setNotificationCategoriesAsync !== 'function') return;
+  await Notifications.setNotificationCategoriesAsync([
     {
-      identifier: REMINDER_ACTION_COMPLETE,
-      buttonTitle: 'Complete',
-      options: {
-        opensAppToForeground: false,
-        isAuthenticationRequired: false,
-      },
+      identifier: REMINDER_NOTIFICATION_CATEGORY,
+      actions: [
+        {
+          identifier: REMINDER_ACTION_COMPLETE,
+          buttonTitle: 'Complete',
+          options: {
+            opensAppToForeground: false,
+            isAuthenticationRequired: false,
+          },
+        },
+        {
+          identifier: REMINDER_ACTION_SNOOZE,
+          buttonTitle: 'Snooze',
+          options: {
+            opensAppToForeground: false,
+            isAuthenticationRequired: false,
+          },
+        },
+      ],
     },
     {
-      identifier: REMINDER_ACTION_SNOOZE,
-      buttonTitle: 'Snooze',
-      options: {
-        opensAppToForeground: false,
-        isAuthenticationRequired: false,
-      },
+      identifier: SUBTASK_CONFIRM_NOTIFICATION_CATEGORY,
+      actions: [
+        {
+          identifier: REMINDER_ACTION_COMPLETE_ALL,
+          buttonTitle: 'Complete all',
+          options: {
+            opensAppToForeground: false,
+            isAuthenticationRequired: false,
+          },
+        },
+        {
+          identifier: REMINDER_ACTION_COMPLETE_PARENT_ONLY,
+          buttonTitle: 'Keep subtasks',
+          options: {
+            opensAppToForeground: false,
+            isAuthenticationRequired: false,
+          },
+        },
+        {
+          identifier: REMINDER_ACTION_CANCEL_SUBTASK_PROMPT,
+          buttonTitle: 'Cancel',
+          options: {
+            opensAppToForeground: false,
+            isAuthenticationRequired: false,
+          },
+        },
+      ],
     },
   ]);
-  await Notifications.setNotificationCategoryAsync(SUBTASK_CONFIRM_NOTIFICATION_CATEGORY, [
-    {
-      identifier: REMINDER_ACTION_COMPLETE_ALL,
-      buttonTitle: 'Complete all',
-      options: {
-        opensAppToForeground: false,
-        isAuthenticationRequired: false,
-      },
-    },
-    {
-      identifier: REMINDER_ACTION_COMPLETE_PARENT_ONLY,
-      buttonTitle: 'Keep subtasks',
-      options: {
-        opensAppToForeground: false,
-        isAuthenticationRequired: false,
-      },
-    },
-    {
-      identifier: REMINDER_ACTION_CANCEL_SUBTASK_PROMPT,
-      buttonTitle: 'Cancel',
-      options: {
-        opensAppToForeground: false,
-        isAuthenticationRequired: false,
-      },
-    },
-  ]);
+}
+
+/**
+ * Safely reads the app icon badge count.
+ * On Android (Expo SDK 59+), `ShortcutBadger` was removed so `getBadgeCountAsync` returns `0`.
+ */
+export async function getNotificationBadgeCountAsync(): Promise<number> {
+  if (Platform.OS === 'web' || Platform.OS === 'android') return 0;
+  if (typeof Notifications.getBadgeCountAsync !== 'function') return 0;
+  try {
+    const count = await Notifications.getBadgeCountAsync();
+    return typeof count === 'number' && Number.isFinite(count) ? Math.max(0, count) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+/**
+ * Safely updates the app icon badge count.
+ * On Android (Expo SDK 59+), `ShortcutBadger` was removed so `setBadgeCountAsync` returns `false`.
+ */
+export async function setNotificationBadgeCountAsync(count: number): Promise<boolean> {
+  if (Platform.OS === 'web' || Platform.OS === 'android') return false;
+  if (typeof Notifications.setBadgeCountAsync !== 'function') return false;
+  try {
+    const normalized = Number.isFinite(count) ? Math.max(0, Math.floor(count)) : 0;
+    return await Notifications.setBadgeCountAsync(normalized);
+  } catch {
+    return false;
+  }
 }
 
 export async function isPushDisabledByUser(): Promise<boolean> {

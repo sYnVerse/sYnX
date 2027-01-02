@@ -148,6 +148,9 @@ const harness = vi.hoisted(() => {
   const reactMock: Record<string, any> = {
     default: null,
     Fragment,
+    Component: function MockComponent() {
+      return null;
+    },
     createContext,
     useContext: hookUseContext,
     useState: hookUseState,
@@ -545,6 +548,9 @@ const sentryMocks = vi.hoisted(() => ({
 }));
 
 vi.mock('@sentry/react-native', () => ({
+  setUser: sentryMocks.setUser,
+}));
+vi.mock('../mobile/node_modules/@sentry/react-native', () => ({
   setUser: sentryMocks.setUser,
 }));
 vi.mock('../mobile/src/services/widgetSync', () => ({

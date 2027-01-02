@@ -62,7 +62,7 @@ const mocks = vi.hoisted(() => {
       notificationHandler = cfg.handleNotification;
     }),
     setNotificationChannelAsync: vi.fn(async () => ({})),
-    setNotificationCategoryAsync: vi.fn(async () => ({})),
+    setNotificationCategoriesAsync: vi.fn(async () => {}),
     getPermissionsAsync: vi.fn(async () => ({ status: 'granted', canAskAgain: true })),
     getNotificationChannelAsync: vi.fn(async () => ({ importance: 4 })),
     scheduleNotificationAsync: vi.fn(async (req: any) => {
@@ -121,26 +121,31 @@ const mocks = vi.hoisted(() => {
       ROOT: 'root',
     },
     SourceType: { LOCAL: 'local' },
-    getCalendarPermissions: vi.fn(async () => ({
-      granted: true,
-      status: 'granted',
-      canAskAgain: true,
-    })),
-    requestCalendarPermissions: vi.fn(async () => ({
-      granted: true,
-      status: 'granted',
-      canAskAgain: true,
-    })),
-    getCalendars: vi.fn(async () => [
-      { id: 'cal-1', title: 'sYnX Tasks', isPrimary: true, allowsModifications: true },
-    ]),
-    ExpoCalendar: {
+    Calendar: {
+      getPermissions: vi.fn(async () => ({
+        granted: true,
+        status: 'granted',
+        canAskAgain: true,
+      })),
+      requestPermissions: vi.fn(async () => ({
+        granted: true,
+        status: 'granted',
+        canAskAgain: true,
+      })),
+      getAll: vi.fn(async () => [
+        { id: 'cal-1', title: 'sYnX Tasks', isPrimary: true, allowsModifications: true },
+      ]),
       get: vi.fn(async (id: string) => ({
         id,
         createEvent: vi.fn(async (details: any) => ({ id: 'evt-new', ...details })),
       })),
+      create: vi.fn(async (details: any) => ({
+        id: 'cal-new',
+        ...details,
+      })),
+      getSourcesSync: vi.fn(() => []),
     },
-    ExpoCalendarEvent: {
+    CalendarEvent: {
       get: vi.fn(async (id: string) => {
         const evt = calendarEvents.get(id);
         if (!evt) throw new Error('Not found');

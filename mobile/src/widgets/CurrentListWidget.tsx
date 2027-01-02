@@ -25,7 +25,13 @@ import type {
  */
 export function listWidgetLayout(
   props: ListWidgetSnapshot,
-  environment: { colorScheme?: 'light' | 'dark'; width?: number; height?: number },
+  environment: {
+    colorScheme?: 'light' | 'dark';
+    date?: Date;
+    widgetSize?: { width: number; height: number };
+    width?: number;
+    height?: number;
+  },
 ) {
   'widget';
 
@@ -83,7 +89,7 @@ export function listWidgetLayout(
 
   const getLayoutMetrics = () => {
     const isDark = environment?.colorScheme !== 'light';
-    const widgetWidth = environment?.width ?? 300;
+    const widgetWidth = environment?.widgetSize?.width ?? environment?.width ?? 300;
     const isCrossListUpNext = props?.selectedMode === 'up-next' && !props?.listId;
     const countLabel = getCountLabel(isCrossListUpNext);
     return {
