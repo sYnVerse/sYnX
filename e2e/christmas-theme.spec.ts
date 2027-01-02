@@ -118,4 +118,35 @@ test.describe("Web System default & Christmas ('Winter Night') theme", () => {
     await expect(page.getByTestId('christmas-snow-overlay')).toHaveCount(0);
     await expect(page.getByTestId('christmas-sleigh-glide')).toHaveCount(0);
   });
+
+  test('switches back to System theme from Settings and tracks OS color scheme changes', async ({
+    page,
+  }) => {
+    await suppressWhatsNew(page);
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await gotoGuestList(page);
+
+    // Switch to an explicit theme (Christmas) first
+    await page.getByTitle('Guest Statistics & Themes').click();
+    await page.getByTestId('settings-nav-appearance').click();
+    await page.getByTestId('theme-option-christmas').click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'christmas');
+    expect(await page.evaluate(() => localStorage.getItem('synx_theme'))).toBe('christmas');
+
+    // Reopen Settings -> Appearance and switch back to System
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('theme-option-system')).toHaveCount(0);
+    await page.getByTitle('Guest Statistics & Themes').click();
+    await page.getByTestId('settings-nav-appearance').click();
+    await page.getByTestId('theme-option-system').click();
+
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('synx_theme'))).toBe('system');
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'midnight');
+
+    await page.emulateMedia({ colorScheme: 'light' });
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'pastel');
+
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'midnight');
+  });
 });

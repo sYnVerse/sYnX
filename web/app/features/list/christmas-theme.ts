@@ -128,7 +128,7 @@ const subscribeDarkMode = (onStoreChange: () => void) => {
   if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
     return () => {};
   }
-  const mq = window.matchMedia('(prefers-color-scheme: dark)');
+  const mq = window.matchMedia('(prefers-color-scheme: light)');
   if (typeof mq.addEventListener === 'function') {
     mq.addEventListener('change', onStoreChange);
     return () => mq.removeEventListener('change', onStoreChange);
