@@ -49,3 +49,5 @@ When uploading both the mobile AAB and Wear OS AAB under the same Google Play Co
 1. Ensure both artifacts are signed with the same upload keystore (configured automatically by `mobile/wear/build.gradle.kts` from `SYNX_UPLOAD_*` / `android.injected.signing.*` properties or mirrored from `:app`'s `release` signing config).
 2. Ensure the Wear OS `versionCode` is distinct from the phone app's `versionCode`. Pass `-PwearVersionCode=<n>` or set `WEAR_VERSION_CODE` (default fallback adds `+100000` when `android.injected.version.code` is present).
 3. Upload the phone AAB to the standard production track and the Wear OS AAB to the Wear OS form-factor track in Play Console.
+
+For the automated GitHub Actions release workflows, required secrets, `wear:*` track promotion flow, and App Links checklist, see [docs/play-store-releases.md](play-store-releases.md).

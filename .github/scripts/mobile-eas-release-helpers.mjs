@@ -317,6 +317,21 @@ const PLAY_SUBMIT_PROFILES = Object.freeze({
   }),
 });
 
+const WEAR_PLAY_SUBMIT_PROFILES = Object.freeze({
+  'wear:internal': Object.freeze({
+    completed: 'wear-play-internal',
+    draft: 'wear-play-internal-draft',
+  }),
+  'wear:alpha': Object.freeze({
+    completed: 'wear-play-closed',
+    draft: 'wear-play-closed-draft',
+  }),
+  'wear:production': Object.freeze({
+    completed: 'wear-play-production',
+    draft: 'wear-play-production-draft',
+  }),
+});
+
 /**
  * Looks up an own property on a plain object, returning `null` if absent.
  *
@@ -327,6 +342,48 @@ const PLAY_SUBMIT_PROFILES = Object.freeze({
  */
 function getOwnEntry(map, key) {
   return Object.hasOwn(map, key) ? map[key] : null;
+}
+
+/**
+ * Resolves a track and release status against a submit profile table.
+ *
+ * @param {Record<string, Record<string, string>>} profileMap
+ * @param {object} [params]
+ * @param {unknown} [params.track]
+ * @param {unknown} [params.releaseStatus]
+ * @param {string} [trackLabel]
+ * @returns {string}
+ */
+function resolveSubmitProfile(
+  profileMap,
+  { track, releaseStatus } = {},
+  trackLabel = 'Google Play',
+) {
+  const normalizedTrack = toTrimmedString(track).toLowerCase();
+  const trackProfiles = getOwnEntry(profileMap, normalizedTrack);
+  if (!trackProfiles) {
+    const validTracks = Object.keys(profileMap).join(', ');
+    throw new Error(
+      `Invalid ${trackLabel} track "${normalizedTrack}". Expected one of: ${validTracks}.`,
+    );
+  }
+
+  const normalizedStatus = toTrimmedString(releaseStatus).toLowerCase();
+  if (!VALID_PLAY_RELEASE_STATUSES.includes(normalizedStatus)) {
+    throw new Error(
+      `Invalid Google Play release status "${normalizedStatus}". Expected one of: ${VALID_PLAY_RELEASE_STATUSES.join(', ')}.`,
+    );
+  }
+
+  const profile = getOwnEntry(trackProfiles, normalizedStatus);
+  if (!profile) {
+    const supported = Object.keys(trackProfiles).join(', ');
+    throw new Error(
+      `No EAS submit profile is configured for track "${normalizedTrack}" with release_status "${normalizedStatus}". Supported release_status for "${normalizedTrack}": ${supported}.`,
+    );
+  }
+
+  return profile;
 }
 
 /**
@@ -360,30 +417,20 @@ export function resolvePlayReleaseAction({ mode = 'auto', matchedBuildId = '' } 
  * @param {unknown} [params.releaseStatus] - "draft" | "completed"
  * @returns {string}
  */
-export function resolvePlaySubmitProfile({ track, releaseStatus } = {}) {
-  const normalizedTrack = toTrimmedString(track).toLowerCase();
-  const trackProfiles = getOwnEntry(PLAY_SUBMIT_PROFILES, normalizedTrack);
-  if (!trackProfiles) {
-    const validTracks = Object.keys(PLAY_SUBMIT_PROFILES).join(', ');
-    throw new Error(
-      `Invalid Google Play track "${normalizedTrack}". Expected one of: ${validTracks}.`,
-    );
-  }
+export function resolvePlaySubmitProfile(params = {}) {
+  return resolveSubmitProfile(PLAY_SUBMIT_PROFILES, params, 'Google Play');
+}
 
-  const normalizedStatus = toTrimmedString(releaseStatus).toLowerCase();
-  if (!VALID_PLAY_RELEASE_STATUSES.includes(normalizedStatus)) {
-    throw new Error(
-      `Invalid Google Play release status "${normalizedStatus}". Expected one of: ${VALID_PLAY_RELEASE_STATUSES.join(', ')}.`,
-    );
-  }
-
-  const profile = getOwnEntry(trackProfiles, normalizedStatus);
-  if (!profile) {
-    const supported = Object.keys(trackProfiles).join(', ');
-    throw new Error(
-      `No EAS submit profile is configured for track "${normalizedTrack}" with release_status "${normalizedStatus}". Supported release_status for "${normalizedTrack}": ${supported}.`,
-    );
-  }
-
-  return profile;
+/**
+ * Maps a Google Play Wear OS track (`wear:*`) and release status to its
+ * configured `mobile/eas.json` submit profile name. Throws when the track,
+ * status, or combination is invalid or unconfigured.
+ *
+ * @param {object} [params]
+ * @param {unknown} [params.track] - "wear:internal" | "wear:alpha" | "wear:production"
+ * @param {unknown} [params.releaseStatus] - "draft" | "completed"
+ * @returns {string}
+ */
+export function resolveWearPlaySubmitProfile(params = {}) {
+  return resolveSubmitProfile(WEAR_PLAY_SUBMIT_PROFILES, params, 'Google Play Wear OS');
 }
