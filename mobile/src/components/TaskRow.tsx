@@ -34,6 +34,7 @@ import {
 import { useTheme } from '../context/ThemeContext';
 import { useTimeFormatPreference } from '../hooks/useTimeFormatPreference';
 import { ChristmasSparkleBurst } from './ChristmasSparkleBurst';
+import { useSubtaskLayoutTransition } from './SubtaskLayoutTransition';
 import { typography } from '../theme/theme';
 import { createDragHandleGesture } from '../utils/dragHandleGesture';
 import { formatReminderPillLabel, priorityColor } from '../utils/format';
@@ -130,7 +131,8 @@ export const TaskRow: React.FC<TaskRowProps> = ({
   onToggleSelect,
   onEnterSelectionMode,
 }) => {
-  const { theme, resolvedMode, isChristmasTheme, festiveAnimationsActive } = useTheme();
+  const { theme, resolvedMode, isChristmasTheme, festiveAnimationsActive, reduceMotionEnabled } =
+    useTheme();
   const { use24Hour } = useTimeFormatPreference();
   const [translateY] = useState(() => new Animated.Value(0));
   const [sparkleSeq, setSparkleSeq] = useState(0);
@@ -197,6 +199,12 @@ export const TaskRow: React.FC<TaskRowProps> = ({
 
   const subtaskCount = item.subtasks?.length || 0;
   const completedSubtasks = item.subtasks?.filter((s) => s.completed).length || 0;
+  const subtaskTransitionStyle = useSubtaskLayoutTransition({
+    isSubtask,
+    subtasksExpanded,
+    hasSubtasks: subtaskCount > 0,
+    reduceMotionEnabled,
+  });
   const prio: PriorityLevel =
     isDraggingPriority && dragPreviewPriority ? dragPreviewPriority : item.priority || 'none';
   const hasPriorityStripe = prio !== 'none';
@@ -251,6 +259,7 @@ export const TaskRow: React.FC<TaskRowProps> = ({
       onLayout={onRowLayout ? (e) => onRowLayout(item.id, e.nativeEvent.layout.height) : undefined}
       style={[
         isSubtask && styles.subtaskIndentWrapper,
+        subtaskTransitionStyle,
         {
           transform: [{ translateY }],
           zIndex: activeDragging ? 10 : 0,

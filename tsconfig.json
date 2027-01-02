@@ -97,6 +97,7 @@
     "test/mobile-wishlist-client-unfurl.test.ts",
     "test/mobile-on-device-ai.test.ts",
     "test/mobile-sdk59-wrappers.test.ts",
+    "test/mobile-android-visual-polish.test.ts",
     "test/offline-outbox-stage1b.test.ts",
     "test/widget-agenda.test.ts",
     "test/widget-background-sync.test.ts",

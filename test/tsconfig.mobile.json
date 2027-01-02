@@ -90,6 +90,7 @@
     "mobile-wishlist-client-unfurl.test.ts",
     "mobile-on-device-ai.test.ts",
     "mobile-sdk59-wrappers.test.ts",
+    "mobile-android-visual-polish.test.ts",
     "offline-outbox-stage1b.test.ts",
     "mobile-issue-104.test.ts",
     "android-app-links.test.ts",

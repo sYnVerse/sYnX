@@ -18,6 +18,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { StatusBar } from 'expo-status-bar';
 import { ThemeMode, ThemeColors, darkTheme, lightTheme, christmasTheme } from '../theme/theme';
 import { resolveThemeMode } from '../shared';
+import { resolveAutofillHighlightColor } from '../utils/androidVisualPolish';
 
 interface ThemeContextType {
   /** Stored preference: dark | light | system | christmas */
@@ -25,6 +26,8 @@ interface ThemeContextType {
   /** Resolved light/dark used for status bar & blur tint */
   resolvedMode: 'dark' | 'light';
   theme: ThemeColors;
+  /** Theme-aware Android Compose `autofillHighlightColor` derived from `theme`. */
+  autofillHighlightColor: string;
   setThemeMode: (mode: ThemeMode) => void;
   hapticsEnabled: boolean;
   setHapticsEnabled: (enabled: boolean) => void;
@@ -32,6 +35,7 @@ interface ThemeContextType {
   festiveAnimationsEnabled: boolean;
   setFestiveAnimationsEnabled: (enabled: boolean) => void;
   reduceMotionEnabled: boolean;
+  reduceTransparencyEnabled: boolean;
   festiveAnimationsActive: boolean;
   isAppActive: boolean;
   taskCompletedSeq: number;
@@ -48,6 +52,7 @@ const ThemeContext = createContext<ThemeContextType>({
   themeMode: DEFAULT_THEME_MODE,
   resolvedMode: 'dark',
   theme: darkTheme,
+  autofillHighlightColor: resolveAutofillHighlightColor(darkTheme, 'dark', false),
   setThemeMode: () => {},
   hapticsEnabled: true,
   setHapticsEnabled: () => {},
@@ -55,11 +60,35 @@ const ThemeContext = createContext<ThemeContextType>({
   festiveAnimationsEnabled: true,
   setFestiveAnimationsEnabled: () => {},
   reduceMotionEnabled: false,
+  reduceTransparencyEnabled: false,
   festiveAnimationsActive: false,
   isAppActive: true,
   taskCompletedSeq: 0,
   notifyTaskCompleted: () => {},
 });
+
+function subscribeAccessibilityFlag(
+  readInitial: (() => Promise<boolean>) | undefined,
+  eventName: 'reduceMotionChanged' | 'reduceTransparencyChanged',
+  onChange: (enabled: boolean) => void,
+): () => void {
+  let mounted = true;
+  if (typeof readInitial === 'function') {
+    readInitial()
+      .then((enabled) => {
+        if (mounted) onChange(enabled);
+      })
+      .catch(() => {});
+  }
+  const sub =
+    typeof AccessibilityInfo?.addEventListener === 'function'
+      ? AccessibilityInfo.addEventListener(eventName, onChange)
+      : null;
+  return () => {
+    mounted = false;
+    sub?.remove?.();
+  };
+}
 
 export const ThemeProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const hookScheme = useColorScheme();
@@ -70,6 +99,7 @@ export const ThemeProvider: React.FC<{ children: ReactNode }> = ({ children }) =
   const [hapticsEnabled, setHapticsEnabledState] = useState<boolean>(true);
   const [festiveAnimationsEnabled, setFestiveAnimationsEnabledState] = useState<boolean>(true);
   const [reduceMotionEnabled, setReduceMotionEnabled] = useState<boolean>(false);
+  const [reduceTransparencyEnabled, setReduceTransparencyEnabled] = useState<boolean>(false);
   const [isAppActive, setIsAppActive] = useState<boolean>(() => AppState.currentState === 'active');
   const [taskCompletedSeq, setTaskCompletedSeq] = useState<number>(0);
 
@@ -107,23 +137,23 @@ export const ThemeProvider: React.FC<{ children: ReactNode }> = ({ children }) =
   }, []);
 
   useEffect(() => {
-    let mounted = true;
-    if (typeof AccessibilityInfo?.isReduceMotionEnabled === 'function') {
-      AccessibilityInfo.isReduceMotionEnabled()
-        .then((enabled) => {
-          if (mounted) setReduceMotionEnabled(enabled);
-        })
-        .catch(() => {});
-    }
-    const sub =
-      typeof AccessibilityInfo?.addEventListener === 'function'
-        ? AccessibilityInfo.addEventListener('reduceMotionChanged', (enabled) => {
-            setReduceMotionEnabled(enabled);
-          })
-        : null;
+    const unsubMotion = subscribeAccessibilityFlag(
+      typeof AccessibilityInfo?.isReduceMotionEnabled === 'function'
+        ? () => AccessibilityInfo.isReduceMotionEnabled()
+        : undefined,
+      'reduceMotionChanged',
+      setReduceMotionEnabled,
+    );
+    const unsubTransparency = subscribeAccessibilityFlag(
+      typeof AccessibilityInfo?.isReduceTransparencyEnabled === 'function'
+        ? () => AccessibilityInfo.isReduceTransparencyEnabled()
+        : undefined,
+      'reduceTransparencyChanged',
+      setReduceTransparencyEnabled,
+    );
     return () => {
-      mounted = false;
-      sub?.remove?.();
+      unsubMotion();
+      unsubTransparency();
     };
   }, []);
 
@@ -202,12 +232,18 @@ export const ThemeProvider: React.FC<{ children: ReactNode }> = ({ children }) =
       ? lightTheme
       : darkTheme;
 
+  const autofillHighlightColor = useMemo(
+    () => resolveAutofillHighlightColor(theme, resolvedMode, isChristmasTheme),
+    [theme, resolvedMode, isChristmasTheme],
+  );
+
   return (
     <ThemeContext.Provider
       value={{
         themeMode,
         resolvedMode,
         theme,
+        autofillHighlightColor,
         setThemeMode,
         hapticsEnabled,
         setHapticsEnabled,
@@ -215,6 +251,7 @@ export const ThemeProvider: React.FC<{ children: ReactNode }> = ({ children }) =
         festiveAnimationsEnabled,
         setFestiveAnimationsEnabled,
         reduceMotionEnabled,
+        reduceTransparencyEnabled,
         festiveAnimationsActive,
         isAppActive,
         taskCompletedSeq,
