@@ -1,7 +1,6 @@
 import { useEffect } from 'react';
 import { AppState, Platform } from 'react-native';
 import * as Updates from 'expo-updates';
-import { UpdatesLogEntryCode, UpdatesLogEntryLevel } from 'expo-updates';
 import * as Application from 'expo-application';
 import Constants from 'expo-constants';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -927,18 +926,12 @@ export interface UpdateLogDiagnostic {
   key?: string;
 }
 
-const DIAGNOSTIC_LOG_LEVELS = new Set<UpdatesLogEntryLevel>([
-  UpdatesLogEntryLevel.WARN,
-  UpdatesLogEntryLevel.ERROR,
-  UpdatesLogEntryLevel.FATAL,
-]);
+const DIAGNOSTIC_LOG_LEVELS = new Set(['warn', 'error', 'fatal']);
 
 function isDiagnosticUpdateLogEntry(entry: Updates.UpdatesLogEntry): boolean {
-  return (
-    DIAGNOSTIC_LOG_LEVELS.has(entry.level) ||
-    Boolean(entry.key) ||
-    entry.code !== UpdatesLogEntryCode.NONE
-  );
+  const level = entry.level.toLowerCase();
+  const code = entry.code.toLowerCase();
+  return DIAGNOSTIC_LOG_LEVELS.has(level) || Boolean(entry.key) || code !== 'none';
 }
 
 function toUpdateLogDiagnostic(entry: Updates.UpdatesLogEntry): UpdateLogDiagnostic {

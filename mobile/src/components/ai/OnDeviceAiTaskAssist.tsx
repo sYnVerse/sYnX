@@ -1,19 +1,20 @@
-import React, { useState } from 'react';
-import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { Check, Cpu, FileText, FolderInput, ListChecks, Sparkles } from 'lucide-react-native';
+import React from 'react';
+import { StyleSheet, Text, View } from 'react-native';
+import { Cpu, FileText, FolderInput, ListChecks, Sparkles } from 'lucide-react-native';
 import { useTheme } from '../../context/ThemeContext';
 import { useOnDeviceAi } from '../../hooks/useOnDeviceAi';
 import {
-  breakdownTaskIntoSubtasks,
-  getOnDeviceAiErrorMessage,
-  parseTaskCaptureWithOnDeviceAi,
-  suggestListForTask,
-  summarizeTaskNotes,
-  type AiListOption,
-  type ListRoutingSuggestion,
-  type ParsedTaskCapture,
-} from '../../services/onDeviceAi';
+  useOnDeviceAiTaskAssist,
+  type OnDeviceAiAssistAction,
+} from '../../hooks/useOnDeviceAiTaskAssist';
+import type { AiListOption, ParsedTaskCapture } from '../../services/onDeviceAi';
 import { spacing, typography } from '../../theme/theme';
+import {
+  NotesSummaryBox,
+  OnDeviceAiActionChip,
+  SubtasksPreviewBox,
+  SuggestedListBanner,
+} from './OnDeviceAiAssistParts';
 
 export interface OnDeviceAiTaskAssistProps {
   text: string;
@@ -27,7 +28,60 @@ export interface OnDeviceAiTaskAssistProps {
   triggerImpact?: () => void;
 }
 
-type ActiveAction = 'parse' | 'breakdown' | 'route' | 'summary' | null;
+interface ActionChipConfig {
+  id: Exclude<OnDeviceAiAssistAction, null>;
+  visible: boolean;
+  testID: string;
+  label: string;
+  accessibilityLabel: string;
+  icon: React.ReactNode;
+  onPress: () => void;
+}
+
+function buildActionChips(
+  assist: ReturnType<typeof useOnDeviceAiTaskAssist>,
+  isEditing: boolean,
+  accentColor: string,
+): ActionChipConfig[] {
+  return [
+    {
+      id: 'parse',
+      visible: assist.canParse,
+      testID: 'ai-parse-task-btn',
+      label: isEditing ? 'Smart refine' : 'Parse with AI',
+      accessibilityLabel: 'Parse task with On-Device AI',
+      icon: <Sparkles size={13} color={accentColor} />,
+      onPress: () => void assist.runParse(),
+    },
+    {
+      id: 'breakdown',
+      visible: assist.canBreakdown,
+      testID: 'ai-breakdown-subtasks-btn',
+      label: 'Break down subtasks',
+      accessibilityLabel: 'Break down into subtasks with On-Device AI',
+      icon: <ListChecks size={13} color={accentColor} />,
+      onPress: () => void assist.runBreakdown(),
+    },
+    {
+      id: 'route',
+      visible: assist.canRoute,
+      testID: 'ai-suggest-list-btn',
+      label: 'Suggest list',
+      accessibilityLabel: 'Suggest best list with On-Device AI',
+      icon: <FolderInput size={13} color={accentColor} />,
+      onPress: () => void assist.runRoute(),
+    },
+    {
+      id: 'summary',
+      visible: assist.canSummarize,
+      testID: 'ai-summarize-notes-btn',
+      label: 'Summarize notes',
+      accessibilityLabel: 'Summarize notes with On-Device AI',
+      icon: <FileText size={13} color={accentColor} />,
+      onPress: () => void assist.runSummary(),
+    },
+  ];
+}
 
 export const OnDeviceAiTaskAssist: React.FC<OnDeviceAiTaskAssistProps> = ({
   text,
@@ -42,107 +96,22 @@ export const OnDeviceAiTaskAssist: React.FC<OnDeviceAiTaskAssistProps> = ({
 }) => {
   const { theme } = useTheme();
   const { isUsable } = useOnDeviceAi();
-  const [busyAction, setBusyAction] = useState<ActiveAction>(null);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [proposedSubtasks, setProposedSubtasks] = useState<string[]>([]);
-  const [selectedSubtasks, setSelectedSubtasks] = useState<ReadonlySet<string>>(() => new Set());
-  const [listSuggestion, setListSuggestion] = useState<ListRoutingSuggestion | null>(null);
-  const [notesSummary, setNotesSummary] = useState<string | null>(null);
+  const assist = useOnDeviceAiTaskAssist({
+    text,
+    notes,
+    lists,
+    onApplyParsedCapture,
+    onApplySubtasks,
+    onSelectList,
+    triggerImpact,
+  });
 
-  if (!isUsable) return null;
+  if (!isUsable || !assist.hasAnyAction) return null;
 
-  const trimmedText = text.trim();
-  const trimmedNotes = (notes ?? '').trim();
-  const canParse = trimmedText.length >= 3;
-  const canBreakdown = trimmedText.length >= 3 && Boolean(onApplySubtasks);
-  const canRoute = trimmedText.length >= 3 && lists.length > 1 && Boolean(onSelectList);
-  const canSummarize = trimmedNotes.length >= 120;
-
-  const hasAnyAction = [canParse, canBreakdown, canRoute, canSummarize].some(Boolean);
-  if (!hasAnyAction) return null;
-
-  const runParse = async () => {
-    if (busyAction || !canParse) return;
-    triggerImpact?.();
-    setErrorMsg(null);
-    setBusyAction('parse');
-    const result = await parseTaskCaptureWithOnDeviceAi(trimmedText, lists);
-    setBusyAction(null);
-    if (!result.ok) {
-      setErrorMsg(getOnDeviceAiErrorMessage(result.code));
-      return;
-    }
-    onApplyParsedCapture(result.value);
-    if (result.value.subtasks.length > 0 && onApplySubtasks) {
-      setProposedSubtasks(result.value.subtasks);
-      setSelectedSubtasks(new Set(result.value.subtasks));
-    }
-  };
-
-  const runBreakdown = async () => {
-    if (busyAction || !canBreakdown) return;
-    triggerImpact?.();
-    setErrorMsg(null);
-    setBusyAction('breakdown');
-    const result = await breakdownTaskIntoSubtasks(trimmedText, trimmedNotes);
-    setBusyAction(null);
-    if (!result.ok) {
-      setErrorMsg(getOnDeviceAiErrorMessage(result.code));
-      return;
-    }
-    setProposedSubtasks(result.value);
-    setSelectedSubtasks(new Set(result.value));
-  };
-
-  const runRoute = async () => {
-    if (busyAction || !canRoute) return;
-    triggerImpact?.();
-    setErrorMsg(null);
-    setBusyAction('route');
-    const result = await suggestListForTask(trimmedText, lists, trimmedNotes);
-    setBusyAction(null);
-    if (!result.ok) {
-      setErrorMsg(getOnDeviceAiErrorMessage(result.code));
-      return;
-    }
-    if (!result.value) {
-      setErrorMsg('No stronger list match found on-device.');
-      return;
-    }
-    setListSuggestion(result.value);
-  };
-
-  const runSummary = async () => {
-    if (busyAction || !canSummarize) return;
-    triggerImpact?.();
-    setErrorMsg(null);
-    setBusyAction('summary');
-    const result = await summarizeTaskNotes(trimmedNotes);
-    setBusyAction(null);
-    if (!result.ok) {
-      setErrorMsg(getOnDeviceAiErrorMessage(result.code));
-      return;
-    }
-    setNotesSummary(result.value);
-  };
-
-  const toggleSubtask = (item: string) => {
-    setSelectedSubtasks((prev) => {
-      const next = new Set(prev);
-      if (next.has(item)) next.delete(item);
-      else next.add(item);
-      return next;
-    });
-  };
-
-  const applySelectedSubtasks = () => {
-    const chosen = proposedSubtasks.filter((item) => selectedSubtasks.has(item));
-    if (chosen.length === 0 || !onApplySubtasks) return;
-    triggerImpact?.();
-    onApplySubtasks(chosen);
-    setProposedSubtasks([]);
-    setSelectedSubtasks(new Set());
-  };
+  const visibleChips = buildActionChips(assist, isEditing, theme.accent).filter((c) => c.visible);
+  const canAcceptList = Boolean(
+    assist.listSuggestion && assist.listSuggestion.listId !== selectedListId && onSelectList,
+  );
 
   return (
     <View
@@ -158,199 +127,43 @@ export const OnDeviceAiTaskAssist: React.FC<OnDeviceAiTaskAssistProps> = ({
       </View>
 
       <View style={localStyles.chipRow}>
-        {canParse ? (
-          <TouchableOpacity
-            testID="ai-parse-task-btn"
-            style={[
-              localStyles.chip,
-              { backgroundColor: theme.cardBg, borderColor: theme.cardBorder },
-            ]}
-            onPress={() => void runParse()}
-            disabled={busyAction !== null}
-            accessibilityRole="button"
-            accessibilityLabel="Parse task with On-Device AI"
-          >
-            {busyAction === 'parse' ? (
-              <ActivityIndicator size="small" color={theme.accent} />
-            ) : (
-              <Sparkles size={13} color={theme.accent} />
-            )}
-            <Text style={[localStyles.chipText, { color: theme.textPrimary }]} numberOfLines={1}>
-              {isEditing ? 'Smart refine' : 'Parse with AI'}
-            </Text>
-          </TouchableOpacity>
-        ) : null}
-
-        {canBreakdown ? (
-          <TouchableOpacity
-            testID="ai-breakdown-subtasks-btn"
-            style={[
-              localStyles.chip,
-              { backgroundColor: theme.cardBg, borderColor: theme.cardBorder },
-            ]}
-            onPress={() => void runBreakdown()}
-            disabled={busyAction !== null}
-            accessibilityRole="button"
-            accessibilityLabel="Break down into subtasks with On-Device AI"
-          >
-            {busyAction === 'breakdown' ? (
-              <ActivityIndicator size="small" color={theme.accent} />
-            ) : (
-              <ListChecks size={13} color={theme.accent} />
-            )}
-            <Text style={[localStyles.chipText, { color: theme.textPrimary }]} numberOfLines={1}>
-              Break down subtasks
-            </Text>
-          </TouchableOpacity>
-        ) : null}
-
-        {canRoute ? (
-          <TouchableOpacity
-            testID="ai-suggest-list-btn"
-            style={[
-              localStyles.chip,
-              { backgroundColor: theme.cardBg, borderColor: theme.cardBorder },
-            ]}
-            onPress={() => void runRoute()}
-            disabled={busyAction !== null}
-            accessibilityRole="button"
-            accessibilityLabel="Suggest best list with On-Device AI"
-          >
-            {busyAction === 'route' ? (
-              <ActivityIndicator size="small" color={theme.accent} />
-            ) : (
-              <FolderInput size={13} color={theme.accent} />
-            )}
-            <Text style={[localStyles.chipText, { color: theme.textPrimary }]} numberOfLines={1}>
-              Suggest list
-            </Text>
-          </TouchableOpacity>
-        ) : null}
-
-        {canSummarize ? (
-          <TouchableOpacity
-            testID="ai-summarize-notes-btn"
-            style={[
-              localStyles.chip,
-              { backgroundColor: theme.cardBg, borderColor: theme.cardBorder },
-            ]}
-            onPress={() => void runSummary()}
-            disabled={busyAction !== null}
-            accessibilityRole="button"
-            accessibilityLabel="Summarize notes with On-Device AI"
-          >
-            {busyAction === 'summary' ? (
-              <ActivityIndicator size="small" color={theme.accent} />
-            ) : (
-              <FileText size={13} color={theme.accent} />
-            )}
-            <Text style={[localStyles.chipText, { color: theme.textPrimary }]} numberOfLines={1}>
-              Summarize notes
-            </Text>
-          </TouchableOpacity>
-        ) : null}
+        {visibleChips.map((chip) => (
+          <OnDeviceAiActionChip
+            key={chip.id}
+            testID={chip.testID}
+            label={chip.label}
+            accessibilityLabel={chip.accessibilityLabel}
+            icon={chip.icon}
+            busy={assist.busyAction === chip.id}
+            disabled={assist.busyAction !== null}
+            onPress={chip.onPress}
+          />
+        ))}
       </View>
 
-      {errorMsg ? (
+      {assist.errorMsg ? (
         <Text style={[localStyles.hint, { color: '#F59E0B' }]} testID="ai-assist-error">
-          {errorMsg}
+          {assist.errorMsg}
         </Text>
       ) : null}
 
-      {listSuggestion && listSuggestion.listId !== selectedListId && onSelectList ? (
-        <TouchableOpacity
-          testID="ai-suggested-list-chip"
-          style={[
-            localStyles.suggestionBanner,
-            { backgroundColor: theme.accentLight, borderColor: theme.accent },
-          ]}
-          onPress={() => {
-            triggerImpact?.();
-            onSelectList(listSuggestion.listId);
-            setListSuggestion(null);
-          }}
-          accessibilityRole="button"
-          accessibilityLabel={`Move to suggested list ${listSuggestion.listName}`}
-        >
-          <Text style={[localStyles.suggestionText, { color: theme.textPrimary }]}>
-            Suggested list: {listSuggestion.listName} — {listSuggestion.reason}
-          </Text>
-        </TouchableOpacity>
+      {canAcceptList && assist.listSuggestion ? (
+        <SuggestedListBanner
+          suggestion={assist.listSuggestion}
+          onAccept={assist.applySuggestedList}
+        />
       ) : null}
 
-      {notesSummary ? (
-        <View
-          style={[
-            localStyles.resultBox,
-            { backgroundColor: theme.cardBg, borderColor: theme.cardBorder },
-          ]}
-          testID="ai-notes-summary"
-        >
-          <Text style={[localStyles.resultLabel, { color: theme.textMuted }]}>
-            On-device summary
-          </Text>
-          <Text style={[localStyles.resultText, { color: theme.textPrimary }]}>{notesSummary}</Text>
-        </View>
-      ) : null}
+      {assist.notesSummary ? <NotesSummaryBox summary={assist.notesSummary} /> : null}
 
-      {proposedSubtasks.length > 0 ? (
-        <View
-          style={[
-            localStyles.resultBox,
-            { backgroundColor: theme.cardBg, borderColor: theme.cardBorder },
-          ]}
-          testID="ai-subtasks-preview"
-        >
-          <Text style={[localStyles.resultLabel, { color: theme.textMuted }]}>
-            Review subtasks before adding
-          </Text>
-          {proposedSubtasks.map((item) => {
-            const checked = selectedSubtasks.has(item);
-            return (
-              <TouchableOpacity
-                key={item}
-                style={localStyles.subtaskRow}
-                onPress={() => toggleSubtask(item)}
-                accessibilityRole="checkbox"
-                accessibilityState={{ checked }}
-              >
-                <View
-                  style={[
-                    localStyles.checkbox,
-                    {
-                      borderColor: checked ? theme.accent : theme.inputBorder,
-                      backgroundColor: checked ? theme.accent : 'transparent',
-                    },
-                  ]}
-                >
-                  {checked ? <Check size={11} color="#FFFFFF" /> : null}
-                </View>
-                <Text style={[localStyles.resultText, { color: theme.textPrimary, flex: 1 }]}>
-                  {item}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-          <View style={localStyles.previewActions}>
-            <TouchableOpacity
-              style={[localStyles.actionBtn, { backgroundColor: theme.accent }]}
-              onPress={applySelectedSubtasks}
-              testID="ai-apply-subtasks-btn"
-              accessibilityRole="button"
-            >
-              <Text style={localStyles.primaryActionText}>Add selected</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[localStyles.actionBtn, { borderWidth: 1, borderColor: theme.inputBorder }]}
-              onPress={() => setProposedSubtasks([])}
-              accessibilityRole="button"
-            >
-              <Text style={[localStyles.secondaryActionText, { color: theme.textSecondary }]}>
-                Dismiss
-              </Text>
-            </TouchableOpacity>
-          </View>
-        </View>
+      {assist.proposedSubtasks.length > 0 ? (
+        <SubtasksPreviewBox
+          subtasks={assist.proposedSubtasks}
+          selectedSubtasks={assist.selectedSubtasks}
+          onToggle={assist.toggleSubtask}
+          onApply={assist.applySelectedSubtasks}
+          onDismiss={assist.dismissSubtasks}
+        />
       ) : null}
     </View>
   );
@@ -380,77 +193,7 @@ const localStyles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: 6,
   },
-  chip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 8,
-    borderWidth: 1,
-  },
-  chipText: {
-    fontSize: typography.xs,
-    fontWeight: '600',
-  },
   hint: {
     fontSize: typography.xs,
-  },
-  suggestionBanner: {
-    borderWidth: 1,
-    borderRadius: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-  },
-  suggestionText: {
-    fontSize: typography.xs,
-    fontWeight: '600',
-  },
-  resultBox: {
-    borderWidth: 1,
-    borderRadius: 8,
-    padding: 10,
-    gap: 6,
-  },
-  resultLabel: {
-    fontSize: typography.xs,
-    fontWeight: '700',
-  },
-  resultText: {
-    fontSize: typography.sm,
-    lineHeight: 18,
-  },
-  subtaskRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingVertical: 3,
-  },
-  checkbox: {
-    width: 18,
-    height: 18,
-    borderRadius: 5,
-    borderWidth: 1.5,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  previewActions: {
-    flexDirection: 'row',
-    gap: 8,
-    marginTop: 4,
-  },
-  actionBtn: {
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 8,
-  },
-  primaryActionText: {
-    color: '#FFFFFF',
-    fontSize: typography.xs,
-    fontWeight: '700',
-  },
-  secondaryActionText: {
-    fontSize: typography.xs,
-    fontWeight: '600',
   },
 });

@@ -31,6 +31,7 @@ const mocks = vi.hoisted(() => {
         }>
       >(async () => ({ isNew: false, isRollBackToEmbedded: false })),
       reloadAsync: vi.fn(async () => {}),
+      readLogEntriesAsync: vi.fn<() => Promise<Record<string, unknown>[]>>(async () => []),
       useUpdates: vi.fn(() => ({
         isUpdatePending: false,
         isUpdateAvailable: false,
@@ -112,6 +113,7 @@ import {
   hydrateSkippedOtaUpdateId,
   skipPendingOtaUpdateToast,
   clearSkippedOtaUpdateToast,
+  readUpdateLogDiagnostics,
   SKIPPED_OTA_UPDATE_ID_KEY,
   UPDATE_CHECK_COOLDOWN_MS,
 } from '../mobile/src/services/updates';
@@ -861,6 +863,38 @@ describe('mobile updates service', () => {
       const hydrated = await hydratePromise;
       expect(hydrated).toBeNull();
       expect(getUpdateState().skippedOtaUpdateId).toBeNull();
+    });
+
+    it('filters structured update log diagnostics safely without top-level expo-updates enums', async () => {
+      mocks.updates.readLogEntriesAsync.mockResolvedValueOnce([
+        { timestamp: 1, level: 'info', code: 'None', message: 'routine check' },
+        { timestamp: 2, level: 'warn', code: 'None', message: 'warning entry' },
+        {
+          timestamp: 3,
+          level: 'error',
+          code: 'UpdateServerUnreachable',
+          key: 'remote.checkUnreachable',
+          message: 'https://example.com/?token=secret',
+        },
+        {
+          timestamp: 4,
+          level: 'info',
+          code: 'AssetsFailedToLoad',
+          message: 'asset load issue',
+        },
+      ]);
+
+      const diagnostics = await readUpdateLogDiagnostics();
+      expect(diagnostics).toEqual([
+        { timestamp: 2, level: 'warn', code: 'None' },
+        {
+          timestamp: 3,
+          level: 'error',
+          code: 'UpdateServerUnreachable',
+          key: 'remote.checkUnreachable',
+        },
+        { timestamp: 4, level: 'info', code: 'AssetsFailedToLoad' },
+      ]);
     });
   });
 });
