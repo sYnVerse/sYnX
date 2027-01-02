@@ -37,7 +37,7 @@ const ERROR_PATTERNS: ReadonlyArray<{
   kind: Exclude<ProtectedItemFailureKind, 'unavailable' | 'error'>;
   tokens: readonly string[];
 }> = [
-  { kind: 'cancelled', tokens: ['cancel', 'dismiss', 'negative button', 'code: 5'] },
+  { kind: 'cancelled', tokens: ['cancel', 'dismiss', 'negative button', 'code: 5)'] },
   { kind: 'lockout', tokens: ['lockout', 'too many attempts'] },
   {
     kind: 'invalidated',

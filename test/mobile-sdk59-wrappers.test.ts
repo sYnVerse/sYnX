@@ -275,6 +275,10 @@ describe('expo-secure-store deviceCredentials wrapper (SDK 59)', () => {
       kind: 'cancelled',
       message: 'BiometricPrompt failed (code: 5)',
     });
+    expect(classifySecureStoreAuthError(new Error('Unknown error (code: 50)'))).toEqual({
+      kind: 'error',
+      message: 'Unknown error (code: 50)',
+    });
     expect(classifySecureStoreAuthError(new Error('Too many attempts. Try again later.'))).toEqual({
       kind: 'lockout',
       message: 'Too many attempts. Try again later.',

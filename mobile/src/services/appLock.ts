@@ -34,6 +34,7 @@ export interface AppLockAvailability {
   hasHardware: boolean;
   isEnrolled: boolean;
   canUseBiometrics: boolean;
+  /** True when `expo-secure-store` `deviceCredentials` auth is supported (Android API 30+ / iOS). */
   canUseDeviceCredentials: boolean;
   authMethod: AppLockAuthMethod;
   reason?: string;
@@ -46,6 +47,8 @@ export interface AppLockAuthResult {
   cancelled?: boolean;
   recovered?: boolean;
   keyInvalidated?: boolean;
+  /** True when recovery already persisted `setAppLockEnabled(false)` (e.g. device screen lock removed). */
+  appLockDisabled?: boolean;
   error?: string;
 }
 
@@ -302,6 +305,7 @@ async function handleMissingCredentials(
       success: true,
       recovered: true,
       keyInvalidated: true,
+      appLockDisabled: true,
       error: KEY_INVALIDATED_MESSAGE,
     };
   }
@@ -434,10 +438,10 @@ async function authenticateWithDeviceCredentials(
  */
 export async function authenticateAppLock(
   promptMessage = 'Unlock sYnX',
-  options?: { intent?: AppLockAuthIntent },
+  options?: { intent?: AppLockAuthIntent; availability?: AppLockAvailability },
 ): Promise<AppLockAuthResult> {
   const intent: AppLockAuthIntent = options?.intent ?? 'unlock';
-  const availability = await getAppLockAvailability();
+  const availability = options?.availability ?? (await getAppLockAvailability());
 
   if (!availability.available) {
     return handleMissingCredentials(intent);

@@ -157,41 +157,49 @@ async function finishAppLockRecoveryDisable(
   }
 }
 
-async function ensureAppLockAvailableForEnable(params: AppLockToggleParams): Promise<boolean> {
+async function resolveAvailabilityForEnable(
+  params: AppLockToggleParams,
+): Promise<AppLockAvailability | null> {
   const availability = await refreshAppLockAvailability(params);
   if (!availability.available) {
     params.showError(availability.reason || APP_LOCK_UNAVAILABLE_FALLBACK);
-    return false;
+    return null;
   }
-  return true;
+  return availability;
+}
+
+async function authenticateForAppLockToggle(
+  nextEnabled: boolean,
+  availability: AppLockAvailability | undefined,
+): Promise<AppLockAuthResult> {
+  const intent = nextEnabled ? 'enable' : 'disable';
+  return authenticateAppLock(`Confirm to ${intent} App Lock`, { intent, availability });
 }
 
 async function finalizeAppLockToggle(
   params: AppLockToggleParams,
   auth: AppLockAuthResult,
 ): Promise<void> {
-  const { nextEnabled, setEnabled, showSuccess, triggerImpact } = params;
-  if (auth.recovered && !nextEnabled) {
+  if (!auth.success) {
+    if (!auth.cancelled) params.showError(auth.error || 'Authentication failed');
+    return;
+  }
+  if (auth.appLockDisabled && !params.nextEnabled) {
     await finishAppLockRecoveryDisable(params, auth.error);
     return;
   }
-  await setAppLockEnabled(nextEnabled);
-  setEnabled(nextEnabled);
-  triggerImpact();
-  showSuccess(nextEnabled ? 'App Lock enabled' : 'App Lock disabled');
+  await setAppLockEnabled(params.nextEnabled);
+  params.setEnabled(params.nextEnabled);
+  params.triggerImpact();
+  params.showSuccess(params.nextEnabled ? 'App Lock enabled' : 'App Lock disabled');
 }
 
 async function performAppLockToggle(params: AppLockToggleParams): Promise<void> {
-  const { nextEnabled, showError } = params;
-  if (nextEnabled && !(await ensureAppLockAvailableForEnable(params))) {
+  const availability = params.nextEnabled ? await resolveAvailabilityForEnable(params) : undefined;
+  if (availability === null) {
     return;
   }
-  const intent = nextEnabled ? 'enable' : 'disable';
-  const auth = await authenticateAppLock(`Confirm to ${intent} App Lock`, { intent });
-  if (!auth.success) {
-    if (!auth.cancelled) showError(auth.error || 'Authentication failed');
-    return;
-  }
+  const auth = await authenticateForAppLockToggle(params.nextEnabled, availability);
   await finalizeAppLockToggle(params, auth);
 }
 
