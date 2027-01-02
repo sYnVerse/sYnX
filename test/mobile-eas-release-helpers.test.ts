@@ -3,6 +3,7 @@ import playWorkflowYaml from '../.github/workflows/mobile-android-play-release.y
 import workflowYaml from '../.github/workflows/mobile-android-preview.yml?raw';
 import wearWorkflowYaml from '../.github/workflows/mobile-wear-preview.yml?raw';
 import easJson from '../mobile/eas.json';
+import rootEasJson from '../eas.json';
 import mobileGitignore from '../mobile/.gitignore?raw';
 import {
   findMatchingAndroidBuild,
@@ -190,15 +191,19 @@ describe('mobile-eas-release-helpers', () => {
   });
 
   describe('resolvePlaySubmitProfile', () => {
-    it('maps every configured (track, releaseStatus) pair to a matching mobile/eas.json submit profile', () => {
+    it('maps every (track, releaseStatus) dropdown combination to matching root and mobile eas.json submit profiles', () => {
       const expected = [
         ['internal', 'completed', 'play-internal'],
+        ['internal', 'draft', 'play-internal-draft'],
         ['alpha', 'completed', 'play-closed'],
         ['alpha', 'draft', 'play-closed-draft'],
         ['beta', 'completed', 'play-open'],
+        ['beta', 'draft', 'play-open-draft'],
         ['production', 'completed', 'production'],
         ['production', 'draft', 'play-production-draft'],
       ] as const;
+
+      expect(rootEasJson).toEqual(easJson);
 
       for (const [track, releaseStatus, profileName] of expected) {
         const resolved = resolvePlaySubmitProfile({ track, releaseStatus });
@@ -219,17 +224,14 @@ describe('mobile-eas-release-helpers', () => {
       expect(resolvePlaySubmitProfile({ track: ' ALPHA ', releaseStatus: ' Draft ' })).toBe(
         'play-closed-draft',
       );
+      expect(resolvePlaySubmitProfile({ track: 'INTERNAL', releaseStatus: 'DRAFT' })).toBe(
+        'play-internal-draft',
+      );
+      expect(resolvePlaySubmitProfile({ track: 'BETA', releaseStatus: 'DRAFT' })).toBe(
+        'play-open-draft',
+      );
       expect(resolvePlaySubmitProfile({ track: 'PRODUCTION', releaseStatus: 'COMPLETED' })).toBe(
         'production',
-      );
-    });
-
-    it('throws for unconfigured draft combinations instead of silently submitting as completed', () => {
-      expect(() => resolvePlaySubmitProfile({ track: 'internal', releaseStatus: 'draft' })).toThrow(
-        /No EAS submit profile is configured for track "internal" with release_status "draft"/,
-      );
-      expect(() => resolvePlaySubmitProfile({ track: 'beta', releaseStatus: 'draft' })).toThrow(
-        /No EAS submit profile is configured for track "beta" with release_status "draft"/,
       );
     });
 

@@ -301,6 +301,7 @@ const VALID_PLAY_RELEASE_STATUSES = ['draft', 'completed'];
 const PLAY_SUBMIT_PROFILES = Object.freeze({
   internal: Object.freeze({
     completed: 'play-internal',
+    draft: 'play-internal-draft',
   }),
   alpha: Object.freeze({
     completed: 'play-closed',
@@ -308,6 +309,7 @@ const PLAY_SUBMIT_PROFILES = Object.freeze({
   }),
   beta: Object.freeze({
     completed: 'play-open',
+    draft: 'play-open-draft',
   }),
   production: Object.freeze({
     completed: 'production',

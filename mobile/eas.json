@@ -54,6 +54,13 @@
         "releaseStatus": "completed"
       }
     },
+    "play-internal-draft": {
+      "android": {
+        "serviceAccountKeyPath": "./google-play-service-account.json",
+        "track": "internal",
+        "releaseStatus": "draft"
+      }
+    },
     "play-closed": {
       "android": {
         "serviceAccountKeyPath": "./google-play-service-account.json",
@@ -73,6 +80,13 @@
         "serviceAccountKeyPath": "./google-play-service-account.json",
         "track": "beta",
         "releaseStatus": "completed"
+      }
+    },
+    "play-open-draft": {
+      "android": {
+        "serviceAccountKeyPath": "./google-play-service-account.json",
+        "track": "beta",
+        "releaseStatus": "draft"
       }
     },
     "play-production-draft": {
