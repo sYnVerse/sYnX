@@ -313,7 +313,7 @@ async function handleMissingCredentials(
   };
 }
 
-async function recoverMissingOrInvalidatedKey(
+async function fallbackRecoverWithLocalAuth(
   promptMessage: string,
   intent: AppLockAuthIntent,
 ): Promise<AppLockAuthResult> {
@@ -336,6 +336,24 @@ async function recoverMissingOrInvalidatedKey(
     });
   }
   return { success: true, recovered: true, keyInvalidated: true };
+}
+
+async function recoverMissingOrInvalidatedKey(
+  promptMessage: string,
+  intent: AppLockAuthIntent,
+): Promise<AppLockAuthResult> {
+  if (Platform.OS === 'android' && intent === 'unlock') {
+    const writeFailure = await writeAppLockSentinelWithRetry(promptMessage);
+    if (!writeFailure) {
+      return { success: true, recovered: true, keyInvalidated: true };
+    }
+    if (writeFailure === 'unavailable' || writeFailure === 'invalidated') {
+      return fallbackRecoverWithLocalAuth(promptMessage, intent);
+    }
+    return mapProtectedFailure(writeFailure);
+  }
+
+  return fallbackRecoverWithLocalAuth(promptMessage, intent);
 }
 
 async function writeAppLockSentinelWithRetry(
@@ -363,6 +381,10 @@ async function writeAppLockSentinelWithRetry(
 }
 
 async function enableWithDeviceCredentials(promptMessage: string): Promise<AppLockAuthResult> {
+  // On iOS, clear any stale Keychain sentinel surviving reinstall so SecItemUpdate does not double-prompt.
+  if (Platform.OS === 'ios') {
+    await clearAppLockSentinel();
+  }
   const writeFailure = await writeAppLockSentinelWithRetry(promptMessage);
   if (writeFailure) {
     return mapProtectedFailure(writeFailure);

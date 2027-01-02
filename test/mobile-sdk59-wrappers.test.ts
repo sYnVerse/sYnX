@@ -266,10 +266,14 @@ describe('expo-secure-store deviceCredentials wrapper (SDK 59)', () => {
     expect(mocks.secureStore.setItemAsync).not.toHaveBeenCalled();
   });
 
-  it('classifies cancellation, lockout, key invalidation, and generic errors', () => {
+  it('classifies cancellation, non-English code: 5 cancel, lockout, key invalidation, and generic errors', () => {
     expect(classifySecureStoreAuthError(new Error('User canceled the authentication'))).toEqual({
       kind: 'cancelled',
       message: 'User canceled the authentication',
+    });
+    expect(classifySecureStoreAuthError(new Error('BiometricPrompt failed (code: 5)'))).toEqual({
+      kind: 'cancelled',
+      message: 'BiometricPrompt failed (code: 5)',
     });
     expect(classifySecureStoreAuthError(new Error('Too many attempts. Try again later.'))).toEqual({
       kind: 'lockout',
@@ -284,6 +288,20 @@ describe('expo-secure-store deviceCredentials wrapper (SDK 59)', () => {
     expect(classifySecureStoreAuthError(new Error('Unexpected keystore failure'))).toEqual({
       kind: 'error',
       message: 'Unexpected keystore failure',
+    });
+  });
+
+  it('reports unavailable when device credentials or SecureStore are unavailable', async () => {
+    mocks.secureStore.canUseDeviceCredentialsAuthentication.mockReturnValueOnce(false);
+    expect(await setProtectedItemWithResultAsync('tok', 'abc')).toEqual({
+      ok: false,
+      kind: 'unavailable',
+    });
+
+    mocks.secureStore.isAvailableAsync.mockResolvedValueOnce(false);
+    expect(await getProtectedItemWithResultAsync('tok')).toEqual({
+      ok: false,
+      kind: 'unavailable',
     });
   });
 
@@ -311,6 +329,9 @@ describe('expo-secure-store deviceCredentials wrapper (SDK 59)', () => {
     });
 
     mocks.secureStore.isAvailableAsync.mockResolvedValueOnce(false);
+    expect(await deleteProtectedItemAsync('tok')).toBe(false);
+
+    mocks.secureStore.deleteItemAsync.mockRejectedValueOnce(new Error('Keystore delete failed'));
     expect(await deleteProtectedItemAsync('tok')).toBe(false);
   });
 });

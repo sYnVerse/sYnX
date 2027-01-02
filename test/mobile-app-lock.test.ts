@@ -38,14 +38,46 @@ const mocks = vi.hoisted(() => {
   };
 
   let hookStates: unknown[] = [];
+  let effectDeps: Array<readonly unknown[] | undefined> = [];
+  const refStates = new Map<number, { current: unknown }>();
   let hookIndex = 0;
+  let pendingEffects: Array<() => void | (() => void)> = [];
+  let effectCleanups: Array<() => void> = [];
+  let effectsEnabled = false;
 
   const resetHookState = () => {
+    for (const cleanup of effectCleanups) {
+      cleanup();
+    }
+    effectCleanups = [];
+    pendingEffects = [];
+    effectsEnabled = false;
     hookStates = [];
+    effectDeps = [];
+    refStates.clear();
     hookIndex = 0;
   };
   const beginRender = () => {
     hookIndex = 0;
+    pendingEffects = [];
+  };
+  const enableEffects = () => {
+    effectsEnabled = true;
+  };
+  const flushEffects = () => {
+    const effects = pendingEffects;
+    pendingEffects = [];
+    for (const effect of effects) {
+      const cleanup = effect();
+      if (typeof cleanup === 'function') {
+        effectCleanups.push(cleanup);
+      }
+    }
+  };
+  const flushMicrotasks = async () => {
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, 0);
+    });
   };
 
   const jsx = (type: unknown, props: Record<string, unknown> | null, key?: unknown) => ({
@@ -70,9 +102,29 @@ const mocks = vi.hoisted(() => {
       };
       return [hookStates[idx], setState] as const;
     },
-    useEffect: () => {},
+    useEffect: (effect: () => void | (() => void), deps?: readonly unknown[]) => {
+      const idx = hookIndex++;
+      if (!effectsEnabled) return;
+      const prevDeps = effectDeps[idx];
+      const changed =
+        !deps ||
+        !prevDeps ||
+        deps.length !== prevDeps.length ||
+        deps.some((dep, i) => !Object.is(dep, prevDeps[i]));
+      if (changed) {
+        effectDeps[idx] = deps;
+        pendingEffects.push(effect);
+      }
+    },
     useCallback: <T>(fn: T) => fn,
-    useRef: <T>(initial: T) => ({ current: initial }),
+    useRef: (initial: unknown) => {
+      const idx = hookIndex++;
+      const existing = refStates.get(idx);
+      if (existing) return existing;
+      const created = { current: initial };
+      refStates.set(idx, created);
+      return created;
+    },
   };
   react.default = react;
 
@@ -104,8 +156,16 @@ const mocks = vi.hoisted(() => {
     return null;
   };
 
+  const showToast = vi.fn();
   const showError = vi.fn();
   const showSuccess = vi.fn();
+
+  const appStateListeners = new Set<(state: string) => void>();
+  const emitAppState = (state: string) => {
+    for (const listener of appStateListeners) {
+      listener(state);
+    }
+  };
 
   const reactNative = {
     View,
@@ -118,7 +178,14 @@ const mocks = vi.hoisted(() => {
     Modal,
     Alert: { alert: vi.fn() },
     AppState: {
-      addEventListener: vi.fn(() => ({ remove: vi.fn() })),
+      addEventListener: vi.fn((_event: string, listener: (state: string) => void) => {
+        appStateListeners.add(listener);
+        return {
+          remove: vi.fn(() => {
+            appStateListeners.delete(listener);
+          }),
+        };
+      }),
     },
     Platform: { OS: 'android' as 'android' | 'ios' | 'web' },
     StyleSheet: {
@@ -181,6 +248,10 @@ const mocks = vi.hoisted(() => {
     secureStore,
     resetHookState,
     beginRender,
+    enableEffects,
+    flushEffects,
+    flushMicrotasks,
+    emitAppState,
     react,
     jsxRuntime,
     reactNative,
@@ -191,6 +262,7 @@ const mocks = vi.hoisted(() => {
     TouchableOpacity,
     Switch,
     Modal,
+    showToast,
     showError,
     showSuccess,
     handleToggleAppLock,
@@ -246,6 +318,7 @@ vi.mock('../mobile/src/context/AuthContext', () => ({
 
 vi.mock('../mobile/src/context/ToastContext', () => ({
   useToast: () => ({
+    showToast: mocks.showToast,
     showError: mocks.showError,
     showSuccess: mocks.showSuccess,
   }),
@@ -455,8 +528,8 @@ describe('appLock service', () => {
       });
     });
 
-    it('returns available: true for PIN-only devices (SecurityLevel.SECRET)', async () => {
-      mockDeviceCredentialsOnly();
+    it('returns available: true for PIN-only devices (SecurityLevel.SECRET) even without SecureStore deviceCredentials', async () => {
+      mockNoCredentials();
       mocks.localAuth.getEnrolledLevelAsync.mockResolvedValueOnce(
         mocks.localAuth.SecurityLevel.SECRET,
       );
@@ -467,7 +540,7 @@ describe('appLock service', () => {
         hasHardware: false,
         isEnrolled: false,
         canUseBiometrics: false,
-        canUseDeviceCredentials: true,
+        canUseDeviceCredentials: false,
         authMethod: 'device_credentials',
       });
     });
@@ -543,6 +616,26 @@ describe('appLock service', () => {
       });
     });
 
+    it('pre-clears stale sentinel on iOS before enabling deviceCredentials to avoid double-prompting', async () => {
+      mocks.reactNative.Platform.OS = 'ios';
+      mocks.localAuth.hasHardwareAsync.mockResolvedValue(false);
+      mocks.localAuth.isEnrolledAsync.mockResolvedValue(false);
+      mocks.localAuth.getEnrolledLevelAsync.mockResolvedValue(mocks.localAuth.SecurityLevel.NONE);
+      mocks.secureStore.canUseDeviceCredentialsAuthentication.mockReturnValue(true);
+      mocks.secureStore.canUseBiometricAuthentication.mockReturnValue(false);
+      mocks.secureStorage.set('synx_app_lock_sentinel', '1');
+
+      const res = await authenticateAppLock('Confirm to enable App Lock', { intent: 'enable' });
+      expect(res).toEqual({ success: true });
+      expect(mocks.secureStore.deleteItemAsync).toHaveBeenCalledWith('synx_app_lock_sentinel', {
+        requireAuthentication: 'deviceCredentials',
+        keychainService: 'synx_app_lock',
+      });
+      expect(mocks.secureStore.deleteItemAsync.mock.invocationCallOrder[0]).toBeLessThan(
+        mocks.secureStore.setItemAsync.mock.invocationCallOrder[0],
+      );
+    });
+
     it('verifies immediately on iOS when enabling deviceCredentials and cleans up on cancel', async () => {
       mocks.reactNative.Platform.OS = 'ios';
       mocks.localAuth.hasHardwareAsync.mockResolvedValue(false);
@@ -588,7 +681,58 @@ describe('appLock service', () => {
       expect(await getAppLockEnabled()).toBe(true);
     });
 
-    it('recovers cleanly from invalidated key by falling back to LocalAuthentication without double-prompting on Android', async () => {
+    it.each([
+      {
+        label: 'invalidated read',
+        expectedSetCalls: 2,
+        seed: () => {
+          mocks.secureStorage.set('synx_app_lock_sentinel', '1');
+          mocks.secureStore.getItemAsync.mockRejectedValueOnce(
+            new Error('KeyPermanentlyInvalidatedException'),
+          );
+          mocks.secureStore.setItemAsync.mockRejectedValueOnce(
+            new Error('KeyPermanentlyInvalidatedException'),
+          );
+        },
+        expectDeleted: true,
+      },
+      {
+        label: 'null read',
+        expectedSetCalls: 1,
+        seed: () => {
+          mocks.secureStore.getItemAsync.mockResolvedValueOnce(null);
+        },
+        expectDeleted: false,
+      },
+    ])(
+      're-seeds Android sentinel permanently on $label so subsequent unlock succeeds via getItemAsync',
+      async ({ expectedSetCalls, seed, expectDeleted }) => {
+        mocks.localAuth.hasHardwareAsync.mockResolvedValue(false);
+        mocks.localAuth.isEnrolledAsync.mockResolvedValue(false);
+        mocks.localAuth.getEnrolledLevelAsync.mockResolvedValue(mocks.localAuth.SecurityLevel.NONE);
+        mocks.secureStore.canUseDeviceCredentialsAuthentication.mockReturnValue(true);
+        mocks.secureStore.canUseBiometricAuthentication.mockReturnValue(false);
+        await setAppLockEnabled(true);
+        seed();
+
+        const first = await authenticateAppLock('Unlock sYnX', { intent: 'unlock' });
+        expect(first).toEqual({ success: true, recovered: true, keyInvalidated: true });
+        expect(mocks.secureStore.deleteItemAsync).toHaveBeenCalledTimes(expectDeleted ? 1 : 0);
+        expect(mocks.secureStore.setItemAsync).toHaveBeenCalledTimes(expectedSetCalls);
+        expect(mocks.secureStorage.get('synx_app_lock_sentinel')).toBe('1');
+        expect(mocks.localAuth.authenticateAsync).not.toHaveBeenCalled();
+
+        mocks.secureStore.setItemAsync.mockClear();
+        mocks.secureStore.getItemAsync.mockClear();
+        const second = await authenticateAppLock('Unlock sYnX', { intent: 'unlock' });
+        expect(second).toEqual({ success: true });
+        expect(mocks.secureStore.getItemAsync).toHaveBeenCalledTimes(1);
+        expect(mocks.secureStore.setItemAsync).not.toHaveBeenCalled();
+        expect(mocks.localAuth.authenticateAsync).not.toHaveBeenCalled();
+      },
+    );
+
+    it('falls back to LocalAuthentication on Android when sentinel re-seed stays invalidated', async () => {
       mocks.localAuth.hasHardwareAsync.mockResolvedValue(false);
       mocks.localAuth.isEnrolledAsync.mockResolvedValue(false);
       mocks.localAuth.getEnrolledLevelAsync.mockResolvedValue(mocks.localAuth.SecurityLevel.NONE);
@@ -599,19 +743,21 @@ describe('appLock service', () => {
       mocks.secureStore.getItemAsync.mockRejectedValueOnce(
         new Error('KeyPermanentlyInvalidatedException'),
       );
+      mocks.secureStore.setItemAsync.mockRejectedValueOnce(
+        new Error('KeyPermanentlyInvalidatedException'),
+      );
+      mocks.secureStore.setItemAsync.mockRejectedValueOnce(
+        new Error('KeyPermanentlyInvalidatedException'),
+      );
       mocks.localAuth.authenticateAsync.mockResolvedValueOnce({ success: true });
 
-      const res = await authenticateAppLock('Unlock sYnX');
+      const res = await authenticateAppLock('Unlock sYnX', { intent: 'unlock' });
       expect(res).toEqual({
         success: true,
         recovered: true,
         keyInvalidated: true,
       });
-      expect(mocks.secureStore.deleteItemAsync).toHaveBeenCalledWith('synx_app_lock_sentinel', {
-        requireAuthentication: 'deviceCredentials',
-        keychainService: 'synx_app_lock',
-      });
-      expect(mocks.secureStore.setItemAsync).not.toHaveBeenCalled();
+      expect(mocks.localAuth.authenticateAsync).toHaveBeenCalledTimes(1);
     });
 
     it('disables App Lock and unlocks instead of trapping user when screen lock is removed', async () => {
@@ -622,6 +768,10 @@ describe('appLock service', () => {
       mocks.secureStore.canUseBiometricAuthentication.mockReturnValue(false);
       await setAppLockEnabled(true);
       mocks.secureStore.getItemAsync.mockResolvedValueOnce(null);
+      mocks.secureStore.setItemAsync.mockImplementationOnce(async () => {
+        mocks.secureStore.canUseDeviceCredentialsAuthentication.mockReturnValue(false);
+        throw new Error('KeyPermanentlyInvalidatedException');
+      });
       mocks.localAuth.authenticateAsync.mockResolvedValueOnce({
         success: false,
         error: 'passcode_not_set',
@@ -772,6 +922,54 @@ describe('AppLockGate', () => {
     expect(collectText(tree)).toContain(
       'Use your device PIN, pattern, or passcode to access your tasks',
     );
+  });
+
+  it('shows recovery info toast when unlock turns off App Lock due to removed screen lock', async () => {
+    mocks.storage.clear();
+    mocks.localAuth.hasHardwareAsync.mockResolvedValue(false);
+    mocks.localAuth.isEnrolledAsync.mockResolvedValue(false);
+    mocks.localAuth.getEnrolledLevelAsync.mockResolvedValue(mocks.localAuth.SecurityLevel.NONE);
+    mocks.secureStore.canUseDeviceCredentialsAuthentication.mockReturnValue(false);
+    mocks.secureStore.canUseBiometricAuthentication.mockReturnValue(false);
+    await setAppLockEnabled(true);
+
+    mocks.enableEffects();
+    mocks.beginRender();
+    void AppLockGate({});
+    mocks.flushEffects();
+    await mocks.flushMicrotasks();
+
+    mocks.beginRender();
+    void AppLockGate({});
+    mocks.flushEffects();
+    await mocks.flushMicrotasks();
+
+    expect(mocks.showToast).toHaveBeenCalledWith(
+      'Your device screen lock changed or was removed. App Lock has been turned off.',
+      'info',
+    );
+    expect(await getAppLockEnabled()).toBe(false);
+  });
+
+  it('refreshes availability when AppState returns to active', async () => {
+    mocks.storage.clear();
+    mocks.localAuth.hasHardwareAsync.mockResolvedValue(false);
+    mocks.localAuth.isEnrolledAsync.mockResolvedValue(false);
+    mocks.localAuth.getEnrolledLevelAsync.mockResolvedValue(mocks.localAuth.SecurityLevel.NONE);
+    mocks.secureStore.canUseDeviceCredentialsAuthentication.mockReturnValue(false);
+    mocks.secureStore.canUseBiometricAuthentication.mockReturnValue(false);
+
+    mocks.enableEffects();
+    mocks.beginRender();
+    void AppLockGate({});
+    mocks.flushEffects();
+    await mocks.flushMicrotasks();
+
+    const initialCalls = mocks.localAuth.getEnrolledLevelAsync.mock.calls.length;
+    mocks.emitAppState('active');
+    await mocks.flushMicrotasks();
+
+    expect(mocks.localAuth.getEnrolledLevelAsync.mock.calls.length).toBeGreaterThan(initialCalls);
   });
 });
 
@@ -971,6 +1169,79 @@ describe('useAccountSettings handleToggleAppLock', () => {
     expect(mocks.showError).not.toHaveBeenCalled();
     expect(mocks.showSuccess).not.toHaveBeenCalled();
     expect(await getAppLockEnabled()).toBe(false);
+  });
+
+  it('keeps App Lock enabled without calling showError when disable auth is cancelled', async () => {
+    await setAppLockEnabled(true);
+    mocks.localAuth.authenticateAsync.mockResolvedValueOnce({
+      success: false,
+      error: 'user_cancel',
+    });
+
+    const { render } = await renderUseAccountSettings();
+    const hook = render();
+    await hook.handleToggleAppLock(false);
+
+    expect(mocks.showError).not.toHaveBeenCalled();
+    expect(mocks.showSuccess).not.toHaveBeenCalled();
+    expect(mocks.showToast).not.toHaveBeenCalled();
+    expect(await getAppLockEnabled()).toBe(true);
+  });
+
+  it('shows recovery message, avoids duplicate disable write, and refreshes availability when disabling after lock removal', async () => {
+    await setAppLockEnabled(true);
+    mocks.asyncStorage.setItem.mockClear();
+    mocks.localAuth.hasHardwareAsync.mockResolvedValue(false);
+    mocks.localAuth.isEnrolledAsync.mockResolvedValue(false);
+    mocks.localAuth.getEnrolledLevelAsync.mockResolvedValue(mocks.localAuth.SecurityLevel.NONE);
+    mocks.secureStore.canUseDeviceCredentialsAuthentication.mockReturnValue(false);
+    mocks.secureStore.canUseBiometricAuthentication.mockReturnValue(false);
+
+    const { render } = await renderUseAccountSettings();
+    let hook = render();
+    await hook.handleToggleAppLock(false);
+
+    expect(mocks.asyncStorage.setItem).toHaveBeenCalledTimes(1);
+    expect(mocks.asyncStorage.setItem).toHaveBeenCalledWith('@synx_app_lock_enabled', 'false');
+    expect(mocks.showToast).toHaveBeenCalledWith(
+      'Your device screen lock changed or was removed. App Lock has been turned off.',
+      'info',
+    );
+    expect(mocks.showSuccess).not.toHaveBeenCalled();
+    expect(await getAppLockEnabled()).toBe(false);
+
+    hook = render();
+    expect(hook.appLockEnabled).toBe(false);
+    expect(hook.appLockAvailable).toBe(false);
+    expect(hook.appLockAuthMethod).toBe('none');
+    expect(hook.appLockUnavailableReason).toBe(
+      'Set up biometrics or a device screen lock (PIN/pattern) in your device settings to enable App Lock.',
+    );
+  });
+
+  it('refreshes availability when AppState returns to active', async () => {
+    mocks.localAuth.hasHardwareAsync.mockResolvedValue(false);
+    mocks.localAuth.isEnrolledAsync.mockResolvedValue(false);
+    mocks.localAuth.getEnrolledLevelAsync.mockResolvedValue(mocks.localAuth.SecurityLevel.NONE);
+    mocks.secureStore.canUseDeviceCredentialsAuthentication.mockReturnValue(false);
+    mocks.secureStore.canUseBiometricAuthentication.mockReturnValue(false);
+
+    mocks.enableEffects();
+    const { render } = await renderUseAccountSettings();
+    render();
+    mocks.flushEffects();
+    await mocks.flushMicrotasks();
+
+    let hook = render();
+    expect(hook.appLockAvailable).toBe(false);
+
+    mocks.secureStore.canUseDeviceCredentialsAuthentication.mockReturnValue(true);
+    mocks.emitAppState('active');
+    await mocks.flushMicrotasks();
+
+    hook = render();
+    expect(hook.appLockAvailable).toBe(true);
+    expect(hook.appLockAuthMethod).toBe('device_credentials');
   });
 
   it('calls showError on non-cancel auth failure', async () => {

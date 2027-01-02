@@ -13,6 +13,7 @@ import { Lock } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
+import { useToast } from '../context/ToastContext';
 import {
   authenticateAppLock,
   getAppLockAvailability,
@@ -22,6 +23,7 @@ import {
   shouldLockOnForeground,
   subscribeAppLockEnabled,
   type AppLockAuthMethod,
+  type AppLockAuthResult,
 } from '../services/appLock';
 import { spacing, typography } from '../theme/theme';
 
@@ -46,29 +48,34 @@ function useAppLockPreferenceAndMethod(
   const [appLockAuthMethod, setAppLockAuthMethod] = useState<AppLockAuthMethod | undefined>(
     undefined,
   );
+  const activeRef = useRef(true);
+
+  const refreshAvailability = useCallback(() => {
+    getAppLockAvailability()
+      .then((availability) => {
+        if (!activeRef.current) return;
+        setAppLockAuthMethod(availability.authMethod);
+      })
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     if (testState) return undefined;
-    let active = true;
+    activeRef.current = true;
 
     getAppLockEnabled()
       .then((enabled) => {
-        if (!active) return;
+        if (!activeRef.current) return;
         setAppLockEnabled(enabled);
         setAppLockLoaded(true);
       })
       .catch(() => {
-        if (!active) return;
+        if (!activeRef.current) return;
         setAppLockEnabled(false);
         setAppLockLoaded(true);
       });
 
-    getAppLockAvailability()
-      .then((availability) => {
-        if (!active) return;
-        setAppLockAuthMethod(availability.authMethod);
-      })
-      .catch(() => {});
+    refreshAvailability();
 
     const unsubscribe = subscribeAppLockEnabled((enabled) => {
       setAppLockEnabled(enabled);
@@ -76,12 +83,88 @@ function useAppLockPreferenceAndMethod(
     });
 
     return () => {
-      active = false;
+      activeRef.current = false;
       unsubscribe();
     };
-  }, [onDisabled, testState]);
+  }, [onDisabled, refreshAvailability, testState]);
 
-  return { appLockEnabled, appLockLoaded, appLockAuthMethod };
+  return { appLockEnabled, appLockLoaded, appLockAuthMethod, refreshAvailability };
+}
+
+function applyUnlockOutcome(
+  result: AppLockAuthResult,
+  handlers: {
+    setIsLocked: (v: boolean) => void;
+    setAuthError: (v: string | null) => void;
+    showToast: (msg: string, tone?: 'error' | 'success' | 'info') => void;
+  },
+): void {
+  if (result.success) {
+    handlers.setIsLocked(false);
+    handlers.setAuthError(null);
+    if (result.recovered && result.error) {
+      handlers.showToast(result.error, 'info');
+    }
+    return;
+  }
+  handlers.setAuthError(result.error || 'Authentication cancelled');
+}
+
+function useAppLockAppStateEffect(params: {
+  testState: AppLockTestState | undefined;
+  appLockEnabled: boolean;
+  isAuthenticated: boolean;
+  backgroundedAtRef: React.MutableRefObject<number | null>;
+  refreshAvailability: () => void;
+  onLockAndPrompt: () => void;
+}): void {
+  const {
+    testState,
+    appLockEnabled,
+    isAuthenticated,
+    backgroundedAtRef,
+    refreshAvailability,
+    onLockAndPrompt,
+  } = params;
+
+  useEffect(() => {
+    if (testState) return undefined;
+
+    const handleAppStateChange = (nextState: AppStateStatus) => {
+      if (nextState === 'background') {
+        backgroundedAtRef.current = !isAppLockPaused() ? Date.now() : null;
+        return;
+      }
+      if (nextState !== 'active') return;
+
+      refreshAvailability();
+      const backgroundedAt = backgroundedAtRef.current;
+      backgroundedAtRef.current = null;
+      if (
+        shouldLockOnForeground({
+          enabled: appLockEnabled,
+          isAuthenticated,
+          isPaused: isAppLockPaused(),
+          backgroundedAt,
+          now: Date.now(),
+        })
+      ) {
+        onLockAndPrompt();
+      }
+    };
+
+    const subscription = AppState.addEventListener('change', handleAppStateChange);
+    return () => {
+      subscription.remove();
+    };
+  }, [
+    appLockEnabled,
+    backgroundedAtRef,
+    isAuthenticated,
+    onLockAndPrompt,
+    refreshAvailability,
+    testState,
+  ]);
 }
 
 /**
@@ -90,6 +173,7 @@ function useAppLockPreferenceAndMethod(
 export const AppLockGate: React.FC<AppLockGateProps> = ({ testState }) => {
   const { user, token, isLoading } = useAuth();
   const { theme, hapticsEnabled } = useTheme();
+  const { showToast } = useToast();
   const isAuthenticated = Boolean(token || user);
 
   const [isLocked, setIsLocked] = useState(false);
@@ -105,10 +189,8 @@ export const AppLockGate: React.FC<AppLockGateProps> = ({ testState }) => {
     setAuthError(null);
   }, []);
 
-  const { appLockEnabled, appLockLoaded, appLockAuthMethod } = useAppLockPreferenceAndMethod(
-    testState,
-    handleDisabled,
-  );
+  const { appLockEnabled, appLockLoaded, appLockAuthMethod, refreshAvailability } =
+    useAppLockPreferenceAndMethod(testState, handleDisabled);
 
   const promptUnlock = useCallback(async () => {
     if (testState) {
@@ -122,17 +204,17 @@ export const AppLockGate: React.FC<AppLockGateProps> = ({ testState }) => {
     setAuthError(null);
     try {
       const result = await authenticateAppLock('Unlock sYnX', { intent: 'unlock' });
-      if (result.success) {
-        setIsLocked(false);
-        setAuthError(null);
-      } else {
-        setAuthError(result.error || 'Authentication cancelled');
-      }
+      applyUnlockOutcome(result, { setIsLocked, setAuthError, showToast });
     } finally {
       isAuthenticatingRef.current = false;
       setIsAuthenticating(false);
     }
-  }, [testState]);
+  }, [showToast, testState]);
+
+  const lockAndPrompt = useCallback(() => {
+    setIsLocked(true);
+    void promptUnlock();
+  }, [promptUnlock]);
 
   useEffect(() => {
     if (testState) return;
@@ -146,53 +228,24 @@ export const AppLockGate: React.FC<AppLockGateProps> = ({ testState }) => {
     if (!appLockLoaded || isLoading || coldLaunchHandledRef.current) return undefined;
     coldLaunchHandledRef.current = true;
 
-    if (appLockEnabled && isAuthenticated && !isAppLockPaused()) {
-      let cancelled = false;
-      queueMicrotask(() => {
-        if (cancelled) return;
-        setIsLocked(true);
-        void promptUnlock();
-      });
-      return () => {
-        cancelled = true;
-      };
-    }
-    return undefined;
-  }, [appLockEnabled, appLockLoaded, isAuthenticated, isLoading, promptUnlock, testState]);
-
-  useEffect(() => {
-    if (testState) return undefined;
-
-    const handleAppStateChange = (nextState: AppStateStatus) => {
-      if (nextState === 'background') {
-        backgroundedAtRef.current = !isAppLockPaused() ? Date.now() : null;
-        return;
-      }
-
-      if (nextState === 'active') {
-        const backgroundedAt = backgroundedAtRef.current;
-        backgroundedAtRef.current = null;
-
-        if (
-          shouldLockOnForeground({
-            enabled: appLockEnabled,
-            isAuthenticated,
-            isPaused: isAppLockPaused(),
-            backgroundedAt,
-            now: Date.now(),
-          })
-        ) {
-          setIsLocked(true);
-          void promptUnlock();
-        }
-      }
-    };
-
-    const subscription = AppState.addEventListener('change', handleAppStateChange);
+    if (!appLockEnabled || !isAuthenticated || isAppLockPaused()) return undefined;
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (!cancelled) lockAndPrompt();
+    });
     return () => {
-      subscription.remove();
+      cancelled = true;
     };
-  }, [appLockEnabled, isAuthenticated, promptUnlock, testState]);
+  }, [appLockEnabled, appLockLoaded, isAuthenticated, isLoading, lockAndPrompt, testState]);
+
+  useAppLockAppStateEffect({
+    testState,
+    appLockEnabled,
+    isAuthenticated,
+    backgroundedAtRef,
+    refreshAvailability,
+    onLockAndPrompt: lockAndPrompt,
+  });
 
   const effectiveLocked = testState
     ? testState.locked
