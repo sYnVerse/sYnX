@@ -1,8 +1,15 @@
 import { createContext } from 'react';
+import type { CompletionSummary, Todo } from '@synx/backend/services/to-do-manager';
 import type { RecurrencePattern } from '@synx/shared';
 
 /** Shown where a guest on someone else's shared list would set a reminder. */
 export const GUEST_REMINDER_HINT = 'Sign in to set reminders';
+
+export interface GuestCompletionCallbackPayload {
+  todo: Todo;
+  rescheduled: boolean;
+  completion: CompletionSummary;
+}
 
 export interface GuestActionPayload {
   id?: string;
@@ -22,6 +29,7 @@ export interface GuestActionPayload {
   startedAt?: number | null;
   completed?: boolean;
   subtaskAction?: 'complete' | 'promote';
+  onCompleted?: (payload: GuestCompletionCallbackPayload) => void;
   isWishlist?: boolean;
   hideClaimsFromOwner?: boolean;
   itemUrl?: string | null;

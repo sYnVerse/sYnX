@@ -6,6 +6,9 @@ import {
   listActivityForOwner,
 } from '@synx/backend/services/list-activity.server';
 import {
+  normalizeGuestEstimateMinutes,
+  normalizeGuestStartedAt,
+  prepareGuestMigrationCompletions,
   prepareGuestMigrationTodos,
   resolveImportedListTitle,
 } from '@synx/backend/services/guest-migration';
@@ -59,6 +62,126 @@ export async function handleListActivity(ctx: ListActionContext) {
   return Response.json({ success: true, entries: result.entries, listName: result.listName });
 }
 
+function parseOptionalGuestCompletions(formData: FormData): unknown[] {
+  const rawCompletions = getFormString(formData, 'guestCompletions');
+  if (!rawCompletions) return [];
+  try {
+    const parsed: unknown = JSON.parse(rawCompletions);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (e) {
+    console.warn('Ignoring malformed guestCompletions payload during migration:', e);
+    return [];
+  }
+}
+
+function prepareGuestTodoInsert(
+  db: D1Database,
+  params: {
+    todo: Partial<Todo> & { text: string };
+    todoId: string;
+    listId: string;
+    parentId: string | null;
+    userId: string;
+    sortOrder: number;
+    nowMs: number;
+  },
+): D1PreparedStatement {
+  const { todo, todoId, listId, parentId, userId, sortOrder, nowMs } = params;
+  const recurrence = todo.recurrence || 'none';
+  const recurrenceAnchorAt =
+    isRecurring(recurrence) && todo.reminderAt != null
+      ? (todo.recurrenceAnchorAt ?? todo.reminderAt)
+      : null;
+  const durationMinutes = normalizeGuestEstimateMinutes(todo.durationMinutes);
+  const startedAt = normalizeGuestStartedAt(todo.startedAt, Boolean(todo.completed), nowMs);
+  const startedBy = startedAt !== null ? userId : null;
+  return db
+    .prepare(
+      `INSERT INTO todos (
+        id, list_id, text, completed, created_at, priority, reminder_at, reminder_sent,
+        reminder_user_id, parent_id, recurrence, recurrence_anchor_at, duration_minutes,
+        started_at, started_by, created_by, sort_order
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+    .bind(
+      todoId,
+      listId,
+      todo.text.slice(0, MAX_TASK_TEXT_LENGTH),
+      todo.completed ? 1 : 0,
+      todo.createdAt || nowMs,
+      todo.priority && todo.priority !== 'none' ? todo.priority : null,
+      todo.reminderAt ?? null,
+      todo.reminderSent ? 1 : todo.reminderAt ? 0 : null,
+      todo.reminderAt ? userId : null,
+      parentId,
+      recurrence,
+      recurrenceAnchorAt,
+      durationMinutes,
+      startedAt,
+      startedBy,
+      userId,
+      sortOrder,
+    );
+}
+
+function prepareGuestCompletionInsert(
+  db: D1Database,
+  completion: ReturnType<typeof prepareGuestMigrationCompletions>[number],
+  userId: string,
+): D1PreparedStatement {
+  return db
+    .prepare(
+      `INSERT OR IGNORE INTO task_completions (
+        id, todo_id, list_id, task_text, user_id, started_by, started_at,
+        completed_at, duration_seconds, estimated_minutes, time_zone, source, op_id, voided_at
+      )
+      SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'web', ?, NULL
+      WHERE NOT EXISTS (
+        SELECT 1 FROM task_completions
+        WHERE todo_id = ?
+          AND COALESCE(started_by, user_id) = ?
+          AND completed_at = ?
+          AND voided_at IS NULL
+      )`,
+    )
+    .bind(
+      completion.id,
+      completion.todoId,
+      completion.listId,
+      completion.taskText,
+      userId,
+      completion.startedAt !== null ? userId : null,
+      completion.startedAt,
+      completion.completedAt,
+      completion.durationSeconds,
+      completion.estimatedMinutes,
+      completion.timeZone,
+      completion.opId,
+      completion.todoId,
+      userId,
+      completion.completedAt,
+    );
+}
+
+async function runBatchedStatements(
+  db: D1Database,
+  statements: D1PreparedStatement[],
+  trailingStatement?: D1PreparedStatement,
+): Promise<void> {
+  const BATCH_SIZE = 50;
+  if (statements.length === 0) {
+    if (trailingStatement) await db.batch([trailingStatement]);
+    return;
+  }
+  for (let i = 0; i < statements.length; i += BATCH_SIZE) {
+    const chunk = statements.slice(i, i + BATCH_SIZE);
+    if (trailingStatement && i + BATCH_SIZE >= statements.length) {
+      chunk.push(trailingStatement);
+    }
+    await db.batch(chunk);
+  }
+}
+
 export async function handleMigrateGuestLists(ctx: ListActionContext) {
   const { isLoggedIn, formData, db, userId, env, waitUntil, actorClientId } = ctx;
   const importedIds: string[] = [];
@@ -80,11 +203,13 @@ export async function handleMigrateGuestLists(ctx: ListActionContext) {
               } => typeof item === 'object' && item !== null,
             )
           : [];
+        const rawCompletions = parseOptionalGuestCompletions(formData);
         const { results: existingRows } = await db
           .prepare('SELECT name FROM lists WHERE owner_id = ?')
           .bind(userId)
           .all<{ name: string }>();
         const takenTitles = (existingRows || []).map((r) => r.name);
+        const nowMs = Date.now();
 
         for (const gList of guestLists) {
           const guestListId = typeof gList.id === 'string' ? gList.id : '';
@@ -117,52 +242,55 @@ export async function handleMigrateGuestLists(ctx: ListActionContext) {
             .prepare(
               'INSERT INTO lists (id, name, owner_id, created_at, expiration_ttl, category) VALUES (?, ?, ?, ?, NULL, ?)',
             )
-            .bind(newListId, listName, userId, Number(gList.created_at) || Date.now(), category)
+            .bind(newListId, listName, userId, Number(gList.created_at) || nowMs, category)
             .run();
 
           // Fresh ids parents-first (no nested/dangling subtasks) inserted in batches.
           const prepared = prepareGuestMigrationTodos(todos);
+          const todoIdMap = new Map<string, string>();
+          const todoTextByGuestId = new Map<string, string>();
           const statements: D1PreparedStatement[] = prepared.map(
             ({ todo, id: todoId, parentId: mappedParentId }, index) => {
+              if (typeof todo.id === 'string' && todo.id.trim()) {
+                todoIdMap.set(todo.id.trim(), todoId);
+                todoTextByGuestId.set(todo.id.trim(), todo.text);
+              }
               const sortOrder =
                 typeof todo.sortOrder === 'number' && Number.isFinite(todo.sortOrder)
                   ? Math.round(todo.sortOrder)
                   : index;
-              const recurrence = todo.recurrence || 'none';
-              const recurrenceAnchorAt =
-                isRecurring(recurrence) && todo.reminderAt != null
-                  ? (todo.recurrenceAnchorAt ?? todo.reminderAt)
-                  : null;
-              return db
-                .prepare(
-                  'INSERT INTO todos (id, list_id, text, completed, created_at, priority, reminder_at, reminder_sent, reminder_user_id, parent_id, recurrence, recurrence_anchor_at, created_by, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-                )
-                .bind(
-                  todoId,
-                  newListId,
-                  todo.text.slice(0, MAX_TASK_TEXT_LENGTH),
-                  todo.completed ? 1 : 0,
-                  todo.createdAt || Date.now(),
-                  todo.priority && todo.priority !== 'none' ? todo.priority : null,
-                  todo.reminderAt ?? null,
-                  todo.reminderSent ? 1 : todo.reminderAt ? 0 : null,
-                  todo.reminderAt ? userId : null,
-                  mappedParentId,
-                  recurrence,
-                  recurrenceAnchorAt,
-                  userId,
-                  sortOrder,
-                );
+              return prepareGuestTodoInsert(db, {
+                todo,
+                todoId,
+                listId: newListId,
+                parentId: mappedParentId,
+                userId,
+                sortOrder,
+                nowMs,
+              });
             },
           );
-          const BATCH_SIZE = 50;
-          for (let i = 0; i < statements.length; i += BATCH_SIZE) {
-            const chunk = statements.slice(i, i + BATCH_SIZE);
-            if (i + BATCH_SIZE >= statements.length) {
-              chunk.push(prepareBumpListRevision(db, newListId, { onlyIfPreviousChanged: true }));
-            }
-            await db.batch(chunk);
+          await runBatchedStatements(
+            db,
+            statements,
+            prepareBumpListRevision(db, newListId, { onlyIfPreviousChanged: true }),
+          );
+
+          if (rawCompletions.length > 0 && todoIdMap.size > 0) {
+            const preparedCompletions = prepareGuestMigrationCompletions({
+              rawCompletions,
+              userId,
+              listId: newListId,
+              todoIdMap,
+              todoTextByGuestId,
+              nowMs,
+            });
+            const completionStatements = preparedCompletions.map((c) =>
+              prepareGuestCompletionInsert(db, c, userId),
+            );
+            await runBatchedStatements(db, completionStatements);
           }
+
           if (guestListId) {
             importedIds.push(guestListId);
           }

@@ -74,6 +74,61 @@ export function applyStartTodoLocal<
   return { ...todo, startedAt, startedBy: startedBy ?? todo.startedBy ?? undefined };
 }
 
+/** Maximum completion duration included in timing statistics (12 hours). */
+export const MAX_STAT_DURATION_SECONDS = 12 * 60 * 60;
+
+/**
+ * Computes elapsed completion duration in seconds from `startedAt` to `completedAt`,
+ * matching server rounding and non-negative clamping rules.
+ */
+export function computeCompletionDurationSeconds(
+  startedAt: number | null | undefined,
+  completedAt: number,
+): number | null {
+  if (!Number.isFinite(completedAt)) return null;
+  if (typeof startedAt !== 'number') return null;
+  if (!Number.isFinite(startedAt)) return null;
+  return Math.max(0, Math.round((completedAt - startedAt) / 1000));
+}
+
+/**
+ * Summarizes completion timing stats from duration values ordered newest-first.
+ * Null/missing values and outliers over 12 hours are omitted from duration metrics
+ * while remaining counted in `count`.
+ */
+export function summarizeCompletionDurations(
+  rawDurations: ReadonlyArray<number | null | undefined>,
+  estimatedMinutes: number | null = null,
+): Omit<TaskCompletionStats, 'entries'> {
+  const timedDurations = rawDurations
+    .map((d) => (d != null ? d : null))
+    .filter(
+      (d): d is number =>
+        d !== null && Number.isFinite(d) && d >= 0 && d <= MAX_STAT_DURATION_SECONDS,
+    );
+
+  let averageSeconds: number | null = null;
+  let medianSeconds: number | null = null;
+  if (timedDurations.length > 0) {
+    const sum = timedDurations.reduce((acc, val) => acc + val, 0);
+    averageSeconds = Math.round(sum / timedDurations.length);
+
+    const sorted = [...timedDurations].sort((a, b) => a - b);
+    const mid = Math.floor(sorted.length / 2);
+    medianSeconds =
+      sorted.length % 2 === 1 ? sorted[mid] : Math.round((sorted[mid - 1] + sorted[mid]) / 2);
+  }
+
+  return {
+    count: rawDurations.length,
+    timedCount: timedDurations.length,
+    averageSeconds,
+    medianSeconds,
+    lastDurationSeconds: timedDurations.length > 0 ? timedDurations[0] : null,
+    estimatedMinutes,
+  };
+}
+
 /** Quick-pick duration options (in minutes) offered after an untimed check-off. */
 export const QUICK_PICK_DURATION_MINUTES = [15, 30, 60] as const;
 

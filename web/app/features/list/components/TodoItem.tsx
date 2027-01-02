@@ -491,7 +491,11 @@ export function TodoItem({
       setShowAddSubtask(false);
     }
     if (!isLoggedIn) {
-      onGuestAction('setCompleted', { id: todo.id, completed: nextCompleted });
+      onGuestAction('setCompleted', {
+        id: todo.id,
+        completed: nextCompleted,
+        onCompleted: onTaskCompleted,
+      });
     }
     void toggleField.submit(nextCompleted, {
       intent: 'setCompleted',

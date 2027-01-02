@@ -189,6 +189,12 @@ import {
 } from './batch-actions';
 import { GUEST_STORAGE_KEY } from './guest-lists';
 import {
+  GUEST_COMPLETIONS_STORAGE_KEY,
+  computeUsageStatsFromLists,
+  pruneImportedGuestCompletions,
+  selectGuestCompletionsForLists,
+} from './guest-completions';
+import {
   GUEST_IMPORT_DISMISSED_KEY,
   computeGuestListsSignature,
   getDismissedImportSignature,
@@ -245,8 +251,8 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
     signedInAccounts,
     lists: serverLists,
     activeListId,
-    stats,
-    completionStatsByTodoId,
+    stats: serverStats,
+    completionStatsByTodoId: serverCompletionStatsByTodoId,
     pendingDeleteRequests,
     ownedPendingDeleteRequests,
     providerProfile,
@@ -328,6 +334,7 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
   const {
     hydrated,
     guestLists,
+    guestCompletionStatsByTodoId,
     importableGuestLists,
     lists: rawLists,
     activeListMeta: rawActiveListMeta,
@@ -339,6 +346,7 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
     handleGuestAction,
     rescheduleOverdue,
     batchAction,
+    setGuestCompletionDuration,
   } = useGuestLists({
     isLoggedIn,
     userId,
@@ -346,6 +354,14 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
     activeListId,
     isIndexRedirecting,
   });
+
+  const completionStatsByTodoId =
+    isLoggedIn || isSharedServerList ? serverCompletionStatsByTodoId : guestCompletionStatsByTodoId;
+
+  const usageStats = useMemo(
+    () => (!isLoggedIn ? computeUsageStatsFromLists(guestLists) : serverStats),
+    [isLoggedIn, guestLists, serverStats],
+  );
 
   const inputRef = useRef<HTMLInputElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -508,10 +524,18 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
     const chosen = importableGuestLists.filter((g) => selectedSet.has(g.id));
     if (chosen.length === 0) return;
 
+    const selectedCompletions = selectGuestCompletionsForLists(
+      readStoredValue(GUEST_COMPLETIONS_STORAGE_KEY),
+      chosen,
+    );
+
     pendingGuestImportUserRef.current = userId;
     const form = new FormData();
     form.append('intent', 'migrateGuestLists');
     form.append('guestLists', JSON.stringify(chosen));
+    if (selectedCompletions.length > 0) {
+      form.append('guestCompletions', JSON.stringify(selectedCompletions));
+    }
     void guestImportFetcher.submit(form, { method: 'post' });
   };
 
@@ -756,8 +780,16 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
     if (data?.success) {
       const confirmedIds = Array.isArray(data.importedIds) ? data.importedIds : [];
       const currentRaw = readStoredValue(GUEST_STORAGE_KEY);
+      const nextCompletionsRaw = pruneImportedGuestCompletions(
+        readStoredValue(GUEST_COMPLETIONS_STORAGE_KEY),
+        parseImportableGuestLists(currentRaw),
+        confirmedIds,
+      );
       const nextRaw = removeImportedGuestLists(currentRaw, confirmedIds);
       writeStoredValue(GUEST_STORAGE_KEY, nextRaw);
+      if (nextCompletionsRaw !== undefined) {
+        writeStoredValue(GUEST_COMPLETIONS_STORAGE_KEY, nextCompletionsRaw);
+      }
 
       const remaining = parseImportableGuestLists(nextRaw);
       if (remaining.length > 0) {
@@ -1555,6 +1587,23 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
   );
 
   const submitCompletionAction = completionActionFetcher.submit;
+  const logCompletionDuration = useCallback(
+    (completionId: string, mins: number) => {
+      if (!isLoggedIn) {
+        setGuestCompletionDuration(completionId, mins);
+        return;
+      }
+      void submitCompletionAction(
+        {
+          intent: 'setCompletionDuration',
+          completionId,
+          durationMinutes: String(mins),
+        },
+        { method: 'post' },
+      );
+    },
+    [isLoggedIn, setGuestCompletionDuration, submitCompletionAction],
+  );
   const handleTaskCompletedFeedback = useCallback(
     ({
       todo,
@@ -1581,7 +1630,7 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
       }
       const actions: WebToastAction[] = [];
       const needsQuickPick = Boolean(
-        isLoggedIn && completion && completion.durationSeconds === null,
+        (isLoggedIn || !isSharedServerList) && completion && completion.durationSeconds === null,
       );
       if (needsQuickPick && completion) {
         for (const mins of QUICK_PICK_DURATION_MINUTES) {
@@ -1591,14 +1640,7 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
             testId: `toast-duration-${mins}`,
             variant: 'primary',
             onClick: () => {
-              void submitCompletionAction(
-                {
-                  intent: 'setCompletionDuration',
-                  completionId: completion.id,
-                  durationMinutes: String(mins),
-                },
-                { method: 'post' },
-              );
+              logCompletionDuration(completion.id, mins);
               showToast(`✓ Logged ${label}`);
             },
           });
@@ -1637,7 +1679,15 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
         showToast('How long did it take?', { actions, durationMs: 6500 });
       }
     },
-    [isLoggedIn, submitCompletionAction, showToast, dismissToast, triggerSnowmanBounce],
+    [
+      isLoggedIn,
+      isSharedServerList,
+      logCompletionDuration,
+      submitCompletionAction,
+      showToast,
+      dismissToast,
+      triggerSnowmanBounce,
+    ],
   );
 
   const {
@@ -3630,7 +3680,7 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
               setHomeTimeZoneInput={setHomeTimeZoneInput}
               timeZoneOptions={timeZoneOptions}
               browserTimeZone={browserTimeZone || ''}
-              stats={stats}
+              stats={usageStats}
               theme={theme}
               changeTheme={changeTheme}
               festiveAnimationsEnabled={festiveAnimationsEnabled}
