@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import playWorkflowYaml from '../.github/workflows/mobile-android-play-release.yml?raw';
 import workflowYaml from '../.github/workflows/mobile-android-preview.yml?raw';
 import wearWorkflowYaml from '../.github/workflows/mobile-wear-preview.yml?raw';
+import easJson from '../mobile/eas.json';
+import mobileGitignore from '../mobile/.gitignore?raw';
 import {
   findMatchingAndroidBuild,
   isVersionIncrement,
@@ -9,6 +12,8 @@ import {
   parseJsonOutput,
   parseMobileAppVersion,
   parseWearAppVersion,
+  resolvePlayReleaseAction,
+  resolvePlaySubmitProfile,
   resolveReleaseAction,
 } from '../.github/scripts/mobile-eas-release-helpers.mjs';
 
@@ -160,6 +165,128 @@ describe('mobile-eas-release-helpers', () => {
       expect(resolveReleaseAction({ mode: null, matchedBuildId: 12345 })).toBe('ota');
       expect(resolveReleaseAction({ mode: undefined, matchedBuildId: null })).toBe('apk');
       expect(resolveReleaseAction()).toBe('apk');
+    });
+  });
+
+  describe('resolvePlayReleaseAction', () => {
+    it('honors explicit modes and auto-selects ota vs aab based on matchedBuildId', () => {
+      expect(resolvePlayReleaseAction({ mode: 'ota', matchedBuildId: '' })).toBe('ota');
+      expect(resolvePlayReleaseAction({ mode: 'aab', matchedBuildId: 'build-1' })).toBe('aab');
+      expect(resolvePlayReleaseAction({ mode: 'OTA', matchedBuildId: '' })).toBe('ota');
+      expect(resolvePlayReleaseAction({ mode: ' AAB ', matchedBuildId: 'build-1' })).toBe('aab');
+      expect(resolvePlayReleaseAction({ mode: 'auto', matchedBuildId: 'build-1' })).toBe('ota');
+      expect(resolvePlayReleaseAction({ mode: 'auto', matchedBuildId: '' })).toBe('aab');
+      expect(resolvePlayReleaseAction({ mode: null, matchedBuildId: 12345 })).toBe('ota');
+      expect(resolvePlayReleaseAction({ mode: undefined, matchedBuildId: null })).toBe('aab');
+      expect(resolvePlayReleaseAction()).toBe('aab');
+    });
+
+    it('rejects unsupported Play release modes (including apk)', () => {
+      expect(() => resolvePlayReleaseAction({ mode: 'apk' })).toThrow(/Invalid Play release mode/);
+      expect(() => resolvePlayReleaseAction({ mode: 'invalid' })).toThrow(
+        /Invalid Play release mode/,
+      );
+    });
+  });
+
+  describe('resolvePlaySubmitProfile', () => {
+    it('maps every configured (track, releaseStatus) pair to a matching mobile/eas.json submit profile', () => {
+      const expected = [
+        ['internal', 'completed', 'play-internal'],
+        ['alpha', 'completed', 'play-closed'],
+        ['alpha', 'draft', 'play-closed-draft'],
+        ['beta', 'completed', 'play-open'],
+        ['production', 'completed', 'production'],
+        ['production', 'draft', 'play-production-draft'],
+      ] as const;
+
+      for (const [track, releaseStatus, profileName] of expected) {
+        const resolved = resolvePlaySubmitProfile({ track, releaseStatus });
+        expect(resolved).toBe(profileName);
+
+        const profile = (easJson.submit as Record<string, { android?: Record<string, string> }>)[
+          resolved
+        ];
+        expect(profile?.android).toEqual({
+          serviceAccountKeyPath: './google-play-service-account.json',
+          track,
+          releaseStatus,
+        });
+      }
+    });
+
+    it('normalizes casing and surrounding whitespace for track and releaseStatus', () => {
+      expect(resolvePlaySubmitProfile({ track: ' ALPHA ', releaseStatus: ' Draft ' })).toBe(
+        'play-closed-draft',
+      );
+      expect(resolvePlaySubmitProfile({ track: 'PRODUCTION', releaseStatus: 'COMPLETED' })).toBe(
+        'production',
+      );
+    });
+
+    it('throws for unconfigured draft combinations instead of silently submitting as completed', () => {
+      expect(() => resolvePlaySubmitProfile({ track: 'internal', releaseStatus: 'draft' })).toThrow(
+        /No EAS submit profile is configured for track "internal" with release_status "draft"/,
+      );
+      expect(() => resolvePlaySubmitProfile({ track: 'beta', releaseStatus: 'draft' })).toThrow(
+        /No EAS submit profile is configured for track "beta" with release_status "draft"/,
+      );
+    });
+
+    it('throws for invalid or missing track and releaseStatus values', () => {
+      expect(() => resolvePlaySubmitProfile({ track: '', releaseStatus: 'draft' })).toThrow(
+        /Invalid Google Play track/,
+      );
+      expect(() => resolvePlaySubmitProfile({ track: 'nightly', releaseStatus: 'draft' })).toThrow(
+        /Invalid Google Play track/,
+      );
+      expect(() =>
+        resolvePlaySubmitProfile({ track: 'alpha', releaseStatus: 'inProgress' }),
+      ).toThrow(/Invalid Google Play release status/);
+      expect(() => resolvePlaySubmitProfile({ track: 'alpha', releaseStatus: '' })).toThrow(
+        /Invalid Google Play release status/,
+      );
+      expect(() => resolvePlaySubmitProfile()).toThrow(/Invalid Google Play track/);
+    });
+  });
+
+  describe('mobile/eas.json and mobile/.gitignore Play release config', () => {
+    it('configures Wear OS Play submit profiles with wear: track prefixes', () => {
+      const submit = easJson.submit as Record<string, { android?: Record<string, string> }>;
+      expect(submit['wear-play-internal']?.android).toEqual({
+        serviceAccountKeyPath: './google-play-service-account.json',
+        track: 'wear:internal',
+        releaseStatus: 'completed',
+      });
+      expect(submit['wear-play-closed']?.android).toEqual({
+        serviceAccountKeyPath: './google-play-service-account.json',
+        track: 'wear:alpha',
+        releaseStatus: 'completed',
+      });
+      expect(submit['wear-play-production']?.android).toEqual({
+        serviceAccountKeyPath: './google-play-service-account.json',
+        track: 'wear:production',
+        releaseStatus: 'completed',
+      });
+    });
+
+    it('ignores google-play-service-account.json while keeping existing mobile ignores intact', () => {
+      const lines = mobileGitignore.split('\n').map((line) => line.trim());
+      for (const entry of [
+        'node_modules/',
+        'google-services.json',
+        'google-play-service-account.json',
+        '*.apk',
+        '*.aab',
+        '*.jks',
+        '*.keystore',
+        'wear/build/',
+        'wear/.gradle/',
+        'modules/*/android/build/',
+        'modules/*/android/.gradle/',
+      ]) {
+        expect(lines).toContain(entry);
+      }
     });
   });
 
@@ -338,6 +465,47 @@ describe('mobile-eas-release-helpers', () => {
       expect(wearWorkflowYaml).not.toMatch(
         /uses:\s*\.\/\.github\/workflows\/eas-post-publish\.yml/,
       );
+    });
+  });
+
+  describe('mobile-android-play-release.yml workflow configuration', () => {
+    it('triggers only on workflow_dispatch with mode, track, and release_status inputs', () => {
+      const onBlockMatch = playWorkflowYaml.match(/^on:\n([\s\S]*?)^permissions:/m);
+      expect(onBlockMatch, 'Expected on: block').not.toBeNull();
+      const onBlock = onBlockMatch![1];
+
+      expect(onBlock).toContain('workflow_dispatch:');
+      expect(onBlock).not.toMatch(/^ {2}push:/m);
+      expect(onBlock).not.toMatch(/^ {2}pull_request:/m);
+      expect(onBlock).toContain('default: auto');
+      expect(onBlock).toContain('default: alpha');
+      expect(onBlock).toContain('default: draft');
+    });
+
+    it('uses its own concurrency group, avoids eas-post-publish.yml, and always cleans up the key', () => {
+      expect(playWorkflowYaml).toContain('group: mobile-android-play-release-${{ github.ref }}');
+      expect(playWorkflowYaml).toContain('cancel-in-progress: false');
+      expect(playWorkflowYaml).not.toMatch(
+        /uses:\s*\.\/\.github\/workflows\/eas-post-publish\.yml/,
+      );
+      expect(playWorkflowYaml).toContain(
+        '- name: Remove Google Play service account key\n        if: always()\n        run: rm -f mobile/google-play-service-account.json',
+      );
+      expect(playWorkflowYaml).toContain('0o600');
+      expect(playWorkflowYaml).toContain('GOOGLE_PLAY_SERVICE_ACCOUNT_JSON_BASE64');
+      expect(playWorkflowYaml).toContain(
+        'eas-cli submit --platform android --profile "$SUBMIT_PROFILE" --id "$BUILD_ID" --non-interactive',
+      );
+    });
+
+    it('fails fast on missing service account secret before building the AAB', () => {
+      const validateIdx = playWorkflowYaml.indexOf('- id: validate_submit');
+      const buildIdx = playWorkflowYaml.indexOf('- id: build_aab');
+      const submitIdx = playWorkflowYaml.indexOf('- id: submit_play');
+
+      expect(validateIdx).toBeGreaterThan(-1);
+      expect(buildIdx).toBeGreaterThan(validateIdx);
+      expect(submitIdx).toBeGreaterThan(buildIdx);
     });
   });
 });

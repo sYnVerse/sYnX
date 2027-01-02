@@ -2,6 +2,7 @@ node_modules/
 .expo/
 dist/
 google-services.json
+google-play-service-account.json
 *.apk
 *.aab
 *.jks
