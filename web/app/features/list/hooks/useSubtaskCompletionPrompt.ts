@@ -112,6 +112,7 @@ export function useSubtaskCompletionPrompt({
           id: target.id,
           completed: true,
           subtaskAction,
+          onCompleted: onTaskCompleted,
         });
       }
 
@@ -122,7 +123,7 @@ export function useSubtaskCompletionPrompt({
         subtaskAction,
       });
     },
-    [promptState, optimisticTodos, isLoggedIn, handleGuestAction, completionField],
+    [promptState, optimisticTodos, isLoggedIn, handleGuestAction, completionField, onTaskCompleted],
   );
 
   const cancelSubtaskCompletion = useCallback(() => {

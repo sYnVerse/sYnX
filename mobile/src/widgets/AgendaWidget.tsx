@@ -15,12 +15,18 @@ import type { AgendaWidgetSnapshot, WidgetTaskItem } from '../shared/widget-snap
 
 export function AgendaWidget(
   props: AgendaWidgetSnapshot,
-  environment: { colorScheme?: 'light' | 'dark'; width?: number; height?: number },
+  environment: {
+    colorScheme?: 'light' | 'dark';
+    date?: Date;
+    widgetSize?: { width: number; height: number };
+    width?: number;
+    height?: number;
+  },
 ) {
   'widget';
   const isDark = environment?.colorScheme !== 'light';
 
-  const widgetWidth = environment?.width ?? 300;
+  const widgetWidth = environment?.widgetSize?.width ?? environment?.width ?? 300;
   const isNarrowHeader = widgetWidth < 240;
   const countLabel =
     props?.totalCount > 0

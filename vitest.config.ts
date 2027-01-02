@@ -58,6 +58,15 @@ export default defineConfig({
         plugins: [createWorkersPlugin()],
         resolve: {
           tsconfigPaths: true,
+          alias: [
+            {
+              find: /^expo$/,
+              replacement: path.resolve(import.meta.dirname, 'test/helpers/expoStub.ts'),
+            },
+          ],
+        },
+        define: {
+          __DEV__: 'false',
         },
         test: {
           name: 'workers',

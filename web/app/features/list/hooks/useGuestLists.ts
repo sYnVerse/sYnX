@@ -18,15 +18,29 @@ import {
   normalizeRecurrence,
   type OverdueRescheduleTarget,
   type RecurrencePattern,
+  type TaskCompletionStats,
 } from '@synx/shared';
 import type { Todo } from '@synx/backend/services/to-do-manager';
-import type { GuestActionPayload } from '~/guest-context';
+import type { GuestActionPayload, GuestCompletionCallbackPayload } from '~/guest-context';
 import {
   GUEST_STORAGE_KEY,
   applyGuestBatchAction,
   parseGuestLists,
   type GuestList,
 } from '../guest-lists';
+import {
+  GUEST_COMPLETIONS_STORAGE_KEY,
+  appendGuestCompletions,
+  computeGuestCompletionStatsByTodoId,
+  createGuestCompletionRecord,
+  moveGuestCompletionsToList,
+  parseGuestCompletions,
+  removeGuestCompletionsForList,
+  removeGuestCompletionsForTodos,
+  serializeGuestCompletions,
+  updateGuestCompletionDurationMinutes,
+  type GuestCompletionRecord,
+} from '../guest-completions';
 import type { AggregatedBatchResult, BatchActionPayload } from '../batch-actions';
 import { parseImportableGuestLists } from '../guest-import-dismissal';
 
@@ -39,7 +53,127 @@ interface UseGuestListsOptions {
 }
 
 const EMPTY_GUEST_LISTS: GuestList[] = [];
+const EMPTY_GUEST_COMPLETIONS: GuestCompletionRecord[] = [];
+const EMPTY_COMPLETION_STATS: Record<string, TaskCompletionStats> = {};
 const EMPTY_TODOS: Todo[] = [];
+
+function writeGuestCompletions(records: readonly GuestCompletionRecord[]) {
+  writeStoredValue(GUEST_COMPLETIONS_STORAGE_KEY, serializeGuestCompletions(records));
+}
+
+function recordCompletionsFromTodos(
+  todos: readonly Todo[],
+  nowMs: number,
+  timeZone: string | undefined,
+): GuestCompletionRecord[] {
+  if (todos.length === 0) return [];
+  const created = todos.map((todo) =>
+    createGuestCompletionRecord(todo, { completedAt: nowMs, timeZone: timeZone ?? null }),
+  );
+  const existing = parseGuestCompletions(readStoredValue(GUEST_COMPLETIONS_STORAGE_KEY));
+  writeGuestCompletions(appendGuestCompletions(existing, created));
+  return created;
+}
+
+function deleteCompletionsForTodos(todoIds: readonly string[]) {
+  if (todoIds.length === 0) return;
+  const existing = parseGuestCompletions(readStoredValue(GUEST_COMPLETIONS_STORAGE_KEY));
+  if (existing.length === 0) return;
+  const next = removeGuestCompletionsForTodos(existing, todoIds);
+  if (next.length !== existing.length) {
+    writeGuestCompletions(next);
+  }
+}
+
+function deleteCompletionsForList(listId: string) {
+  if (!listId) return;
+  const existing = parseGuestCompletions(readStoredValue(GUEST_COMPLETIONS_STORAGE_KEY));
+  if (existing.length === 0) return;
+  const next = removeGuestCompletionsForList(existing, listId);
+  if (next.length !== existing.length) {
+    writeGuestCompletions(next);
+  }
+}
+
+function collectSubtaskCompletionSnapshots(
+  todos: readonly Todo[],
+  parent: Todo,
+  subtaskAction: 'complete' | 'promote' | undefined,
+): Todo[] {
+  const snapshots: Todo[] = [parent];
+  if (subtaskAction !== 'complete' || isRecurring(parent.recurrence)) {
+    return snapshots;
+  }
+  for (const st of todos) {
+    if (st.parentId === parent.id && !st.completed) snapshots.push(st);
+  }
+  return snapshots;
+}
+
+function applyGuestSetCompletedOnList(
+  list: GuestList,
+  params: {
+    todoId: string | undefined;
+    completed: boolean;
+    subtaskAction: 'complete' | 'promote' | undefined;
+    timeZone: string | undefined;
+    now: number;
+  },
+): { list: GuestList; snapshots: Todo[]; callback: GuestCompletionCallbackPayload | null } {
+  const target = list.todos.find((t) => t.id === params.todoId);
+  if (target && !params.completed && target.parentId) {
+    const parent = list.todos.find((t) => t.id === target.parentId);
+    if (parent?.completed) return { list, snapshots: [], callback: null };
+  }
+  const willRecord = Boolean(
+    target && params.completed && (isRecurring(target.recurrence) || !target.completed),
+  );
+  const snapshots =
+    willRecord && target
+      ? collectSubtaskCompletionSnapshots(list.todos, target, params.subtaskAction)
+      : [];
+  if (params.subtaskAction) {
+    const updatedTodos =
+      applySetCompletedWithSubtasksLocal(
+        list.todos,
+        String(params.todoId),
+        params.completed,
+        params.subtaskAction,
+        params.timeZone,
+      ) ?? list.todos;
+    const nextTarget = target ? updatedTodos.find((t) => t.id === target.id) : undefined;
+    const callback =
+      willRecord && target && nextTarget
+        ? {
+            todo: nextTarget,
+            rescheduled: isRecurring(target.recurrence),
+            completion: { id: '', durationSeconds: null },
+          }
+        : null;
+    return { list: { ...list, todos: updatedTodos }, snapshots, callback };
+  }
+  let callback: GuestCompletionCallbackPayload | null = null;
+  const updatedTodos = list.todos.map((t) => {
+    if (t.id !== params.todoId) return t;
+    const applied = applySetCompletedLocal(t, params.completed, params.timeZone, params.now);
+    if (willRecord) {
+      callback = {
+        todo: applied.todo,
+        rescheduled: applied.rescheduled,
+        completion: { id: '', durationSeconds: null },
+      };
+    }
+    return applied.todo;
+  });
+  return { list: { ...list, todos: updatedTodos }, snapshots, callback };
+}
+
+function relocateCompletionsToList(todoIds: readonly string[], targetListId: string) {
+  if (todoIds.length === 0 || !targetListId) return;
+  const existing = parseGuestCompletions(readStoredValue(GUEST_COMPLETIONS_STORAGE_KEY));
+  if (existing.length === 0) return;
+  writeGuestCompletions(moveGuestCompletionsToList(existing, todoIds, targetListId));
+}
 
 export function useGuestLists({
   isLoggedIn,
@@ -50,11 +184,20 @@ export function useGuestLists({
 }: UseGuestListsOptions) {
   const hydrated = useHydrated();
   const [storedGuestLists] = useStoredValue(GUEST_STORAGE_KEY);
+  const [storedGuestCompletions] = useStoredValue(GUEST_COMPLETIONS_STORAGE_KEY);
 
   // Guest lists live in localStorage, so they are empty until hydration.
   const guestLists = useMemo(
     () => (hydrated && !isLoggedIn ? parseGuestLists(storedGuestLists, userId) : EMPTY_GUEST_LISTS),
     [hydrated, isLoggedIn, storedGuestLists, userId],
+  );
+
+  const guestCompletions = useMemo(
+    () =>
+      hydrated && !isLoggedIn
+        ? parseGuestCompletions(storedGuestCompletions)
+        : EMPTY_GUEST_COMPLETIONS,
+    [hydrated, isLoggedIn, storedGuestCompletions],
   );
 
   // Importable guest lists present in localStorage once signed in (prompted cleanly in UI).
@@ -74,6 +217,14 @@ export function useGuestLists({
   const effectiveActiveListId = activeListMeta ? activeListMeta.id : activeListId;
   const activeTodos: Todo[] | undefined = activeListMeta?.todos;
   const todos: Todo[] = activeTodos ?? EMPTY_TODOS;
+
+  const guestCompletionStatsByTodoId = useMemo(
+    () =>
+      hydrated && !isLoggedIn && !isSharedServerList
+        ? computeGuestCompletionStatsByTodoId(guestCompletions, todos)
+        : EMPTY_COMPLETION_STATS,
+    [hydrated, isLoggedIn, isSharedServerList, guestCompletions, todos],
+  );
 
   const handleGuestAction = useCallback(
     (intent: string, payload: GuestActionPayload = {}): boolean => {
@@ -100,6 +251,14 @@ export function useGuestLists({
       }
 
       let updatedLists = [...prevLists];
+      const completionState: { callback: GuestCompletionCallbackPayload | null } = {
+        callback: null,
+      };
+      let completionSnapshots: Todo[] = [];
+      let deletedTodoIds: string[] = [];
+      let deletedListId = '';
+      let movedCompletionIds: { todoIds: string[]; targetListId: string } | null = null;
+      const localTimeZone = getLocalTimeZone();
 
       switch (intent) {
         case 'create': {
@@ -166,35 +325,35 @@ export function useGuestLists({
             if (l.id !== targetListId) return l;
             const updatedTodos = l.todos.map((t) => {
               if (t.id !== payload.id) return t;
-              return applySetCompletedLocal(t, !t.completed).todo;
+              const applied = applySetCompletedLocal(t, !t.completed, localTimeZone, now);
+              if (!t.completed) {
+                completionSnapshots = [t];
+                completionState.callback = {
+                  todo: applied.todo,
+                  rescheduled: applied.rescheduled,
+                  completion: { id: '', durationSeconds: null },
+                };
+              }
+              return applied.todo;
             });
             return { ...l, todos: updatedTodos };
           });
           break;
         }
         case 'setCompleted': {
-          const subtaskAction = payload.subtaskAction;
+          const desiredCompleted = Boolean(payload.completed);
           updatedLists = prevLists.map((l) => {
             if (l.id !== targetListId) return l;
-            const target = l.todos.find((t) => t.id === payload.id);
-            if (target && !payload.completed && target.parentId) {
-              const parent = l.todos.find((t) => t.id === target.parentId);
-              if (parent?.completed) {
-                return l;
-              }
-            }
-            const updatedTodos = subtaskAction
-              ? (applySetCompletedWithSubtasksLocal(
-                  l.todos,
-                  String(payload.id),
-                  Boolean(payload.completed),
-                  subtaskAction,
-                ) ?? l.todos)
-              : l.todos.map((t) => {
-                  if (t.id !== payload.id) return t;
-                  return applySetCompletedLocal(t, Boolean(payload.completed)).todo;
-                });
-            return { ...l, todos: updatedTodos };
+            const applied = applyGuestSetCompletedOnList(l, {
+              todoId: payload.id,
+              completed: desiredCompleted,
+              subtaskAction: payload.subtaskAction,
+              timeZone: localTimeZone,
+              now,
+            });
+            if (applied.snapshots.length > 0) completionSnapshots = applied.snapshots;
+            if (applied.callback) completionState.callback = applied.callback;
+            return applied.list;
           });
           break;
         }
@@ -227,6 +386,9 @@ export function useGuestLists({
         case 'delete': {
           updatedLists = prevLists.map((l) => {
             if (l.id !== targetListId) return l;
+            deletedTodoIds = l.todos
+              .filter((t) => t.id === payload.id || t.parentId === payload.id)
+              .map((t) => t.id);
             return {
               ...l,
               todos: l.todos.filter((t) => t.id !== payload.id && t.parentId !== payload.id),
@@ -400,6 +562,10 @@ export function useGuestLists({
                   : { ...t, listId: nextTargetListId },
               );
             const movedIds = new Set(movedItems.map((t) => t.id));
+            movedCompletionIds = {
+              todoIds: Array.from(movedIds),
+              targetListId: nextTargetListId,
+            };
             updatedLists = prevLists.map((l) => {
               if (l.id === targetListId) {
                 return { ...l, todos: l.todos.filter((t) => !movedIds.has(t.id)) };
@@ -418,7 +584,11 @@ export function useGuestLists({
               };
             });
           }
-          return writeStoredValueStrict(GUEST_STORAGE_KEY, JSON.stringify(updatedLists));
+          const persisted = writeStoredValueStrict(GUEST_STORAGE_KEY, JSON.stringify(updatedLists));
+          if (persisted && movedCompletionIds) {
+            relocateCompletionsToList(movedCompletionIds.todoIds, movedCompletionIds.targetListId);
+          }
+          return persisted;
         }
         case 'reorderTasks': {
           const orderedIds = Array.isArray(payload.orderedIds) ? payload.orderedIds : [];
@@ -476,6 +646,7 @@ export function useGuestLists({
           break;
         }
         case 'deleteList': {
+          deletedListId = payload.listId || '';
           updatedLists = prevLists.filter((l) => l.id !== payload.listId);
           break;
         }
@@ -497,6 +668,24 @@ export function useGuestLists({
       }
 
       writeStoredValue(GUEST_STORAGE_KEY, JSON.stringify(updatedLists));
+      if (completionSnapshots.length > 0) {
+        const created = recordCompletionsFromTodos(completionSnapshots, now, localTimeZone);
+        if (completionState.callback && created[0]) {
+          payload.onCompleted?.({
+            ...completionState.callback,
+            completion: {
+              id: created[0].id,
+              durationSeconds: created[0].durationSeconds,
+            },
+          });
+        }
+      }
+      if (deletedTodoIds.length > 0) {
+        deleteCompletionsForTodos(deletedTodoIds);
+      }
+      if (deletedListId) {
+        deleteCompletionsForList(deletedListId);
+      }
       return true;
     },
     [isLoggedIn, isSharedServerList, effectiveActiveListId, userId],
@@ -547,15 +736,42 @@ export function useGuestLists({
   const batchAction = useCallback(
     (payload: BatchActionPayload): AggregatedBatchResult => {
       const prevLists = parseGuestLists(readStoredValue(GUEST_STORAGE_KEY), userId);
-      const { updatedLists, result } = applyGuestBatchAction(prevLists, payload);
+      const { updatedLists, result, completedTodos, deletedTodoIds, movedTodoIds } =
+        applyGuestBatchAction(prevLists, payload);
       if (result.updatedListIds.length > 0) {
         const now = Date.now();
         const stamped = updatedLists.map((l) => (l.created_at ? l : { ...l, created_at: now }));
         writeStoredValue(GUEST_STORAGE_KEY, JSON.stringify(stamped));
+        if (completedTodos.length > 0) {
+          recordCompletionsFromTodos(completedTodos, now, getLocalTimeZone());
+        }
+        if (deletedTodoIds.length > 0) {
+          deleteCompletionsForTodos(deletedTodoIds);
+        }
+        if (payload.action === 'move' && movedTodoIds.length > 0) {
+          relocateCompletionsToList(movedTodoIds, payload.targetListId);
+        }
       }
       return result;
     },
     [userId],
+  );
+
+  const setGuestCompletionDuration = useCallback(
+    (completionId: string, durationMinutes: number): boolean => {
+      if (isLoggedIn || isSharedServerList) return false;
+      const existing = parseGuestCompletions(readStoredValue(GUEST_COMPLETIONS_STORAGE_KEY));
+      const { records, updated } = updateGuestCompletionDurationMinutes(
+        existing,
+        completionId,
+        durationMinutes,
+      );
+      if (updated) {
+        writeGuestCompletions(records);
+      }
+      return updated;
+    },
+    [isLoggedIn, isSharedServerList],
   );
 
   // Guests on someone else's shared list can edit tasks but not reminders.
@@ -575,6 +791,8 @@ export function useGuestLists({
   return {
     hydrated,
     guestLists,
+    guestCompletions,
+    guestCompletionStatsByTodoId,
     importableGuestLists,
     lists,
     activeListMeta,
@@ -587,5 +805,6 @@ export function useGuestLists({
     handleGuestAction,
     rescheduleOverdue,
     batchAction,
+    setGuestCompletionDuration,
   };
 }

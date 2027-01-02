@@ -88,6 +88,10 @@ const mocks = vi.hoisted(() => {
     },
     useMemo: <T>(factory: () => T) => factory(),
     useCallback: <T>(fn: T) => fn,
+    useSyncExternalStore: <T>(
+      _subscribe: (onStoreChange: () => void) => () => void,
+      getSnapshot: () => T,
+    ) => getSnapshot(),
     useRef: <T>(init: T) => {
       const idx = refIndex++;
       if (!(idx in refs)) {
@@ -256,6 +260,14 @@ vi.mock('lucide-react-native', () => ({
   Search: mocks.Stub,
   Plus: mocks.Stub,
   MoreHorizontal: mocks.Stub,
+  Cpu: mocks.Stub,
+  Camera: mocks.Stub,
+  FileText: mocks.Stub,
+  FolderInput: mocks.Stub,
+  ListChecks: mocks.Stub,
+  Image: mocks.Stub,
+  RefreshCw: mocks.Stub,
+  Sparkles: mocks.Stub,
   X: mocks.Stub,
   Archive: mocks.Stub,
 }));

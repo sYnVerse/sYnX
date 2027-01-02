@@ -181,6 +181,9 @@ const harness = vi.hoisted(() => {
   const reactMock: Record<string, any> = {
     default: null,
     Fragment,
+    Component: function MockComponent() {
+      return null;
+    },
     forwardRef: (fn: any) => fn,
     createContext,
     useContext,
@@ -631,6 +634,13 @@ const mocks = vi.hoisted(() => {
     Archive: icon('Archive'),
     CheckSquare: icon('CheckSquare'),
     MoreHorizontal: icon('MoreHorizontal'),
+    Cpu: icon('Cpu'),
+    Camera: icon('Camera'),
+    FileText: icon('FileText'),
+    FolderInput: icon('FolderInput'),
+    ListChecks: icon('ListChecks'),
+    Image: icon('Image'),
+    RefreshCw: icon('RefreshCw'),
   };
 
   return {
@@ -993,6 +1003,9 @@ vi.mock('../mobile/src/components/ForgottenTimerModal', () => ({
   ForgottenTimerModal: () => null,
 }));
 vi.mock('@sentry/react-native', () => ({
+  setUser: vi.fn(),
+}));
+vi.mock('../mobile/node_modules/@sentry/react-native', () => ({
   setUser: vi.fn(),
 }));
 vi.mock('../mobile/src/services/activeTimerNotification', () => ({

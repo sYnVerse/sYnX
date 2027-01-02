@@ -28,11 +28,17 @@ import type {
 
 export function ListProgressWidget(
   props: ProgressWidgetSnapshot,
-  environment: { colorScheme?: 'light' | 'dark'; width?: number; height?: number },
+  environment: {
+    colorScheme?: 'light' | 'dark';
+    date?: Date;
+    widgetSize?: { width: number; height: number };
+    width?: number;
+    height?: number;
+  },
 ) {
   'widget';
   const isDark = environment?.colorScheme !== 'light';
-  const widgetWidth = environment?.width ?? 180;
+  const widgetWidth = environment?.widgetSize?.width ?? environment?.width ?? 180;
   const bg = isDark ? '#18181B' : '#FFFFFF';
   const cardBg = isDark ? '#27272A' : '#F4F4F5';
   const textPrimary = isDark ? '#F4F4F5' : '#18181B';
@@ -130,7 +136,7 @@ export function ListProgressWidget(
     );
   }
 
-  const height = environment?.height ?? 160;
+  const height = environment?.widgetSize?.height ?? environment?.height ?? 160;
   const isCompactStrip = height < 120;
   const progressPercent = Math.min(Math.max(Math.round(props.progressPercent || 0), 0), 100);
   const progressRatio = progressPercent / 100;

@@ -49,7 +49,7 @@ android {
     // Must match the mobile phone app package for Wearable Data Layer and Play multi-artifact listing.
     applicationId = "io.christran.synx"
     minSdk = 30
-    targetSdk = extInt("targetSdkVersion", 36)
+    targetSdk = extInt("targetSdkVersion", 37)
     versionCode = resolveWearVersionCode()
     versionName = resolveWearVersionName()
   }

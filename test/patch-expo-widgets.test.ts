@@ -49,15 +49,6 @@ const FIXTURES: Record<string, (eol: '\n' | '\r\n') => string> = {
       '  }',
       '}',
     ].join(eol),
-  'android/src/main/java/expo/modules/widgets/ExpoWidgetsPeekWidget.kt': (eol) =>
-    [
-      'class ExpoWidgetsPeekWidget {',
-      '  fun render() {',
-      '    val environment = getWidgetEnvironment(appContext)',
-      '    val node = evaluateLayout(appContext, layout, props, environment)',
-      '  }',
-      '}',
-    ].join(eol),
   'build/Widgets.js': (eol) =>
     [
       'export class Widget {',
@@ -87,13 +78,13 @@ const FIXTURES: Record<string, (eol: '\n' | '\r\n') => string> = {
 };
 
 describe('patch-expo-widgets.js', () => {
-  it('retires the legacy WidgetInteractionAction.kt open: deep-link patch', () => {
+  it('retires legacy WidgetInteractionAction.kt and ExpoWidgetsPeekWidget patches', () => {
     const paths = PATCH_SPECS.map((s) => s.relativePath);
     expect(paths.some((p) => p.includes('WidgetInteractionAction.kt'))).toBe(false);
+    expect(paths.some((p) => p.includes('ExpoWidgetsPeekWidget.kt'))).toBe(false);
     expect(paths).toEqual([
       'android/src/main/java/expo/modules/widgets/WidgetObject.kt',
       'android/src/main/java/expo/modules/widgets/WidgetsModule.kt',
-      'android/src/main/java/expo/modules/widgets/ExpoWidgetsPeekWidget.kt',
       'build/Widgets.js',
       'build/Widgets.d.ts',
       'android/src/main/java/expo/modules/widgets/WidgetsUpdater.kt',
@@ -142,7 +133,7 @@ describe('patch-expo-widgets.js', () => {
     }
   });
 
-  it('preserves getSnapshot() and width/height injection transforms', () => {
+  it('preserves getSnapshot() transforms', () => {
     const obj = applyTransforms(
       FIXTURES['android/src/main/java/expo/modules/widgets/WidgetObject.kt']('\n'),
       getSpec('android/src/main/java/expo/modules/widgets/WidgetObject.kt').transforms,
@@ -154,13 +145,6 @@ describe('patch-expo-widgets.js', () => {
       getSpec('android/src/main/java/expo/modules/widgets/WidgetsModule.kt').transforms,
     );
     expect(mod.content).toContain('Function("getSnapshot")');
-
-    const peek = applyTransforms(
-      FIXTURES['android/src/main/java/expo/modules/widgets/ExpoWidgetsPeekWidget.kt']('\n'),
-      getSpec('android/src/main/java/expo/modules/widgets/ExpoWidgetsPeekWidget.kt').transforms,
-    );
-    expect(peek.content).toContain('"width" to size.width.value.toDouble()');
-    expect(peek.content).toContain('"height" to size.height.value.toDouble()');
 
     const js = applyTransforms(
       FIXTURES['build/Widgets.js']('\n'),

@@ -318,21 +318,29 @@ run_screenshots() {
   ls -la "$screenshot_dir"/*.png
 }
 
+clear_app_and_settle() {
+  # Let Android finish its delayed ~1s remove-task kill after pm clear
+  # before the next flow launches.
+  adb shell pm clear io.christran.synx
+  sleep 2
+}
+
 case "$SHARD" in
   all)
     # Run every flow sequentially in original order for local end-to-end runs.
     maestro test .maestro/smoke.yaml --debug-output "$DEBUG_DIR/smoke"
+    clear_app_and_settle
     maestro test .maestro/welcome-tour.yaml --debug-output "$DEBUG_DIR/welcome-tour"
-    # Clear app data after the welcome tour and let Android finish its delayed
-    # remove-task kill before the widget seed launches.
-    adb shell pm clear io.christran.synx
-    sleep 2
+    clear_app_and_settle
     run_widget_checkoff
     run_offline_widget
     run_conflict
     run_subtask_prompt
+    clear_app_and_settle
     maestro test .maestro/account-switcher.yaml --debug-output "$DEBUG_DIR/account-switcher"
+    clear_app_and_settle
     maestro test .maestro/back-navigation.yaml --debug-output "$DEBUG_DIR/back-navigation"
+    clear_app_and_settle
     maestro test .maestro/deep-link-back.yaml --debug-output "$DEBUG_DIR/deep-link-back"
     ;;
   smoke-tasks)
@@ -345,16 +353,15 @@ case "$SHARD" in
     ;;
   tour-and-widget)
     maestro test .maestro/welcome-tour.yaml --debug-output "$DEBUG_DIR/welcome-tour"
-    # Clear app data after the welcome tour and let Android finish its delayed
-    # remove-task kill before the widget seed launches.
-    adb shell pm clear io.christran.synx
-    sleep 2
+    clear_app_and_settle
     run_widget_checkoff
     run_offline_widget
     ;;
   account-switcher)
     maestro test .maestro/account-switcher.yaml --debug-output "$DEBUG_DIR/account-switcher"
+    clear_app_and_settle
     maestro test .maestro/back-navigation.yaml --debug-output "$DEBUG_DIR/back-navigation"
+    clear_app_and_settle
     maestro test .maestro/deep-link-back.yaml --debug-output "$DEBUG_DIR/deep-link-back"
     ;;
   screenshots)

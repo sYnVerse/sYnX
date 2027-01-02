@@ -277,7 +277,7 @@ export function describeCalendarPermission(result: CalendarPermissionResult): st
 export async function checkCalendarPermissions(): Promise<CalendarPermissionResult> {
   if (Platform.OS === 'web') return UNAVAILABLE_PERMISSION;
   try {
-    return toPermissionResult(await Calendar.getCalendarPermissions());
+    return toPermissionResult(await Calendar.Calendar.getPermissions());
   } catch (error) {
     console.warn('Failed to read calendar permission:', error);
     return UNAVAILABLE_PERMISSION;
@@ -292,11 +292,11 @@ export async function checkCalendarPermissions(): Promise<CalendarPermissionResu
 export async function requestCalendarPermissions(): Promise<CalendarPermissionResult> {
   if (Platform.OS === 'web') return UNAVAILABLE_PERMISSION;
   try {
-    const existing = toPermissionResult(await Calendar.getCalendarPermissions());
+    const existing = toPermissionResult(await Calendar.Calendar.getPermissions());
     if (existing.granted || !existing.canAskAgain) {
       return existing;
     }
-    return toPermissionResult(await Calendar.requestCalendarPermissions());
+    return toPermissionResult(await Calendar.Calendar.requestPermissions());
   } catch (error) {
     console.warn('Failed to request calendar permission:', error);
     return UNAVAILABLE_PERMISSION;
@@ -326,9 +326,9 @@ export async function getAvailableCalendars(): Promise<AvailableCalendar[]> {
     const permission = await checkCalendarPermissions();
     if (!permission.granted) return [];
 
-    const calendars = await Calendar.getCalendars(Calendar.EntityTypes.EVENT);
+    const calendars = await Calendar.Calendar.getAll(Calendar.EntityTypes.EVENT);
 
-    const isWritable = (c: Calendar.ExpoCalendar) => {
+    const isWritable = (c: Calendar.Calendar) => {
       if (c.allowsModifications) return true;
       const lvl = c.accessLevel;
       return (
@@ -404,9 +404,9 @@ async function moveSyncedEventsToCalendar(calendarId: string): Promise<void> {
   const taskIds = Object.keys(mappings);
   if (taskIds.length === 0) return;
 
-  let target: Calendar.ExpoCalendar | null = null;
+  let target: Calendar.Calendar | null = null;
   try {
-    target = await Calendar.ExpoCalendar.get(calendarId);
+    target = await Calendar.Calendar.get(calendarId);
   } catch (error) {
     console.warn('Could not open the new target calendar to move events:', error);
   }
@@ -414,9 +414,9 @@ async function moveSyncedEventsToCalendar(calendarId: string): Promise<void> {
   const next: Record<string, string> = {};
   for (const taskId of taskIds) {
     const eventId = mappings[taskId];
-    let event: Calendar.ExpoCalendarEvent;
+    let event: Calendar.CalendarEvent;
     try {
-      event = await Calendar.ExpoCalendarEvent.get(eventId);
+      event = await Calendar.CalendarEvent.get(eventId);
     } catch {
       continue; // Deleted in the calendar app; the next sync recreates it if needed.
     }
@@ -446,10 +446,10 @@ async function moveSyncedEventsToCalendar(calendarId: string): Promise<void> {
 /**
  * Pick a source for a new calendar on iOS: prefer a local source, then Default / iCloud.
  */
-function pickIosSource(calendars: Calendar.ExpoCalendar[]): Calendar.Source | undefined {
+function pickIosSource(calendars: Calendar.Calendar[]): Calendar.Source | undefined {
   let sources: Calendar.Source[] = [];
   try {
-    sources = Calendar.getSourcesSync();
+    sources = Calendar.Calendar.getSourcesSync();
   } catch (error) {
     console.warn('Failed to read calendar sources, falling back to existing calendars:', error);
   }
@@ -475,7 +475,7 @@ export async function getOrCreateSynxCalendar(): Promise<string | null> {
     if (!permission.granted) return null;
 
     // Search existing device calendars for "sYnX Tasks" or stored calendar ID
-    const calendars = await Calendar.getCalendars(Calendar.EntityTypes.EVENT);
+    const calendars = await Calendar.Calendar.getAll(Calendar.EntityTypes.EVENT);
 
     const storedCalendarId = await AsyncStorage.getItem(SYNX_CALENDAR_ID_KEY);
     if (storedCalendarId) {
@@ -494,7 +494,7 @@ export async function getOrCreateSynxCalendar(): Promise<string | null> {
     }
 
     // Create a new "sYnX Tasks" calendar
-    let created: Calendar.ExpoCalendar | null = null;
+    let created: Calendar.Calendar | null = null;
     if (Platform.OS === 'ios') {
       const defaultSource = pickIosSource(calendars);
       if (!defaultSource) {
@@ -502,7 +502,7 @@ export async function getOrCreateSynxCalendar(): Promise<string | null> {
         return null;
       }
 
-      created = await Calendar.createCalendar({
+      created = await Calendar.Calendar.create({
         title: SYNX_CALENDAR_TITLE,
         color: SYNX_CALENDAR_COLOR,
         entityType: Calendar.EntityTypes.EVENT,
@@ -514,7 +514,7 @@ export async function getOrCreateSynxCalendar(): Promise<string | null> {
       });
     } else if (Platform.OS === 'android') {
       // Android has no sources API; create a local calendar owned by the app.
-      created = await Calendar.createCalendar({
+      created = await Calendar.Calendar.create({
         title: SYNX_CALENDAR_TITLE,
         color: SYNX_CALENDAR_COLOR,
         entityType: Calendar.EntityTypes.EVENT,
@@ -552,7 +552,7 @@ export async function resolveTargetCalendar(): Promise<string | null> {
     const permission = await requestCalendarPermissions();
     if (!permission.granted) return null;
 
-    const calendars = await Calendar.getCalendars(Calendar.EntityTypes.EVENT);
+    const calendars = await Calendar.Calendar.getAll(Calendar.EntityTypes.EVENT);
 
     // 1. Check if user explicitly selected a calendar that still exists
     const storedCalendarId = await AsyncStorage.getItem(SYNX_CALENDAR_ID_KEY);
@@ -605,7 +605,7 @@ export async function getTargetCalendar(): Promise<AvailableCalendar | null> {
     const calendarId = await resolveTargetCalendar();
     if (!calendarId) return null;
 
-    const calendars = await Calendar.getCalendars(Calendar.EntityTypes.EVENT);
+    const calendars = await Calendar.Calendar.getAll(Calendar.EntityTypes.EVENT);
     const target = calendars.find((c) => c.id === calendarId);
     if (!target) return null;
 
@@ -819,7 +819,7 @@ async function syncTaskUnlocked(task: TodoItem, options: SyncTaskOptions): Promi
 
     if (existingEventId) {
       try {
-        const existingEvent = await Calendar.ExpoCalendarEvent.get(existingEventId);
+        const existingEvent = await Calendar.CalendarEvent.get(existingEventId);
         // Passing null clears a recurrence that was removed from the task.
         await existingEvent.update({ ...eventDetails, recurrenceRule: recurrenceRule ?? null });
         await setEventState(task.id, openState);
@@ -831,7 +831,7 @@ async function syncTaskUnlocked(task: TodoItem, options: SyncTaskOptions): Promi
     }
 
     // Create new event
-    const calendar = await Calendar.ExpoCalendar.get(calendarId);
+    const calendar = await Calendar.Calendar.get(calendarId);
     const newEvent = await calendar.createEvent({
       ...eventDetails,
       ...(recurrenceRule ? { recurrenceRule } : {}),
@@ -875,7 +875,7 @@ async function applyCompletedTreatment(
   }
 
   try {
-    const event = await Calendar.ExpoCalendarEvent.get(eventId);
+    const event = await Calendar.CalendarEvent.get(eventId);
     // Without a list name (e.g. a background widget sync) keep the event's own description.
     const baseNotes = options.listName?.trim()
       ? buildTaskEventNotes(task, options.listName)
@@ -914,7 +914,7 @@ async function removeTaskUnlocked(taskId: string): Promise<void> {
     const eventId = mappings[taskId];
     if (eventId) {
       try {
-        const event = await Calendar.ExpoCalendarEvent.get(eventId);
+        const event = await Calendar.CalendarEvent.get(eventId);
         await event.delete();
       } catch (error) {
         // Likely already deleted from the native calendar; drop the mapping anyway.
@@ -1074,7 +1074,7 @@ export async function purgeDeletedListTasksFromNativeCalendar(
       const eventId = mappings[taskId];
       if (eventId) {
         try {
-          const event = await Calendar.ExpoCalendarEvent.get(eventId);
+          const event = await Calendar.CalendarEvent.get(eventId);
           await event.delete();
         } catch (error) {
           console.warn(`Could not delete calendar event for removed task ${taskId}:`, error);

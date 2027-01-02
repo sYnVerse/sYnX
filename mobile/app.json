@@ -237,7 +237,25 @@
         {
           "image": "./assets/splash.png",
           "resizeMode": "contain",
-          "backgroundColor": "#0f172a"
+          "backgroundColor": "#0f172a",
+          "android": {
+            "exitAnimation": "system"
+          }
+        }
+      ],
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "minSdkVersion": 26
+          }
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow sYnX to access your photos to scan notes, whiteboards, or receipts into tasks on your device.",
+          "cameraPermission": "Allow sYnX to use your camera to capture notes, whiteboards, or receipts into tasks on your device."
         }
       ],
       [

@@ -226,6 +226,7 @@ vi.mock('../mobile/src/api/client', () => ({
 
 vi.mock('../mobile/src/services/updates', () => ({
   checkForUpdate: vi.fn().mockResolvedValue({ hasUpdate: false }),
+  readUpdateLogDiagnostics: vi.fn().mockResolvedValue([]),
   formatShortId: (val: string | null | undefined, fallback = 'None') =>
     val ? val.slice(0, 8) : fallback,
 }));
@@ -574,10 +575,9 @@ describe('Issue #373 mobile clipboard copy', () => {
       expect(collectText(copyBtn)).toContain('Copy Diagnostics');
 
       callProp(copyBtn, 'onPress');
-      await Promise.resolve();
-      await Promise.resolve();
-
-      expect(mocks.setStringAsync).toHaveBeenCalledTimes(1);
+      await vi.waitFor(() => {
+        expect(mocks.setStringAsync).toHaveBeenCalledTimes(1);
+      });
       const copiedText = mocks.setStringAsync.mock.calls[0][0];
       expect(copiedText).toContain('5.2.0');
       expect(copiedText).toContain('production');
