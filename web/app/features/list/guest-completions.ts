@@ -283,19 +283,18 @@ export function computeGuestCompletionStatsByTodoId(
   return statsByTodoId;
 }
 
+function extractListTodoIds(todos: ReadonlyArray<{ id?: unknown }> | undefined): string[] {
+  return Array.isArray(todos) ? todos.map((todo) => todo.id).filter(isNonEmptyString) : [];
+}
+
 function collectTodoIdsFromLists(
   lists: ReadonlyArray<{ id?: unknown; todos?: ReadonlyArray<{ id?: unknown }> }>,
   filterIds?: ReadonlySet<string>,
 ): string[] {
-  const todoIds: string[] = [];
-  for (const list of lists) {
-    if (filterIds && (typeof list.id !== 'string' || !filterIds.has(list.id))) continue;
-    if (!Array.isArray(list.todos)) continue;
-    for (const todo of list.todos) {
-      if (isNonEmptyString(todo.id)) todoIds.push(todo.id);
-    }
-  }
-  return todoIds;
+  const matchingLists = filterIds
+    ? lists.filter((list) => typeof list.id === 'string' && filterIds.has(list.id))
+    : lists;
+  return matchingLists.flatMap((list) => extractListTodoIds(list.todos));
 }
 
 /** Selects stored guest completion records belonging to the given guest lists or their tasks. */
