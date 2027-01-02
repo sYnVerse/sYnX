@@ -1,7 +1,10 @@
 import {
+  MAX_STAT_DURATION_SECONDS,
+  computeCompletionDurationSeconds,
   isRecurring,
   nextReminderAt,
   normalizeRecurrence,
+  summarizeCompletionDurations,
   type CompletionExportRow,
   type CompletionSource,
   type PriorityLevel,
@@ -17,7 +20,7 @@ import { isGuestId } from './guest-access.server';
 import { executeD1Reads, isRecordRow } from './d1-batch.server';
 
 export const CLIENT_TIMESTAMP_MAX_AGE_MS = 24 * 60 * 60 * 1000;
-export const MAX_STAT_DURATION_SECONDS = 12 * 60 * 60;
+export { MAX_STAT_DURATION_SECONDS, summarizeCompletionDurations };
 export const VOIDED_COMPLETIONS_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
 export interface Todo {
@@ -366,44 +369,6 @@ export async function getUserCompletionsForExport(
     timeZone: r.time_zone ?? null,
     source: r.source || 'api',
   }));
-}
-
-/**
- * Summarizes completion timing stats from duration values ordered newest-first.
- * Null/missing values and outliers over 12 hours are omitted from duration metrics
- * while remaining counted in `count`.
- */
-export function summarizeCompletionDurations(
-  rawDurations: ReadonlyArray<number | null | undefined>,
-  estimatedMinutes: number | null = null,
-): Omit<TaskCompletionStats, 'entries'> {
-  const timedDurations = rawDurations
-    .map((d) => (d != null ? d : null))
-    .filter(
-      (d): d is number =>
-        d !== null && Number.isFinite(d) && d >= 0 && d <= MAX_STAT_DURATION_SECONDS,
-    );
-
-  let averageSeconds: number | null = null;
-  let medianSeconds: number | null = null;
-  if (timedDurations.length > 0) {
-    const sum = timedDurations.reduce((acc, val) => acc + val, 0);
-    averageSeconds = Math.round(sum / timedDurations.length);
-
-    const sorted = [...timedDurations].sort((a, b) => a - b);
-    const mid = Math.floor(sorted.length / 2);
-    medianSeconds =
-      sorted.length % 2 === 1 ? sorted[mid] : Math.round((sorted[mid - 1] + sorted[mid]) / 2);
-  }
-
-  return {
-    count: rawDurations.length,
-    timedCount: timedDurations.length,
-    averageSeconds,
-    medianSeconds,
-    lastDurationSeconds: timedDurations.length > 0 ? timedDurations[0] : null,
-    estimatedMinutes,
-  };
 }
 
 export type ListCompletionStatsRow = {
@@ -1389,8 +1354,7 @@ export class TodoManager {
         ? params.todo.started_at
         : null;
     const startedBy = startedAt !== null ? params.todo.started_by || params.userId : null;
-    const durationSeconds =
-      startedAt !== null ? Math.max(0, Math.round((params.completedAt - startedAt) / 1000)) : null;
+    const durationSeconds = computeCompletionDurationSeconds(startedAt, params.completedAt);
     const prevReminderAt =
       params.todo.reminder_at !== null && params.todo.reminder_at !== undefined
         ? params.todo.reminder_at

@@ -1,10 +1,29 @@
 import type { ReleaseNote } from '@synx/shared/changelog';
 
-export const WEB_VERSION = 'v7.9.5';
+export const WEB_VERSION = 'v7.10.0';
 
 export const WEB_CHANGELOG: ReleaseNote[] = [
   {
     version: WEB_VERSION,
+    date: '2027-01-01',
+    title: "What's new?",
+    changes: [
+      {
+        type: 'NEW',
+        text: 'Added local time tracking for Guest Mode lists, including duration recording from running timers, the "How long did it take?" quick-pick toast on untimed check-offs, and per-task completion stats.',
+      },
+      {
+        type: 'NEW',
+        text: 'Guest Mode completion history and active timers now carry over when importing guest lists on sign-in, with deduplication on retries.',
+      },
+      {
+        type: 'FIX',
+        text: 'Fixed Usage Metrics (Lists, Tasks, and Done %) in the Guest Mode profile modal showing zeros instead of counting browser-stored lists.',
+      },
+    ],
+  },
+  {
+    version: 'v7.9.5',
     date: '2026-12-31',
     title: "What's new?",
     changes: [

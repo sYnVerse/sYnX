@@ -65,10 +65,33 @@ export function parseGuestLists(raw: string | null, guestId: string): GuestList[
  * Pure Guest Mode implementation of batch todo actions (`complete`, `reschedule`,
  * `move`, `delete`) mirroring `POST /api/v1/todos/batch` semantics.
  */
+function collectCompletedSnapshots(
+  todos: readonly Todo[],
+  parent: Todo,
+  subtaskAction: 'complete' | 'promote',
+): Todo[] {
+  if (subtaskAction !== 'complete') return [parent];
+  return todos.filter(
+    (item) => item.id === parent.id || (item.parentId === parent.id && !item.completed),
+  );
+}
+
+function collectCascadeDeletedIds(todos: readonly Todo[], parentId: string): string[] {
+  return todos
+    .filter((item) => item.id === parentId || item.parentId === parentId)
+    .map((i) => i.id);
+}
+
 export function applyGuestBatchAction(
   lists: GuestList[],
   payload: BatchActionPayload,
-): { updatedLists: GuestList[]; result: AggregatedBatchResult } {
+): {
+  updatedLists: GuestList[];
+  result: AggregatedBatchResult;
+  completedTodos: Todo[];
+  deletedTodoIds: string[];
+  movedTodoIds: string[];
+} {
   const uniqueIds = chunkBatchIds(payload.ids, Number.MAX_SAFE_INTEGER).flat();
   const clearedReminder = payload.action === 'reschedule' ? payload.reminderAt === null : undefined;
   const result = createEmptyAggregatedBatchResult(
@@ -79,8 +102,12 @@ export function applyGuestBatchAction(
   result.processedCount = uniqueIds.length;
   result.remainingCount = 0;
 
+  const completedTodos: Todo[] = [];
+  const deletedTodoIds: string[] = [];
+  const movedTodoIds: string[] = [];
+
   if (uniqueIds.length === 0) {
-    return { updatedLists: lists, result };
+    return { updatedLists: lists, result, completedTodos, deletedTodoIds, movedTodoIds };
   }
 
   const nextLists = lists.map((l) => ({ ...l, todos: [...l.todos] }));
@@ -142,6 +169,9 @@ export function applyGuestBatchAction(
             payload.subtaskAction,
           );
           if (updatedTodos) {
+            completedTodos.push(
+              ...collectCompletedSnapshots(list.todos, todo, payload.subtaskAction),
+            );
             nextLists[listIndex] = { ...list, todos: updatedTodos };
             result.completedIds.push(id);
             updatedListIdSet.add(list.id);
@@ -159,6 +189,9 @@ export function applyGuestBatchAction(
       }
 
       const applied = applySetCompletedLocal(todo, completedFlag);
+      if (completedFlag && (applied.rescheduled || !todo.completed)) {
+        completedTodos.push(todo);
+      }
       nextLists[listIndex] = {
         ...list,
         todos: list.todos.map((t) => (t.id === id ? applied.todo : t)),
@@ -223,7 +256,7 @@ export function applyGuestBatchAction(
       for (const id of uniqueIds) {
         result.skipped.push({ id, reason });
       }
-      return { updatedLists: lists, result };
+      return { updatedLists: lists, result, completedTodos, deletedTodoIds, movedTodoIds };
     }
 
     const foundById = new Map<string, NonNullable<ReturnType<typeof findTodo>>>();
@@ -279,6 +312,7 @@ export function applyGuestBatchAction(
       }
 
       const movedIdSet = new Set(movedItems.map((t) => t.id));
+      for (const movedId of movedIdSet) movedTodoIds.push(movedId);
       nextLists[sourceListIndex] = {
         ...sourceList,
         todos: sourceList.todos.filter((t) => !movedIdSet.has(t.id)),
@@ -315,6 +349,7 @@ export function applyGuestBatchAction(
         continue;
       }
       const { listIndex, list } = found;
+      deletedTodoIds.push(...collectCascadeDeletedIds(list.todos, id));
       nextLists[listIndex] = {
         ...list,
         todos: list.todos.filter((t) => t.id !== id && t.parentId !== id),
@@ -325,5 +360,5 @@ export function applyGuestBatchAction(
   }
 
   result.updatedListIds = Array.from(updatedListIdSet);
-  return { updatedLists: nextLists, result };
+  return { updatedLists: nextLists, result, completedTodos, deletedTodoIds, movedTodoIds };
 }

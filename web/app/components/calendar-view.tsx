@@ -433,7 +433,11 @@ export function CalendarView({
     }
     lastToggledTodoRef.current = current;
     if (!isLoggedIn) {
-      onGuestAction('setCompleted', { id: todoId, completed: nextCompleted });
+      onGuestAction('setCompleted', {
+        id: todoId,
+        completed: nextCompleted,
+        onCompleted: onTaskCompleted,
+      });
     }
     void fetcher.submit(
       {
