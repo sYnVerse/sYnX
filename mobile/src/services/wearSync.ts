@@ -121,6 +121,8 @@ export async function clearWearTasksLoggedOut(now = Date.now()): Promise<boolean
     todayCount: 0,
     totalCount: 0,
     tasks: [],
+    upNextTasks: [],
+    upNextCount: 0,
   });
   try {
     return await clearTodayTasksOnWatch(signedOutPayload);

@@ -2,4 +2,5 @@
 <resources>
   <string name="app_name">sYnX</string>
   <string name="tile_label">sYnX Today</string>
+  <string name="tile_up_next_label">sYnX Up Next</string>
 </resources>
