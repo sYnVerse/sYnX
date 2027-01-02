@@ -13,6 +13,9 @@ const mocks = vi.hoisted(() => {
   const react: Record<string, unknown> = {
     ...jsxRuntime,
     useState: (initial: unknown) => [isInitializer(initial) ? initial() : initial, () => {}],
+    useRef: (initial: unknown) => ({ current: initial }),
+    useMemo: <T>(factory: () => T) => factory(),
+    useEffect: () => {},
     useLayoutEffect: () => {},
   };
   react.default = react;

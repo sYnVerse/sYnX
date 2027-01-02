@@ -7,6 +7,7 @@ import { CalendarScreen } from '../screens/CalendarScreen';
 import { ListsScreen } from '../screens/ListsScreen';
 import { SettingsScreen, type SettingsSectionId } from '../screens/SettingsScreen';
 import { FloatingTabBar } from '../components/FloatingTabBar';
+import { AdaptiveSplitLayout } from '../components/AdaptiveSplitLayout';
 import { SmartViewPane } from '../components/SmartViewPane';
 import { TimeInsightsPane } from '../components/TimeInsightsPane';
 import { TaskModal } from '../components/TaskModal';
@@ -304,26 +305,15 @@ const TwoPaneWorkspace: React.FC = () => {
   const listsSidebarWidth = Math.min(340, Math.max(260, shell.width * 0.34));
 
   return (
-    <View style={[styles.twoPaneShell, styles.twoPaneShellRow]}>
-      <View
-        key="lists-pane"
-        testID="two-pane-lists-sidebar"
-        style={[
-          styles.listsSidebarPane,
-          {
-            width: listsSidebarWidth,
-            paddingRight: shell.paneGap / 2,
-            marginRight: shell.paneGap / 2,
-            borderRightColor: theme.cardBorder,
-          },
-        ]}
-      >
-        <ListsPaneContent />
-      </View>
-      <View key="tasks-pane" style={styles.tasksMainPane}>
-        <TasksMainContent />
-      </View>
-    </View>
+    <AdaptiveSplitLayout
+      listPane={<ListsPaneContent />}
+      detailPane={<TasksMainContent />}
+      activePane={shell.activeTab === 'lists' ? 'list' : 'detail'}
+      activeDetailKey={shell.activeListId}
+      listsSidebarWidth={listsSidebarWidth}
+      paneGap={shell.paneGap}
+      dividerColor={theme.cardBorder}
+    />
   );
 };
 
@@ -422,15 +412,6 @@ export function useUnsavedSettingsBackGuard(options: UnsavedSettingsBackGuardOpt
 }
 
 const styles = StyleSheet.create({
-  twoPaneShell: {
-    flex: 1,
-  },
-  twoPaneShellRow: {
-    flexDirection: 'row',
-  },
-  listsSidebarPane: {
-    borderRightWidth: StyleSheet.hairlineWidth,
-  },
   tasksMainPane: {
     flex: 1,
   },
