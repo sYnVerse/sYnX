@@ -34,6 +34,8 @@ data class WearTodaySnapshot(
   val totalCount: Int = 0,
   val truncated: Boolean = false,
   val tasks: List<WearTaskItem> = emptyList(),
+  val upNextTasks: List<WearTaskItem> = emptyList(),
+  val upNextCount: Int = 0,
 )
 
 data class WearCompletePayload(
@@ -103,6 +105,7 @@ object WearSnapshotParser {
     return try {
       val root = JSONObject(rawJson)
       val tasks = parseTaskList(root.optJSONArray("tasks"))
+      val upNextTasks = parseTaskList(root.optJSONArray("upNextTasks"))
       WearTodaySnapshot(
         version = root.optInt("v", 1),
         isLoggedIn = root.optBoolean("isLoggedIn", false),
@@ -112,6 +115,8 @@ object WearSnapshotParser {
         totalCount = root.optInt("totalCount", tasks.size),
         truncated = root.optBoolean("truncated", false),
         tasks = tasks,
+        upNextTasks = upNextTasks,
+        upNextCount = root.optInt("upNextCount", upNextTasks.size).coerceAtLeast(0),
       )
     } catch (_: Exception) {
       null

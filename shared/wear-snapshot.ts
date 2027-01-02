@@ -49,6 +49,8 @@ export interface WearTodaySnapshot {
   totalCount: number;
   truncated?: boolean;
   tasks: WearTaskItem[];
+  upNextTasks?: WearTaskItem[];
+  upNextCount?: number;
 }
 
 export interface WearCompleteMessage {
@@ -153,27 +155,71 @@ function toWearCandidate(
   };
 }
 
-function collectListWearTasks(input: CollectListWearTasksInput): WearCandidate[] {
-  const list = input.entry?.list;
-  if (!list || list.isArchived) return [];
-  if (!input.includeSharedLists && list.isOwner === false) return [];
+function isListEligibleForWear(
+  list: AgendaListEntry['list'] | undefined,
+  includeSharedLists: boolean,
+): list is AgendaListEntry['list'] {
+  if (!list || list.isArchived) return false;
+  return includeSharedLists || list.isOwner !== false;
+}
 
+function buildWearListMeta(list: AgendaListEntry['list'], now: number, locale?: string) {
   const listEmoji = getCategoryEmoji(list.category);
-  const listTitle = stripLeadingCategoryEmoji(list.name, listEmoji) || list.name;
-  const meta = {
+  return {
     listId: list.id,
-    listTitle,
+    listTitle: stripLeadingCategoryEmoji(list.name, listEmoji) || list.name,
     listEmoji,
     canEdit: list.canEdit !== false,
-    now: input.now,
-    locale: input.locale,
+    now,
+    locale,
   };
+}
+
+function appendTodoCandidate(
+  todo: TodoItem,
+  context: {
+    input: CollectListWearTasksInput;
+    meta: ReturnType<typeof buildWearListMeta>;
+    subtasks: readonly TodoItem[];
+  },
+  buckets: { today: WearCandidate[]; upNext: WearCandidate[] },
+): void {
+  if (todo.completed || !isValidFinitePositive(todo.reminderAt)) return;
+  const isTodayOrOverdue = todo.reminderAt < context.input.endOfTodayMs;
+  const isUpcoming = todo.reminderAt > context.input.now;
+  if (!isTodayOrOverdue && !isUpcoming) return;
+  const candidate = toWearCandidate(todo, todo.reminderAt, context.meta, context.subtasks);
+  if (isTodayOrOverdue) buckets.today.push(candidate);
+  if (isUpcoming) buckets.upNext.push(candidate);
+}
+
+function collectListWearCandidates(
+  input: CollectListWearTasksInput,
+  buckets: { today: WearCandidate[]; upNext: WearCandidate[] },
+): void {
+  if (!isListEligibleForWear(input.entry?.list, input.includeSharedLists)) return;
+  const meta = buildWearListMeta(input.entry.list, input.now, input.locale);
   const { topLevel, subtasksByParent } = partitionTodosByParent(input.entry.todos || []);
-  return topLevel.flatMap((todo) => {
-    if (todo.completed || !isValidFinitePositive(todo.reminderAt)) return [];
-    if (todo.reminderAt >= input.endOfTodayMs) return [];
-    return [toWearCandidate(todo, todo.reminderAt, meta, subtasksByParent.get(todo.id) ?? [])];
-  });
+  for (const todo of topLevel) {
+    appendTodoCandidate(
+      todo,
+      { input, meta, subtasks: subtasksByParent.get(todo.id) ?? [] },
+      buckets,
+    );
+  }
+}
+
+function collectAllWearCandidates(
+  entries: readonly AgendaListEntry[] | null | undefined,
+  opts: { now: number; endOfTodayMs: number; includeSharedLists: boolean; locale?: string },
+): { today: WearCandidate[]; upNext: WearCandidate[] } {
+  const buckets: { today: WearCandidate[]; upNext: WearCandidate[] } = { today: [], upNext: [] };
+  for (const entry of entries || []) {
+    collectListWearCandidates({ entry, ...opts }, buckets);
+  }
+  buckets.today.sort(compareWearCandidates);
+  buckets.upNext.sort(compareWearCandidates);
+  return buckets;
 }
 
 function compareWearCandidates(a: WearCandidate, b: WearCandidate): number {
@@ -196,6 +242,8 @@ function buildSignedOutWearSnapshot(now: number): WearTodaySnapshot {
     todayCount: 0,
     totalCount: 0,
     tasks: [],
+    upNextTasks: [],
+    upNextCount: 0,
   };
 }
 
@@ -210,10 +258,36 @@ function countOverdueAndToday(candidates: readonly WearCandidate[]): {
   return { overdueCount, todayCount: candidates.length - overdueCount };
 }
 
+function formatWearSnapshot(
+  buckets: { today: WearCandidate[]; upNext: WearCandidate[] },
+  now: number,
+  maxTasks: number,
+): WearTodaySnapshot {
+  const { overdueCount, todayCount } = countOverdueAndToday(buckets.today);
+  const tasks = buckets.today.slice(0, maxTasks).map((c) => c.item);
+  const upNextTasks = buckets.upNext.slice(0, maxTasks).map((c) => c.item);
+  const truncated =
+    buckets.today.length > tasks.length || buckets.upNext.length > upNextTasks.length;
+
+  return {
+    v: WEAR_SCHEMA_VERSION,
+    isLoggedIn: true,
+    updatedAt: now,
+    overdueCount,
+    todayCount,
+    totalCount: buckets.today.length,
+    ...(truncated ? { truncated: true } : {}),
+    tasks,
+    upNextTasks,
+    upNextCount: buckets.upNext.length,
+  };
+}
+
 /**
- * Builds the compact active/due-today task snapshot pushed to `/tasks/today`.
- * Overdue tasks sort first, followed by earliest reminder time, highest
- * priority, oldest creation time, and task ID.
+ * Builds the compact active/due-today and upcoming task snapshot pushed to `/tasks/today`.
+ * Today tasks sort overdue first, followed by earliest reminder time, highest
+ * priority, oldest creation time, and task ID. Upcoming tasks (`reminderAt > now`)
+ * sort chronologically using the same tie-breakers.
  */
 export function buildWearTodaySnapshot(
   entries: readonly AgendaListEntry[] | null | undefined,
@@ -223,36 +297,13 @@ export function buildWearTodaySnapshot(
   if (options?.isLoggedIn === false) {
     return buildSignedOutWearSnapshot(now);
   }
-
-  const maxTasks = Math.max(0, options?.maxTasks ?? WEAR_MAX_TASKS);
-  const endOfTodayMs = getLocalEndOfDayMs(now);
-  const includeSharedLists = options?.includeSharedLists ?? true;
-
-  const candidates = (entries || []).flatMap((entry) =>
-    collectListWearTasks({
-      entry,
-      now,
-      endOfTodayMs,
-      includeSharedLists,
-      locale: options?.locale,
-    }),
-  );
-  candidates.sort(compareWearCandidates);
-
-  const { overdueCount, todayCount } = countOverdueAndToday(candidates);
-  const tasks = candidates.slice(0, maxTasks).map((c) => c.item);
-  const truncated = candidates.length > tasks.length;
-
-  return {
-    v: WEAR_SCHEMA_VERSION,
-    isLoggedIn: true,
-    updatedAt: now,
-    overdueCount,
-    todayCount,
-    totalCount: candidates.length,
-    ...(truncated ? { truncated: true } : {}),
-    tasks,
-  };
+  const buckets = collectAllWearCandidates(entries, {
+    now,
+    endOfTodayMs: getLocalEndOfDayMs(now),
+    includeSharedLists: options?.includeSharedLists ?? true,
+    locale: options?.locale,
+  });
+  return formatWearSnapshot(buckets, now, Math.max(0, options?.maxTasks ?? WEAR_MAX_TASKS));
 }
 
 function isLowSurrogate(code: number): boolean {
@@ -289,17 +340,28 @@ function emptyTruncatedSnapshot(snapshot: WearTodaySnapshot): string {
     overdueCount: snapshot.overdueCount,
     todayCount: snapshot.todayCount,
     totalCount: snapshot.totalCount,
+    ...(snapshot.upNextCount !== undefined ? { upNextCount: snapshot.upNextCount } : {}),
     truncated: true,
     tasks: [],
+    ...(snapshot.upNextTasks !== undefined ? { upNextTasks: [] } : {}),
   });
 }
 
 function serializePrefix(snapshot: WearTodaySnapshot, count: number): string {
-  const isTruncated = count < snapshot.tasks.length || Boolean(snapshot.truncated);
+  const nextTasks = snapshot.tasks.slice(0, count);
+  const upNextSource = snapshot.upNextTasks;
+  const nextUpNext = upNextSource?.slice(0, count);
+  const isTruncated =
+    nextTasks.length < snapshot.tasks.length ||
+    (nextUpNext !== undefined &&
+      upNextSource !== undefined &&
+      nextUpNext.length < upNextSource.length) ||
+    Boolean(snapshot.truncated);
   return JSON.stringify({
     ...snapshot,
     ...(isTruncated ? { truncated: true } : {}),
-    tasks: snapshot.tasks.slice(0, count),
+    tasks: nextTasks,
+    ...(nextUpNext !== undefined ? { upNextTasks: nextUpNext } : {}),
   });
 }
 
@@ -315,7 +377,7 @@ export function serializeWearTodaySnapshot(
   if (utf8ByteLength(full) <= maxBytes) return full;
 
   let low = 0;
-  let high = snapshot.tasks.length;
+  let high = Math.max(snapshot.tasks.length, snapshot.upNextTasks?.length ?? 0);
   let best = emptyTruncatedSnapshot(snapshot);
 
   while (low <= high) {

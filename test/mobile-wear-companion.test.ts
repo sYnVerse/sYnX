@@ -22,6 +22,9 @@ import appJson from '../mobile/app.json';
 import wearManifest from '../mobile/wear/src/main/AndroidManifest.xml?raw';
 import wearGradle from '../mobile/wear/build.gradle.kts?raw';
 import wearModels from '../mobile/wear/src/main/java/io/christran/synx/wearapp/WearTaskModels.kt?raw';
+import wearRepo from '../mobile/wear/src/main/java/io/christran/synx/wearapp/WearTaskRepository.kt?raw';
+import wearStrings from '../mobile/wear/src/main/res/values/strings.xml?raw';
+import wearProguard from '../mobile/wear/proguard-rules.pro?raw';
 import wearAdaptiveIcon from '../mobile/wear/src/main/res/mipmap-anydpi-v26/ic_launcher_wear.xml?raw';
 import wearAdaptiveRoundIcon from '../mobile/wear/src/main/res/mipmap-anydpi-v26/ic_launcher_wear_round.xml?raw';
 import wearColors from '../mobile/wear/src/main/res/values/colors.xml?raw';
@@ -295,7 +298,152 @@ describe('shared wear-snapshot contract', () => {
       todayCount: 0,
       totalCount: 0,
       tasks: [],
+      upNextTasks: [],
+      upNextCount: 0,
     });
+  });
+
+  function makeUpNextEntries() {
+    const owned = makeList({ id: 'l-owned', name: 'Work', isOwner: true });
+    const shared = makeList({ id: 'l-shared', name: 'Shared', isOwner: false });
+    const archived = makeList({ id: 'l-archived', name: 'Archived', isArchived: true });
+    const ownedTodos: TodoItem[] = [
+      makeTodo({ id: 'u-overdue', listId: 'l-owned', text: 'Overdue', reminderAt: NOW - HOUR }),
+      makeTodo({ id: 'u-now', listId: 'l-owned', text: 'Due now', reminderAt: NOW }),
+      makeTodo({ id: 'u-done', listId: 'l-owned', completed: true, reminderAt: NOW + 2 * HOUR }),
+      makeTodo({
+        id: 'u-week',
+        listId: 'l-owned',
+        text: 'Next week',
+        reminderAt: NOW + 120 * HOUR,
+      }),
+      makeTodo({
+        id: 'u-tomorrow-low',
+        listId: 'l-owned',
+        priority: 'low',
+        reminderAt: NOW + 24 * HOUR,
+      }),
+      makeTodo({
+        id: 'u-tomorrow-high',
+        listId: 'l-owned',
+        priority: 'high',
+        reminderAt: NOW + 24 * HOUR,
+      }),
+      makeTodo({
+        id: 'u-later-today',
+        listId: 'l-owned',
+        text: 'Later',
+        reminderAt: NOW + 2 * HOUR,
+      }),
+      makeTodo({ id: 'u-no-rem', listId: 'l-owned', text: 'No reminder' }),
+      makeTodo({
+        id: 'u-sub',
+        listId: 'l-owned',
+        parentId: 'u-later-today',
+        reminderAt: NOW + HOUR,
+      }),
+    ];
+    return [
+      { list: owned, todos: ownedTodos },
+      {
+        list: shared,
+        todos: [makeTodo({ id: 'u-shared', listId: 'l-shared', reminderAt: NOW + 36 * HOUR })],
+      },
+      {
+        list: archived,
+        todos: [makeTodo({ id: 'u-archived', listId: 'l-archived', reminderAt: NOW + 3 * HOUR })],
+      },
+    ];
+  }
+
+  it('builds upNextTasks strictly after now, sorted chronologically with labels', () => {
+    const snap = buildWearTodaySnapshot(makeUpNextEntries(), {
+      now: NOW,
+      locale: 'en-US',
+      includeSharedLists: true,
+    });
+    expect(snap.upNextCount).toBe(5);
+    expect(snap.upNextTasks?.map((t) => t.id)).toEqual([
+      'u-later-today',
+      'u-tomorrow-high',
+      'u-tomorrow-low',
+      'u-shared',
+      'u-week',
+    ]);
+    expect(snap.upNextTasks?.every((t) => !t.isOverdue)).toBe(true);
+    expect(snap.upNextTasks?.[0].reminderLabel).toContain('Today');
+    expect(snap.upNextTasks?.[1].reminderLabel).toContain('Tomorrow');
+    expect(snap.upNextTasks?.[4].reminderLabel).toBeTruthy();
+    expect(snap.tasks.some((t) => t.id === 'u-now' && !t.isOverdue)).toBe(true);
+    expect(snap.upNextTasks?.some((t) => t.id === 'u-now')).toBe(false);
+  });
+
+  it('applies includeSharedLists and maxTasks cap to upNextTasks', () => {
+    const entries = makeUpNextEntries();
+    const withoutShared = buildWearTodaySnapshot(entries, {
+      now: NOW,
+      locale: 'en-US',
+      includeSharedLists: false,
+    });
+    expect(withoutShared.upNextCount).toBe(4);
+    expect(withoutShared.upNextTasks?.some((t) => t.id === 'u-shared')).toBe(false);
+
+    const capped = buildWearTodaySnapshot(entries, { now: NOW, maxTasks: 2 });
+    expect(capped.truncated).toBe(true);
+    expect(capped.upNextCount).toBe(5);
+    expect(capped.upNextTasks).toHaveLength(2);
+  });
+
+  it('caps serialized UTF-8 payload when upNextTasks alone or with tasks exceed 90 KB', () => {
+    const makeBig = (prefix: string) =>
+      Array.from({ length: 80 }, (_, i) => ({
+        id: `${prefix}-${i}`,
+        listId: 'list-1',
+        text: `🚀 ${prefix} ${i} ${'x'.repeat(1200)}`,
+        priority: 'medium' as const,
+        recurrence: 'none',
+        reminderAt: NOW + (i + 1) * 1000,
+        isOverdue: false,
+        listTitle: 'Work',
+        canEdit: true,
+      }));
+
+    const upNextOnly = serializeWearTodaySnapshot({
+      v: WEAR_SCHEMA_VERSION,
+      isLoggedIn: true,
+      updatedAt: NOW,
+      overdueCount: 0,
+      todayCount: 0,
+      totalCount: 0,
+      tasks: [],
+      upNextTasks: makeBig('up'),
+      upNextCount: 80,
+    });
+    expect(utf8ByteLength(upNextOnly)).toBeLessThanOrEqual(WEAR_MAX_PAYLOAD_BYTES);
+    const parsedUpOnly = JSON.parse(upNextOnly);
+    expect(parsedUpOnly.truncated).toBe(true);
+    expect(parsedUpOnly.upNextCount).toBe(80);
+    expect(parsedUpOnly.upNextTasks.length).toBeGreaterThan(0);
+    expect(parsedUpOnly.upNextTasks.length).toBeLessThan(80);
+
+    const both = serializeWearTodaySnapshot({
+      v: WEAR_SCHEMA_VERSION,
+      isLoggedIn: true,
+      updatedAt: NOW,
+      overdueCount: 0,
+      todayCount: 80,
+      totalCount: 80,
+      tasks: makeBig('today'),
+      upNextTasks: makeBig('up'),
+      upNextCount: 80,
+    });
+    expect(utf8ByteLength(both)).toBeLessThanOrEqual(WEAR_MAX_PAYLOAD_BYTES);
+    const parsedBoth = JSON.parse(both);
+    expect(parsedBoth.truncated).toBe(true);
+    expect(parsedBoth.tasks.length).toBeGreaterThan(0);
+    expect(parsedBoth.upNextTasks.length).toBeGreaterThan(0);
+    expect(parsedBoth.tasks.length).toBeLessThan(80);
+    expect(parsedBoth.upNextTasks.length).toBeLessThan(80);
   });
 
   it('caps serialized UTF-8 payload under 100 KB and sets truncated accurately', () => {
@@ -656,6 +804,24 @@ describe('wearSync mobile service', () => {
     expect(wearManifest).toContain('com.google.android.wearable.standalone');
     expect(wearManifest).toContain('com.google.android.wearable.permission.BIND_TILE_PROVIDER');
     expect(wearManifest).toContain('SynxTasksTileService');
+    expect(wearManifest).toContain('@drawable/ic_tile_preview_today');
+    expect(wearManifest).toContain('SynxUpNextTileService');
+    expect(wearManifest).toContain('@drawable/ic_tile_preview_up_next');
+    expect(wearManifest).toContain('@string/tile_up_next_label');
+    expect(wearManifest).not.toContain('"@drawable/ic_tile_preview"');
+    expect(wearStrings).toContain('<string name="tile_up_next_label">sYnX Up Next</string>');
+    expect(wearProguard).toContain('io.christran.synx.wearapp.tile.SynxUpNextTileService');
+    expect(wearModels).toContain('val upNextTasks: List<WearTaskItem> = emptyList()');
+    expect(wearModels).toContain('val upNextCount: Int = 0');
+    expect(wearRepo).toContain('SynxUpNextTileService::class.java');
+    expect(wearRepo).toContain('snapshot.upNextTasks');
+    const tilePreviewAssets = Object.keys(
+      import.meta.glob('../mobile/wear/src/main/res/drawable*/ic_tile_preview*'),
+    ).sort();
+    expect(tilePreviewAssets).toEqual([
+      '../mobile/wear/src/main/res/drawable-nodpi/ic_tile_preview_today.png',
+      '../mobile/wear/src/main/res/drawable-nodpi/ic_tile_preview_up_next.png',
+    ]);
     expect(wearManifest).toContain('android:icon="@mipmap/ic_launcher_wear"');
     expect(wearManifest).toContain('android:roundIcon="@mipmap/ic_launcher_wear_round"');
     expect(wearManifest).not.toContain('@drawable/ic_launcher_wear');
@@ -671,7 +837,7 @@ describe('wearSync mobile service', () => {
   });
 
   it('splits WEAR_APP_VERSION out from MOBILE_APP_VERSION and wires Gradle to read it', () => {
-    expect(WEAR_APP_VERSION).toBe('1.0.1');
+    expect(WEAR_APP_VERSION).toBe('1.1.0');
     expect(WEAR_VERSION).toBe(`v${WEAR_APP_VERSION}`);
     expect(WEAR_APP_VERSION).not.toBe(MOBILE_APP_VERSION);
     expect(wearGradle).toContain('../src/shared/wear-version.ts');
