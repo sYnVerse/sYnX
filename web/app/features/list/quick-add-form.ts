@@ -191,3 +191,45 @@ export function computeWebQuickAddState(input: ComputeWebQuickAddInput): WebQuic
     chips,
   };
 }
+
+export function resolveSubmitReminderMs(input: {
+  reminderMode: 'none' | 'duration' | 'specific';
+  now: number;
+  reminderDuration: number;
+  reminderDateTime: string;
+  canSetReminders: boolean;
+  parsedReminderAt: number | null;
+}): number {
+  if (input.reminderMode === 'duration' && input.now > 0) {
+    return input.now + input.reminderDuration * 60 * 1000;
+  }
+  if (input.reminderMode === 'specific' && input.reminderDateTime) {
+    return new Date(input.reminderDateTime).getTime();
+  }
+  if (input.canSetReminders && input.parsedReminderAt !== null) {
+    return input.parsedReminderAt;
+  }
+  return 0;
+}
+
+export function buildCreateSubmitPayload(input: {
+  submitTitle: string;
+  effectivePriority: PriorityLevel;
+  effectiveRecurrence: RecurrencePattern;
+  timeMs: number;
+  effectiveDurationMinutes: number | null;
+}): Record<string, string> {
+  const submitData: Record<string, string> = {
+    intent: 'create',
+    text: input.submitTitle,
+    priority: input.effectivePriority,
+    recurrence: input.effectiveRecurrence,
+  };
+  if (input.timeMs > 0) {
+    submitData.reminderAt = input.timeMs.toString();
+  }
+  if (input.effectiveDurationMinutes !== null) {
+    submitData.durationMinutes = input.effectiveDurationMinutes.toString();
+  }
+  return submitData;
+}
