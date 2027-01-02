@@ -5,7 +5,11 @@ import { getTaskInputPlaceholder, type QuickAddListCandidate } from '@synx/share
 import { MAX_TASK_TEXT_LENGTH } from '@synx/shared/write-limits';
 import { requestNotificationPermission } from '../format';
 import type { GuestList } from '../guest-lists';
-import { computeWebQuickAddState } from '../quick-add-form';
+import {
+  buildCreateSubmitPayload,
+  computeWebQuickAddState,
+  resolveSubmitReminderMs,
+} from '../quick-add-form';
 import { useRegisterUnsavedChanges } from '~/hooks/useUnsavedChangesGuard';
 import type { SubmitOptimisticCreateInput } from '../hooks/useOptimisticCreates';
 
@@ -218,14 +222,14 @@ export function CreateTaskForm({
         const submitTitle = (effectiveTitle || rawText.trim()).trim();
         if (!submitTitle || isCreating) return;
 
-        let timeMs = 0;
-        if (reminderMode === 'duration' && now > 0) {
-          timeMs = now + reminderDuration * 60 * 1000;
-        } else if (reminderMode === 'specific' && reminderDateTime) {
-          timeMs = new Date(reminderDateTime).getTime();
-        } else if (canSetReminders && parsedReminderAt !== null) {
-          timeMs = parsedReminderAt;
-        }
+        const timeMs = resolveSubmitReminderMs({
+          reminderMode,
+          now,
+          reminderDuration,
+          reminderDateTime,
+          canSetReminders,
+          parsedReminderAt,
+        });
 
         if (canSetReminders && reminderMode === 'none' && parsedReminderAt !== null) {
           void requestNotificationPermission();
@@ -239,20 +243,17 @@ export function CreateTaskForm({
             recurrence: effectiveRecurrence,
             durationMinutes: effectiveDurationMinutes ?? undefined,
           });
+          resetFormAfterOptimisticCreate();
+          return;
         }
 
-        const submitData: Record<string, string> = {
-          intent: 'create',
-          text: submitTitle,
-          priority: effectivePriority,
-          recurrence: effectiveRecurrence,
-        };
-        if (timeMs > 0) {
-          submitData.reminderAt = timeMs.toString();
-        }
-        if (effectiveDurationMinutes !== null) {
-          submitData.durationMinutes = effectiveDurationMinutes.toString();
-        }
+        const submitData = buildCreateSubmitPayload({
+          submitTitle,
+          effectivePriority,
+          effectiveRecurrence,
+          timeMs,
+          effectiveDurationMinutes,
+        });
         const targetAction =
           matchedListId &&
           isLoggedIn &&

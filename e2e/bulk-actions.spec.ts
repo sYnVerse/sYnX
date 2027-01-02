@@ -4,6 +4,7 @@ import {
   createTestUser,
   gotoGuestList,
   isFormIntentResponse,
+  selectSidebarList,
   signInAs,
   suppressWhatsNew,
   waitForHydration,
@@ -208,7 +209,8 @@ test.describe('Web Selection Mode & Floating Bulk Action Bar (#397, #447)', () =
     await page.locator('#create-list-name').fill('Second List');
     await page.getByRole('button', { name: 'Create List', exact: true }).click();
     await expect(page.locator('aside').getByText('Second List')).toBeVisible();
-    await page.locator('aside nav').getByText('Second List').first().click();
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('Second List');
+    await selectSidebarList(page, 'Second List');
 
     await addTask(page, 'Smart item two');
     await page.getByTestId('list-select-mode-toggle').click();
@@ -241,8 +243,9 @@ test.describe('Web Selection Mode & Floating Bulk Action Bar (#397, #447)', () =
     await page.locator('#create-list-name').fill('Guest Target');
     await page.getByRole('button', { name: 'Create List', exact: true }).click();
     await expect(page.locator('aside').getByText('Guest Target')).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('Guest Target');
 
-    await page.locator('aside nav').getByText('My Tasks').first().click();
+    await selectSidebarList(page, 'My Tasks');
 
     await addTask(page, 'Guest one');
     await addTask(page, 'Guest two');

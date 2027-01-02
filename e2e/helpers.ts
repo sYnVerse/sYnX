@@ -1,4 +1,4 @@
-import type { Page, Response } from '@playwright/test';
+import { expect, type Page, type Response } from '@playwright/test';
 import { randomBytes } from 'crypto';
 import { WEB_VERSION } from '../web/app/constants/changelog';
 
@@ -78,17 +78,41 @@ export async function getSameDayReminderLocal(page: Page): Promise<string> {
   return formatSameDayReminderLocal(new Date(year, month, day));
 }
 
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+export async function selectSidebarList(page: Page, listName: string): Promise<void> {
+  const link = page
+    .locator('aside nav a')
+    .filter({
+      has: page.locator('span', { hasText: new RegExp(`^${escapeRegExp(listName)}$`) }),
+    })
+    .first();
+  await expect(link).toBeVisible();
+  const targetHref = await link.getAttribute('href');
+  expect(targetHref).toBeTruthy();
+  const targetPath = new URL(targetHref!, page.url()).pathname;
+  await link.click();
+  await page.waitForURL((url) => url.pathname === targetPath, { timeout: 15000 });
+  await expect(page.getByRole('heading', { level: 1 })).toContainText(listName);
+  await waitForHydration(page);
+}
+
 export async function addTask(page: Page, text: string): Promise<void> {
   await waitForHydration(page);
   const taskInput = page.getByPlaceholder('What needs to be done?');
   const addButton = page.getByRole('button', { name: 'Add', exact: true });
+  await expect(addButton).toBeEnabled();
   await taskInput.fill(text);
+  await expect(taskInput).toHaveValue(text);
   await addButton.click();
   await page
     .locator('li:not([data-optimistic-pending="true"])', { hasText: text })
     .first()
     .waitFor({ state: 'visible' });
-  // Wait until input has been reset after submission
+  // Wait until both the controlled input and hidden form field reset after submission
+  await expect(taskInput).toHaveValue('', { timeout: 5000 });
   await page.waitForFunction(
     () => {
       const input = document.querySelector("input[name='text']");

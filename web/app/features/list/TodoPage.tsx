@@ -1131,7 +1131,6 @@ function TodoPageContent({ isIndexRedirecting = false }: { isIndexRedirecting?: 
   const keepFocusAfterCreateRef = useRef(false);
   useEffect(() => {
     if (prevIsCreating.current && !isCreating) {
-      if (inputRef.current) inputRef.current.value = '';
       const shouldKeepFocus = keepFocusAfterCreateRef.current;
       keepFocusAfterCreateRef.current = false;
       if (shouldKeepFocus) {

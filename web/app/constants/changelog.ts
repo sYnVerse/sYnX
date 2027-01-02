@@ -23,6 +23,17 @@ export const WEB_CHANGELOG: ReleaseNote[] = [
     ],
   },
   {
+    version: 'v7.9.6',
+    date: '2027-01-01',
+    title: "What's new?",
+    changes: [
+      {
+        type: 'FIX',
+        text: 'Fixed Guest Mode task creation firing an unnecessary server request that could clear text typed into the quick-add input right after adding a task.',
+      },
+    ],
+  },
+  {
     version: 'v7.9.5',
     date: '2026-12-31',
     title: "What's new?",
