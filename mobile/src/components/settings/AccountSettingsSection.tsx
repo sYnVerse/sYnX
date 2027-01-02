@@ -14,12 +14,65 @@ import { DEV_TEST_AUTH_ENABLED } from '../../api/client';
 import { MAX_MOBILE_ACCOUNTS } from '../../shared/mobile-session';
 import { describeTimeZone } from '../../shared';
 import { suggestionMessage } from '../../services/displayNameSuggestion';
+import { getAppLockSubtitle } from '../../services/appLock';
 import {
   useAccountSettings,
   type InitialAccountSettings,
 } from '../../hooks/settings/useAccountSettings';
+import type { AppLockAuthMethod } from '../../services/appLock';
 import type { SettingsSectionActions } from '../../hooks/settings/useNotificationsSettings';
 import { settingsStyles as styles } from './settingsStyles';
+
+function renderAppLockSecurityBlock(props: {
+  theme: ReturnType<typeof useTheme>['theme'];
+  appLockEnabled: boolean;
+  appLockBusy: boolean;
+  appLockAvailable: boolean;
+  appLockAuthMethod: AppLockAuthMethod;
+  appLockUnavailableReason?: string;
+  onToggle: (val: boolean) => void;
+}) {
+  const {
+    theme,
+    appLockEnabled,
+    appLockBusy,
+    appLockAvailable,
+    appLockAuthMethod,
+    appLockUnavailableReason,
+    onToggle,
+  } = props;
+
+  return (
+    <>
+      <Text style={[styles.subLabel, { color: theme.textMuted, marginTop: 16 }]}>SECURITY</Text>
+      <View style={styles.switchRow}>
+        <View style={{ flex: 1, paddingRight: 12 }}>
+          <Text style={[styles.label, { color: theme.textPrimary }]}>App Lock</Text>
+          <Text style={[styles.hint, { color: theme.textMuted, marginTop: 2 }]}>
+            {getAppLockSubtitle(appLockAuthMethod)}
+          </Text>
+        </View>
+        <Switch
+          testID="settings-app-lock-switch"
+          accessibilityLabel="App Lock"
+          value={appLockEnabled}
+          onValueChange={onToggle}
+          disabled={appLockBusy || (!appLockEnabled && !appLockAvailable)}
+          trackColor={{ false: theme.inputBg, true: theme.accentLight }}
+          thumbColor={appLockEnabled ? theme.accent : theme.textMuted}
+        />
+      </View>
+      {!appLockAvailable && appLockUnavailableReason ? (
+        <Text
+          style={[styles.hint, { color: theme.textMuted }]}
+          testID="settings-app-lock-unavailable"
+        >
+          {appLockUnavailableReason}
+        </Text>
+      ) : null}
+    </>
+  );
+}
 
 export interface AccountSettingsSectionProps {
   initialAccount: InitialAccountSettings;
@@ -66,6 +119,7 @@ export const AccountSettingsSection: React.FC<AccountSettingsSectionProps> = ({
     appLockEnabled,
     appLockBusy,
     appLockAvailable,
+    appLockAuthMethod,
     appLockUnavailableReason,
     handleToggleAppLock,
   } = useAccountSettings({
@@ -294,34 +348,17 @@ export const AccountSettingsSection: React.FC<AccountSettingsSectionProps> = ({
           ) : null}
         </View>
 
-        <Text style={[styles.subLabel, { color: theme.textMuted, marginTop: 16 }]}>SECURITY</Text>
-        <View style={styles.switchRow}>
-          <View style={{ flex: 1, paddingRight: 12 }}>
-            <Text style={[styles.label, { color: theme.textPrimary }]}>App Lock</Text>
-            <Text style={[styles.hint, { color: theme.textMuted, marginTop: 2 }]}>
-              Require biometrics or device PIN when opening sYnX
-            </Text>
-          </View>
-          <Switch
-            testID="settings-app-lock-switch"
-            accessibilityLabel="App Lock"
-            value={appLockEnabled}
-            onValueChange={(val) => {
-              void handleToggleAppLock(val);
-            }}
-            disabled={appLockBusy || (!appLockEnabled && !appLockAvailable)}
-            trackColor={{ false: theme.inputBg, true: theme.accentLight }}
-            thumbColor={appLockEnabled ? theme.accent : theme.textMuted}
-          />
-        </View>
-        {!appLockAvailable && appLockUnavailableReason ? (
-          <Text
-            style={[styles.hint, { color: theme.textMuted }]}
-            testID="settings-app-lock-unavailable"
-          >
-            {appLockUnavailableReason}
-          </Text>
-        ) : null}
+        {renderAppLockSecurityBlock({
+          theme,
+          appLockEnabled,
+          appLockBusy,
+          appLockAvailable,
+          appLockAuthMethod,
+          appLockUnavailableReason,
+          onToggle: (val) => {
+            void handleToggleAppLock(val);
+          },
+        })}
 
         <Text style={[styles.subLabel, { color: theme.textMuted, marginTop: 16 }]}>
           HOME TIME ZONE

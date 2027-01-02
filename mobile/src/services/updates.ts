@@ -919,6 +919,51 @@ export async function reloadToApplyUpdate(): Promise<boolean> {
   }
 }
 
+export interface UpdateLogDiagnostic {
+  timestamp: number;
+  level: string;
+  code: string;
+  key?: string;
+}
+
+const DIAGNOSTIC_LOG_LEVELS = new Set(['warn', 'error', 'fatal']);
+
+function isDiagnosticUpdateLogEntry(entry: Updates.UpdatesLogEntry): boolean {
+  const level = entry.level.toLowerCase();
+  const code = entry.code.toLowerCase();
+  return DIAGNOSTIC_LOG_LEVELS.has(level) || Boolean(entry.key) || code !== 'none';
+}
+
+function toUpdateLogDiagnostic(entry: Updates.UpdatesLogEntry): UpdateLogDiagnostic {
+  const key = typeof entry.key === 'string' ? entry.key.trim() : '';
+  return {
+    timestamp: entry.timestamp,
+    level: entry.level,
+    code: entry.code,
+    ...(key ? { key } : {}),
+  };
+}
+
+/**
+ * Reads recent `expo-updates` log entries (SDK 59+) and extracts structured
+ * `code` / `key` diagnostics without raw stack traces or sensitive URLs.
+ */
+export async function readUpdateLogDiagnostics(
+  maxAgeMs = 60 * 60 * 1000,
+  maxEntries = 10,
+): Promise<UpdateLogDiagnostic[]> {
+  if (Platform.OS === 'web' || typeof Updates.readLogEntriesAsync !== 'function') {
+    return [];
+  }
+  try {
+    const entries = await Updates.readLogEntriesAsync(maxAgeMs);
+    if (!Array.isArray(entries) || entries.length === 0) return [];
+    return entries.filter(isDiagnosticUpdateLogEntry).slice(-maxEntries).map(toUpdateLogDiagnostic);
+  } catch {
+    return [];
+  }
+}
+
 /**
  * Initializes the background update checking service.
  * - Bridges native Expo state change events

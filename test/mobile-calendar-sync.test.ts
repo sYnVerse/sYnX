@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-// Exercises mobile/src/services/calendar.ts against a mock of the expo-calendar 58 API.
+// Exercises mobile/src/services/calendar.ts against a mock of the expo-calendar 59 API.
 // The service resolves its dependencies from mobile/node_modules (install mobile deps first),
 // so each module is mocked by that path as well as by its bare name.
 
@@ -110,14 +110,20 @@ const cal = vi.hoisted(() => {
     state.calendars.push(c);
     return c;
   });
-  const ExpoCalendar = {
+  const getSourcesSync = vi.fn(() => [{ id: 'src', name: 'Default', type: 'local' }]);
+  const Calendar = {
+    getPermissions: getCalendarPermissions,
+    requestPermissions: requestCalendarPermissions,
+    getAll: getCalendars,
+    create: createCalendar,
+    getSourcesSync,
     get: vi.fn(async (id: string) => {
       const c = state.calendars.find((x) => x.id === id);
       if (!c) throw new Error('Calendar not found');
       return c;
     }),
   };
-  const ExpoCalendarEvent = {
+  const CalendarEvent = {
     get: vi.fn(async (id: string) => {
       const e = state.events.get(id);
       if (!e) throw new Error('Event not found');
@@ -131,18 +137,18 @@ const cal = vi.hoisted(() => {
     state,
     makeCalendar,
     module: {
-      getCalendarPermissions,
-      requestCalendarPermissions,
-      getCalendars,
-      createCalendar,
-      getSourcesSync: vi.fn(() => [{ id: 'src', name: 'Default', type: 'local' }]),
-      ExpoCalendar,
-      ExpoCalendarEvent,
+      Calendar,
+      CalendarEvent,
       EntityTypes: { EVENT: 'event' },
       SourceType: { LOCAL: 'local' },
       CalendarAccessLevel: { OWNER: 'owner' },
       Frequency: { DAILY: 'daily', WEEKLY: 'weekly', MONTHLY: 'monthly', YEARLY: 'yearly' },
-      // Legacy functions throw at runtime in expo-calendar 58
+      // Legacy functions deprecated/removed in expo-calendar 59
+      getCalendarPermissions: legacyAsync,
+      requestCalendarPermissions: legacyAsync,
+      getCalendars: legacyAsync,
+      createCalendar: legacyAsync,
+      getSourcesSync: legacyAsync,
       getCalendarPermissionsAsync: legacyAsync,
       requestCalendarPermissionsAsync: legacyAsync,
       getCalendarsAsync: legacyAsync,
@@ -243,7 +249,7 @@ beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
 });
 
-describe('device calendar permissions (expo-calendar 58)', () => {
+describe('device calendar permissions (expo-calendar 59)', () => {
   it('reports granted access', async () => {
     grant();
     const res = await checkCalendarPermissions();
@@ -253,7 +259,7 @@ describe('device calendar permissions (expo-calendar 58)', () => {
 
   it('shows the OS dialog when not granted and the OS can still ask', async () => {
     const res = await requestCalendarPermissions();
-    expect(cal.module.requestCalendarPermissions).toHaveBeenCalledTimes(1);
+    expect(cal.module.Calendar.requestPermissions).toHaveBeenCalledTimes(1);
     expect(res.granted).toBe(true);
   });
 
@@ -277,13 +283,13 @@ describe('device calendar permissions (expo-calendar 58)', () => {
       expires: 'never',
     };
     const res = await requestCalendarPermissions();
-    expect(cal.module.requestCalendarPermissions).not.toHaveBeenCalled();
+    expect(cal.module.Calendar.requestPermissions).not.toHaveBeenCalled();
     expect(res).toEqual({ granted: false, status: 'denied', canAskAgain: false });
     expect(describeCalendarPermission(res)).toBe('Denied');
   });
 
   it('logs and reports unavailable when the permission call throws', async () => {
-    cal.module.getCalendarPermissions.mockRejectedValueOnce(new Error('boom'));
+    cal.module.Calendar.getPermissions.mockRejectedValueOnce(new Error('boom'));
     const res = await checkCalendarPermissions();
     expect(res.status).toBe('unavailable');
     expect(warnSpy).toHaveBeenCalled();
@@ -319,7 +325,7 @@ describe('sYnX Tasks calendar find/create', () => {
       expires: 'never',
     };
     expect(await getOrCreateSynxCalendar()).toBeNull();
-    expect(cal.module.createCalendar).not.toHaveBeenCalled();
+    expect(cal.module.Calendar.create).not.toHaveBeenCalled();
   });
 
   it('reuses an existing sYnX Tasks calendar and stores its id', async () => {
@@ -330,7 +336,7 @@ describe('sYnX Tasks calendar find/create', () => {
     ];
     expect(await getOrCreateSynxCalendar()).toBe('existing');
     expect(storage.get(CAL_ID_KEY)).toBe('existing');
-    expect(cal.module.createCalendar).not.toHaveBeenCalled();
+    expect(cal.module.Calendar.create).not.toHaveBeenCalled();
   });
 
   it('creates a local calendar on Android and stores its id', async () => {
@@ -338,18 +344,18 @@ describe('sYnX Tasks calendar find/create', () => {
     const id = await getOrCreateSynxCalendar();
     expect(id).toBe('cal-1');
     expect(storage.get(CAL_ID_KEY)).toBe('cal-1');
-    const details = cal.module.createCalendar.mock.calls[0][0];
+    const details = cal.module.Calendar.create.mock.calls[0][0];
     expect(details.source).toEqual({ isLocalAccount: true, name: 'sYnX', type: 'local' });
-    expect(cal.module.getSourcesSync).not.toHaveBeenCalled();
+    expect(cal.module.Calendar.getSourcesSync).not.toHaveBeenCalled();
   });
 
   it('creates the calendar on iOS from a device source', async () => {
     platform.OS = 'ios';
     grant();
     await getOrCreateSynxCalendar();
-    const details = cal.module.createCalendar.mock.calls[0][0];
+    const details = cal.module.Calendar.create.mock.calls[0][0];
     expect(details.sourceId).toBe('src');
-    expect(cal.module.getSourcesSync).toHaveBeenCalled();
+    expect(cal.module.Calendar.getSourcesSync).toHaveBeenCalled();
   });
 });
 
@@ -820,7 +826,7 @@ describe('reconciling outside check-offs (widget, web, other devices)', () => {
     expect(await reconcileTasksWithNativeCalendar([task({ listId: 'L1', completed: true })])).toBe(
       0,
     );
-    expect(cal.module.requestCalendarPermissions).not.toHaveBeenCalled();
+    expect(cal.module.Calendar.requestPermissions).not.toHaveBeenCalled();
     grant();
     await setCalendarSyncEnabled(false);
     expect(await reconcileTasksWithNativeCalendar([task({ listId: 'L1', completed: true })])).toBe(
@@ -957,7 +963,7 @@ describe('calendar soft ask prompt (#134)', () => {
 
     const result = await enableCalendarAccessFromPrompt();
     expect(result).toEqual({ granted: true, openedSettings: false });
-    expect(cal.module.requestCalendarPermissions).toHaveBeenCalledTimes(1);
+    expect(cal.module.Calendar.requestPermissions).toHaveBeenCalledTimes(1);
     expect(storage.get(CALENDAR_SOFT_ASK_DECLINED_AT_KEY)).toBeUndefined();
   });
 
@@ -972,7 +978,7 @@ describe('calendar soft ask prompt (#134)', () => {
 
     const result = await enableCalendarAccessFromPrompt();
     expect(result).toEqual({ granted: false, openedSettings: true });
-    expect(cal.module.requestCalendarPermissions).not.toHaveBeenCalled();
+    expect(cal.module.Calendar.requestPermissions).not.toHaveBeenCalled();
     expect(linking.openSettings).toHaveBeenCalledTimes(1);
   });
 

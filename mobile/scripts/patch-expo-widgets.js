@@ -1,9 +1,11 @@
 /**
- * Patches expo-widgets@58.0.35 for Android:
+ * Patches expo-widgets@59.x for Android:
  * 1. Exposes getSnapshot() on Android WidgetObject / WidgetsModule to read persisted widget props & pendingOps
- * 2. Injects exact width & height dimensions into widget environment on Android
- * 3. Augments TypeScript definitions and JS wrapper for getSnapshot()
- * 4. Wraps each per-ID widget.refresh() call in WidgetsUpdater.kt with try/catch + Log.w
+ * 2. Augments TypeScript definitions and JS wrapper for getSnapshot()
+ * 3. Wraps each per-ID widget.refresh() call in WidgetsUpdater.kt with try/catch + Log.w
+ *
+ * Note: Expo SDK 59 natively passes `widgetSize` (`{ width, height }`) into `getWidgetEnvironment`,
+ * so the legacy `ExpoWidgetsPeekWidget` width/height injection patch is no longer needed.
  */
 
 const fs = require('fs');
@@ -75,24 +77,7 @@ const PATCH_SPECS = [
       },
     ],
   },
-  // 3. Patch ExpoWidgetsPeekWidget.kt for width and height in environment
-  {
-    relativePath: 'android/src/main/java/expo/modules/widgets/ExpoWidgetsPeekWidget.kt',
-    transforms: [
-      {
-        name: 'ExpoWidgetsPeekWidget size injection',
-        check: '"width" to size.width',
-        target:
-          '    val environment = getWidgetEnvironment(appContext)\n    val node = evaluateLayout(appContext, layout, props, environment)',
-        replacement: `    val environment = getWidgetEnvironment(appContext) + mapOf(
-      "width" to size.width.value.toDouble(),
-      "height" to size.height.value.toDouble()
-    )
-    val node = evaluateLayout(appContext, layout, props, environment)`,
-      },
-    ],
-  },
-  // 4. Patch JS Widgets.js and TypeScript Widgets.d.ts
+  // 3. Patch JS Widgets.js and TypeScript Widgets.d.ts
   {
     relativePath: 'build/Widgets.js',
     transforms: [
@@ -115,7 +100,7 @@ const PATCH_SPECS = [
       },
     ],
   },
-  // 5. Patch WidgetsUpdater.kt so one stale/failing appWidgetId cannot abort remaining refreshes
+  // 4. Patch WidgetsUpdater.kt so one stale/failing appWidgetId cannot abort remaining refreshes
   {
     relativePath: 'android/src/main/java/expo/modules/widgets/WidgetsUpdater.kt',
     transforms: [

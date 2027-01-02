@@ -38,8 +38,7 @@ interface ThemeContextType {
   notifyTaskCompleted: () => void;
 }
 
-// Temporary seasonal default — revert to "system" after the holidays.
-export const DEFAULT_THEME_MODE: ThemeMode = 'christmas';
+export const DEFAULT_THEME_MODE: ThemeMode = 'system';
 
 const STORAGE_KEY_THEME = 'SYNX_THEME_MODE';
 const STORAGE_KEY_HAPTICS = 'SYNX_HAPTICS_ENABLED';
@@ -48,11 +47,11 @@ const STORAGE_KEY_FESTIVE_ANIMATIONS = 'SYNX_FESTIVE_ANIMATIONS';
 const ThemeContext = createContext<ThemeContextType>({
   themeMode: DEFAULT_THEME_MODE,
   resolvedMode: 'dark',
-  theme: DEFAULT_THEME_MODE === 'christmas' ? christmasTheme : darkTheme,
+  theme: darkTheme,
   setThemeMode: () => {},
   hapticsEnabled: true,
   setHapticsEnabled: () => {},
-  isChristmasTheme: DEFAULT_THEME_MODE === 'christmas',
+  isChristmasTheme: false,
   festiveAnimationsEnabled: true,
   setFestiveAnimationsEnabled: () => {},
   reduceMotionEnabled: false,
