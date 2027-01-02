@@ -130,7 +130,9 @@ import {
   CHRISTMAS_THEME_ID,
   DEFAULT_WEB_THEME,
   FESTIVE_ANIMATIONS_STORAGE_KEY,
+  SYSTEM_THEME_ID,
   WINTER_NIGHT_PALETTE,
+  resolveEffectiveWebTheme,
   resolveFestiveAnimationsEnabled,
   resolveWebTheme,
   shouldRunFestiveAnimations,
@@ -386,6 +388,12 @@ describe("Web Christmas ('Winter Night') theme (#467)", () => {
     const renderProfile = (overrides: { theme: string; prefersReducedMotion?: boolean }) =>
       expandJsxTree(ProfileModal({ ...baseProps, initialCategory: 'appearance', ...overrides }));
     const midnightTree = renderProfile({ theme: 'midnight' });
+    const systemBtn = findFirst(
+      midnightTree,
+      (el) => el.type === 'button' && el.props['data-testid'] === 'theme-option-system',
+    )!;
+    expect(systemBtn).toBeDefined();
+    expect(collectText(systemBtn)).toContain('System');
     const christmasBtn = findFirst(
       midnightTree,
       (el) => el.type === 'button' && el.props['data-testid'] === 'theme-option-christmas',
@@ -564,12 +572,19 @@ describe("Web Christmas ('Winter Night') theme (#467)", () => {
       gold: '#F59E0B',
     });
 
-    expect(DEFAULT_WEB_THEME).toBe(CHRISTMAS_THEME_ID);
-    expect(resolveWebTheme(null)).toBe(CHRISTMAS_THEME_ID);
-    expect(resolveWebTheme(undefined)).toBe(CHRISTMAS_THEME_ID);
-    expect(resolveWebTheme('')).toBe(CHRISTMAS_THEME_ID);
+    expect(DEFAULT_WEB_THEME).toBe(SYSTEM_THEME_ID);
+    expect(resolveWebTheme(null)).toBe(SYSTEM_THEME_ID);
+    expect(resolveWebTheme(undefined)).toBe(SYSTEM_THEME_ID);
+    expect(resolveWebTheme('')).toBe(SYSTEM_THEME_ID);
+    expect(resolveWebTheme(CHRISTMAS_THEME_ID)).toBe(CHRISTMAS_THEME_ID);
     expect(resolveWebTheme('midnight')).toBe('midnight');
     expect(resolveWebTheme('emerald')).toBe('emerald');
+    expect(resolveEffectiveWebTheme(SYSTEM_THEME_ID, true)).toBe('midnight');
+    expect(resolveEffectiveWebTheme(SYSTEM_THEME_ID, false)).toBe('pastel');
+    expect(resolveEffectiveWebTheme(CHRISTMAS_THEME_ID, false)).toBe(CHRISTMAS_THEME_ID);
+    expect(resolveEffectiveWebTheme(CHRISTMAS_THEME_ID, true)).toBe(CHRISTMAS_THEME_ID);
+    expect(resolveEffectiveWebTheme('midnight', false)).toBe('midnight');
+    expect(resolveEffectiveWebTheme('emerald', true)).toBe('emerald');
 
     expect(todoPageRaw).toMatch(/useStoredValue\(['"]synx_theme['"]\)/);
     expect(todoPageRaw).toContain('resolveWebTheme(');

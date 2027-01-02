@@ -1,4 +1,9 @@
 const THEME_OPTIONS = [
+  {
+    id: 'system',
+    name: 'System',
+    bg: 'bg-gradient-to-br from-[#020617] from-50% to-amber-50 to-50% border-indigo-500/50',
+  },
   { id: 'midnight', name: 'Midnight Indigo', bg: 'bg-[#020617] border-indigo-500/50' },
   { id: 'emerald', name: 'Emerald Forest', bg: 'bg-emerald-950 border-emerald-500/50' },
   { id: 'sunset', name: 'Sunset Rose', bg: 'bg-stone-900 border-rose-500/50' },
