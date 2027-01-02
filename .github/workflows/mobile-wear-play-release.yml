@@ -1,0 +1,240 @@
+name: Mobile Wear OS Play Release
+
+# Manual-only workflow for Google Play Store releases of the sYnX Wear OS
+# companion (io.christran.synx on dedicated `wear:*` release tracks).
+# Builds a signed Wear OS Android App Bundle (`.aab`) with the
+# `wear-production` EAS profile (or submits an already-finished build ID) and
+# uploads it via EAS Submit.
+#
+# Does NOT invoke `eas-post-publish.yml`, never runs automatically on push to
+# `main`, and leaves `.github/workflows/mobile-wear-preview.yml` untouched.
+#
+# Required repository secrets:
+#   - EXPO_TOKEN: builds and submits Wear OS AABs on EAS
+#   - GOOGLE_PLAY_SERVICE_ACCOUNT_JSON_BASE64: base64-encoded Google Cloud service
+#     account JSON key with Google Play Android Developer API access (required when
+#     `skip_submit` is false; decoded transiently and deleted in `if: always()`)
+# Optional repository secrets:
+#   - GOOGLE_SERVICES_JSON_BASE64: decoded into mobile/google-services.json
+#     before building
+
+on:
+  workflow_dispatch:
+    inputs:
+      track:
+        description: Google Play Wear OS release track for AAB submissions
+        required: false
+        default: wear:internal
+        type: choice
+        options:
+          - wear:internal
+          - wear:alpha
+          - wear:production
+      release_status:
+        description: Google Play release status for AAB submissions
+        required: false
+        default: completed
+        type: choice
+        options:
+          - completed
+          - draft
+      skip_submit:
+        description: Build-only dry run (skip Google Play submission)
+        required: false
+        default: false
+        type: boolean
+      existing_build_id:
+        description: Optional finished wear-production EAS build ID to submit without rebuilding
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-wear-play-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build and submit Wear OS Play AAB
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --prefer-offline --no-audit --no-fund
+
+      - id: meta
+        name: Capture release commit and Wear OS version metadata
+        run: |
+          COMMIT_SHA="$(git rev-parse HEAD)"
+          echo "commit_sha=$COMMIT_SHA" >> "$GITHUB_OUTPUT"
+
+          node --input-type=module <<'EOF'
+          import fs from "node:fs";
+          import { parseWearAppVersion } from "./.github/scripts/mobile-eas-release-helpers.mjs";
+
+          const versionSource = fs.readFileSync("shared/wear-version.ts", "utf8");
+          const wearVersion = parseWearAppVersion(versionSource) ?? "";
+          console.log(`WEAR_APP_VERSION=${wearVersion || "<missing>"}`);
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, `wear_version=${wearVersion}\n`);
+          EOF
+
+      - id: validate_submit
+        name: Validate Wear OS Play submit configuration and secrets
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          GOOGLE_PLAY_SERVICE_ACCOUNT_JSON_BASE64: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON_BASE64 }}
+          PLAY_TRACK: ${{ inputs.track }}
+          PLAY_RELEASE_STATUS: ${{ inputs.release_status }}
+          SKIP_SUBMIT: ${{ inputs.skip_submit }}
+          EXISTING_BUILD_ID: ${{ inputs.existing_build_id }}
+        run: |
+          if [ -z "$EXPO_TOKEN" ]; then
+            echo "::error::EXPO_TOKEN secret is required to build or submit on EAS."
+            exit 1
+          fi
+
+          if [ "$SKIP_SUBMIT" != "true" ] && [ -z "$GOOGLE_PLAY_SERVICE_ACCOUNT_JSON_BASE64" ]; then
+            echo "::error::GOOGLE_PLAY_SERVICE_ACCOUNT_JSON_BASE64 secret is required unless skip_submit is true."
+            exit 1
+          fi
+
+          node --input-type=module <<'EOF'
+          import fs from "node:fs";
+          import { resolveWearPlaySubmitProfile } from "./.github/scripts/mobile-eas-release-helpers.mjs";
+
+          const skipSubmit = process.env.SKIP_SUBMIT === "true";
+          if (!skipSubmit) {
+            const rawB64 = process.env.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON_BASE64 ?? "";
+            try {
+              const decoded = Buffer.from(rawB64, "base64").toString("utf8");
+              JSON.parse(decoded);
+            } catch {
+              console.error("::error::GOOGLE_PLAY_SERVICE_ACCOUNT_JSON_BASE64 is not valid base64-encoded JSON.");
+              process.exit(1);
+            }
+          }
+
+          const existingBuildId = (process.env.EXISTING_BUILD_ID ?? "").trim();
+          if (existingBuildId && !/^[A-Za-z0-9-]+$/.test(existingBuildId)) {
+            console.error("::error::existing_build_id contains invalid characters; expected an EAS build ID (letters, digits, hyphens).");
+            process.exit(1);
+          }
+
+          const submitProfile = resolveWearPlaySubmitProfile({
+            track: process.env.PLAY_TRACK,
+            releaseStatus: process.env.PLAY_RELEASE_STATUS,
+          });
+          console.log(
+            `Validated Wear OS Play target: track=${process.env.PLAY_TRACK}, release_status=${process.env.PLAY_RELEASE_STATUS} -> profile=${submitProfile} (skip_submit=${skipSubmit})`
+          );
+          fs.appendFileSync(
+            process.env.GITHUB_OUTPUT,
+            `submit_profile=${submitProfile}\nexisting_build_id=${existingBuildId}\n`
+          );
+          EOF
+
+      - name: Prepare mobile build inputs
+        if: steps.validate_submit.outputs.existing_build_id == ''
+        env:
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          node mobile/scripts/sync-shared.js
+          node mobile/scripts/sync-version.js
+          node mobile/scripts/decode-google-services.js
+
+      - id: build_wear
+        name: Build Wear OS production AAB on EAS
+        if: steps.validate_submit.outputs.existing_build_id == ''
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          BUILD_RAW="$(cd mobile && npx --yes eas-cli build --platform android --profile wear-production --non-interactive --wait --json)"
+          BUILD_RAW="$BUILD_RAW" node --input-type=module <<'EOF'
+          import fs from "node:fs";
+          import { parseEasBuildOutput } from "./.github/scripts/mobile-eas-release-helpers.mjs";
+
+          const result = parseEasBuildOutput(process.env.BUILD_RAW);
+          console.log(`Completed EAS Wear OS production build ${result.buildId} (status=${result.status || "unknown"})`);
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, `build_id=${result.buildId}\n`);
+          EOF
+
+      - id: submit_play
+        name: Submit Wear OS AAB to Google Play via EAS Submit
+        if: inputs.skip_submit != true
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          GOOGLE_PLAY_SERVICE_ACCOUNT_JSON_BASE64: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON_BASE64 }}
+          BUILD_ID: ${{ steps.validate_submit.outputs.existing_build_id || steps.build_wear.outputs.build_id }}
+          SUBMIT_PROFILE: ${{ steps.validate_submit.outputs.submit_profile }}
+        run: |
+          if [ -z "$BUILD_ID" ]; then
+            echo "::error::No EAS build ID available to submit."
+            exit 1
+          fi
+
+          node --input-type=module <<'EOF'
+          import fs from "node:fs";
+
+          const outPath = "mobile/google-play-service-account.json";
+          const decoded = Buffer.from(
+            process.env.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON_BASE64 ?? "",
+            "base64"
+          );
+          fs.writeFileSync(outPath, decoded, { mode: 0o600 });
+          fs.chmodSync(outPath, 0o600);
+          EOF
+
+          cd mobile && npx --yes eas-cli submit --platform android --profile "$SUBMIT_PROFILE" --id "$BUILD_ID" --non-interactive
+
+      - name: Remove Google Play service account key
+        if: always()
+        run: rm -f mobile/google-play-service-account.json
+
+      - name: Write release summary
+        if: always()
+        env:
+          WEAR_VERSION: ${{ steps.meta.outputs.wear_version }}
+          COMMIT_SHA: ${{ steps.meta.outputs.commit_sha }}
+          EXISTING_BUILD_ID: ${{ steps.validate_submit.outputs.existing_build_id }}
+          BUILT_BUILD_ID: ${{ steps.build_wear.outputs.build_id }}
+          PLAY_TRACK: ${{ inputs.track }}
+          PLAY_RELEASE_STATUS: ${{ inputs.release_status }}
+          SKIP_SUBMIT: ${{ inputs.skip_submit }}
+          SUBMIT_PROFILE: ${{ steps.validate_submit.outputs.submit_profile }}
+        run: |
+          BUILD_ID="${EXISTING_BUILD_ID:-$BUILT_BUILD_ID}"
+          {
+            echo "## Mobile Wear OS Play Release"
+            echo ""
+            echo "- **WEAR_APP_VERSION:** \`${WEAR_VERSION:-unknown}\`"
+            if [ -n "$COMMIT_SHA" ]; then
+              echo "- **Commit:** \`$COMMIT_SHA\`"
+            fi
+            if [ -n "$BUILD_ID" ]; then
+              if [ -n "$EXISTING_BUILD_ID" ]; then
+                echo "- **EAS build ID:** \`$BUILD_ID\` (reused existing build)"
+              else
+                echo "- **EAS build ID:** \`$BUILD_ID\`"
+              fi
+            else
+              echo "- **EAS build ID:** \`unavailable\`"
+            fi
+            echo "- **Track:** \`${PLAY_TRACK:-unknown}\`"
+            echo "- **Release status:** \`${PLAY_RELEASE_STATUS:-unknown}\`"
+            echo "- **Submit profile:** \`${SUBMIT_PROFILE:-unknown}\`"
+            if [ "$SKIP_SUBMIT" = "true" ]; then
+              echo "- **Submitted:** no (\`skip_submit=true\`)"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
