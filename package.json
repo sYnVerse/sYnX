@@ -27,7 +27,7 @@
     "preview": "npm run build && wrangler dev --config web/build/server/wrangler.json --persist-to backend/.wrangler/state",
     "start": "wrangler dev --config web/build/server/wrangler.json --persist-to backend/.wrangler/state",
     "test": "vitest",
-    "test:e2e": "npm run build && playwright test -c e2e/playwright.config.ts",
+    "test:e2e": "VITE_SENTRY_ENVIRONMENT=e2e npm run build && playwright test -c e2e/playwright.config.ts",
     "test:mobile": "vitest run test/mobile- test/android- test/widget- test/post-build-comment test/changelog-order test/category-tag-emoji test/phone-carriers test/task-progress",
     "typecheck": "npm --workspace=web run typecheck && npm --workspace=backend run typecheck && tsc --noEmit",
     "typecheck:mobile-tests": "tsc -p test/tsconfig.mobile.json"

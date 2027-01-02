@@ -9,6 +9,7 @@ import {
 declare const SYNX_SENTRY_RELEASE: string | undefined;
 
 type SentryEnv = Env & {
+  ALLOW_DEV_TEST_AUTH?: string;
   SENTRY_DSN?: string;
   SENTRY_ENVIRONMENT?: string;
   SENTRY_RELEASE?: string;
@@ -94,8 +95,17 @@ export function createTracesSampler(environment: string) {
   };
 }
 
+export function resolveServerSentryEnvironment(
+  env: Pick<SentryEnv, 'SENTRY_ENVIRONMENT' | 'ALLOW_DEV_TEST_AUTH'>,
+): string {
+  const explicit = env.SENTRY_ENVIRONMENT?.trim();
+  if (explicit) return explicit;
+  if (env.ALLOW_DEV_TEST_AUTH === 'true') return 'e2e';
+  return 'production';
+}
+
 export default Sentry.defineCloudflareOptions((env: SentryEnv) => {
-  const environment = env.SENTRY_ENVIRONMENT || 'production';
+  const environment = resolveServerSentryEnvironment(env);
   const release = resolveServerSentryRelease(env);
 
   return {

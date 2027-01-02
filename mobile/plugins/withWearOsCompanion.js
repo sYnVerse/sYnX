@@ -17,7 +17,7 @@ const WEAR_PROJECT_DIR = '../wear';
 const WEAR_PLAY_SERVICES_DEP = 'com.google.android.gms:play-services-wearable:20.0.1';
 const WEAR_COMPOSE_PLUGIN_ID =
   'org.jetbrains.kotlin.plugin.compose:org.jetbrains.kotlin.plugin.compose.gradle.plugin';
-const WEAR_FALLBACK_KOTLIN_VERSION = '2.2.0';
+const WEAR_FALLBACK_KOTLIN_VERSION = '2.3.21';
 const WEAR_WAKE_LOCK_PERMISSION = 'android.permission.WAKE_LOCK';
 
 const SETTINGS_INCLUDE_MARKER = "include ':wear'";
@@ -65,9 +65,9 @@ function applyProjectBuildGradle(contents) {
     return contents;
   }
 
-  const classpathLine = `        classpath("${WEAR_COMPOSE_PLUGIN_ID}:\${findProperty('kotlinVersion') ?: '${WEAR_FALLBACK_KOTLIN_VERSION}'}")`;
+  const classpathLine = `        classpath("${WEAR_COMPOSE_PLUGIN_ID}:\${findProperty('android.kotlinVersion') ?: findProperty('kotlinVersion') ?: '${WEAR_FALLBACK_KOTLIN_VERSION}'}")`;
   const kotlinClasspathRegex =
-    /(^\s*classpath\s*\(?['"]org\.jetbrains\.kotlin:kotlin-gradle-plugin[^\n]*$)/m;
+    /(^\s*classpath\s*\(?[^\n]*org\.jetbrains\.kotlin:kotlin-gradle-plugin[^\n]*$)/m;
   if (kotlinClasspathRegex.test(contents)) {
     return contents.replace(kotlinClasspathRegex, `$1\n${classpathLine}`);
   }

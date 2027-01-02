@@ -29,7 +29,7 @@ const mocks = vi.hoisted(() => {
     DEFAULT_ACTION_IDENTIFIER: 'expo.modules.notifications.actions.DEFAULT',
     setNotificationHandler: vi.fn(),
     setNotificationChannelAsync: vi.fn(async () => ({})),
-    setNotificationCategoryAsync: vi.fn(async () => ({})),
+    setNotificationCategoriesAsync: vi.fn(async () => {}),
     getPermissionsAsync: vi.fn(async () => ({ status: 'granted', canAskAgain: true })),
     scheduleNotificationAsync: vi.fn<
       (input: {
@@ -268,44 +268,47 @@ describe('mobile reminder notification Complete & Snooze actions (#110)', () => 
     vi.restoreAllMocks();
   });
 
-  it('registers the reminder category with Complete and Snooze non-foreground actions', async () => {
+  it('registers reminder and subtask categories via setNotificationCategoriesAsync', async () => {
     await ensureReminderNotificationCategory();
 
-    expect(mocks.notifications.setNotificationCategoryAsync).toHaveBeenCalledWith(
-      REMINDER_NOTIFICATION_CATEGORY,
-      [
-        {
-          identifier: REMINDER_ACTION_COMPLETE,
-          buttonTitle: 'Complete',
-          options: { opensAppToForeground: false, isAuthenticationRequired: false },
-        },
-        {
-          identifier: REMINDER_ACTION_SNOOZE,
-          buttonTitle: 'Snooze',
-          options: { opensAppToForeground: false, isAuthenticationRequired: false },
-        },
-      ],
-    );
-    expect(mocks.notifications.setNotificationCategoryAsync).toHaveBeenCalledWith(
-      SUBTASK_CONFIRM_NOTIFICATION_CATEGORY,
-      [
-        {
-          identifier: REMINDER_ACTION_COMPLETE_ALL,
-          buttonTitle: 'Complete all',
-          options: { opensAppToForeground: false, isAuthenticationRequired: false },
-        },
-        {
-          identifier: REMINDER_ACTION_COMPLETE_PARENT_ONLY,
-          buttonTitle: 'Keep subtasks',
-          options: { opensAppToForeground: false, isAuthenticationRequired: false },
-        },
-        {
-          identifier: REMINDER_ACTION_CANCEL_SUBTASK_PROMPT,
-          buttonTitle: 'Cancel',
-          options: { opensAppToForeground: false, isAuthenticationRequired: false },
-        },
-      ],
-    );
+    expect(mocks.notifications.setNotificationCategoriesAsync).toHaveBeenCalledTimes(1);
+    expect(mocks.notifications.setNotificationCategoriesAsync).toHaveBeenCalledWith([
+      {
+        identifier: REMINDER_NOTIFICATION_CATEGORY,
+        actions: [
+          {
+            identifier: REMINDER_ACTION_COMPLETE,
+            buttonTitle: 'Complete',
+            options: { opensAppToForeground: false, isAuthenticationRequired: false },
+          },
+          {
+            identifier: REMINDER_ACTION_SNOOZE,
+            buttonTitle: 'Snooze',
+            options: { opensAppToForeground: false, isAuthenticationRequired: false },
+          },
+        ],
+      },
+      {
+        identifier: SUBTASK_CONFIRM_NOTIFICATION_CATEGORY,
+        actions: [
+          {
+            identifier: REMINDER_ACTION_COMPLETE_ALL,
+            buttonTitle: 'Complete all',
+            options: { opensAppToForeground: false, isAuthenticationRequired: false },
+          },
+          {
+            identifier: REMINDER_ACTION_COMPLETE_PARENT_ONLY,
+            buttonTitle: 'Keep subtasks',
+            options: { opensAppToForeground: false, isAuthenticationRequired: false },
+          },
+          {
+            identifier: REMINDER_ACTION_CANCEL_SUBTASK_PROMPT,
+            buttonTitle: 'Cancel',
+            options: { opensAppToForeground: false, isAuthenticationRequired: false },
+          },
+        ],
+      },
+    ]);
   });
 
   it('extracts action payloads from both interactive NotificationResponse and Android dataString bundles', () => {

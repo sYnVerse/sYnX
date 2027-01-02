@@ -11,7 +11,12 @@ import {
 } from 'lucide-react-native';
 import { useTheme } from '../../context/ThemeContext';
 import { useToast } from '../../context/ToastContext';
-import { checkForUpdate, formatShortId, type UpdateState } from '../../services/updates';
+import {
+  checkForUpdate,
+  formatShortId,
+  readUpdateLogDiagnostics,
+  type UpdateState,
+} from '../../services/updates';
 import {
   refreshWidgetsWithDiagnostics,
   type WidgetDiagnosticsReport,
@@ -291,23 +296,27 @@ export const AboutSettingsSection: React.FC<AboutSettingsSectionProps> = ({
             },
           ]}
           onPress={() => {
-            const diagText = formatAppDiagnostics({
-              appVersion: MOBILE_APP_VERSION,
-              nativeAppVersion: updateState.nativeAppVersion,
-              nativeBuildVersion: updateState.nativeBuildVersion,
-              channel: updateState.channel,
-              runtimeVersion: updateState.runtimeVersion,
-              isEmbeddedLaunch: updateState.isEmbeddedLaunch,
-              updateId: updateState.updateId,
-              isEmergencyLaunch: updateState.isEmergencyLaunch,
-              device: getDeviceDiagnostics(),
-            });
-            void copyToClipboard(diagText, {
-              label: 'Diagnostics',
-              hapticsEnabled,
-              showSuccess,
-              showError,
-            });
+            void (async () => {
+              const updateLogs = await readUpdateLogDiagnostics();
+              const diagText = formatAppDiagnostics({
+                appVersion: MOBILE_APP_VERSION,
+                nativeAppVersion: updateState.nativeAppVersion,
+                nativeBuildVersion: updateState.nativeBuildVersion,
+                channel: updateState.channel,
+                runtimeVersion: updateState.runtimeVersion,
+                isEmbeddedLaunch: updateState.isEmbeddedLaunch,
+                updateId: updateState.updateId,
+                isEmergencyLaunch: updateState.isEmergencyLaunch,
+                device: getDeviceDiagnostics(),
+                updateLogs,
+              });
+              await copyToClipboard(diagText, {
+                label: 'Diagnostics',
+                hapticsEnabled,
+                showSuccess,
+                showError,
+              });
+            })();
           }}
           accessibilityRole="button"
           accessibilityLabel="Copy diagnostics"

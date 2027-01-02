@@ -46,6 +46,12 @@
   semanticCommits: 'enabled',
   semanticCommitType: 'chore',
 
+  // Android/Wear OS Gradle dependencies (mobile/wear/build.gradle.kts,
+  // mobile/modules/synx-wear/android/build.gradle) are managed manually
+  // alongside Expo SDK upgrades.
+  gradle: { enabled: false },
+  'gradle-wrapper': { enabled: false },
+
   packageRules: [
     // --- Safety locks --------------------------------------------------------
     {
@@ -54,7 +60,7 @@
       enabled: false,
     },
     {
-      description: "Lock Expo SDK 58-managed packages in mobile/. Update these only during a manual SDK upgrade with `npx expo install`. Includes packages from this SDK's bundledNativeModules list plus expo / @expo / eslint-config-expo / jest-expo patterns. react-native-calendars and other non-bundled JS libraries stay eligible.",
+      description: "Lock Expo SDK 59-managed packages in mobile/. Update these only during a manual SDK upgrade with `npx expo install`. Includes packages from this SDK's bundledNativeModules list plus expo / @expo / eslint-config-expo / jest-expo patterns. react-native-calendars and other non-bundled JS libraries stay eligible.",
       matchFileNames: ['mobile/**'],
       matchPackageNames: [
         '@babel/core',

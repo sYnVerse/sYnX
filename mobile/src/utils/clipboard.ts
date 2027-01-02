@@ -52,6 +52,12 @@ export interface DeviceDiagnostics {
   osVersion?: string | null;
 }
 
+export interface AppDiagnosticsUpdateLogEntry {
+  level: string;
+  code: string;
+  key?: string;
+}
+
 export interface AppDiagnosticsInput {
   appVersion: string;
   nativeAppVersion?: string | null;
@@ -62,6 +68,7 @@ export interface AppDiagnosticsInput {
   updateId?: string | null;
   isEmergencyLaunch?: boolean;
   device?: DeviceDiagnostics;
+  updateLogs?: AppDiagnosticsUpdateLogEntry[];
 }
 
 function cleanDiagPart(value?: string | null): string | null {
@@ -82,6 +89,18 @@ export function getDeviceDiagnostics(): DeviceDiagnostics {
   } catch {
     return {};
   }
+}
+
+function formatUpdateLogsLine(updateLogs?: AppDiagnosticsUpdateLogEntry[]): string | null {
+  if (!updateLogs || updateLogs.length === 0) return null;
+  const formatted = updateLogs
+    .map((entry) =>
+      entry.key
+        ? `[${entry.level}] ${entry.code} (${entry.key})`
+        : `[${entry.level}] ${entry.code}`,
+    )
+    .join(', ');
+  return `Update Logs: ${formatted}`;
 }
 
 export function formatAppDiagnostics(input: AppDiagnosticsInput): string {
@@ -129,6 +148,11 @@ export function formatAppDiagnostics(input: AppDiagnosticsInput): string {
     lines.push(`Device: ${hardware}`);
   } else if (os) {
     lines.push(`Device: ${os}`);
+  }
+
+  const updateLogsLine = formatUpdateLogsLine(input.updateLogs);
+  if (updateLogsLine) {
+    lines.push(updateLogsLine);
   }
 
   return lines.join('\n');
