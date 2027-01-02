@@ -3,6 +3,7 @@ import {
   addTask,
   createTestUser,
   getSameDayReminderLocal,
+  selectSidebarList,
   signInAs,
   suppressWhatsNew,
   waitForHydration,
@@ -39,9 +40,10 @@ test.describe('v7.2.0 Guest Mode UX (#393–#398)', () => {
     await page.locator('#create-list-name').fill('Target List');
     await page.getByRole('button', { name: 'Create List', exact: true }).click();
     await expect(page.locator('aside').getByText('Target List')).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('Target List');
 
     // Switch back to the default list and add a task
-    await page.locator('aside nav').getByText('My Tasks').first().click();
+    await selectSidebarList(page, 'My Tasks');
     await addTask(page, 'Portable Task');
 
     // 3. #396 Move task between two guest lists via task edit modal

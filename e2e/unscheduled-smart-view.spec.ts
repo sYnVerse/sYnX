@@ -3,6 +3,7 @@ import {
   addTask,
   createTestUser,
   gotoGuestList,
+  selectSidebarList,
   signInAs,
   suppressWhatsNew,
   waitForHydration,
@@ -37,8 +38,8 @@ test.describe('Unscheduled Smart View, Inline Subtasks, and Subtask Prompt Parit
     await page.getByRole('button', { name: 'Create New List' }).click();
     await page.locator('#create-list-name').fill('Errands');
     await page.getByRole('button', { name: 'Create List', exact: true }).click();
-    await expect(page.locator('aside').getByText('Errands')).toBeVisible();
-    await page.locator('aside nav').getByText('Errands').first().click();
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('Errands');
+    await selectSidebarList(page, 'Errands');
     await addTask(page, 'Buy printer paper');
 
     // 3. Open Unscheduled Smart View from Sidebar
