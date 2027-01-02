@@ -6,6 +6,25 @@ export { MOBILE_APP_VERSION, MOBILE_VERSION };
 export const MOBILE_CHANGELOG: ReleaseNote[] = [
   {
     version: MOBILE_VERSION,
+    date: '2027-01-02',
+    title: "What's new?",
+    changes: [
+      {
+        type: 'NEW',
+        text: 'Added 100% on-device AI task assistance on supported devices (natural-language task capture, one-tap subtask breakdown, smart list suggestions, photo/receipt scanning to tasks, and local today/overdue digests) with automatic fallback when unsupported.',
+      },
+      {
+        type: 'IMPR',
+        text: 'Upgraded to Expo SDK 59 and React Native 0.89 with adaptive Android widget layouts, native splash exit animations, and structured update diagnostics in Settings -> About.',
+      },
+      {
+        type: 'IMPR',
+        text: 'Switched the default theme from Christmas ("Winter Night") back to System while keeping Christmas selectable in Appearance settings.',
+      },
+    ],
+  },
+  {
+    version: 'v5.11.3',
     date: '2027-01-01',
     title: "What's new?",
     changes: [

@@ -5,7 +5,7 @@ export const WEB_VERSION = 'v7.10.0';
 export const WEB_CHANGELOG: ReleaseNote[] = [
   {
     version: WEB_VERSION,
-    date: '2027-01-01',
+    date: '2027-01-02',
     title: "What's new?",
     changes: [
       {
@@ -15,6 +15,10 @@ export const WEB_CHANGELOG: ReleaseNote[] = [
       {
         type: 'NEW',
         text: 'Guest Mode completion history and active timers now carry over when importing guest lists on sign-in, with deduplication on retries.',
+      },
+      {
+        type: 'NEW',
+        text: 'Added a new System theme option in Appearance settings that automatically follows your OS light/dark preference (Pastel / Midnight Indigo) and replaces Christmas as the default theme while keeping Christmas selectable.',
       },
       {
         type: 'FIX',
