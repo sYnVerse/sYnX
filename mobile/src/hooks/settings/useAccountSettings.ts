@@ -20,6 +20,7 @@ import {
   getAppLockEnabled,
   setAppLockEnabled,
   subscribeAppLockEnabled,
+  type AppLockAuthMethod,
 } from '../../services/appLock';
 import { getErrorMessage } from '../../utils/feedback';
 import { showAppAlert } from '../../utils/appAlert';
@@ -114,6 +115,128 @@ function useHydrateAccountSettings(input: {
   ]);
 }
 
+const APP_LOCK_UNAVAILABLE_FALLBACK =
+  'Set up biometrics or a device screen lock (PIN/pattern) in your device settings to enable App Lock.';
+
+async function performAppLockToggle(params: {
+  nextEnabled: boolean;
+  setAvailable: (v: boolean) => void;
+  setAuthMethod: (v: AppLockAuthMethod) => void;
+  setUnavailableReason: (v: string | undefined) => void;
+  setEnabled: (v: boolean) => void;
+  showError: (msg: string) => void;
+  showSuccess: (msg: string) => void;
+  triggerImpact: () => void;
+}): Promise<void> {
+  const {
+    nextEnabled,
+    setAvailable,
+    setAuthMethod,
+    setUnavailableReason,
+    setEnabled,
+    showError,
+    showSuccess,
+    triggerImpact,
+  } = params;
+
+  if (nextEnabled) {
+    const availability = await getAppLockAvailability();
+    setAvailable(availability.available);
+    setAuthMethod(availability.authMethod);
+    setUnavailableReason(availability.reason);
+    if (!availability.available) {
+      showError(availability.reason || APP_LOCK_UNAVAILABLE_FALLBACK);
+      return;
+    }
+  }
+
+  const auth = await authenticateAppLock(
+    nextEnabled ? 'Confirm to enable App Lock' : 'Confirm to disable App Lock',
+    { intent: nextEnabled ? 'enable' : 'disable' },
+  );
+  if (!auth.success) {
+    if (!auth.cancelled) showError(auth.error || 'Authentication failed');
+    return;
+  }
+
+  await setAppLockEnabled(nextEnabled);
+  setEnabled(nextEnabled);
+  triggerImpact();
+  showSuccess(nextEnabled ? 'App Lock enabled' : 'App Lock disabled');
+}
+
+function useAppLockSettingsState(input: {
+  showError: (msg: string) => void;
+  showSuccess: (msg: string) => void;
+  triggerImpact: () => void;
+}) {
+  const { showError, showSuccess, triggerImpact } = input;
+  const [appLockEnabled, setAppLockEnabledState] = useState(false);
+  const [appLockBusy, setAppLockBusy] = useState(false);
+  const [appLockAvailable, setAppLockAvailable] = useState(true);
+  const [appLockAuthMethod, setAppLockAuthMethod] = useState<AppLockAuthMethod>(
+    'biometrics_or_device_credentials',
+  );
+  const [appLockUnavailableReason, setAppLockUnavailableReason] = useState<string | undefined>(
+    undefined,
+  );
+
+  useEffect(() => {
+    let active = true;
+    getAppLockEnabled()
+      .then((enabled) => {
+        if (active) setAppLockEnabledState(enabled);
+      })
+      .catch(() => {});
+    getAppLockAvailability()
+      .then((availability) => {
+        if (!active) return;
+        setAppLockAvailable(availability.available);
+        setAppLockAuthMethod(availability.authMethod);
+        setAppLockUnavailableReason(availability.reason);
+      })
+      .catch(() => {});
+    const unsubscribe = subscribeAppLockEnabled(setAppLockEnabledState);
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, []);
+
+  const handleToggleAppLock = useCallback(
+    async (nextEnabled: boolean) => {
+      if (appLockBusy) return;
+      setAppLockBusy(true);
+      try {
+        await performAppLockToggle({
+          nextEnabled,
+          setAvailable: setAppLockAvailable,
+          setAuthMethod: setAppLockAuthMethod,
+          setUnavailableReason: setAppLockUnavailableReason,
+          setEnabled: setAppLockEnabledState,
+          showError,
+          showSuccess,
+          triggerImpact,
+        });
+      } catch (e: unknown) {
+        showError(getErrorMessage(e, "Couldn't update App Lock"));
+      } finally {
+        setAppLockBusy(false);
+      }
+    },
+    [appLockBusy, showError, showSuccess, triggerImpact],
+  );
+
+  return {
+    appLockEnabled,
+    appLockBusy,
+    appLockAvailable,
+    appLockAuthMethod,
+    appLockUnavailableReason,
+    handleToggleAppLock,
+  };
+}
+
 export function useAccountSettings({
   initialAccount,
   accountLoaded,
@@ -142,12 +265,14 @@ export function useAccountSettings({
   const deviceTimeZone = getLocalTimeZone();
 
   const [switchingUserId, setSwitchingUserId] = useState<string | null>(null);
-  const [appLockEnabled, setAppLockEnabledState] = useState(false);
-  const [appLockBusy, setAppLockBusy] = useState(false);
-  const [appLockAvailable, setAppLockAvailable] = useState(true);
-  const [appLockUnavailableReason, setAppLockUnavailableReason] = useState<string | undefined>(
-    undefined,
-  );
+  const {
+    appLockEnabled,
+    appLockBusy,
+    appLockAvailable,
+    appLockAuthMethod,
+    appLockUnavailableReason,
+    handleToggleAppLock,
+  } = useAppLockSettingsState({ showError, showSuccess, triggerImpact });
 
   const hydrated = useRef(accountLoaded);
   const latestSavedDisplayName = useRef(initialAccount.displayName);
@@ -167,27 +292,6 @@ export function useAccountSettings({
   });
 
   useEffect(() => subscribeHomeTimeZone(setHomeTimeZoneState), []);
-
-  useEffect(() => {
-    let active = true;
-    getAppLockEnabled()
-      .then((enabled) => {
-        if (active) setAppLockEnabledState(enabled);
-      })
-      .catch(() => {});
-    getAppLockAvailability()
-      .then((availability) => {
-        if (!active) return;
-        setAppLockAvailable(availability.available);
-        setAppLockUnavailableReason(availability.reason);
-      })
-      .catch(() => {});
-    const unsubscribe = subscribeAppLockEnabled(setAppLockEnabledState);
-    return () => {
-      active = false;
-      unsubscribe();
-    };
-  }, []);
 
   // Answered here or in the one-time prompt: hide the offer and show a saved name.
   useEffect(
@@ -380,47 +484,6 @@ export function useAccountSettings({
     });
   }, [logoutAll, triggerImpact]);
 
-  const handleToggleAppLock = useCallback(
-    async (nextEnabled: boolean) => {
-      if (appLockBusy) return;
-      setAppLockBusy(true);
-      try {
-        if (nextEnabled) {
-          const availability = await getAppLockAvailability();
-          setAppLockAvailable(availability.available);
-          setAppLockUnavailableReason(availability.reason);
-          if (!availability.available) {
-            showError(
-              availability.reason ||
-                'Set up biometrics or a device screen lock (PIN/pattern) in your device settings to enable App Lock.',
-            );
-            return;
-          }
-        }
-
-        const auth = await authenticateAppLock(
-          nextEnabled ? 'Confirm to enable App Lock' : 'Confirm to disable App Lock',
-        );
-        if (!auth.success) {
-          if (!auth.cancelled) {
-            showError(auth.error || 'Authentication failed');
-          }
-          return;
-        }
-
-        await setAppLockEnabled(nextEnabled);
-        setAppLockEnabledState(nextEnabled);
-        triggerImpact();
-        showSuccess(nextEnabled ? 'App Lock enabled' : 'App Lock disabled');
-      } catch (e: unknown) {
-        showError(getErrorMessage(e, "Couldn't update App Lock"));
-      } finally {
-        setAppLockBusy(false);
-      }
-    },
-    [appLockBusy, showError, showSuccess, triggerImpact],
-  );
-
   const accountInitials = computeAccountInitials(displayName, user?.email);
 
   return {
@@ -448,6 +511,7 @@ export function useAccountSettings({
     appLockEnabled,
     appLockBusy,
     appLockAvailable,
+    appLockAuthMethod,
     appLockUnavailableReason,
     handleToggleAppLock,
   };

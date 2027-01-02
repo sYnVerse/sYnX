@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => {
     canUseBiometricAuthentication: vi.fn(() => false),
     setItemAsync: vi.fn(async () => {}),
     getItemAsync: vi.fn(async () => 'secret-value'),
+    deleteItemAsync: vi.fn(async () => {}),
   };
   const updates = {
     UpdatesLogEntryCode: { NONE: 'None', UPDATE_SERVER_UNREACHABLE: 'UpdateServerUnreachable' },
@@ -203,9 +204,13 @@ vi.mock('../node_modules/expo-calendar', () => ({
 
 import {
   buildDeviceCredentialSecureStoreOptions,
+  classifySecureStoreAuthError,
+  deleteProtectedItemAsync,
   getProtectedItemAsync,
+  getProtectedItemWithResultAsync,
   getSecureStoreAuthCapability,
   setProtectedItemAsync,
+  setProtectedItemWithResultAsync,
 } from '../mobile/src/services/secureStoreAuth';
 import { readUpdateLogDiagnostics } from '../mobile/src/services/updates';
 import { formatAppDiagnostics } from '../mobile/src/utils/clipboard';
@@ -259,6 +264,54 @@ describe('expo-secure-store deviceCredentials wrapper (SDK 59)', () => {
     expect(await setProtectedItemAsync('tok', 'abc')).toBe(false);
     expect(await getProtectedItemAsync('tok')).toBeNull();
     expect(mocks.secureStore.setItemAsync).not.toHaveBeenCalled();
+  });
+
+  it('classifies cancellation, lockout, key invalidation, and generic errors', () => {
+    expect(classifySecureStoreAuthError(new Error('User canceled the authentication'))).toEqual({
+      kind: 'cancelled',
+      message: 'User canceled the authentication',
+    });
+    expect(classifySecureStoreAuthError(new Error('Too many attempts. Try again later.'))).toEqual({
+      kind: 'lockout',
+      message: 'Too many attempts. Try again later.',
+    });
+    expect(
+      classifySecureStoreAuthError(new Error('KeyPermanentlyInvalidatedException: key changed')),
+    ).toEqual({
+      kind: 'invalidated',
+      message: 'KeyPermanentlyInvalidatedException: key changed',
+    });
+    expect(classifySecureStoreAuthError(new Error('Unexpected keystore failure'))).toEqual({
+      kind: 'error',
+      message: 'Unexpected keystore failure',
+    });
+  });
+
+  it('reports classified outcomes for protected reads/writes and supports deletion', async () => {
+    mocks.secureStore.setItemAsync.mockRejectedValueOnce(new Error('User canceled the operation.'));
+    expect(await setProtectedItemWithResultAsync('tok', 'abc')).toEqual({
+      ok: false,
+      kind: 'cancelled',
+      message: 'User canceled the operation.',
+    });
+
+    mocks.secureStore.getItemAsync.mockRejectedValueOnce(
+      new Error('KeyPermanentlyInvalidatedException'),
+    );
+    expect(await getProtectedItemWithResultAsync('tok')).toEqual({
+      ok: false,
+      kind: 'invalidated',
+      message: 'KeyPermanentlyInvalidatedException',
+    });
+
+    expect(await deleteProtectedItemAsync('tok', { keychainService: 'synx' })).toBe(true);
+    expect(mocks.secureStore.deleteItemAsync).toHaveBeenCalledWith('tok', {
+      requireAuthentication: 'deviceCredentials',
+      keychainService: 'synx',
+    });
+
+    mocks.secureStore.isAvailableAsync.mockResolvedValueOnce(false);
+    expect(await deleteProtectedItemAsync('tok')).toBe(false);
   });
 });
 

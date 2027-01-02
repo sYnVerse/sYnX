@@ -15,16 +15,20 @@ import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import {
   authenticateAppLock,
+  getAppLockAvailability,
   getAppLockEnabled,
+  getAppLockGateSubtitle,
   isAppLockPaused,
   shouldLockOnForeground,
   subscribeAppLockEnabled,
+  type AppLockAuthMethod,
 } from '../services/appLock';
 import { spacing, typography } from '../theme/theme';
 
 export interface AppLockTestState {
   locked: boolean;
   error?: string | null;
+  authMethod?: AppLockAuthMethod;
   onUnlock?: () => void;
 }
 
@@ -33,47 +37,15 @@ interface AppLockGateProps {
   testState?: AppLockTestState;
 }
 
-/**
- * Full-screen, non-dismissable biometric/device-credential lock overlay.
- */
-export const AppLockGate: React.FC<AppLockGateProps> = ({ testState }) => {
-  const { user, token, isLoading } = useAuth();
-  const { theme, hapticsEnabled } = useTheme();
-  const isAuthenticated = Boolean(token || user);
-
+function useAppLockPreferenceAndMethod(
+  testState: AppLockTestState | undefined,
+  onDisabled: () => void,
+) {
   const [appLockEnabled, setAppLockEnabled] = useState(false);
   const [appLockLoaded, setAppLockLoaded] = useState(false);
-  const [isLocked, setIsLocked] = useState(false);
-  const [isAuthenticating, setIsAuthenticating] = useState(false);
-  const [authError, setAuthError] = useState<string | null>(null);
-
-  const backgroundedAtRef = useRef<number | null>(null);
-  const isAuthenticatingRef = useRef(false);
-  const coldLaunchHandledRef = useRef(false);
-
-  const promptUnlock = useCallback(async () => {
-    if (testState) {
-      testState.onUnlock?.();
-      return;
-    }
-    if (isAuthenticatingRef.current) return;
-
-    isAuthenticatingRef.current = true;
-    setIsAuthenticating(true);
-    setAuthError(null);
-    try {
-      const result = await authenticateAppLock('Unlock sYnX');
-      if (result.success) {
-        setIsLocked(false);
-        setAuthError(null);
-      } else {
-        setAuthError(result.error || 'Authentication cancelled');
-      }
-    } finally {
-      isAuthenticatingRef.current = false;
-      setIsAuthenticating(false);
-    }
-  }, [testState]);
+  const [appLockAuthMethod, setAppLockAuthMethod] = useState<AppLockAuthMethod | undefined>(
+    undefined,
+  );
 
   useEffect(() => {
     if (testState) return undefined;
@@ -91,18 +63,75 @@ export const AppLockGate: React.FC<AppLockGateProps> = ({ testState }) => {
         setAppLockLoaded(true);
       });
 
+    getAppLockAvailability()
+      .then((availability) => {
+        if (!active) return;
+        setAppLockAuthMethod(availability.authMethod);
+      })
+      .catch(() => {});
+
     const unsubscribe = subscribeAppLockEnabled((enabled) => {
       setAppLockEnabled(enabled);
-      if (!enabled) {
-        setIsLocked(false);
-        setAuthError(null);
-      }
+      if (!enabled) onDisabled();
     });
 
     return () => {
       active = false;
       unsubscribe();
     };
+  }, [onDisabled, testState]);
+
+  return { appLockEnabled, appLockLoaded, appLockAuthMethod };
+}
+
+/**
+ * Full-screen, non-dismissable biometric/device-credential lock overlay.
+ */
+export const AppLockGate: React.FC<AppLockGateProps> = ({ testState }) => {
+  const { user, token, isLoading } = useAuth();
+  const { theme, hapticsEnabled } = useTheme();
+  const isAuthenticated = Boolean(token || user);
+
+  const [isLocked, setIsLocked] = useState(false);
+  const [isAuthenticating, setIsAuthenticating] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+
+  const backgroundedAtRef = useRef<number | null>(null);
+  const isAuthenticatingRef = useRef(false);
+  const coldLaunchHandledRef = useRef(false);
+
+  const handleDisabled = useCallback(() => {
+    setIsLocked(false);
+    setAuthError(null);
+  }, []);
+
+  const { appLockEnabled, appLockLoaded, appLockAuthMethod } = useAppLockPreferenceAndMethod(
+    testState,
+    handleDisabled,
+  );
+
+  const promptUnlock = useCallback(async () => {
+    if (testState) {
+      testState.onUnlock?.();
+      return;
+    }
+    if (isAuthenticatingRef.current) return;
+
+    isAuthenticatingRef.current = true;
+    setIsAuthenticating(true);
+    setAuthError(null);
+    try {
+      const result = await authenticateAppLock('Unlock sYnX', { intent: 'unlock' });
+      if (result.success) {
+        setIsLocked(false);
+        setAuthError(null);
+      } else {
+        setAuthError(result.error || 'Authentication cancelled');
+      }
+    } finally {
+      isAuthenticatingRef.current = false;
+      setIsAuthenticating(false);
+    }
   }, [testState]);
 
   useEffect(() => {
@@ -169,6 +198,7 @@ export const AppLockGate: React.FC<AppLockGateProps> = ({ testState }) => {
     ? testState.locked
     : isLocked && isAuthenticated && appLockEnabled;
   const effectiveError = testState ? (testState.error ?? null) : authError;
+  const effectiveAuthMethod = testState ? testState.authMethod : appLockAuthMethod;
 
   if (!effectiveLocked) {
     return null;
@@ -201,7 +231,7 @@ export const AppLockGate: React.FC<AppLockGateProps> = ({ testState }) => {
         </View>
         <Text style={[styles.title, { color: theme.textPrimary }]}>sYnX is locked</Text>
         <Text style={[styles.subtitle, { color: theme.textSecondary }]}>
-          Authenticate to access your tasks
+          {getAppLockGateSubtitle(effectiveAuthMethod)}
         </Text>
         {effectiveError ? (
           <Text style={[styles.errorText, { color: theme.danger }]} testID="app-lock-error">
