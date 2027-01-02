@@ -103,6 +103,13 @@
         "releaseStatus": "completed"
       }
     },
+    "wear-play-internal-draft": {
+      "android": {
+        "serviceAccountKeyPath": "./google-play-service-account.json",
+        "track": "wear:internal",
+        "releaseStatus": "draft"
+      }
+    },
     "wear-play-closed": {
       "android": {
         "serviceAccountKeyPath": "./google-play-service-account.json",
@@ -110,11 +117,25 @@
         "releaseStatus": "completed"
       }
     },
+    "wear-play-closed-draft": {
+      "android": {
+        "serviceAccountKeyPath": "./google-play-service-account.json",
+        "track": "wear:alpha",
+        "releaseStatus": "draft"
+      }
+    },
     "wear-play-production": {
       "android": {
         "serviceAccountKeyPath": "./google-play-service-account.json",
         "track": "wear:production",
         "releaseStatus": "completed"
+      }
+    },
+    "wear-play-production-draft": {
+      "android": {
+        "serviceAccountKeyPath": "./google-play-service-account.json",
+        "track": "wear:production",
+        "releaseStatus": "draft"
       }
     }
   }
