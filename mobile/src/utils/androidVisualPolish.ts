@@ -283,17 +283,37 @@ export interface AndroidComposeModifiersBundle {
 type ComposeUiNamespace = typeof import('@expo/ui/jetpack-compose');
 type ComposeModifiersNamespace = typeof import('@expo/ui/jetpack-compose/modifiers');
 
-function pickComponent<T>(candidate: T | undefined): T | null {
-  return typeof candidate === 'function' ? candidate : null;
+export function isReactComponentType(candidate: unknown): boolean {
+  if (typeof candidate === 'function') return true;
+  return typeof candidate === 'object' && candidate !== null && '$$typeof' in candidate;
 }
 
-function pickScaffoldComponent(
+export function pickComponent<T>(candidate: T | undefined): T | null {
+  return candidate !== undefined && isReactComponentType(candidate) ? candidate : null;
+}
+
+export function pickScaffoldComponent(
   candidate: ComposeListDetailPaneScaffoldComponent | undefined,
 ): ComposeListDetailPaneScaffoldComponent | null {
-  if (typeof candidate !== 'function') return null;
-  if (typeof candidate.ListPane !== 'function') return null;
-  if (typeof candidate.DetailPane !== 'function') return null;
+  if (!candidate || !isReactComponentType(candidate)) return null;
+  if (!isReactComponentType(candidate.ListPane)) return null;
+  if (!isReactComponentType(candidate.DetailPane)) return null;
   return candidate;
+}
+
+export function extractAndroidComposeUi(
+  raw: ComposeUiNamespace | null | undefined,
+): AndroidComposeUiBundle | null {
+  if (!raw || typeof raw !== 'object') {
+    return null;
+  }
+  return {
+    Host: pickComponent(raw.Host),
+    Box: pickComponent(raw.Box),
+    RNHostView: pickComponent(raw.RNHostView),
+    CompositionLocalProvider: pickComponent(raw.CompositionLocalProvider),
+    ListDetailPaneScaffold: pickScaffoldComponent(raw.ListDetailPaneScaffold),
+  };
 }
 
 /**
@@ -306,16 +326,7 @@ export function loadAndroidComposeUi(): AndroidComposeUiBundle | null {
   }
   try {
     const raw: ComposeUiNamespace | null | undefined = require('@expo/ui/jetpack-compose');
-    if (!raw || typeof raw !== 'object') {
-      return null;
-    }
-    return {
-      Host: pickComponent(raw.Host),
-      Box: pickComponent(raw.Box),
-      RNHostView: pickComponent(raw.RNHostView),
-      CompositionLocalProvider: pickComponent(raw.CompositionLocalProvider),
-      ListDetailPaneScaffold: pickScaffoldComponent(raw.ListDetailPaneScaffold),
-    };
+    return extractAndroidComposeUi(raw);
   } catch {
     return null;
   }

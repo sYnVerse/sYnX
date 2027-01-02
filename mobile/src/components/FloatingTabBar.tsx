@@ -96,6 +96,16 @@ function canRenderProgressiveBlur(
   return modifiers !== null;
 }
 
+function resolveBarBackgroundColor(
+  strategy: ProgressiveBlurStrategy,
+  useProgressiveBlur: boolean,
+  theme: ThemeColors,
+): string {
+  if (strategy.mode === 'solid-fallback') return theme.surface;
+  if (useProgressiveBlur) return 'transparent';
+  return theme.tabBarBg;
+}
+
 function renderTabBarSurface(options: {
   strategy: ProgressiveBlurStrategy;
   ui: AndroidComposeUiBundle | null;
@@ -265,6 +275,11 @@ export const FloatingTabBar: React.FC<FloatingTabBarProps> = ({
     composeUiOverride,
     composeModifiersOverride,
   );
+  const useProgressiveBlur = canRenderProgressiveBlur(
+    strategy,
+    composeDeps.ui,
+    composeDeps.modifiers,
+  );
 
   const handlePress = (tab: TabType) => {
     if (hapticsEnabled && Platform.OS !== 'web') {
@@ -276,7 +291,7 @@ export const FloatingTabBar: React.FC<FloatingTabBarProps> = ({
   const barStyle = [
     styles.floatingBar,
     {
-      backgroundColor: strategy.mode === 'solid-fallback' ? theme.surface : theme.tabBarBg,
+      backgroundColor: resolveBarBackgroundColor(strategy, useProgressiveBlur, theme),
       borderColor: theme.tabBarBorder,
       shadowColor: theme.shadowColor,
     },

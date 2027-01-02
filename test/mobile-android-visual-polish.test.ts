@@ -5,7 +5,7 @@ import type {
   AndroidComposeUiBundle,
   ComposeCompositionLocalProviderComponent,
 } from '../mobile/src/utils/androidVisualPolish';
-import { collectText, findFirst, type El } from './helpers/jsxTree';
+import { collectText, findFirst, flattenStyle, type El } from './helpers/jsxTree';
 
 const mocks = vi.hoisted(() => {
   const platform: { OS: string; Version: number | string | undefined } = {
@@ -333,7 +333,10 @@ vi.mock('../mobile/src/components/ChristmasNavDecorations', () => ({
 
 import {
   COMPOSE_DEFAULT_AUTOFILL_HIGHLIGHT,
+  isReactComponentType,
   parseAndroidApiLevel,
+  pickComponent,
+  pickScaffoldComponent,
   resolveAutofillHighlightColor,
   resolveFloatingTabBarBlurStrategy,
   resolveSplitLayoutMode,
@@ -509,7 +512,7 @@ describe('issue #635 Android visual/UX polish', () => {
       ).toEqual({ mode: 'solid-fallback' });
     });
 
-    it('renders FloatingTabBar with Compose BlurRadiusSpec backdrop on API 33+ and falls back cleanly on API < 33 / reduced motion / low transparency', () => {
+    it('renders FloatingTabBar with transparent outer container on API 33+ progressive blur and theme.tabBarBg when Compose deps are missing', () => {
       // Android 14 (API 34) -> progressive gradient blur behind tab items
       mocks.platform.OS = 'android';
       mocks.platform.Version = 34;
@@ -520,6 +523,12 @@ describe('issue #635 Android visual/UX polish', () => {
         composeUiOverride: mocks.composeUiModule,
         composeModifiersOverride: mocks.composeModifiersModule,
       });
+      const progressiveSurface = findFirst(
+        api34Tree,
+        (el) => el.props.testID === 'floating-tab-bar-progressive-surface',
+      );
+      expect(progressiveSurface).not.toBeNull();
+      expect(flattenStyle(progressiveSurface?.props.style).backgroundColor).toBe('transparent');
       const blurBackdrop = findFirst(
         api34Tree,
         (el) => el.props.testID === 'floating-tab-bar-progressive-blur',
@@ -538,7 +547,24 @@ describe('issue #635 Android visual/UX polish', () => {
         0.88,
       );
 
+      // Android 14 (API 34) when Compose deps are missing -> BlurView keeps theme.tabBarBg
+      mocks.beginRender();
+      const missingComposeTree = FloatingTabBar({
+        activeTab: 'tasks',
+        onTabChange: vi.fn(),
+        composeUiOverride: null,
+        composeModifiersOverride: null,
+      });
+      const missingComposeBlur = findFirst(missingComposeTree, (el) => el.type === mocks.BlurView);
+      expect(missingComposeBlur).not.toBeNull();
+      expect(flattenStyle(missingComposeBlur?.props.style).backgroundColor).toBe(
+        darkTheme.tabBarBg,
+      );
+    });
+
+    it('falls back to BlurView on API < 33 and solid theme.surface for reduced motion or low transparency', () => {
       // Android 12 (API 31) -> BlurView fallback
+      mocks.platform.OS = 'android';
       mocks.platform.Version = 31;
       mocks.beginRender();
       const api31Tree = FloatingTabBar({
@@ -547,7 +573,9 @@ describe('issue #635 Android visual/UX polish', () => {
         composeUiOverride: mocks.composeUiModule,
         composeModifiersOverride: mocks.composeModifiersModule,
       });
-      expect(findFirst(api31Tree, (el) => el.type === mocks.BlurView)).not.toBeNull();
+      const api31Blur = findFirst(api31Tree, (el) => el.type === mocks.BlurView);
+      expect(api31Blur).not.toBeNull();
+      expect(flattenStyle(api31Blur?.props.style).backgroundColor).toBe(darkTheme.tabBarBg);
       expect(
         findFirst(api31Tree, (el) => el.props.testID === 'floating-tab-bar-progressive-blur'),
       ).toBeNull();
@@ -562,9 +590,12 @@ describe('issue #635 Android visual/UX polish', () => {
         composeUiOverride: mocks.composeUiModule,
         composeModifiersOverride: mocks.composeModifiersModule,
       });
-      expect(
-        findFirst(reducedTree, (el) => el.props.testID === 'floating-tab-bar-solid-surface'),
-      ).not.toBeNull();
+      const solidSurface = findFirst(
+        reducedTree,
+        (el) => el.props.testID === 'floating-tab-bar-solid-surface',
+      );
+      expect(solidSurface).not.toBeNull();
+      expect(flattenStyle(solidSurface?.props.style).backgroundColor).toBe(darkTheme.surface);
       expect(findFirst(reducedTree, (el) => el.type === mocks.BlurView)).toBeNull();
 
       // Low transparency -> solid surface fallback
@@ -584,6 +615,44 @@ describe('issue #635 Android visual/UX polish', () => {
   });
 
   describe('3. Tablet & foldable adaptive split layout (ListDetailPaneScaffold)', () => {
+    it('accepts function, forwardRef, and memo Compose component exports in pickComponent / pickScaffoldComponent', () => {
+      const forwardRefObj = {
+        $$typeof: Symbol.for('react.forward_ref'),
+        render: () => null,
+      };
+      const memoObj = {
+        $$typeof: Symbol.for('react.memo'),
+        type: () => null,
+      };
+      const forwardRefScaffold = {
+        $$typeof: Symbol.for('react.forward_ref'),
+        render: () => null,
+        ListPane: forwardRefObj,
+        DetailPane: memoObj,
+      };
+      const incompleteScaffold = {
+        $$typeof: Symbol.for('react.forward_ref'),
+        render: () => null,
+        ListPane: {},
+        DetailPane: memoObj,
+      };
+
+      expect(isReactComponentType(() => null)).toBe(true);
+      expect(isReactComponentType(forwardRefObj)).toBe(true);
+      expect(isReactComponentType(memoObj)).toBe(true);
+      expect(isReactComponentType({})).toBe(false);
+      expect(isReactComponentType(null)).toBe(false);
+      expect(isReactComponentType(undefined)).toBe(false);
+
+      expect(pickComponent(forwardRefObj)).toBe(forwardRefObj);
+      expect(pickComponent(memoObj)).toBe(memoObj);
+      expect(pickComponent<object>({})).toBeNull();
+      expect(Reflect.apply(pickScaffoldComponent, undefined, [forwardRefScaffold])).toBe(
+        forwardRefScaffold,
+      );
+      expect(Reflect.apply(pickScaffoldComponent, undefined, [incompleteScaffold])).toBeNull();
+    });
+
     it('gates single-pane, flex-split, and compose-scaffold by width, platform, and Compose availability', () => {
       expect(resolveSplitLayoutMode({ platformOS: 'android', width: 390, height: 844 })).toBe(
         'single-pane',
