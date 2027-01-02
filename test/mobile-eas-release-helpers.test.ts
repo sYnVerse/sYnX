@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import playWorkflowYaml from '../.github/workflows/mobile-android-play-release.yml?raw';
 import workflowYaml from '../.github/workflows/mobile-android-preview.yml?raw';
 import wearWorkflowYaml from '../.github/workflows/mobile-wear-preview.yml?raw';
+import wearPlayWorkflowYaml from '../.github/workflows/mobile-wear-play-release.yml?raw';
 import easJson from '../mobile/eas.json';
 import rootEasJson from '../eas.json';
 import mobileGitignore from '../mobile/.gitignore?raw';
@@ -15,6 +16,7 @@ import {
   parseWearAppVersion,
   resolvePlayReleaseAction,
   resolvePlaySubmitProfile,
+  resolveWearPlaySubmitProfile,
   resolveReleaseAction,
 } from '../.github/scripts/mobile-eas-release-helpers.mjs';
 
@@ -190,9 +192,32 @@ describe('mobile-eas-release-helpers', () => {
     });
   });
 
+  function assertSubmitProfilesMatchEasJson(
+    resolver: (params: { track: string; releaseStatus: string }) => string,
+    cases: ReadonlyArray<readonly [string, string, string]>,
+  ) {
+    expect(rootEasJson).toEqual(easJson);
+    const submit = easJson.submit as Record<string, { android?: Record<string, string> }>;
+    for (const [track, releaseStatus, profileName] of cases) {
+      const resolved = resolver({ track, releaseStatus });
+      expect(resolved).toBe(profileName);
+      expect(submit[resolved]?.android).toEqual({
+        serviceAccountKeyPath: './google-play-service-account.json',
+        track,
+        releaseStatus,
+      });
+    }
+  }
+
+  function extractWorkflowOnBlock(yamlText: string): string {
+    const onBlockMatch = yamlText.match(/^on:\n([\s\S]*?)^permissions:/m);
+    expect(onBlockMatch, 'Expected on: block').not.toBeNull();
+    return onBlockMatch![1];
+  }
+
   describe('resolvePlaySubmitProfile', () => {
     it('maps every (track, releaseStatus) dropdown combination to matching root and mobile eas.json submit profiles', () => {
-      const expected = [
+      assertSubmitProfilesMatchEasJson(resolvePlaySubmitProfile, [
         ['internal', 'completed', 'play-internal'],
         ['internal', 'draft', 'play-internal-draft'],
         ['alpha', 'completed', 'play-closed'],
@@ -201,23 +226,7 @@ describe('mobile-eas-release-helpers', () => {
         ['beta', 'draft', 'play-open-draft'],
         ['production', 'completed', 'production'],
         ['production', 'draft', 'play-production-draft'],
-      ] as const;
-
-      expect(rootEasJson).toEqual(easJson);
-
-      for (const [track, releaseStatus, profileName] of expected) {
-        const resolved = resolvePlaySubmitProfile({ track, releaseStatus });
-        expect(resolved).toBe(profileName);
-
-        const profile = (easJson.submit as Record<string, { android?: Record<string, string> }>)[
-          resolved
-        ];
-        expect(profile?.android).toEqual({
-          serviceAccountKeyPath: './google-play-service-account.json',
-          track,
-          releaseStatus,
-        });
-      }
+      ]);
     });
 
     it('normalizes casing and surrounding whitespace for track and releaseStatus', () => {
@@ -252,6 +261,50 @@ describe('mobile-eas-release-helpers', () => {
     });
   });
 
+  describe('resolveWearPlaySubmitProfile', () => {
+    it('maps every Wear OS (track, releaseStatus) combination to matching root and mobile eas.json submit profiles', () => {
+      assertSubmitProfilesMatchEasJson(resolveWearPlaySubmitProfile, [
+        ['wear:internal', 'completed', 'wear-play-internal'],
+        ['wear:internal', 'draft', 'wear-play-internal-draft'],
+        ['wear:alpha', 'completed', 'wear-play-closed'],
+        ['wear:alpha', 'draft', 'wear-play-closed-draft'],
+        ['wear:production', 'completed', 'wear-play-production'],
+        ['wear:production', 'draft', 'wear-play-production-draft'],
+      ]);
+    });
+
+    it('normalizes casing and surrounding whitespace for Wear OS track and releaseStatus', () => {
+      expect(
+        resolveWearPlaySubmitProfile({ track: ' WEAR:ALPHA ', releaseStatus: ' Draft ' }),
+      ).toBe('wear-play-closed-draft');
+      expect(resolveWearPlaySubmitProfile({ track: 'WEAR:INTERNAL', releaseStatus: 'DRAFT' })).toBe(
+        'wear-play-internal-draft',
+      );
+      expect(
+        resolveWearPlaySubmitProfile({ track: 'WEAR:PRODUCTION', releaseStatus: 'COMPLETED' }),
+      ).toBe('wear-play-production');
+    });
+
+    it('throws for invalid or non-Wear tracks and invalid releaseStatus values', () => {
+      expect(() =>
+        resolveWearPlaySubmitProfile({ track: 'internal', releaseStatus: 'completed' }),
+      ).toThrow(/Invalid Google Play Wear OS track/);
+      expect(() =>
+        resolveWearPlaySubmitProfile({ track: 'wear:beta', releaseStatus: 'draft' }),
+      ).toThrow(/Invalid Google Play Wear OS track/);
+      expect(() => resolveWearPlaySubmitProfile({ track: '', releaseStatus: 'draft' })).toThrow(
+        /Invalid Google Play Wear OS track/,
+      );
+      expect(() =>
+        resolveWearPlaySubmitProfile({ track: 'wear:alpha', releaseStatus: 'inProgress' }),
+      ).toThrow(/Invalid Google Play release status/);
+      expect(() =>
+        resolveWearPlaySubmitProfile({ track: 'wear:alpha', releaseStatus: '' }),
+      ).toThrow(/Invalid Google Play release status/);
+      expect(() => resolveWearPlaySubmitProfile()).toThrow(/Invalid Google Play Wear OS track/);
+    });
+  });
+
   describe('mobile/eas.json and mobile/.gitignore Play release config', () => {
     it('configures Wear OS Play submit profiles with wear: track prefixes', () => {
       const submit = easJson.submit as Record<string, { android?: Record<string, string> }>;
@@ -260,15 +313,30 @@ describe('mobile-eas-release-helpers', () => {
         track: 'wear:internal',
         releaseStatus: 'completed',
       });
+      expect(submit['wear-play-internal-draft']?.android).toEqual({
+        serviceAccountKeyPath: './google-play-service-account.json',
+        track: 'wear:internal',
+        releaseStatus: 'draft',
+      });
       expect(submit['wear-play-closed']?.android).toEqual({
         serviceAccountKeyPath: './google-play-service-account.json',
         track: 'wear:alpha',
         releaseStatus: 'completed',
       });
+      expect(submit['wear-play-closed-draft']?.android).toEqual({
+        serviceAccountKeyPath: './google-play-service-account.json',
+        track: 'wear:alpha',
+        releaseStatus: 'draft',
+      });
       expect(submit['wear-play-production']?.android).toEqual({
         serviceAccountKeyPath: './google-play-service-account.json',
         track: 'wear:production',
         releaseStatus: 'completed',
+      });
+      expect(submit['wear-play-production-draft']?.android).toEqual({
+        serviceAccountKeyPath: './google-play-service-account.json',
+        track: 'wear:production',
+        releaseStatus: 'draft',
       });
     });
 
@@ -472,9 +540,7 @@ describe('mobile-eas-release-helpers', () => {
 
   describe('mobile-android-play-release.yml workflow configuration', () => {
     it('triggers only on workflow_dispatch with mode, track, and release_status inputs', () => {
-      const onBlockMatch = playWorkflowYaml.match(/^on:\n([\s\S]*?)^permissions:/m);
-      expect(onBlockMatch, 'Expected on: block').not.toBeNull();
-      const onBlock = onBlockMatch![1];
+      const onBlock = extractWorkflowOnBlock(playWorkflowYaml);
 
       expect(onBlock).toContain('workflow_dispatch:');
       expect(onBlock).not.toMatch(/^ {2}push:/m);
@@ -508,6 +574,57 @@ describe('mobile-eas-release-helpers', () => {
       expect(validateIdx).toBeGreaterThan(-1);
       expect(buildIdx).toBeGreaterThan(validateIdx);
       expect(submitIdx).toBeGreaterThan(buildIdx);
+    });
+  });
+
+  describe('mobile-wear-play-release.yml workflow configuration', () => {
+    it('triggers only on workflow_dispatch with track, release_status, skip_submit, and existing_build_id inputs', () => {
+      const onBlock = extractWorkflowOnBlock(wearPlayWorkflowYaml);
+
+      expect(onBlock).toContain('workflow_dispatch:');
+      expect(onBlock).not.toMatch(/^ {2}push:/m);
+      expect(onBlock).not.toMatch(/^ {2}pull_request:/m);
+      expect(onBlock).toContain('default: wear:internal');
+      expect(onBlock).toContain('default: completed');
+      expect(onBlock).toContain('skip_submit:');
+      expect(onBlock).toContain('default: false');
+      expect(onBlock).toContain('existing_build_id:');
+    });
+
+    it('uses its own concurrency group, avoids eas-post-publish.yml, builds wear-production, and always cleans up the key', () => {
+      expect(wearPlayWorkflowYaml).toContain('group: mobile-wear-play-release-${{ github.ref }}');
+      expect(wearPlayWorkflowYaml).toContain('cancel-in-progress: false');
+      expect(wearPlayWorkflowYaml).not.toMatch(
+        /uses:\s*\.\/\.github\/workflows\/eas-post-publish\.yml/,
+      );
+      expect(wearPlayWorkflowYaml).toContain('parseWearAppVersion');
+      expect(wearPlayWorkflowYaml).toContain('resolveWearPlaySubmitProfile');
+      expect(wearPlayWorkflowYaml).toContain(
+        'eas-cli build --platform android --profile wear-production --non-interactive --wait --json',
+      );
+      expect(wearPlayWorkflowYaml).toContain(
+        'eas-cli submit --platform android --profile "$SUBMIT_PROFILE" --id "$BUILD_ID" --non-interactive',
+      );
+      expect(wearPlayWorkflowYaml).toContain('0o600');
+      expect(wearPlayWorkflowYaml).toContain('GOOGLE_PLAY_SERVICE_ACCOUNT_JSON_BASE64');
+      expect(wearPlayWorkflowYaml).toContain(
+        '- name: Remove Google Play service account key\n        if: always()\n        run: rm -f mobile/google-play-service-account.json',
+      );
+    });
+
+    it('validates secrets before building and supports skip_submit and existing_build_id', () => {
+      const validateIdx = wearPlayWorkflowYaml.indexOf('- id: validate_submit');
+      const buildIdx = wearPlayWorkflowYaml.indexOf('- id: build_wear');
+      const submitIdx = wearPlayWorkflowYaml.indexOf('- id: submit_play');
+
+      expect(validateIdx).toBeGreaterThan(-1);
+      expect(buildIdx).toBeGreaterThan(validateIdx);
+      expect(submitIdx).toBeGreaterThan(buildIdx);
+      expect(wearPlayWorkflowYaml).toContain(
+        "if: steps.validate_submit.outputs.existing_build_id == ''",
+      );
+      expect(wearPlayWorkflowYaml).toContain('if: inputs.skip_submit != true');
+      expect(wearPlayWorkflowYaml).toContain('WEAR_APP_VERSION');
     });
   });
 });
